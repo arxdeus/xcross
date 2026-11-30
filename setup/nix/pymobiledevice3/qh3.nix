@@ -17,6 +17,8 @@
   pytest-mock,
   pytestCheckHook,
   rustPlatform,
+  aws-lc,
+  pkg-config,
   stdenv,
 }:
 
@@ -39,10 +41,14 @@ buildPythonPackage (finalAttrs: {
 
   nativeBuildInputs = [
     cmake
+    pkg-config
     rustPlatform.bindgenHook
     rustPlatform.cargoSetupHook
     rustPlatform.maturinBuildHook
   ];
+
+  buildInputs = [ aws-lc ];
+  env.AWS_LC_SYS_USE_SYSTEM = "1";
 
   dontUseCmakeConfigure = true;
 
