@@ -439,7 +439,7 @@ Projects with a Kotlin `ComposeUIViewController` entry or a SwiftUI `@main` host
 
 | `--entry` | Builds | When the entry is missing |
 |---|---|---|
-| `auto` (default) | The SwiftUI `@main` host in `iosApp/` (or a single nested `<dir>/iosApp/`, such as `app/iosApp/`) when there is one, otherwise the Kotlin `ComposeUIViewController` entry from `src/iosMain`, otherwise only the framework | Falls through to the next one |
+| `auto` (default) | The SwiftUI `@main` host in the [iOS app folder](#choosing-the-ios-app-folder) when there is one, otherwise the Kotlin `ComposeUIViewController` entry from `src/iosMain`, otherwise only the framework | Falls through to the next one |
 | `swift` | The SwiftUI `@main` host, compiled with `swiftc` together with the host's Swift packages | Fails with `--entry swift: no SwiftUI @main App found` |
 | `kotlin` | A generated Objective-C runner whose window shows the Kotlin entry, ignoring any Swift host | Fails with `--entry kotlin: no Kotlin ComposeUIViewController entry found` |
 
@@ -453,6 +453,25 @@ xcross compose run -d <device> --entry swift
 
 `--framework` takes precedence over `--entry`: it builds only the framework, whatever entry point the project has.
 
+### Choosing the iOS app folder
+
+The iOS app folder holds the SwiftUI host, the Xcode project whose Swift packages are built, `Info.plist`, `Configuration/Config.xcconfig`, entitlements and `Assets.xcassets`. xcross uses, in order:
+
+1. `--ios-app-dir <path>` on `xcross compose build` or `run`
+2. `ios_app_dir` in `xcross_project.yaml` (or under `xcross:` in `pubspec.yaml`), which `xcross compose doctor` also reads
+3. `iosApp/` at the project root, otherwise a single `<dir>/iosApp/` one level down (such as `app/iosApp/` beside `app/shared/`)
+
+A configured path is relative to the project root, or absolute, and may live outside it. A path that does not exist fails the build instead of falling back to another app.
+
+```yaml
+# xcross_project.yaml
+ios_app_dir: mobile/ios
+```
+
+```sh
+xcross compose build --ios-app-dir mobile/ios
+```
+
 <details>
 <summary><b><code>xcross compose build</code> options</b></summary>
 
@@ -463,6 +482,7 @@ xcross compose run -d <device> --entry swift
     --ipa                output an .ipa instead of an .app
     --framework          build only the Kotlin/Native framework
     --entry              auto | swift | kotlin (default: auto)
+    --ios-app-dir        iOS app folder (default: ios_app_dir setting, then iosApp)
     --target-platform    iphone | simulator (default: iphone)
 -v, --verbose            full Gradle, Kotlin/Native, and linker output
 ```
@@ -479,6 +499,7 @@ xcross compose run -d <device> --entry swift
     --bundle-id            override CFBundleIdentifier
 -a, --app-argument         argument passed to the app, repeatable
     --entry                auto | swift | kotlin (default: auto)
+    --ios-app-dir          iOS app folder (default: ios_app_dir setting, then iosApp)
     --watch                rebuild, reinstall, and relaunch on "r"
 -v, --verbose
 ```
@@ -486,9 +507,9 @@ xcross compose run -d <device> --entry swift
 
 ### SwiftUI host
 
-A SwiftUI host can import the KMP framework, any module of the installed Darwin SDK (`SwiftUI`, `UIKit`, `CoreMotion`, `AVFoundation`, `MapKit`, ...), and the Swift packages its app target depends on in `iosApp/*.xcodeproj`. xcross builds those packages (remote, local, with C targets, resources or binary targets) with the same SwiftPM engine it uses for Flutter plugins, respecting the versions pinned in Xcode's `Package.resolved`, and embeds them as Xcode does: one `XcrossHostPackages.framework` under `Frameworks/`, binary frameworks next to it, and resource bundles in the app root. Packages used only by test or extension targets are left out, and the app is built for the app target's `IPHONEOS_DEPLOYMENT_TARGET` when that is above 15.0. Projects without packages build exactly as before. CocoaPods are not supported. An import that neither the SDK nor a declared package provides fails the build with the importing `file:line`, always before the Kotlin compile. When the modules of every package are known up front (no packages, only local ones, or remote ones an earlier build already fetched, transitive dependencies included) this happens before any download, and `xcross compose doctor` reports it as a failure. A remote package not fetched yet can bring modules beyond its product names (product `FirebaseAnalytics` makes `FirebaseCore` importable, as in Xcode), so such an import is checked right after the packages are built, and doctor shows it as a warning. Wrap optional ones in `#if canImport(Module)`, or build just the framework with `xcross compose build --framework` and link it from your own host.
+A SwiftUI host can import the KMP framework, any module of the installed Darwin SDK (`SwiftUI`, `UIKit`, `CoreMotion`, `AVFoundation`, `MapKit`, ...), and the Swift packages its app target depends on in the iOS app folder's `*.xcodeproj`. xcross builds those packages (remote, local, with C targets, resources or binary targets) with the same SwiftPM engine it uses for Flutter plugins, respecting the versions pinned in Xcode's `Package.resolved`, and embeds them as Xcode does: one `XcrossHostPackages.framework` under `Frameworks/`, binary frameworks next to it, and resource bundles in the app root. Packages used only by test or extension targets are left out, and the app is built for the app target's `IPHONEOS_DEPLOYMENT_TARGET` when that is above 15.0. Projects without packages build exactly as before. CocoaPods are not supported. An import that neither the SDK nor a declared package provides fails the build with the importing `file:line`, always before the Kotlin compile. When the modules of every package are known up front (no packages, only local ones, or remote ones an earlier build already fetched, transitive dependencies included) this happens before any download, and `xcross compose doctor` reports it as a failure. A remote package not fetched yet can bring modules beyond its product names (product `FirebaseAnalytics` makes `FirebaseCore` importable, as in Xcode), so such an import is checked right after the packages are built, and doctor shows it as a warning. Wrap optional ones in `#if canImport(Module)`, or build just the framework with `xcross compose build --framework` and link it from your own host.
 
-Two limits apply to host packages. The Xcode project is looked up only directly in the iOS app folder (`iosApp/`, or the nested `<dir>/iosApp/` the SwiftUI host was found in), so a project kept elsewhere (such as `ios/App.xcodeproj`) contributes no packages. And packages are compiled in SwiftPM's debug configuration for every build configuration, as Flutter plugins are, so `--configuration release` optimizes the Kotlin code but not the packages.
+Two limits apply to host packages. The Xcode project is looked up only directly in the [iOS app folder](#choosing-the-ios-app-folder), so a project kept elsewhere contributes no packages unless `--ios-app-dir` or `ios_app_dir` points there. And packages are compiled in SwiftPM's debug configuration for every build configuration, as Flutter plugins are, so `--configuration release` optimizes the Kotlin code but not the packages.
 
 ### Debugging and fast restart
 

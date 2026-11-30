@@ -569,6 +569,38 @@ let package = Package(
         );
       },
     );
+
+    test('the ios_app_dir project setting picks the iOS app', () async {
+      write('/project/settings.gradle.kts', 'include(":shared")');
+      write(
+        '/project/shared/build.gradle.kts',
+        'kotlin { iosArm64() { binaries.framework { baseName = "Shared" } } }',
+      );
+      write('/project/xcross_project.yaml', 'ios_app_dir: mobile/ios\n');
+      write(
+        '/project/mobile/ios/App/MobileApp.swift',
+        '@main\nstruct DemoApp: App {}\nimport UIKit\nimport Alamofire',
+      );
+      packageProject(iosApp: '/project/mobile/ios');
+      installSdk();
+      final checks = await run();
+      expect(
+        checks.singleWhere((c) => c.name == 'iOS app').message,
+        p.join('mobile', 'ios'),
+      );
+      expect(
+        checks.singleWhere((c) => c.name == 'Swift imports').message,
+        '2 modules resolve: 1 from the Darwin SDK, 1 from Swift packages',
+      );
+    });
+
+    test('a missing configured iOS app fails the project row', () async {
+      project(swift: 'import UIKit');
+      write('/project/xcross_project.yaml', 'ios_app_dir: nowhere\n');
+      final check = (await run()).single;
+      expect(check.status, DoctorStatus.failure);
+      expect(check.message, contains('ios_app_dir'));
+    });
   });
 
   test('Windows host checks resolve PATHEXT executable names', () async {

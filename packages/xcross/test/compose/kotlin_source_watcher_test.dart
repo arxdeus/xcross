@@ -89,6 +89,39 @@ void main() {
     expect(names, ['iOSApp.swift']);
   });
 
+  test('watches a configured iOS app folder, even outside the root', () {
+    final project = p.join(root.path, 'project');
+    write('project/settings.gradle.kts', '');
+    write('project/iosApp/App.swift', 'import SwiftUI');
+    write('ios/App/MobileApp.swift', 'import SwiftUI');
+    write('ios/App.xcodeproj/project.pbxproj', '{}');
+    write('ios/AppTests/T.swift', 'import XCTest');
+
+    final names = session
+        .fixtureSourceWatcher(project, iosAppDir: '../ios')
+        .sourceFiles()
+        .map(p.basename)
+        .toList();
+
+    expect(
+      names,
+      unorderedEquals([
+        'settings.gradle.kts',
+        'MobileApp.swift',
+        'project.pbxproj',
+      ]),
+    );
+  });
+
+  test('a missing configured folder watches no Swift sources', () {
+    write('iosApp/App.swift', 'import SwiftUI');
+    final names = session
+        .fixtureSourceWatcher(root.path, iosAppDir: 'missing')
+        .sourceFiles()
+        .where((path) => path.endsWith('.swift'));
+    expect(names, isEmpty);
+  });
+
   test('watches the Swift package declarations of the Xcode project', () {
     write('iosApp/iosApp.xcodeproj/project.pbxproj', '{}');
     write(

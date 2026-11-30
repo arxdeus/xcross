@@ -5,6 +5,7 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/compose/project/ios_app_config.dart';
 import 'package:xcross/src/shared/compose/swift/swift_host_paths.dart';
+import 'package:xcross/src/shared/errors/errors.dart';
 
 /// Content-hash watcher over a KMP module's Kotlin sources.
 ///
@@ -24,6 +25,7 @@ final class KotlinSourceWatcher {
     this.projectRoot, {
     required this.files,
     List<String>? searchRoots,
+    this.iosAppDir,
   }) : _searchRoots = searchRoots == null
            ? null
            : List.unmodifiable(searchRoots);
@@ -31,6 +33,10 @@ final class KotlinSourceWatcher {
   /// KMP project root (the directory holding `settings.gradle.kts`).
   final String projectRoot;
   final HostFileSystemInterface files;
+
+  /// `--ios-app-dir`, absolute or relative to [projectRoot]. Null resolves the
+  /// iOS app directory the way the build does.
+  final String? iosAppDir;
 
   final List<String>? _searchRoots;
 
@@ -72,9 +78,9 @@ final class KotlinSourceWatcher {
 
   /// Every watched source file under the project, as absolute paths.
   List<String> sourceFiles() {
-    final hostDirectory = IosAppConfigLoader(files).directory(projectRoot);
+    final hostDirectory = _hostDirectory();
     final paths = <String>[];
-    for (final root in _roots()) {
+    for (final root in _roots(hostDirectory)) {
       final directory = files.directory(root);
       if (!directory.existsSync()) continue;
       final pending = <Directory>[directory];
@@ -155,7 +161,32 @@ final class KotlinSourceWatcher {
     }
   }
 
-  List<String> _roots() => _searchRoots ?? [projectRoot];
+  /// The searched trees, plus an iOS app directory kept outside them (an
+  /// `--ios-app-dir ../ios`), whose Swift sources and Xcode project still
+  /// change the build.
+  List<String> _roots(String? hostDirectory) {
+    final roots = _searchRoots ?? [projectRoot];
+    if (hostDirectory == null ||
+        roots.any(
+          (root) =>
+              p.equals(root, hostDirectory) || p.isWithin(root, hostDirectory),
+        )) {
+      return roots;
+    }
+    return [...roots, hostDirectory];
+  }
+
+  /// The iOS app directory the build reads, or null when there is none or the
+  /// configured one has gone missing (the next rebuild reports that).
+  String? _hostDirectory() {
+    try {
+      return IosAppConfigLoader(
+        files,
+      ).resolve(projectRoot, explicit: iosAppDir);
+    } on XcrossError {
+      return null;
+    }
+  }
 
   // Null when the file cannot be read (deleted mid-walk, permissions).
   int? _contentHash(String path) {

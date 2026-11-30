@@ -4,6 +4,8 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/compose/swift/swift_host_paths.dart';
+import 'package:xcross/src/shared/config/project_settings.dart';
+import 'package:xcross/src/shared/errors/errors.dart';
 
 @internal
 final class IosAppConfig {
@@ -74,6 +76,31 @@ final class IosAppConfig {
 final class IosAppConfigLoader {
   const IosAppConfigLoader(this.files);
   final HostFileSystemInterface files;
+
+  /// The project setting that names the iOS app directory, relative to the
+  /// project root, in `xcross_project.yaml` (or `xcross:` in `pubspec.yaml`).
+  static const settingKey = 'ios_app_dir';
+
+  /// The iOS app directory of the project at [root], as an absolute path.
+  ///
+  /// [explicit] (`--ios-app-dir`) wins, then the [settingKey] project
+  /// setting, then the layouts [directory] detects. A configured path may be
+  /// absolute or relative to [root], and must exist: a typo would otherwise
+  /// fall back to a different app without a word.
+  String? resolve(String root, {String? explicit}) {
+    final settings = ProjectSettings(fileSystem: files, projectRoot: root);
+    final (source, configured) = explicit != null && explicit.isNotEmpty
+        ? ('--ios-app-dir', explicit)
+        : ('$settingKey in ${settings.path}', settings.read(settingKey));
+    if (configured == null || configured.isEmpty) return directory(root);
+    final path = p.normalize(p.join(root, configured));
+    if (!files.directory(path).existsSync()) {
+      throw XcrossError('$source: iOS app directory $path does not exist.');
+    }
+    return path;
+  }
+
+  /// The `Configuration/Config.xcconfig` of the iOS app [directory] detects.
   IosAppConfig? load(String root) {
     final appDir = directory(root);
     return appDir == null ? null : loadFrom(appDir);

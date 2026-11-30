@@ -46,7 +46,7 @@ final class ComposeInfoPlist {
     String minimumOsVersion = composeMinimumIosVersion,
   }) {
     final merged = <String, Object?>{..._composeDefaults};
-    final partial = _readPartial(project.root);
+    final partial = _readPartial(project);
     if (partial != null) {
       merged.addAll(
         _expandMap(_safeMap(partial, 'partial plist'), _buildSettings(project)),
@@ -167,8 +167,10 @@ final class ComposeInfoPlist {
     return value;
   }
 
-  Map<String, Object?>? _readPartial(String root) {
-    final appDir = IosAppConfigLoader(files).directory(root);
+  Map<String, Object?>? _readPartial(KmpProject project) {
+    final root = project.root;
+    final appDir =
+        project.iosAppDir ?? IosAppConfigLoader(files).directory(root);
     final candidates = [
       if (appDir != null) ...[
         p.join(appDir, 'iosApp', 'Info.plist'),

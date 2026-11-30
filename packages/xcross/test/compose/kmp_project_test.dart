@@ -594,6 +594,135 @@ kotlin {
       });
     });
 
+    group('configured iOS app directory', () {
+      const swiftMain =
+          'import SwiftUI\nimport Shared\n@main\nstruct FixtureApp: App {\n'
+          '    var body: some Scene { WindowGroup { Text("Hello") } }\n}';
+
+      /// Two candidate apps (`mobile/ios` that detection would never find and
+      /// a detectable root `iosApp`), so only configuration can select the
+      /// first one.
+      Directory twoApps() {
+        final root = _fixture();
+        _settings(root, 'include(":shared")');
+        _framework(root, 'shared', baseName: 'Shared');
+        _kotlinEntry(root, 'shared', file: 'MainViewController.kt');
+        _swift(
+          root,
+          p.join('mobile', 'ios', 'App', 'MobileApp.swift'),
+          swiftMain,
+        );
+        _swift(root, p.join('iosApp', 'App.swift'), swiftMain);
+        return root;
+      }
+
+      void setting(Directory root, String value) => File(
+        p.join(root.path, 'xcross_project.yaml'),
+      ).writeAsStringSync('ios_app_dir: $value\n');
+
+      test('--ios-app-dir selects a folder detection does not find', () {
+        final root = twoApps();
+        final project = session.detectKmpProject(
+          root.path,
+          iosAppDir: p.join('mobile', 'ios'),
+        );
+        final ios = p.join(root.path, 'mobile', 'ios');
+        expect(project.iosAppDir, ios);
+        expect(project.entryKind, KmpEntryKind.swiftApp);
+        expect(project.swiftAppDir, p.join(ios, 'App'));
+        expect(project.swiftSources, [p.join(ios, 'App', 'MobileApp.swift')]);
+      });
+
+      test('accepts an absolute path', () {
+        final root = twoApps();
+        final ios = p.join(root.path, 'mobile', 'ios');
+        expect(
+          session.detectKmpProject(root.path, iosAppDir: ios).iosAppDir,
+          ios,
+        );
+      });
+
+      test('the ios_app_dir project setting selects it too', () {
+        final root = twoApps();
+        setting(root, 'mobile/ios');
+        final project = session.detectKmpProject(root.path);
+        expect(project.iosAppDir, p.join(root.path, 'mobile', 'ios'));
+        expect(project.entryKind, KmpEntryKind.swiftApp);
+      });
+
+      test('--ios-app-dir wins over the project setting', () {
+        final root = twoApps();
+        setting(root, 'mobile/ios');
+        expect(
+          session.detectKmpProject(root.path, iosAppDir: 'iosApp').iosAppDir,
+          p.join(root.path, 'iosApp'),
+        );
+      });
+
+      test('reads the xcconfig identity from the configured folder', () {
+        final root = twoApps();
+        File(
+            p.join(
+              root.path,
+              'mobile',
+              'ios',
+              'Configuration',
+              'Config.xcconfig',
+            ),
+          )
+          ..createSync(recursive: true)
+          ..writeAsStringSync(
+            'PRODUCT_NAME = Mobile\n'
+            'PRODUCT_BUNDLE_IDENTIFIER = org.example.mobile\n',
+          );
+        final project = session.detectKmpProject(
+          root.path,
+          iosAppDir: 'mobile/ios',
+        );
+        expect(project.appName, 'Mobile');
+        expect(project.bundleId, 'org.example.mobile');
+      });
+
+      test('entry kotlin keeps the Kotlin entry with a configured folder', () {
+        final root = twoApps();
+        final project = session.detectKmpProject(
+          root.path,
+          iosAppDir: 'mobile/ios',
+          entry: ComposeEntryPreference.kotlin,
+        );
+        expect(project.entryKind, KmpEntryKind.runnableApp);
+        expect(project.iosAppDir, p.join(root.path, 'mobile', 'ios'));
+      });
+
+      test('a missing configured folder fails instead of falling back', () {
+        final root = twoApps();
+        expect(
+          () => session.detectKmpProject(root.path, iosAppDir: 'mobile/oops'),
+          throwsA(
+            isA<XcrossError>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                contains('--ios-app-dir'),
+                contains(p.join(root.path, 'mobile', 'oops')),
+              ),
+            ),
+          ),
+        );
+        setting(root, 'mobile/oops');
+        expect(
+          () => session.detectKmpProject(root.path),
+          throwsA(
+            isA<XcrossError>().having(
+              (e) => e.message,
+              'message',
+              allOf(contains('ios_app_dir'), contains('xcross_project.yaml')),
+            ),
+          ),
+        );
+      });
+    });
+
     test('detects Swift @main app and excludes Preview Content sources', () {
       final root = _fixture();
       _settings(root, 'include(":shared")');
