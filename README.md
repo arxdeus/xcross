@@ -126,7 +126,7 @@ Both installers download the latest release, install it, **add xcross to your `P
 
 Every release archive is built by [`release.yml`](.github/workflows/release.yml) and signed with a [SLSA build provenance attestation](https://docs.github.com/actions/security-for-github-actions/using-artifact-attestations) that binds the archive's digest to the commit it was built from. The release job refuses to publish an artifact whose provenance does not match, so a bundle produced outside this repository can never reach the release page.
 
-To check an archive yourself with the [`gh`](https://cli.github.com) CLI (`SHA256SUMS.txt` is published alongside the archives for plain integrity checks):
+To check an archive yourself with the [`gh`](https://cli.github.com) CLI (each archive has a `.sha256` sidecar, and `SHA256SUMS.txt` lists them all, for plain integrity checks):
 
 ```sh
 gh attestation verify xcross-linux-x64.tar.gz \
