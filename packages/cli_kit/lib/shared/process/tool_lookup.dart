@@ -144,9 +144,7 @@ final class ProcessToolLookup<T extends PlatformHostInterface>
     if (toolchain != null) {
       seen.add(host.paths.pathKey(toolchain));
     }
-    final swiftTool =
-        host is LinuxHostInterface &&
-        _toolchainExecutable(name)?.toolchain == 'swift';
+    final swiftTool = _toolchainExecutable(name)?.toolchain == 'swift';
     for (final dir in directories) {
       if (dir.isEmpty) continue;
       for (final candidateName in names) {
@@ -255,7 +253,10 @@ final class ProcessToolLookup<T extends PlatformHostInterface>
       if (value('SWIFTLY_HOME_DIR') case final swiftlyHome?)
         paths.join(swiftlyHome, 'bin'),
       if (dataHome != null) paths.join(dataHome, 'swiftly', 'bin'),
-      if (home != null) paths.join(home, '.local', 'share', 'swiftly', 'bin'),
+      if (home != null) ...[
+        paths.join(home, '.local', 'share', 'swiftly', 'bin'),
+        paths.join(home, '.swiftly', 'bin'),
+      ],
     ];
     final seen = <String>{};
     for (final directory in directories) {
