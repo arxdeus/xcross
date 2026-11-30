@@ -206,11 +206,8 @@ final class DoctorSections<T extends PlatformHostInterface> {
       ).detect();
       return [
         DoctorCheck.success('Project', project.moduleName),
-        if (project.iosAppDir case final iosAppDir?)
-          DoctorCheck.success(
-            'iOS app',
-            runtime.host.paths.context.relative(iosAppDir, from: projectRoot),
-          ),
+        if (project.iosAppDir != null)
+          DoctorCheck.success('iOS app', project.iosAppRelativePath),
         if (project.entryKind == KmpEntryKind.swiftApp) _swiftImports(project),
       ];
     } on Object catch (error) {

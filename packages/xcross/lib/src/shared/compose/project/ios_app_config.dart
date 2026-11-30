@@ -93,7 +93,9 @@ final class IosAppConfigLoader {
         ? ('--ios-app-dir', explicit)
         : ('$settingKey in ${settings.path}', settings.read(settingKey));
     if (configured == null || configured.isEmpty) return directory(root);
-    final path = p.normalize(p.join(root, configured));
+    final path = p.isAbsolute(configured)
+        ? p.normalize(configured)
+        : p.join(root, p.normalize(configured));
     if (!files.directory(path).existsSync()) {
       throw XcrossError('$source: iOS app directory $path does not exist.');
     }
