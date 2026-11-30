@@ -371,8 +371,8 @@ void main() {
       expect(check.status, DoctorStatus.warning);
     });
 
-    void packageProject() =>
-        write('/project/iosApp/iosApp.xcodeproj/project.pbxproj', r'''
+    void packageProject({String iosApp = '/project/iosApp'}) =>
+        write('$iosApp/iosApp.xcodeproj/project.pbxproj', r'''
 // !$*UTF8*$!
 {
   archiveVersion = 1;
@@ -544,6 +544,31 @@ let package = Package(
       final checks = await run();
       expect(checks.map((c) => c.name), contains('Swift imports'));
     });
+
+    test(
+      'a nested iosApp host and its Xcode project are checked (#183)',
+      () async {
+        write('/project/settings.gradle.kts', 'include(":app:shared")');
+        write(
+          '/project/app/shared/build.gradle.kts',
+          'kotlin { iosArm64() { binaries.framework { baseName = "Shared" } } }',
+        );
+        write(
+          '/project/app/iosApp/iosApp/iOSApp.swift',
+          '@main\nstruct DemoApp: App {}\nimport UIKit\nimport Alamofire',
+        );
+        packageProject(iosApp: '/project/app/iosApp');
+        installSdk();
+        final check = (await run()).singleWhere(
+          (c) => c.name == 'Swift imports',
+        );
+        expect(check.status, DoctorStatus.success);
+        expect(
+          check.message,
+          '2 modules resolve: 1 from the Darwin SDK, 1 from Swift packages',
+        );
+      },
+    );
   });
 
   test('Windows host checks resolve PATHEXT executable names', () async {

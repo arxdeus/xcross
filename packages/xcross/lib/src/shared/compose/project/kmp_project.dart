@@ -1,4 +1,5 @@
 import 'package:meta/meta.dart';
+import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/compose/project/ios_app_config.dart';
 import 'package:xcross/src/shared/compose/swift/swift_import.dart';
 
@@ -19,6 +20,7 @@ final class KmpProject {
     this.entryClass,
     this.entrySelector,
     this.swiftAppDir,
+    this.iosAppDir,
     this.swiftSources = const [],
     this.swiftImports = const [],
     this.iosConfig,
@@ -40,6 +42,18 @@ final class KmpProject {
   final String? entryClass;
   final String? entrySelector;
   final String? swiftAppDir;
+
+  /// The iOS app project's directory (`<root>/iosApp` or a nested
+  /// `<root>/<dir>/iosApp`) the SwiftUI host and its Xcode project are read
+  /// from, or null when the project has none.
+  final String? iosAppDir;
+
+  /// [iosAppDir], or `<root>/iosApp` where a project without one would keep
+  /// it.
+  String get iosAppPath => iosAppDir ?? p.join(root, 'iosApp');
+
+  /// [iosAppPath] relative to [root], for messages (`app/iosApp`).
+  String get iosAppRelativePath => p.relative(iosAppPath, from: root);
   final List<String> swiftSources;
 
   /// Every `import` in [swiftSources], with its location. Which modules the
@@ -67,6 +81,7 @@ final class KmpProject {
     bundleId: bundleId,
     appName: appName,
     isStaticFramework: isStaticFramework,
+    iosAppDir: iosAppDir,
     iosConfig: iosConfig,
   );
 }

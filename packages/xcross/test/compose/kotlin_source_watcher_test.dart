@@ -74,6 +74,21 @@ void main() {
     expect(names, ['ContentView.swift']);
   });
 
+  test('collects the Swift sources of a nested iosApp host (#183)', () {
+    write('app/iosApp/iosApp/iOSApp.swift', 'import SwiftUI');
+    write('app/iosApp/iosAppTests/AppTests.swift', 'import XCTest');
+    write('app/shared/src/iosMain/Stray.swift', 'import Foundation');
+
+    final names = session
+        .fixtureSourceWatcher(root.path)
+        .sourceFiles()
+        .where((path) => path.endsWith('.swift'))
+        .map(p.basename)
+        .toList();
+
+    expect(names, ['iOSApp.swift']);
+  });
+
   test('watches the Swift package declarations of the Xcode project', () {
     write('iosApp/iosApp.xcodeproj/project.pbxproj', '{}');
     write(

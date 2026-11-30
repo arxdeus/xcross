@@ -6,7 +6,6 @@ import 'package:xcross/src/shared/cli/basic/doctor_environment_checks.dart';
 import 'package:xcross/src/shared/cli/basic/doctor_models.dart';
 import 'package:xcross/src/shared/compose/kmp_project_detector.dart';
 import 'package:xcross/src/shared/compose/project/kmp_project.dart';
-import 'package:xcross/src/shared/compose/swift/swift_host_paths.dart';
 import 'package:xcross/src/shared/compose/swift/swift_import_check.dart';
 import 'package:xcross/src/shared/compose/swiftpm/host_package_link.dart';
 import 'package:xcross/src/shared/compose/swiftpm/host_swift_packages_reader.dart';
@@ -241,10 +240,7 @@ final class DoctorSections<T extends PlatformHostInterface> {
       declared = readHostSwiftPackages(
         files: runtime.host.fileSystem,
         paths: runtime.host.paths.context,
-        iosAppDir: runtime.host.paths.context.join(
-          project.root,
-          swiftHostDirectory,
-        ),
+        iosAppDir: project.iosAppPath,
       );
     } on Object catch (error) {
       return DoctorCheck.warning(

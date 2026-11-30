@@ -14,7 +14,6 @@ import 'package:xcross/src/shared/compose/build/swift_runner_builder.dart';
 import 'package:xcross/src/shared/compose/compose_build_context.dart';
 import 'package:xcross/src/shared/compose/models/compose_build_options.dart';
 import 'package:xcross/src/shared/compose/project/kmp_project.dart';
-import 'package:xcross/src/shared/compose/swift/swift_host_paths.dart';
 import 'package:xcross/src/shared/compose/swift/swift_import_check.dart';
 import 'package:xcross/src/shared/compose/swift/swift_module_index.dart';
 import 'package:xcross/src/shared/compose/swiftpm/host_package_link.dart';
@@ -208,13 +207,13 @@ final class ComposePacker<T extends PlatformHostInterface> {
     );
   }
 
-  /// The Swift packages the app targets of `iosApp/*.xcodeproj` link.
+  /// The Swift packages the app targets of the iOS app's `*.xcodeproj` link.
   HostSwiftPackages readHostPackages() =>
       (_readHostPackages ??
       (project) => readHostSwiftPackages(
         files: runner.host.fileSystem,
         paths: p.context,
-        iosAppDir: p.join(project.root, swiftHostDirectory),
+        iosAppDir: project.iosAppPath,
       ))(project);
 
   /// Fails fast, before the network and the slow Kotlin compile, when the
@@ -299,12 +298,13 @@ final class ComposePacker<T extends PlatformHostInterface> {
         : p.isWithin(project.root, xcodeproj)
         ? p.relative(xcodeproj, from: project.root)
         : xcodeproj;
+    final iosApp = project.iosAppRelativePath;
     final sources = declared.isEmpty
         ? 'The Darwin SDK at ${toolchain.darwinSdkPath} does not contain '
               'them, and ${relativeProject == null ? 'no Xcode project in '
-                        '$swiftHostDirectory/ declares Swift packages' : '$relativeProject declares no Swift packages'}. '
+                        '$iosApp/ declares Swift packages' : '$relativeProject declares no Swift packages'}. '
               'xcross builds the Swift packages the app target of '
-              '$swiftHostDirectory/*.xcodeproj depends on; add the package '
+              '$iosApp/*.xcodeproj depends on; add the package '
               'there.'
         : 'Neither the Darwin SDK at ${toolchain.darwinSdkPath} nor the Swift '
               'packages of $relativeProject provide them. Add the package to '

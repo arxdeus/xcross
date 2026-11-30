@@ -933,6 +933,42 @@ kotlin {
           );
         });
 
+        test('without packages, points at the nested iosApp (#183)', () async {
+          final base = withImports('/proj', [
+            const SwiftImport(
+              'Alamofire',
+              path: '/proj/app/iosApp/iosApp/A.swift',
+              line: 3,
+            ),
+          ]);
+          final packer = _packer(
+            session,
+            events: [],
+            project: KmpProject(
+              root: base.root,
+              modulePath: base.modulePath,
+              moduleName: base.moduleName,
+              baseName: base.baseName,
+              entryKind: base.entryKind,
+              bundleId: base.bundleId,
+              appName: base.appName,
+              iosAppDir: p.join('/proj', 'app', 'iosApp'),
+              swiftSources: base.swiftSources,
+              swiftImports: base.swiftImports,
+            ),
+          );
+          await expectLater(
+            packer.pack(),
+            throwsA(
+              isA<XcrossError>().having(
+                (e) => e.message,
+                'message',
+                contains('${p.join('app', 'iosApp')}/*.xcodeproj'),
+              ),
+            ),
+          );
+        });
+
         test('build before Kotlin, accept modules of a built product, and '
             'hand the link to the runner and the app', () async {
           final events = <String>[];

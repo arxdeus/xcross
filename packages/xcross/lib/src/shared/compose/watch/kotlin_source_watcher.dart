@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/compose/project/ios_app_config.dart';
 import 'package:xcross/src/shared/compose/swift/swift_host_paths.dart';
 
 /// Content-hash watcher over a KMP module's Kotlin sources.
@@ -71,6 +72,7 @@ final class KotlinSourceWatcher {
 
   /// Every watched source file under the project, as absolute paths.
   List<String> sourceFiles() {
+    final hostDirectory = IosAppConfigLoader(files).directory(projectRoot);
     final paths = <String>[];
     for (final root in _roots()) {
       final directory = files.directory(root);
@@ -94,10 +96,11 @@ final class KotlinSourceWatcher {
               (_watchedNames.contains(name) ||
                   _watchedExtensions.contains(p.extension(name)) &&
                       (p.extension(name) != '.swift' ||
-                          isSwiftHostSource(
-                            entity.path,
-                            projectRoot: projectRoot,
-                          )))) {
+                          hostDirectory != null &&
+                              isSwiftHostSource(
+                                entity.path,
+                                hostDirectory: hostDirectory,
+                              )))) {
             paths.add(entity.absolute.path);
           }
         }

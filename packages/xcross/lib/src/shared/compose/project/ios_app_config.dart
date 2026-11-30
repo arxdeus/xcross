@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/compose/swift/swift_host_paths.dart';
 
 @internal
 final class IosAppConfig {
@@ -75,7 +76,11 @@ final class IosAppConfigLoader {
   final HostFileSystemInterface files;
   IosAppConfig? load(String root) {
     final appDir = directory(root);
-    if (appDir == null) return null;
+    return appDir == null ? null : loadFrom(appDir);
+  }
+
+  /// The `Configuration/Config.xcconfig` of the iOS app in [appDir].
+  IosAppConfig? loadFrom(String appDir) {
     final file = files.file(p.join(appDir, 'Configuration', 'Config.xcconfig'));
     if (!file.existsSync()) return null;
     return IosAppConfig.parse(file.readAsStringSync());
@@ -90,9 +95,12 @@ final class IosAppConfigLoader {
   /// signed as `com.example.*` and aborted on its first Info.plist read.
   ///
   /// A directory only counts if it holds an Xcode project, a
-  /// `Configuration/Config.xcconfig` or an Info.plist: xcross itself writes
-  /// its runner build under `<root>/iosApp/.build`, which must not shadow the
-  /// real app. Two nested candidates are ambiguous and resolve to neither.
+  /// `Configuration/Config.xcconfig`, an Info.plist or a Swift source of a
+  /// SwiftUI host: xcross itself writes its runner build under
+  /// `<root>/iosApp/.build`, which must not shadow the real app. Two nested
+  /// candidates are ambiguous and resolve to neither. The SwiftUI host is
+  /// discovered here too, so its Swift sources, Info.plist and Xcode project
+  /// are always read from the same app.
   String? directory(String root) {
     final direct = files.directory(p.join(root, 'iosApp'));
     if (_isIosApp(direct)) return direct.path;
@@ -119,9 +127,11 @@ final class IosAppConfigLoader {
       return true;
     }
     return dir
-        .listSync(followLinks: false)
-        .any(
-          (entry) => entry is Directory && entry.path.endsWith('.xcodeproj'),
-        );
+            .listSync(followLinks: false)
+            .any(
+              (entry) =>
+                  entry is Directory && entry.path.endsWith('.xcodeproj'),
+            ) ||
+        containsSwiftHostSource(files, dir.path);
   }
 }
