@@ -345,6 +345,117 @@ void main() {
         real.path,
       );
     });
+
+    group('swiftly', testOn: '!windows', () {
+      late Directory tmp;
+      late String toolchain;
+
+      String installSwiftly(String bin, {int exitCode = 0}) {
+        Directory(bin).createSync(recursive: true);
+        final swiftly = File(p.join(bin, 'swiftly'))
+          ..writeAsStringSync(
+            '#!/bin/sh\n'
+            'echo "\$@" >> "${p.join(tmp.path, 'calls')}"\n'
+            'echo "A new release of swiftly is available." >&2\n'
+            'echo "$toolchain"\n'
+            'exit $exitCode\n',
+          );
+        Process.runSync('chmod', ['+x', swiftly.path]);
+        for (final tool in ['swift', 'swiftc', 'ld64.lld']) {
+          Link(p.join(bin, tool)).createSync(swiftly.path);
+        }
+        return swiftly.path;
+      }
+
+      List<String> calls() {
+        final file = File(p.join(tmp.path, 'calls'));
+        return file.existsSync() ? file.readAsLinesSync() : const [];
+      }
+
+      setUp(() {
+        tmp = Directory.systemTemp.createTempSync('xcross-swiftly-proxy-');
+        toolchain = p.join(tmp.path, 'toolchains', '6.4.2');
+        final usrBin = Directory(p.join(toolchain, 'usr', 'bin'))
+          ..createSync(recursive: true);
+        for (final tool in ['swift', 'swiftc']) {
+          File(p.join(usrBin.path, tool)).writeAsStringSync('');
+        }
+      });
+      tearDown(() => tmp.deleteSync(recursive: true));
+
+      test('resolves a swift proxy to the selected toolchain', () async {
+        final bin = p.join(tmp.path, 'swiftly-bin');
+        installSwiftly(bin);
+        final lookup = posixRunner();
+        final env = {'PATH': bin};
+
+        expect(
+          await lookup.which('swift', environment: env),
+          p.join(toolchain, 'usr', 'bin', 'swift'),
+        );
+        expect(
+          await lookup.which('swiftc', environment: env),
+          p.join(toolchain, 'usr', 'bin', 'swiftc'),
+        );
+        expect(
+          await lookup.which('ld64.lld', environment: env),
+          p.join(bin, 'ld64.lld'),
+        );
+        expect(calls(), ['use --print-location']);
+      });
+
+      test('finds the swiftly toolchain when swift is not on PATH', () async {
+        final home = p.join(tmp.path, 'home');
+        installSwiftly(p.join(home, '.local', 'share', 'swiftly', 'bin'));
+
+        expect(
+          await posixRunner().which(
+            'swift',
+            environment: {'PATH': p.join(tmp.path, 'empty'), 'HOME': home},
+          ),
+          p.join(toolchain, 'usr', 'bin', 'swift'),
+        );
+      });
+
+      test('honors SWIFTLY_BIN_DIR', () async {
+        final home = p.join(tmp.path, 'home');
+        final custom = p.join(tmp.path, 'custom-bin');
+        installSwiftly(custom);
+
+        expect(
+          await posixRunner().which(
+            'swift',
+            environment: {'PATH': '', 'HOME': home, 'SWIFTLY_BIN_DIR': custom},
+          ),
+          p.join(toolchain, 'usr', 'bin', 'swift'),
+        );
+      });
+
+      test('keeps the proxy when swiftly cannot name a toolchain', () async {
+        final bin = p.join(tmp.path, 'swiftly-bin');
+        installSwiftly(bin, exitCode: 1);
+
+        expect(
+          await posixRunner().which('swift', environment: {'PATH': bin}),
+          p.join(bin, 'swift'),
+        );
+      });
+
+      test('leaves real swift binaries on PATH untouched', () async {
+        final usrBin = p.join(toolchain, 'usr', 'bin');
+        final home = p.join(tmp.path, 'home');
+        installSwiftly(p.join(home, '.local', 'share', 'swiftly', 'bin'));
+
+        expect(
+          await posixRunner().which(
+            'swift',
+            environment: {'PATH': usrBin, 'HOME': home},
+          ),
+          p.join(usrBin, 'swift'),
+        );
+        expect(calls(), isEmpty);
+      });
+    });
   });
 
   group('configured process lookup', () {
