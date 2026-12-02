@@ -37,7 +37,11 @@ FlutterRunArgs _$parseFlutterRunArgsResult(ArgResults result) =>
       ..verbose = result['verbose'] as bool
       ..debug = result['debug'] as bool
       ..profile = result['profile'] as bool
-      ..release = result['release'] as bool;
+      ..release = result['release'] as bool
+      ..sim = result['sim'] as String?
+      ..useApplicationBinary = result['use-application-binary'] as String?
+      ..simHome = result['sim-home'] as String?
+      ..simData = result['sim-data'] as String?;
 
 const _$DeviceConnectionEnumMapBuildCli = <DeviceConnection, String>{
   DeviceConnection.attached: 'attached',
@@ -105,6 +109,25 @@ ArgParser _$populateFlutterRunArgsParser(ArgParser parser) => parser
     'release',
     help: 'Run an ahead-of-time compiled release build, without hot reload.',
     negatable: false,
+  )
+  ..addOption(
+    'sim',
+    help:
+        'Run the iOS release build in the simulator on this PC as this device profile (A or B, see `xcross sim devices`); no iPhone needed. First stage.',
+  )
+  ..addOption(
+    'use-application-binary',
+    help:
+        'With --sim: run this .app or .ipa (full path) instead of building the project.',
+  )
+  ..addOption(
+    'sim-home',
+    help:
+        'Development: the simulator head folder (else XCROSS_SIM_HOME, then the engine bundle).',
+  )
+  ..addOption(
+    'sim-data',
+    help: "The simulator's data folder (else XCROSS_SIM_DATA).",
   );
 
 final _$parserForFlutterRunArgs = _$populateFlutterRunArgsParser(ArgParser());

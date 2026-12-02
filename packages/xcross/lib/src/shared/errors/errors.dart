@@ -14,3 +14,15 @@ final class XcrossError implements Exception {
   @override
   String toString() => message;
 }
+
+/// A user-facing command failure with a process exit status.
+@internal
+final class XcrossCommandError implements Exception {
+  XcrossCommandError(this.message, {this.exitCode = 1});
+
+  final String message;
+  final int exitCode;
+
+  @override
+  String toString() => message;
+}

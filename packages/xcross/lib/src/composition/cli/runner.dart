@@ -37,9 +37,13 @@ import 'package:xcross/src/shared/config/config_path_shadow.dart';
 import 'package:xcross/src/shared/config/config_store.dart';
 import 'package:xcross/src/shared/errors/build_error.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
+import 'package:xcross/src/shared/cli/sim/sim_command.dart';
 import 'package:xcross/src/shared/update/install_layout.dart';
 import 'package:xcross/src/shared/update/self_update.dart';
 import 'package:xcross/src/shared/update/update_check.dart';
+import 'package:xcross/src/shared/sim/sim_locator.dart';
+import 'package:xcross/src/shared/sim/sim_run.dart';
+import 'package:xcross/src/shared/sim/sim_window.dart';
 import 'package:xcross/src/target/iphone/cli/basic/tunnel_command.dart';
 
 /// Namespace for building and running the xcross CLI.
@@ -157,6 +161,31 @@ abstract final class XcrossCli {
       IdeCommand(ideLauncher),
       UpdateCommand(runtime),
       CompletionCommand(write: runtime.log.output.write),
+      SimCommand(
+        write: runtime.log.output.write,
+        devices: ({simHome, simData}) {
+          final locator = SimLocator(
+            fileSystem: runtime.host.fileSystem,
+            paths: runtime.host.paths.context,
+            environment: runtime.runner.effectiveEnvironment,
+            executable: runtime.executable,
+            supported: runtime.host is WindowsHostInterface,
+            homeOption: simHome,
+          );
+          return SimSessionRunner(
+            install: locator.locate(),
+            start: (window, arguments) async => IoSimWindowProcess(
+              await runtime.host.processes.start(window, arguments),
+            ),
+            event: (_, _) {},
+          ).devices(
+            dataFolder: locator.dataFolder(
+              option: simData,
+              cacheRoot: runtime.host.paths.cacheRoot,
+            ),
+          );
+        },
+      ),
     ];
     for (final command in commands) {
       if (!excluded.contains(command.name.toLowerCase())) {
@@ -199,6 +228,9 @@ abstract final class XcrossCli {
     } on UsageException catch (e) {
       runtime.log.output.stderr('$e');
       return 64;
+    } on XcrossCommandError catch (error) {
+      runtime.log.output.stderr(formatFailure(error, StackTrace.current));
+      return error.exitCode;
     } on Object catch (error, stackTrace) {
       runtime.log.output.stderr(formatFailure(error, stackTrace));
       return 1;
@@ -243,6 +275,9 @@ abstract final class XcrossCli {
     try {
       final command = runner.argParser.parse(args).command;
       return command?.name == 'completion' ||
+          command?.name == 'sim' &&
+              command?.command?.name == 'devices' &&
+              command?.command?.flag('json') == true ||
           command?.name == 'flutter' && command?.command?.name == 'dap';
     } on FormatException {
       return false;
@@ -271,7 +306,8 @@ abstract final class XcrossCli {
       DarwinSdkError(:final message) ||
       TunnelError(:final message) ||
       XcrossBuildError(:final message) ||
-      XcrossError(:final message) => 'error: $message',
+      XcrossError(:final message) ||
+      XcrossCommandError(:final message) => 'error: $message',
       XcrossConfigException(:final message, :final path) =>
         'error: ${path == null ? message : '$path: $message'}',
       _ => 'error: $error\n$stackTrace',

@@ -5,6 +5,9 @@
 @internal
 library;
 
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:build_cli_annotations/build_cli_annotations.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:dart_mobile_device/shared/device/models/device.dart';
@@ -18,9 +21,13 @@ import 'package:xcross/src/shared/cli/internal/parsed_command.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_pack_operation.dart';
 import 'package:xcross/src/shared/flutter/build/hot_reload_setup.dart';
+import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
 import 'package:xcross/src/shared/models/pack_result.dart';
 import 'package:xcross/src/shared/runtime/xcross_runtime.dart';
+import 'package:xcross/src/shared/sim/sim_locator.dart';
+import 'package:xcross/src/shared/sim/sim_run.dart';
+import 'package:xcross/src/shared/sim/sim_window.dart';
 import 'package:xcross/src/target/iphone/device/core_device_launch_profile.dart';
 import 'package:xcross/src/target/iphone/device/device_run_operation.dart';
 import 'package:xcross/src/target/shared/runtime/build_features.dart';
@@ -39,6 +46,9 @@ typedef FlutterRunDevice =
       required DeviceSearchMode mode,
       required CoreDeviceLaunchProfile launchProfile,
     });
+
+@internal
+typedef FlutterRunSim = Future<void> Function(SimRunRequest request);
 
 /// Options for `xcross flutter run`.
 @internal
@@ -85,6 +95,21 @@ final class FlutterRunArgs extends CommonFlutterArgs {
     help: 'Run an ahead-of-time compiled release build, without hot reload.',
   )
   late bool release;
+
+  @CliOption(help: 'Run the iOS release build in the simulator on this PC.')
+  late String? sim;
+
+  @CliOption(
+    help:
+        'With --sim: run this .app or .ipa (full path) instead of building.',
+  )
+  late String? useApplicationBinary;
+
+  @CliOption(help: 'Development: the simulator head folder.')
+  late String? simHome;
+
+  @CliOption(help: 'The simulator data folder.')
+  late String? simData;
 }
 
 /// `xcross flutter run` — build, sign, install, launch, and hot-reload a
@@ -98,7 +123,8 @@ final class FlutterRunCommand<T extends PlatformHostInterface>
   FlutterRunCommand(this.runtime, this.pymd, {required this.sockets})
     : features = composePhysicalFeatures(runtime),
       _packOverride = null,
-      _runDeviceOverride = null;
+      _runDeviceOverride = null,
+      _runSimOverride = null;
 
   /// Replaces the build and the device run, so tests can observe what the
   /// command hands to each without a Flutter SDK or a device.
@@ -109,9 +135,11 @@ final class FlutterRunCommand<T extends PlatformHostInterface>
     required this.sockets,
     required FlutterRunPack pack,
     required FlutterRunDevice runDevice,
+    FlutterRunSim? runSim,
   }) : features = composePhysicalFeatures(runtime),
        _packOverride = pack,
-       _runDeviceOverride = runDevice;
+       _runDeviceOverride = runDevice,
+       _runSimOverride = runSim;
   @override
   ArgParser populateOptions(ArgParser parser) =>
       _$populateFlutterRunArgsParser(parser);
@@ -126,6 +154,7 @@ final class FlutterRunCommand<T extends PlatformHostInterface>
   final DeviceSockets sockets;
   final FlutterRunPack? _packOverride;
   final FlutterRunDevice? _runDeviceOverride;
+  final FlutterRunSim? _runSimOverride;
   static bool shouldUseCoreDevice(int? osMajor) =>
       osMajor == null || osMajor >= 17;
 
@@ -197,6 +226,13 @@ final class FlutterRunCommand<T extends PlatformHostInterface>
   @override
   Future<void> run() async {
     if (options.verbose) runtime.log.setVerbose();
+    if (options.sim case final device?) {
+      await _runSimulator(device);
+      return;
+    }
+    if (options.useApplicationBinary != null) {
+      usageException('--use-application-binary works with --sim only.');
+    }
 
     final buildMode = flutterBuildModeOf(
       debug: options.debug,
@@ -248,5 +284,102 @@ final class FlutterRunCommand<T extends PlatformHostInterface>
         hotReload: hotReload,
       ),
     );
+  }
+
+  Future<void> _runSimulator(String device) async {
+    if (options.debug || options.profile) {
+      usageException(
+        'The simulator runs release builds for now. Remove '
+        '${options.debug ? '--debug' : '--profile'}.',
+      );
+    }
+    if (_deviceSelector != null || options.usb || options.wifi) {
+      usageException(
+        '--sim does not use a connected iPhone. Remove --device-id, --udid, '
+        '--usb and --wifi.',
+      );
+    }
+    if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$').hasMatch(device)) {
+      usageException('"$device" is not a device profile id. Use A or B.');
+    }
+    final paths = runtime.host.paths.context;
+    final binary = options.useApplicationBinary;
+    if (binary != null && !paths.isAbsolute(binary)) {
+      usageException('--use-application-binary needs the full path.');
+    }
+    final runSim = _runSimOverride;
+    final SimInstall? install;
+    final locator = _simLocator();
+    try {
+      install = runSim == null ? locator.locate() : null;
+    } on SimUnavailable catch (error) {
+      throw XcrossCommandError(error.message, exitCode: 5);
+    }
+
+    final String app;
+    if (binary != null) {
+      app = binary;
+    } else {
+      final buildOptions = await features.flutterRuntime.options.resolve(
+        target: options.target,
+        dartDefine: options.dartDefine,
+        dartDefineFromFile: options.dartDefineFromFile,
+        pub: options.pub,
+        flavor: options.flavor,
+        buildMode: FlutterBuildMode.release,
+      );
+      app = (await _pack(buildOptions)).appPath;
+    }
+    final request = SimRunRequest(
+      app: app,
+      device: device,
+      dataFolder: locator.dataFolder(
+        option: options.simData,
+        cacheRoot: runtime.host.paths.cacheRoot,
+      ),
+      background: locator.background,
+    );
+    try {
+      await (runSim ?? (request) => _runInSimulator(install!, request))(request);
+    } on SimRunFailed catch (error) {
+      throw XcrossCommandError(error.message, exitCode: error.exitCode);
+    }
+  }
+
+  SimLocator _simLocator() => SimLocator(
+    fileSystem: runtime.host.fileSystem,
+    paths: runtime.host.paths.context,
+    environment: runtime.runner.effectiveEnvironment,
+    executable: runtime.executable,
+    supported: runtime.host is WindowsHostInterface,
+    homeOption: options.simHome,
+  );
+
+  Future<void> _runInSimulator(SimInstall install, SimRunRequest request) {
+    runtime.log.logInfo('Simulator', '${install.window} (${install.layout})');
+    final runner = SimSessionRunner(
+      install: install,
+      start: (window, arguments) async => IoSimWindowProcess(
+        await runtime.host.processes.start(window, arguments),
+      ),
+      event: _simEmit,
+    );
+    return runner.run(
+      request,
+      input: runtime.runner.sharedStdin
+          .transform(const Utf8Decoder(allowMalformed: true))
+          .transform(const LineSplitter()),
+      interrupts: ProcessSignal.sigint.watch().map((_) {}),
+    );
+  }
+
+  void _simEmit(String type, Map<String, Object?> fields) {
+    if (runtime.log.events case final events?) {
+      events.event(type, fields);
+      return;
+    }
+    if (simDescribe(type, fields) case final line?) {
+      runtime.log.logInfo('Simulator', line);
+    }
   }
 }
