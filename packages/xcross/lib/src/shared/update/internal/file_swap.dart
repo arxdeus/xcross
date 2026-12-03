@@ -8,6 +8,7 @@ import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/errors/errors.dart'; // studio: 050
 import 'package:xcross/src/shared/update/internal/swap_entry.dart';
 import 'package:xcross/src/shared/update/update_host_policy.dart';
 
@@ -67,6 +68,98 @@ final class FileSwap {
   static String _sibling(String target, String suffix) =>
       p.join(p.dirname(target), '.${p.basename(target)}$suffix');
 
+  // studio: 050 — the simulator payload `libexec/sim` is replaced as one
+  // folder (P7-S-1, P7-S-10): the new copy is staged next to it, the old one
+  // renamed aside, the new one renamed in. Windows refuses to rename the
+  // folder of a running program, so a running simulator stops the update
+  // before anything else was touched (callers swap the folder first).
+  bool get supportsTrees => operations is TreeSwapOperations;
+
+  TreeSwapOperations _trees(String target) {
+    final trees = operations;
+    if (trees is! TreeSwapOperations) {
+      throw XcrossError(
+        'this installation cannot take a simulator payload ($target)',
+      );
+    }
+    return trees as TreeSwapOperations;
+  }
+
+  /// Replaces the folder [target] with a copy of [source].
+  Future<void> replaceTree({
+    required String source,
+    required String target,
+  }) async {
+    final trees = _trees(target);
+    final incoming = _sibling(target, '$incomingMarker$pid');
+    if (await trees.treeExists(incoming)) await trees.deleteTree(incoming);
+    await trees.copyTree(source, incoming);
+    String? backup;
+    try {
+      if (await trees.treeExists(target)) {
+        backup = _sibling(target, '$backupMarker$pid');
+        await _parkTree(trees, target, backup);
+      }
+      try {
+        await trees.moveTree(incoming, target);
+      } on Object {
+        if (backup != null) await trees.moveTree(backup, target);
+        rethrow;
+      }
+    } on Object {
+      await _tryDeleteTree(trees, incoming);
+      rethrow;
+    }
+    _done.add(SwapEntry(target: target, backup: backup, tree: true));
+  }
+
+  /// Removes the folder [target] (a new release without a simulator: an old
+  /// payload must not stay behind with a newer engine). Restored on rollback.
+  Future<void> removeTree(String target) async {
+    final trees = _trees(target);
+    if (!await trees.treeExists(target)) return;
+    final backup = _sibling(target, '$backupMarker$pid');
+    await _parkTree(trees, target, backup);
+    _done.add(SwapEntry(target: target, backup: backup, tree: true));
+  }
+
+  Future<void> _parkTree(
+    TreeSwapOperations trees,
+    String target,
+    String backup,
+  ) async {
+    try {
+      await trees.moveTree(target, backup);
+    } on FileSystemException catch (error) {
+      throw XcrossError(
+        'the simulator in $target is in use (${error.osError?.message ?? error.message}).\n'
+        'Close the simulator window (Stop in Studio), then run the update '
+        'again.',
+      );
+    }
+  }
+
+  Future<bool> _tryDeleteTree(TreeSwapOperations trees, String path) async {
+    try {
+      if (await trees.treeExists(path)) await trees.deleteTree(path);
+      return true;
+    } on Object {
+      return false;
+    }
+  }
+
+  Future<void> _rollbackTree(SwapEntry entry) async {
+    final trees = _trees(entry.target);
+    if (await trees.treeExists(entry.target)) {
+      final failed = _sibling(entry.target, '$backupMarker$pid-failed');
+      if (await trees.treeExists(failed)) await trees.deleteTree(failed);
+      await trees.moveTree(entry.target, failed);
+      await _tryDeleteTree(trees, failed);
+    }
+    final backup = entry.backup;
+    if (backup != null) await trees.moveTree(backup, entry.target);
+  }
+
   /// Restores every replaced file, newest first.
   ///
   /// Reports rather than throws: a rollback runs while another failure is
@@ -74,6 +167,10 @@ final class FileSwap {
   Future<void> rollback() async {
     for (final entry in _done.reversed) {
       try {
+        if (entry.tree) {
+          await _rollbackTree(entry); // studio: 050
+          continue;
+        }
         final backup = entry.backup;
         if (backup == null) {
           // Nothing was there before, so restoring means removing what this
@@ -115,6 +212,14 @@ final class FileSwap {
     for (final entry in _done) {
       final backup = entry.backup;
       if (backup == null) continue;
+      if (entry.tree) {
+        // studio: 050 — a folder still mapped by a closing program is left
+        // for the sweep of a later run.
+        if (!await _tryDeleteTree(_trees(entry.target), backup)) {
+          log.logTrace('leaving $backup for a later sweep');
+        }
+        continue;
+      }
       if (!await _tryDelete(backup)) {
         log.logTrace('leaving $backup for a later sweep');
       }
@@ -168,6 +273,39 @@ final class StaleBackupCleaner {
       }
     }
   }
+
+  // studio: 050 — parked or half-staged simulator folders in libexec/.
+  void sweepTrees(Iterable<String> directories) {
+    final now = DateTime.now();
+    for (final directory in directories.toSet()) {
+      try {
+        for (final folder
+            in fileSystem
+                .directory(directory)
+                .listSync()
+                .whereType<Directory>()) {
+          // Only the simulator folder's own parked names: libexec/ may be a
+          // shared prefix (/usr/local/libexec) holding other tools' folders.
+          if (!_leftoverSim.hasMatch(paths.basename(folder.path))) continue;
+          try {
+            if (now.difference(folder.statSync().modified) < _minimumAge) {
+              continue;
+            }
+            folder.deleteSync(recursive: true);
+          } on FileSystemException {
+            // Still held by another process; try again next time.
+          }
+        }
+      } on FileSystemException {
+        // No libexec/ here, or unreadable: not this command's problem.
+      }
+    }
+  }
+
+  static final _leftoverSim = RegExp(
+    '^\\.sim(?:${RegExp.escape(FileSwap.backupMarker)}|'
+    '${RegExp.escape(FileSwap.incomingMarker)})[0-9]+(?:-failed)?\$',
+  );
 
   /// Anchored so it only ever matches the names [_sibling] generates: a
   /// `contains` test would also match unrelated files such as

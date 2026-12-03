@@ -8,10 +8,12 @@ import 'dart:typed_data';
 
 import 'package:cli_kit/composition/native_host.dart';
 import 'package:cli_kit/shared/logging/logging.dart';
+import 'package:cli_kit/shared/platform/platform_host.dart'; // studio: 050
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/update/semver.dart';
+import 'package:xcross/src/shared/update/sim_payload.dart'; // studio: 050
 
 // Release builds inject these with -D; see release.yml.
 // ignore: do_not_use_environment
@@ -64,7 +66,84 @@ Future<void> main() async {
     // The environment flips this per build; it only looks constant here.
     // ignore: avoid_redundant_argument_values
     bundleMacros: _bundleMacros,
+    // studio: 050 — a simulator payload folder to put at libexec/sim.
+    simPayload: switch (Platform.environment[simPayloadVariable]?.trim()) {
+      final String path when path.isNotEmpty => path,
+      _ => null,
+    },
   );
+}
+
+/// studio: 050 — names the simulator payload folder (made by the simulator's
+/// payload step, with `sim-manifest.json`) that the bundle ships at
+/// `libexec/sim` (P7-S-1). Unset: the bundle has no simulator.
+@internal
+const simPayloadVariable = 'XCROSS_SIM_PAYLOAD';
+
+/// studio: 050 — puts the simulator payload [payload] at `libexec/sim` of
+/// [bundleRoot] after checking it against its manifest, and its licences at
+/// `THIRD_PARTY_LICENSES/simulator/`. The copy is checked again. Without a
+/// payload the bundle has no simulator and `--sim` keeps its plain refusal.
+@internal
+Future<SimPayloadManifest> bundleSimPayload({
+  required PlatformHostInterface host,
+  required String payload,
+  required String bundleRoot,
+  required IOSink output,
+}) async {
+  final paths = host.paths.context;
+  final found = SimPayload.problems(host.fileSystem, paths, payload);
+  if (found.isNotEmpty) {
+    throw StateError(
+      'the simulator payload $payload is not usable:\n  ${found.join('\n  ')}',
+    );
+  }
+  final libexec = Directory(paths.join(bundleRoot, SimPayload.directory));
+  if (libexec.existsSync()) libexec.deleteSync(recursive: true);
+  final target = paths.join(libexec.path, SimPayload.folder);
+  _copyFolder(payload, target);
+  final manifest = SimPayload.verify(
+    host.fileSystem,
+    paths,
+    target,
+    label: target,
+  );
+  final licenses = Directory(paths.join(payload, 'licenses'));
+  if (licenses.existsSync()) {
+    final notices = Directory(
+      paths.join(bundleRoot, 'THIRD_PARTY_LICENSES', 'simulator'),
+    );
+    if (notices.existsSync()) notices.deleteSync(recursive: true);
+    _copyFolder(licenses.path, notices.path);
+  }
+  final megabytes = (manifest.totalSize / (1024 * 1024)).toStringAsFixed(1);
+  output.writeln(
+    'Bundled the simulator ${manifest.version} '
+    '(${manifest.files.length} files, $megabytes MB) at '
+    '${SimPayload.directory}/${SimPayload.folder}.',
+  );
+  return manifest;
+}
+
+void _copyFolder(String source, String target) {
+  final from = Directory(source);
+  final prefix = from.path.replaceAll(RegExp(r'[\\/]+$'), '');
+  Directory(target).createSync(recursive: true);
+  for (final entity in from.listSync(recursive: true)) {
+    final relative = entity.path
+        .substring(prefix.length)
+        .replaceFirst(RegExp(r'^[\\/]+'), '');
+    final destination = p.joinAll([
+      target,
+      ...relative.split(RegExp(r'[\\/]')),
+    ]);
+    if (entity is Directory) {
+      Directory(destination).createSync(recursive: true);
+    } else if (entity is File) {
+      File(destination).parent.createSync(recursive: true);
+      entity.copySync(destination);
+    }
+  }
 }
 
 @internal
@@ -78,6 +157,7 @@ Future<int> buildXcross({
   required bool released,
   bool bundleMacros = false,
   BuildCliRun? runBuild,
+  String? simPayload, // studio: 050
 }) async {
   final version = _normalizeVersion(Uri.decodeComponent(encodedVersion));
   _validateIdentity(packageRoot, version, released: released);
@@ -152,6 +232,13 @@ Future<int> buildXcross({
         if (!ownedByXcrun && File(target).existsSync()) continue;
         await entity.copy(target);
       }
+    if (simPayload != null) {
+      await bundleSimPayload(
+        host: runner.host,
+        payload: simPayload,
+        bundleRoot: p.join(xcrossBuild, 'bundle'),
+        output: output,
+      );
     }
     if (bundleMacros) {
       return await _bundleOpenAppleMacros(

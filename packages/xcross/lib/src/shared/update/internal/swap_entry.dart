@@ -9,11 +9,18 @@ import 'package:meta/meta.dart';
 @internal
 @immutable
 final class SwapEntry {
-  const SwapEntry({required this.target, required this.backup});
+  const SwapEntry({
+    required this.target,
+    required this.backup,
+    this.tree = false,
+  });
 
   /// The installed path that now holds the new file.
   final String target;
 
   /// The renamed-aside previous file, or null when [target] is new.
   final String? backup;
+
+  // studio: 050 — a whole folder (the simulator payload), moved as one.
+  final bool tree;
 }

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
+import 'dart:io'; // studio: 050
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
@@ -41,9 +42,50 @@ final class WindowsUpdatePolicy implements UpdateHostPolicy {
 }
 
 @internal
-final class WindowsFileSwapOperations implements FileSwapOperations {
+final class WindowsFileSwapOperations
+    implements FileSwapOperations, TreeSwapOperations {
   const WindowsFileSwapOperations(this.host);
   final PlatformHostInterface host;
+
+  // studio: 050 — the simulator payload folder (libexec\sim).
+  @override
+  Future<bool> treeExists(String path) =>
+      Future.value(host.fileSystem.directory(path).existsSync());
+
+  @override
+  Future<void> copyTree(String source, String target) async {
+    final from = host.fileSystem.directory(source);
+    final prefix = from.path.replaceAll(RegExp(r'[\\/]+$'), '');
+    final paths = host.paths.context;
+    await host.fileSystem.directory(target).create(recursive: true);
+    for (final entity in from.listSync(recursive: true)) {
+      final relative = entity.path
+          .substring(prefix.length)
+          .replaceFirst(RegExp(r'^[\\/]+'), '');
+      final destination = paths.joinAll([
+        target,
+        ...relative.split(RegExp(r'[\\/]')),
+      ]);
+      if (entity is Directory) {
+        await host.fileSystem.directory(destination).create(recursive: true);
+      } else if (entity is File) {
+        await host.fileSystem.file(destination).parent.create(recursive: true);
+        await entity.copy(host.fileSystem.file(destination).path);
+      }
+    }
+  }
+
+  @override
+  Future<void> moveTree(String source, String target) async {
+    await host.fileSystem
+        .directory(source)
+        .rename(host.fileSystem.directory(target).path);
+  }
+
+  @override
+  Future<void> deleteTree(String path) async {
+    await host.fileSystem.directory(path).delete(recursive: true);
+  }
 
   @override
   Future<bool> exists(String path) =>

@@ -72,7 +72,12 @@ $InstallDir = if ($env:XCROSS_INSTALL_DIR) {
 
 # Directories shipped inside the zip. They are wiped before extraction so an
 # upgrade cannot leave stale files from an older release behind.
-$PayloadDirs = @('bin', 'lib', 'THIRD_PARTY_LICENSES')
+# studio: 050 — libexec\sim is the simulator (P7-S-1): replaced as a whole, so
+# nothing of the user's lives there (its data is in %LOCALAPPDATA%\xcross\sim).
+$PayloadDirs = @('bin', 'lib', 'libexec', 'THIRD_PARTY_LICENSES')
+
+# studio: 050 — the simulator payload's own file list (path, size, SHA-256).
+$SimManifest = 'libexec\sim\sim-manifest.json'
 
 # ---------------------------------------------------------------------------
 # Install layout
@@ -85,6 +90,8 @@ $PayloadDirs = @('bin', 'lib', 'THIRD_PARTY_LICENSES')
 #     lib\OpenAppleMacrosServer.exe
 #                               Swift macro plugin server, with the Swift
 #                               runtime DLLs it loads from lib\
+#     libexec\sim\              the simulator (window, engine program, guest
+#                               libraries) with sim-manifest.json; optional
 #     THIRD_PARTY_LICENSES\     notices for bundled third-party code
 #
 # At runtime xcross.exe resolves its native libraries relative to itself, as
@@ -192,8 +199,54 @@ try {
     Fail 'archive missing bin\xcrun.exe'
   }
 
+  # studio: 050 — the simulator is optional; when the archive has libexec\,
+  # every file of libexec\sim must match sim-manifest.json and nothing else
+  # may be there.
+  $stagedLibexec = Join-Path $staged 'libexec'
+  if (Test-Path $stagedLibexec) {
+    foreach ($required in @('libexec\sim\sim-window2.exe', 'libexec\sim\engine\build\engrun.exe', $SimManifest)) {
+      if (-not (Test-Path (Join-Path $staged $required))) { Fail "archive missing $required" }
+    }
+    $simRoot = Join-Path $staged 'libexec\sim'
+    $manifest = Get-Content -Raw (Join-Path $staged $SimManifest) | ConvertFrom-Json
+    if ($manifest.format -ne 1) { Fail "$SimManifest is not a format 1 manifest" }
+    $listed = @{}
+    foreach ($entry in $manifest.files) {
+      $rel = [string]$entry.path
+      if (-not $rel -or $rel -match '(^|/)\.\.?(/|$)|^/|:|\\') { Fail "$SimManifest names an unsafe path: $rel" }
+      $listed[$rel.ToLowerInvariant()] = $true
+      $file = Join-Path $simRoot ($rel -replace '/', '\')
+      if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { Fail "archive missing libexec\sim\$rel" }
+      $item = Get-Item -LiteralPath $file
+      if ($item.Length -ne [long]$entry.size) { Fail "libexec\sim\$rel has the wrong size" }
+      if ((Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant() -ne ([string]$entry.sha256).ToLowerInvariant()) {
+        Fail "libexec\sim\$rel does not match $SimManifest"
+      }
+    }
+    foreach ($item in Get-ChildItem -LiteralPath $stagedLibexec -Recurse -File) {
+      $rel = $item.FullName.Substring($simRoot.Length).TrimStart('\') -replace '\\', '/'
+      if (-not $item.FullName.StartsWith($simRoot + '\') -or
+          ($rel -ne 'sim-manifest.json' -and -not $listed.ContainsKey($rel.ToLowerInvariant()))) {
+        Fail "archive has an unexpected simulator file: $($item.FullName.Substring($staged.Length + 1))"
+      }
+    }
+  }
+
   Info "Installing to $InstallDir"
   New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+
+  # studio: 050 — a running simulator keeps its folder; find that out before
+  # anything is removed, so a refused install leaves the old one working.
+  $oldLibexec = Join-Path $InstallDir 'libexec'
+  $parkedLibexec = $null
+  if (Test-Path $oldLibexec) {
+    $parkedLibexec = Join-Path $InstallDir ".libexec.old-$([Guid]::NewGuid().ToString('N'))"
+    try {
+      Rename-Item -LiteralPath $oldLibexec -NewName (Split-Path -Leaf $parkedLibexec)
+    } catch {
+      Fail 'the simulator is in use; close its window (Stop in Studio), then run the installer again'
+    }
+  }
 
   # Remove the previous payload before copying: a plain overwrite would keep
   # files that no longer exist in the new release.
@@ -201,6 +254,7 @@ try {
     $dst = Join-Path $InstallDir $dir
     if (Test-Path $dst) { Remove-Item -Recurse -Force $dst }
   }
+  if ($parkedLibexec) { Remove-Item -Recurse -Force -LiteralPath $parkedLibexec }
 
   # Copy the staged tree verbatim, preserving the bin\ + lib\ layout.
   Copy-Item -Recurse -Force (Join-Path $staged '*') $InstallDir

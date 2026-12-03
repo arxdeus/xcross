@@ -71,6 +71,36 @@ void main() {
     expect(installer, isNot(contains('x64-only')));
   });
 
+  // studio: 050 — the simulator inside the engine bundle (P7-S-1).
+  test(r'P7-S-1 T-M2-215 Windows installer replaces libexec\sim as a payload '
+      'folder and checks it against its manifest first', () {
+    final installer = File('$_repoRoot/install.ps1').readAsStringSync();
+    expect(
+      installer,
+      contains(
+        r"$PayloadDirs = @('bin', 'lib', 'libexec', 'THIRD_PARTY_LICENSES')",
+      ),
+    );
+    for (final expected in [
+      r"$SimManifest = 'libexec\sim\sim-manifest.json'",
+      r"'libexec\sim\sim-window2.exe'",
+      r"'libexec\sim\engine\build\engrun.exe'",
+      'Get-FileHash -Algorithm SHA256',
+      'does not match',
+      'archive has an unexpected simulator file',
+      'the simulator is in use',
+    ]) {
+      expect(installer, contains(expected));
+    }
+    // The manifest check comes before anything installed is removed, and a
+    // running simulator is found before bin\ and lib\ go.
+    final check = installer.indexOf('archive has an unexpected simulator file');
+    final inUse = installer.indexOf('the simulator is in use');
+    final wipe = installer.indexOf(r'foreach ($dir in $PayloadDirs)');
+    expect(check, lessThan(inUse));
+    expect(inUse, lessThan(wipe));
+  });
+
   test('release workflow builds, attests and publishes every archive', () {
     final workflow = File(
       '$_repoRoot/.github/workflows/release.yml',
