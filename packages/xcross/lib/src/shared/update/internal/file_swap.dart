@@ -70,9 +70,13 @@ final class FileSwap {
 
   // studio: 050 — the simulator payload `libexec/sim` is replaced as one
   // folder (P7-S-1, P7-S-10): the new copy is staged next to it, the old one
-  // renamed aside, the new one renamed in. Windows refuses to rename the
-  // folder of a running program, so a running simulator stops the update
-  // before anything else was touched (callers swap the folder first).
+  // renamed aside, the new one renamed in. Measured on Windows 11 (pack1):
+  // the folder of a running simulator CAN be renamed (its programs are
+  // mapped with delete sharing); the running session keeps its old files
+  // and the parked folder is left for the sweep of a later run. Windows
+  // refuses only while a file inside is open without delete sharing; then
+  // the update stops before anything else was touched (callers swap the
+  // folder first).
   bool get supportsTrees => operations is TreeSwapOperations;
 
   TreeSwapOperations _trees(String target) {
@@ -132,7 +136,8 @@ final class FileSwap {
       await trees.moveTree(target, backup);
     } on FileSystemException catch (error) {
       throw XcrossError(
-        'the simulator in $target is in use (${error.osError?.message ?? error.message}).\n'
+        'a file of the simulator in $target is in use '
+        '(${error.osError?.message ?? error.message}).\n'
         'Close the simulator window (Stop in Studio), then run the update '
         'again.',
       );

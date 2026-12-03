@@ -175,7 +175,8 @@ final class SelfUpdate {
           progress?.nextLabel('Install $label') ?? 'Installing $label';
       await runner.log.logStep(installLabel, () async {
         // studio: 050 — the simulator payload first (P7-S-1, P7-S-10): a
-        // running simulator then stops the update before any file changed.
+        // simulator folder Windows will not rename (a file inside held open)
+        // then stops the update before any file changed.
         await _swapSimulator(swap, bundleRoot: bundleRoot, layout: layout);
         await swap.replace(
           source: host.paths.context.join(

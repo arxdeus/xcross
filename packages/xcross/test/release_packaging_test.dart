@@ -89,6 +89,9 @@ void main() {
       'does not match',
       'archive has an unexpected simulator file',
       'the simulator is in use',
+      // A simulator still running from the parked folder (Windows allows
+      // the rename) must not make the install fail after bin\ and lib\ went.
+      r'Remove-Item -Recurse -Force -LiteralPath $parkedLibexec -ErrorAction SilentlyContinue',
     ]) {
       expect(installer, contains(expected));
     }

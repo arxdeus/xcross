@@ -495,7 +495,8 @@ void main() {
       expect(File(p.join(target, 'old.txt')).existsSync(), isTrue);
     });
 
-    test('a running simulator stops the update with a plain sentence and '
+    test('a simulator folder Windows will not rename stops the update with a '
+        'plain sentence and '
         'leaves it untouched', () async {
       final trees = FixtureTreeOperations()..busy = target;
       final swap = FileSwap(operations: trees, log: fixtureLog());
@@ -704,7 +705,8 @@ void _selfUpdateOnWindows() {
     });
 
     test(
-      'a running simulator stops the update before any file changed',
+      'a simulator file held open (Windows will not rename the folder) stops '
+      'the update before any file changed',
       () async {
         _write(p.join(bundle.path, 'libexec', 'sim'), _files);
         final held = File(

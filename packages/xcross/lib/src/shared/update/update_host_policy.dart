@@ -29,7 +29,8 @@ abstract interface class TreeSwapOperations {
   /// Copies the folder [source] to [target] (which must not exist yet).
   Future<void> copyTree(String source, String target);
 
-  /// Renames a folder. Windows refuses it while a program inside runs.
+  /// Renames a folder. Windows refuses it while a file inside is open without
+  /// delete sharing (a running program's own files do not stop it).
   Future<void> moveTree(String source, String target);
   Future<void> deleteTree(String path);
 }

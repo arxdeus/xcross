@@ -235,8 +235,15 @@ try {
   Info "Installing to $InstallDir"
   New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 
-  # studio: 050 — a running simulator keeps its folder; find that out before
-  # anything is removed, so a refused install leaves the old one working.
+  # studio: 050 — the old simulator folder is renamed aside before anything
+  # is removed. Windows allows that while the simulator runs (measured: its
+  # programs are mapped with delete sharing; the running session keeps its
+  # files) and refuses only while a file inside is held open; then nothing
+  # has been removed yet and the old install still works. The parked folder
+  # is deleted at the end, or left for the next install when still in use.
+  foreach ($old in Get-ChildItem -LiteralPath $InstallDir -Directory -Filter '.libexec.old-*' -Force -ErrorAction SilentlyContinue) {
+    Remove-Item -Recurse -Force -LiteralPath $old.FullName -ErrorAction SilentlyContinue
+  }
   $oldLibexec = Join-Path $InstallDir 'libexec'
   $parkedLibexec = $null
   if (Test-Path $oldLibexec) {
@@ -254,7 +261,9 @@ try {
     $dst = Join-Path $InstallDir $dir
     if (Test-Path $dst) { Remove-Item -Recurse -Force $dst }
   }
-  if ($parkedLibexec) { Remove-Item -Recurse -Force -LiteralPath $parkedLibexec }
+  if ($parkedLibexec) {
+    Remove-Item -Recurse -Force -LiteralPath $parkedLibexec -ErrorAction SilentlyContinue
+  }
 
   # Copy the staged tree verbatim, preserving the bin\ + lib\ layout.
   Copy-Item -Recurse -Force (Join-Path $staged '*') $InstallDir
