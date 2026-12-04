@@ -115,7 +115,9 @@ final class InstallLayout {
   static bool _isNativeLibrary(File file) =>
       _nativeLibrary.hasMatch(p.basename(file.path));
 
-  static final _nativeLibrary = RegExp(r'\.(?:so|dll|dylib)(?:\.[0-9.]+)?$');
+  static final _nativeLibrary = RegExp(
+    r'(?:\.(?:so|dll|dylib)(?:\.[0-9.]+)?|^OpenAppleMacrosServer(?:\.exe)?)$',
+  );
 
   /// A symlinked `xcross` on PATH must update the real file, not the link.
   static String _resolveSymlinks(

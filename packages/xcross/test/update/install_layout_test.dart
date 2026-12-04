@@ -23,7 +23,7 @@ void main() {
     Directory(p.join(prefix.path, 'lib')).createSync();
     File(p.join(prefix.path, 'bin', _exeName())).writeAsStringSync('binary');
     File(
-      p.join(prefix.path, 'lib', 'libsysv_abi_bridge.so'),
+      p.join(prefix.path, 'lib', 'OpenAppleMacrosServer'),
     ).writeAsStringSync('lib');
   });
 

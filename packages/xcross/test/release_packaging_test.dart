@@ -48,7 +48,6 @@ void main() {
       r"$archSources -contains 'ARM64'",
       r'$Asset = $Assets[$arch]',
       'LOCALAPPDATA',
-      'sysv_abi_bridge.dll',
       r'bin\xcross.exe',
       r'bin\xcrun.exe',
       '--help',

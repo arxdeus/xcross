@@ -209,10 +209,6 @@ Pick any Mac Omnisette server from the
 with the session so later signing keeps using it; set `XCROSS_ANISETTE_URL`
 again to point at a different server.
 
-`--adi-library-dir` is a legacy opt-in to local Android ADI libraries
-(`libCoreADI.so`, `libstoreservicescore.so`). Apple currently rejects that
-identity (`-80046`); prefer the Omnisette default.
-
 > [!WARNING]
 > A public Omnisette server is a third party: the operator sees your IP and
 > login/signing traffic and holds the device identity your account is attested

@@ -56,9 +56,6 @@ jobs:
       - name: Resolve dependencies
         run: dart pub get
 
-      # Run each package from its own directory: `dart test <path>` from the
-      # workspace root does not run that package's build hooks, so native
-      # assets (the ADI bridge) would be missing.
       - name: Test packages
         shell: bash
         run: |

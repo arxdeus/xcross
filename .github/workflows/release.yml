@@ -70,9 +70,6 @@ jobs:
       - name: Analyze
         run: dart analyze
 
-      # Run each package from its own directory: `dart test <path>` from the
-      # workspace root does not run that package's build hooks, so native
-      # assets (the ADI bridge) would be missing.
       - name: Test
         run: |
           set -euo pipefail
@@ -178,8 +175,7 @@ jobs:
           sdk: stable
           architecture: ${{ matrix.architecture }}
 
-      # The Windows ADI bridge is compiled by a Dart build hook through
-      # native_toolchain_c, which resolves MSVC with `vswhere -requires
+      # Native Windows builds link with MSVC, resolved with `vswhere -requires
       # Microsoft.VisualStudio.Component.VC.Tools.<arch>`. Verify that query
       # succeeds and add the component when the runner image lacks it.
       - name: Ensure MSVC tools
@@ -315,7 +311,6 @@ jobs:
             'bin/xcrun.exe'
             'lib/OpenAppleMacrosServer.exe'
             'lib/swiftCore.dll'
-            'lib/sysv_abi_bridge.dll'
           ) | Sort-Object
           $root = Resolve-Path smoke
           $actual = Get-ChildItem smoke -File -Recurse | ForEach-Object {
