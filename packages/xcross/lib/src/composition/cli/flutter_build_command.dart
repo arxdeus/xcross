@@ -3,6 +3,8 @@ library;
 
 import 'package:build_cli_annotations/build_cli_annotations.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
+import 'package:dart_mobile_device/shared/device/models/device.dart';
+import 'package:dart_mobile_device/target/iphone/device/pymd/pymd.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/composition/ios_target.dart';
 import 'package:xcross/src/shared/cli/internal/parsed_command.dart';
@@ -10,6 +12,7 @@ import 'package:xcross/src/shared/cli/shared/ipa_packager.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_pack_operation.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/runtime/xcross_runtime.dart';
+import 'package:xcross/src/target/iphone/device/device_backend.dart';
 
 part 'flutter_build_command.g.dart';
 
@@ -116,16 +119,38 @@ final class FlutterBuildArgs extends CommonFlutterArgs {
     help: 'Output a .ipa file instead of a .app.',
   )
   late bool ipa;
+
+  @CliOption(
+    negatable: false,
+    help:
+        'Sign the app with the account saved by "xcross auth" and a '
+        'development profile for the device from --device-id or --udid.',
+  )
+  late bool sign;
+
+  @CliOption(
+    abbr: 'd',
+    help: 'Connected device id or name to sign for (with --sign).',
+  )
+  late String? deviceId;
+
+  @CliOption(
+    abbr: 'u',
+    help:
+        'Device UDID to sign for (with --sign); the device need not be '
+        'connected.',
+  )
+  late String? udid;
 }
 
 /// `xcross flutter build` — build a Flutter iOS `.app` (optionally ipa).
 ///
-/// `build` produces an unsigned bundle; signing happens when `xcross flutter
-/// run` installs it.
+/// `build` produces an unsigned bundle unless `--sign` is given; otherwise
+/// signing happens when `xcross flutter run` installs it.
 @internal
 final class FlutterBuildCommand<T extends PlatformHostInterface>
     extends ParsedCommand<FlutterBuildArgs, void> {
-  FlutterBuildCommand(this.runtime);
+  FlutterBuildCommand(this.runtime, this.pymd);
   @override
   ArgParser populateOptions(ArgParser parser) =>
       _$populateFlutterBuildArgsParser(parser);
@@ -134,6 +159,7 @@ final class FlutterBuildCommand<T extends PlatformHostInterface>
       _$parseFlutterBuildArgsResult(results);
 
   final XcrossRuntime<T> runtime;
+  final Pymd pymd;
   @override
   String get name => 'build';
 
@@ -148,6 +174,12 @@ final class FlutterBuildCommand<T extends PlatformHostInterface>
       release: options.release,
       usageException: usageException,
     );
+    if (!options.sign && (options.deviceId != null || options.udid != null)) {
+      usageException('--device-id and --udid require --sign.');
+    }
+    if (options.sign && options.targetPlatform != 'iphone') {
+      usageException('--sign applies to iphone builds only.');
+    }
     final features = composeBuildFeatures(
       options.targetPlatform,
       runtime,
@@ -176,9 +208,50 @@ final class FlutterBuildCommand<T extends PlatformHostInterface>
       options: buildOptions,
     );
 
+    final signed = options.sign
+        ? await _sign(result.appPath, result.bundleId, projectRoot)
+        : null;
+
     final finalPath = options.ipa
         ? await IpaPackager(host: runtime.host).package(result.appPath)
         : result.appPath;
-    runtime.log.logDone('Wrote $finalPath');
+    runtime.log.logDone(
+      signed == null
+          ? 'Wrote unsigned $finalPath (use --sign, xcross flutter run, or '
+                'an external re-signer)'
+          : 'Wrote $finalPath (signed as $signed)',
+    );
+  }
+
+  Future<String> _sign(
+    String appPath,
+    String bundleId,
+    String projectRoot,
+  ) async {
+    final backend = await DeviceBackend.resolve(
+      pymd,
+      hostServices: runtime.appleHostServices,
+      createNativeLibraryLoader: runtime.createNativeLibraryLoader,
+      httpClients: runtime.signingHttpClients,
+      prompt: runtime.commandPrompt,
+    );
+    final device = switch (options.udid) {
+      final udid? => Device(name: udid, udid: udid, type: ConnectionType.usb),
+      null => await backend.resolveDevice(
+        selector: options.deviceId,
+        mode: DeviceSearchMode.all,
+      ),
+    };
+    runtime.log.logInfo(
+      'Device',
+      '${device.name} ${runtime.log.dim(device.udid)}',
+    );
+    final signed = await backend.sign(
+      appPath,
+      device: device,
+      bundleId: bundleId,
+      projectRoot: projectRoot,
+    );
+    return signed;
   }
 }

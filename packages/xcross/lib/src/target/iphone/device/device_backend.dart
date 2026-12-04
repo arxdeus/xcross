@@ -47,6 +47,16 @@ abstract interface class DeviceBackend {
     String? projectRoot,
   });
 
+  /// Provisions and signs [appPath] for [device] like [install], without
+  /// installing it. Returns the bundle id the signed app carries. The device
+  /// only needs a UDID; it does not have to be connected.
+  Future<String> sign(
+    String appPath, {
+    required Device device,
+    required String bundleId,
+    String? projectRoot,
+  });
+
   static Future<DeviceBackend> resolve(
     Pymd pymd, {
     required AppleHostServices hostServices,
@@ -136,6 +146,34 @@ final class NativeBackend implements DeviceBackend {
     required Device device,
     required String bundleId,
     String? projectRoot,
+  }) => _provision(
+    appOrIpaPath,
+    device: device,
+    bundleId: bundleId,
+    projectRoot: projectRoot,
+    installOnDevice: true,
+  );
+
+  @override
+  Future<String> sign(
+    String appPath, {
+    required Device device,
+    required String bundleId,
+    String? projectRoot,
+  }) => _provision(
+    appPath,
+    device: device,
+    bundleId: bundleId,
+    projectRoot: projectRoot,
+    installOnDevice: false,
+  );
+
+  Future<String> _provision(
+    String appOrIpaPath, {
+    required Device device,
+    required String bundleId,
+    required String? projectRoot,
+    required bool installOnDevice,
   }) async {
     final udid = device.udid;
     final isAppDirectory =
@@ -159,6 +197,7 @@ final class NativeBackend implements DeviceBackend {
         bundleId: bundleId,
         projectRoot: projectRoot,
         unavailable: unavailable,
+        installOnDevice: installOnDevice,
       );
       return installed;
     }
@@ -183,6 +222,7 @@ final class NativeBackend implements DeviceBackend {
             error,
             identity: signing.identity,
           ),
+          installOnDevice: installOnDevice,
         );
       }
       final profilesDir = signing.identity.profilesDir;
@@ -227,6 +267,7 @@ final class NativeBackend implements DeviceBackend {
         extensions: extensions,
         extensionAssets: extensionAssets,
         appGroups: appGroups,
+        installOnDevice: installOnDevice,
       );
     } finally {
       try {
@@ -245,6 +286,7 @@ final class NativeBackend implements DeviceBackend {
     required List<EmbeddedExtension> extensions,
     required Map<String, SigningAsset> extensionAssets,
     required List<String> appGroups,
+    required bool installOnDevice,
   }) async {
     await _applyGrantedAppGroups(
       appOrIpaPath,
@@ -262,6 +304,7 @@ final class NativeBackend implements DeviceBackend {
       ).signApp(appOrIpaPath),
     );
     await _verifySignedBundleId(appOrIpaPath, bundleIdentity);
+    if (!installOnDevice) return bundleIdentity.exact;
     await PymdDevices(pymd).install(
       appOrIpaPath,
       udid: device.udid,
@@ -285,6 +328,7 @@ final class NativeBackend implements DeviceBackend {
     required String bundleId,
     required String? projectRoot,
     required SigningServiceUnavailable unavailable,
+    required bool installOnDevice,
   }) async {
     final identity = unavailable.identity;
     if (identity == null) throw XcrossError(unavailable.message);
@@ -334,6 +378,7 @@ final class NativeBackend implements DeviceBackend {
       extensions: extensions,
       extensionAssets: extensionAssets,
       appGroups: appGroups,
+      installOnDevice: installOnDevice,
     );
     return installed;
   }
