@@ -87,9 +87,33 @@ final class ComposeToolchainInstaller<T extends PlatformHostInterface> {
                     .first,
               ),
             );
-      await downloadToFile(options.hostArchiveUrl, hostArchive);
+      // The overlay goes first so an unpublished overlay fails before the
+      // larger host archive is downloaded.
       if (overlayArchive != null) {
-        await downloadToFile(options.overlayArchiveUrl!, overlayArchive);
+        final url = options.overlayArchiveUrl!;
+        try {
+          await downloadToFile(url, overlayArchive);
+        } on DownloadNotFoundError {
+          throw XcrossError(
+            unpublishedOverlayMessage(
+              version: options.version,
+              hostClassifier: options.host.classifier,
+              artifact: p.basename(overlayArchive.path),
+              url: url,
+            ),
+          );
+        }
+      }
+      try {
+        await downloadToFile(options.hostArchiveUrl, hostArchive);
+      } on DownloadNotFoundError {
+        throw XcrossError(
+          unpublishedHostMessage(
+            version: options.version,
+            artifact: p.basename(hostArchive.path),
+            url: options.hostArchiveUrl,
+          ),
+        );
       }
       await extractArchive(hostArchive, hostExtract);
       if (overlayArchive != null && overlayExtract != null) {
@@ -121,6 +145,29 @@ final class ComposeToolchainInstaller<T extends PlatformHostInterface> {
       if (staging.existsSync()) await staging.delete(recursive: true);
     }
   }
+
+  static String unpublishedHostMessage({
+    required String version,
+    required String artifact,
+    required String url,
+  }) =>
+      'Kotlin/Native $version is not available: JetBrains has not published '
+      '$artifact on Maven Central ($url). Check the Kotlin version in '
+      'gradle/libs.versions.toml or gradle.properties (or KN_VERSION), or use '
+      'a released Kotlin version.';
+
+  static String unpublishedOverlayMessage({
+    required String version,
+    required String hostClassifier,
+    required String artifact,
+    required String url,
+  }) =>
+      'Kotlin $version is not supported by xcross on $hostClassifier hosts: '
+      'JetBrains has not published $artifact on Maven Central ($url). xcross '
+      'takes the iOS (ios_arm64) platform libraries from that archive to build '
+      'on Linux and Windows. Use a Kotlin version that publishes it, such as '
+      '${ComposeSetupOptions.defaultKotlinNativeVersion}, until xcross '
+      'supports this release.';
 
   static bool isComplete(ComposeSetupOptions options) {
     if (!options.host.host.fileSystem

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:cli_kit/host/linux/linux_host.dart';
 import 'package:cli_kit/host/windows/windows_host.dart';
+import 'package:cli_kit/shared/download/download.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:darwin_sdk_kit/shared/sdk/darwin_sdk_repository.dart';
@@ -1028,6 +1029,77 @@ void main() {
   });
 
   group('ComposeToolchainInstaller', () {
+    group('unpublished Kotlin/Native archives', () {
+      test(
+        'explains a missing macos-x86_64 overlay before the host download',
+        () async {
+          final root = Directory.systemTemp.createTempSync('xcross-kn-404-');
+          addTearDown(() => root.deleteSync(recursive: true));
+          final options = ComposeSetupOptions.resolve(
+            env: {'HOME': root.path, 'KN_VERSION': '2.5.0-RC'},
+            projectRoot: root.path,
+            host: session.hosts.linuxX64,
+          );
+          final overlayUrl = options.overlayArchiveUrl!;
+          final downloads = <String>[];
+          final installer = ComposeToolchainInstaller.withSeams(
+            session.fixtureRunner,
+            downloader: session.fixtureDownloader,
+            downloadToFile: (url, file) async {
+              downloads.add(url);
+              if (url == overlayUrl) throw DownloadNotFoundError(url, 404);
+              await file.writeAsString('archive');
+            },
+          );
+          await expectLater(
+            installer.install(options: options),
+            throwsA(
+              isA<XcrossError>().having(
+                (e) => e.toString(),
+                'message',
+                allOf(
+                  contains('not supported'),
+                  contains('2.5.0-RC'),
+                  contains('macos-x86_64'),
+                  contains(overlayUrl),
+                ),
+              ),
+            ),
+          );
+          expect(downloads, [overlayUrl]);
+        },
+      );
+
+      test('explains a nonexistent Kotlin/Native version', () async {
+        final root = Directory.systemTemp.createTempSync('xcross-kn-404-');
+        addTearDown(() => root.deleteSync(recursive: true));
+        final options = ComposeSetupOptions.resolve(
+          env: {'HOME': root.path, 'KN_VERSION': '9.9.9'},
+          projectRoot: root.path,
+          host: session.hosts.macosArm64,
+        );
+        final installer = ComposeToolchainInstaller.withSeams(
+          session.fixtureRunner,
+          downloader: session.fixtureDownloader,
+          downloadToFile: (url, _) async =>
+              throw DownloadNotFoundError(url, 404),
+        );
+        await expectLater(
+          installer.install(options: options),
+          throwsA(
+            isA<XcrossError>().having(
+              (e) => e.toString(),
+              'message',
+              allOf(
+                contains('Kotlin/Native 9.9.9 is not available'),
+                contains(options.hostArchiveUrl),
+              ),
+            ),
+          ),
+        );
+      });
+    });
+
     for (final classifier in ['macos-aarch64', 'macos-x86_64']) {
       test(
         testOn: '!windows',
@@ -1288,8 +1360,8 @@ void main() {
 
           expect(installed, options.kotlinHome);
           expect(downloads, [
-            options.hostArchiveUrl,
             options.overlayArchiveUrl,
+            options.hostArchiveUrl,
           ]);
           expect(
             extracted,
@@ -1427,8 +1499,8 @@ void main() {
 
           expect(installed, options.kotlinHome);
           expect(downloads, [
-            options.hostArchiveUrl,
             options.overlayArchiveUrl,
+            options.hostArchiveUrl,
           ]);
           expect(extracted, hasLength(2));
           expect(ComposeToolchainInstaller.isComplete(options), isTrue);
