@@ -6,8 +6,6 @@ import 'package:xcross/src/shared/compose/compose_setup_options.dart';
 @internal
 typedef DownloadToFile = Future<void> Function(String url, File file);
 @internal
-typedef DigestFile = Future<String> Function(File file);
-@internal
 typedef ExtractArchive =
     Future<void> Function(File archive, Directory destination);
 @internal

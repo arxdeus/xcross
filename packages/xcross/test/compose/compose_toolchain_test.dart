@@ -209,33 +209,24 @@ void main() {
       );
     });
 
-    for (final entry in {
-      '2.2.20':
-          '2acd3a2e0e5a9782b5cc2cb90c18f2412eda86ab3fb8adf2d18a3e3ca9b80ee6',
-      '2.4.0':
-          '9ef8c0f9fd90f4082d6e62f14655d23d81651d89d49205e5c49177ff34f552b8',
-      '2.4.20':
-          'b70d4fd2855fdb054fc9604beaa7de83c18d786454ae948de72a226e81f07dc8',
-    }.entries) {
-      test('pins macOS ARM64 ${entry.key} without an x64 overlay', () {
+    for (final version in ['2.2.20', '2.4.0', '2.4.20', '2.4.21']) {
+      test('resolves macOS ARM64 $version without an x64 overlay', () {
         final options = ComposeSetupOptions.resolve(
-          env: {'HOME': home.path, 'KN_VERSION': entry.key},
+          env: {'HOME': home.path, 'KN_VERSION': version},
           projectRoot: project.path,
           host: session.hosts.macosArm64,
         );
-        expect(options.hostArchiveSha256, entry.value);
         expect(
           options.hostArchiveUrl,
           endsWith(
-            '/${entry.key}/kotlin-native-prebuilt-${entry.key}-macos-aarch64.tar.gz',
+            '/$version/kotlin-native-prebuilt-$version-macos-aarch64.tar.gz',
           ),
         );
         expect(
           options.kotlinHome,
-          endsWith('kotlin-native-prebuilt-macos-aarch64-${entry.key}'),
+          endsWith('kotlin-native-prebuilt-macos-aarch64-$version'),
         );
         expect(options.overlayArchiveUrl, isNull);
-        expect(options.overlayArchiveSha256, isNull);
       });
     }
 
@@ -257,59 +248,6 @@ void main() {
           host: session.hosts.linuxX64,
         ).cacheRoot,
         '/configured/konan',
-      );
-    });
-
-    test('pins Kotlin 2.4.20 host and overlay digests', () {
-      final linux = ComposeSetupOptions.resolve(
-        env: {'HOME': home.path, 'KN_VERSION': '2.4.20'},
-        projectRoot: project.path,
-        host: session.hosts.linuxX64,
-      );
-      final windows = ComposeSetupOptions.resolve(
-        env: {'HOME': home.path, 'KN_VERSION': '2.4.20'},
-        projectRoot: project.path,
-        host: session.hosts.windowsX64,
-      );
-
-      expect(
-        linux.hostArchiveSha256,
-        '32d33c15c4da668a8d47a0ce2aea95be2c2cf8f5d1d65f6f4ed3697e4686dc7f',
-      );
-      expect(
-        windows.hostArchiveSha256,
-        '00e1b0ae0ce135f20db90007208cec3dc7b8c33cd6f489bae84d790349f04d93',
-      );
-      expect(
-        linux.overlayArchiveSha256,
-        'eecb7ecd392c092fca216602d468a49d4a820aaab480109d2c9ee104a9d97de3',
-      );
-      expect(windows.overlayArchiveSha256, linux.overlayArchiveSha256);
-    });
-
-    test('pins Kotlin 2.4.0 smoke artifact digests', () {
-      final linux = ComposeSetupOptions.resolve(
-        env: {'HOME': home.path, 'KN_VERSION': '2.4.0'},
-        projectRoot: project.path,
-        host: session.hosts.linuxX64,
-      );
-      final windows = ComposeSetupOptions.resolve(
-        env: {'HOME': home.path, 'KN_VERSION': '2.4.0'},
-        projectRoot: project.path,
-        host: session.hosts.windowsX64,
-      );
-
-      expect(
-        linux.hostArchiveSha256,
-        '1fdad03264fc398d24df961bf6563e35b82706bb67cf3ba926eb7b768ce7d536',
-      );
-      expect(
-        windows.hostArchiveSha256,
-        'cf91af2dbe53767ec89d0eb0f744e588f316a8d115e5faba401ae3f2db7db535',
-      );
-      expect(
-        linux.overlayArchiveSha256,
-        'da0684965d6f33c55b5e6e85b6de8a5327dbd3ccfedcb1ab6c1131900e8b3e83',
       );
     });
 
@@ -1120,7 +1058,6 @@ void main() {
               downloads.add(url);
               await file.writeAsString('archive');
             },
-            digestFile: (file) async => options.hostArchiveSha256!,
             extractArchive: (archive, destination) async {
               final path = p.join(destination.path, 'native');
               for (final name in [
@@ -1284,7 +1221,6 @@ void main() {
               file.createSync(recursive: true);
               file.writeAsStringSync(p.basename(file.path));
             },
-            digestFile: (file) async => _matchingSha256(session, file, options),
             extractArchive: (archive, dest) async {
               extracted.add(p.basename(archive.path));
               extractionRoots.add(dest.path);
@@ -1420,7 +1356,7 @@ void main() {
 
     test(
       testOn: '!windows',
-      'rejects host archive digest mismatch before extraction',
+      'installs an arbitrary Kotlin version from Maven Central',
       () async {
         final home = Directory.systemTemp.createTempSync(
           'xcross-compose-home-',
@@ -1428,139 +1364,74 @@ void main() {
         final project = Directory.systemTemp.createTempSync(
           'xcross-compose-project-',
         );
+        final downloads = <String>[];
+        final extracted = <String>[];
         try {
           final options = ComposeSetupOptions.resolve(
-            env: {'HOME': home.path, 'KN_VERSION': '2.2.20'},
+            env: {'HOME': home.path, 'KN_VERSION': '2.4.21'},
             projectRoot: project.path,
             host: session.hosts.linuxX64,
           );
           final installer = ComposeToolchainInstaller.withSeams(
             session.fixtureRunner,
             downloader: session.fixtureDownloader,
-            downloadToFile: (_, file) async =>
-                file.writeAsStringSync('tampered'),
-            extractArchive: (_, _) async =>
-                fail('extract must wait for digest verification'),
-            patchCompilerJar: (_) async =>
-                fail('patch must wait for digest verification'),
-            runChecked: (_, _, {workingDirectory, environment}) async =>
-                fail('warmup must wait for digest verification'),
-          );
-
-          await expectLater(
-            installer.install(options: options, force: true),
-            throwsA(
-              isA<XcrossError>()
-                  .having(
-                    (error) => error.message,
-                    'message',
-                    contains('SHA-256 mismatch'),
-                  )
-                  .having(
-                    (error) => error.message,
-                    'message',
-                    contains(options.host.hostArtifact(options.version)),
-                  ),
-            ),
-          );
-        } finally {
-          home.deleteSync(recursive: true);
-          project.deleteSync(recursive: true);
-        }
-      },
-    );
-
-    test(
-      testOn: '!windows',
-      'rejects an unpinned Kotlin version before download',
-      () async {
-        final home = Directory.systemTemp.createTempSync(
-          'xcross-compose-home-',
-        );
-        final project = Directory.systemTemp.createTempSync(
-          'xcross-compose-project-',
-        );
-        var downloads = 0;
-        try {
-          final options = ComposeSetupOptions.resolve(
-            env: {'HOME': home.path, 'KN_VERSION': '9.9.9'},
-            projectRoot: project.path,
-            host: session.hosts.linuxX64,
-          );
-          final installer = ComposeToolchainInstaller.withSeams(
-            session.fixtureRunner,
-            downloader: session.fixtureDownloader,
-            downloadToFile: (_, _) async => downloads++,
-          );
-
-          await expectLater(
-            installer.install(options: options, force: true),
-            throwsA(
-              isA<XcrossError>().having(
-                (error) => error.message,
-                'message',
-                contains('No pinned SHA-256 digest'),
-              ),
-            ),
-          );
-          expect(downloads, 0);
-        } finally {
-          home.deleteSync(recursive: true);
-          project.deleteSync(recursive: true);
-        }
-      },
-    );
-
-    test(
-      testOn: '!windows',
-      'rejects overlay archive digest mismatch before extraction',
-      () async {
-        final home = Directory.systemTemp.createTempSync(
-          'xcross-compose-home-',
-        );
-        final project = Directory.systemTemp.createTempSync(
-          'xcross-compose-project-',
-        );
-        try {
-          final options = ComposeSetupOptions.resolve(
-            env: {'HOME': home.path, 'KN_VERSION': '2.2.20'},
-            projectRoot: project.path,
-            host: session.hosts.windowsX64,
-          );
-          final installer = ComposeToolchainInstaller.withSeams(
-            session.fixtureRunner,
-            downloader: session.fixtureDownloader,
-            downloadToFile: (_, file) async =>
-                file.writeAsStringSync('archive'),
-            digestFile: (file) async => p.basename(file.path).contains('macos')
-                ? '0' * 64
-                : _matchingSha256(session, file, options),
-            extractArchive: (_, _) async =>
-                fail('extract must wait for overlay digest verification'),
-            patchCompilerJar: (_) async =>
-                fail('patch must wait for overlay digest verification'),
-            runChecked: (_, _, {workingDirectory, environment}) async =>
-                fail('warmup must wait for overlay digest verification'),
-          );
-
-          await expectLater(
-            installer.install(options: options, force: true),
-            throwsA(
-              isA<XcrossError>()
-                  .having(
-                    (error) => error.message,
-                    'message',
-                    contains('SHA-256 mismatch'),
-                  )
-                  .having(
-                    (error) => error.message,
-                    'message',
-                    contains(
-                      session.hosts.macosX64.hostArtifact(options.version),
+            downloadToFile: (url, file) async {
+              downloads.add(url);
+              file.createSync(recursive: true);
+              file.writeAsStringSync(p.basename(file.path));
+            },
+            extractArchive: (archive, dest) async {
+              final name = p.basename(archive.path);
+              extracted.add(name);
+              final root = Directory(
+                p.join(dest.path, p.basenameWithoutExtension(name)),
+              );
+              if (name.contains('macos')) {
+                for (final dir in [
+                  p.join('konan', 'targets', 'ios_arm64'),
+                  p.join('klib', 'platform', 'ios_arm64'),
+                ]) {
+                  File(p.join(root.path, dir, 'marker.txt'))
+                    ..createSync(recursive: true)
+                    ..writeAsStringSync('marker');
+                }
+              } else {
+                File(p.join(root.path, 'bin', 'konanc'))
+                  ..createSync(recursive: true)
+                  ..writeAsStringSync('konanc');
+                File(
+                    p.join(
+                      root.path,
+                      'lib',
+                      'kotlin-native-compiler-embeddable.jar',
                     ),
-                  ),
-            ),
+                  )
+                  ..createSync(recursive: true)
+                  ..writeAsStringSync('jar');
+              }
+            },
+            patchCompilerJar: (_) async {},
+            runChecked:
+                (
+                  executable,
+                  arguments, {
+                  workingDirectory,
+                  environment,
+                }) async {},
           );
+
+          final installed = await installer.install(
+            options: options,
+            force: true,
+          );
+
+          expect(installed, options.kotlinHome);
+          expect(downloads, [
+            options.hostArchiveUrl,
+            options.overlayArchiveUrl,
+          ]);
+          expect(extracted, hasLength(2));
+          expect(ComposeToolchainInstaller.isComplete(options), isTrue);
         } finally {
           home.deleteSync(recursive: true);
           project.deleteSync(recursive: true);
@@ -1568,6 +1439,60 @@ void main() {
       },
     );
 
+    group('completion marker', () {
+      late Directory home;
+      late Directory project;
+      setUp(() {
+        home = Directory.systemTemp.createTempSync('xcross-compose-home-');
+        project = Directory.systemTemp.createTempSync('xcross-compose-proj-');
+      });
+      tearDown(() {
+        home.deleteSync(recursive: true);
+        project.deleteSync(recursive: true);
+      });
+
+      ComposeSetupOptions resolve(String version) =>
+          ComposeSetupOptions.resolve(
+            env: {'HOME': home.path, 'KN_VERSION': version},
+            projectRoot: project.path,
+            host: session.hosts.linuxX64,
+          );
+
+      // Markers written before #179 also carried checksum lines.
+      String legacyMarker(String version) =>
+          '${ComposeToolchainInstaller.completionMarkerContent(resolve(version))}'
+          'hostSha256=not-a-real-digest\n'
+          'overlaySha256=null\n';
+
+      test('does not write checksum lines', () {
+        final content = ComposeToolchainInstaller.completionMarkerContent(
+          resolve('2.2.20'),
+        );
+        expect(content, isNot(contains('Sha256')));
+      });
+
+      test('accepts an older marker that carries checksum lines', () {
+        final options = resolve('2.2.20');
+        File(options.host.konancExecutable(options.kotlinHome))
+          ..createSync(recursive: true)
+          ..writeAsStringSync('konanc');
+        File(ComposeToolchainInstaller.completionMarkerPath(options.kotlinHome))
+          ..createSync(recursive: true)
+          ..writeAsStringSync(legacyMarker('2.2.20'));
+        expect(ComposeToolchainInstaller.isComplete(options), isTrue);
+      });
+
+      test('rejects a marker for a different version', () {
+        final options = resolve('2.2.20');
+        File(options.host.konancExecutable(options.kotlinHome))
+          ..createSync(recursive: true)
+          ..writeAsStringSync('konanc');
+        File(ComposeToolchainInstaller.completionMarkerPath(options.kotlinHome))
+          ..createSync(recursive: true)
+          ..writeAsStringSync(legacyMarker('2.4.20'));
+        expect(ComposeToolchainInstaller.isComplete(options), isFalse);
+      });
+    });
     test(
       testOn: '!windows',
 
@@ -1592,7 +1517,6 @@ void main() {
             downloader: session.fixtureDownloader,
             downloadToFile: (_, file) async =>
                 file.writeAsStringSync('archive'),
-            digestFile: (file) async => _matchingSha256(session, file, options),
             extractArchive: (archive, dest) async {
               final root = Directory(
                 p.join(
@@ -1672,7 +1596,6 @@ void main() {
             downloader: session.fixtureDownloader,
             downloadToFile: (_, file) async =>
                 file.writeAsStringSync('archive'),
-            digestFile: (file) async => _matchingSha256(session, file, options),
             extractArchive: (archive, dest) async {
               final root = Directory(
                 p.join(
@@ -1936,7 +1859,6 @@ ComposeToolchainInstaller _installerThatBuildsNewCache(
   session.fixtureRunner,
   downloader: session.fixtureDownloader,
   downloadToFile: (_, file) async => file.writeAsStringSync('archive'),
-  digestFile: (file) async => _matchingSha256(session, file, options),
   extractArchive: (archive, dest) async {
     final root = Directory(
       p.join(
@@ -2000,21 +1922,6 @@ Map<String, String> _snapshotDirectory(Directory directory) => {
         .replaceAll(String.fromCharCode(92), '/'): file
         .readAsStringSync(),
 };
-
-String _matchingSha256(
-  ComposeTestSession session,
-  File file,
-  ComposeSetupOptions options,
-) {
-  final artifact = p.basename(file.path);
-  if (artifact == options.host.hostArtifact(options.version)) {
-    return options.hostArchiveSha256!;
-  }
-  if (artifact == session.hosts.macosX64.hostArtifact(options.version)) {
-    return options.overlayArchiveSha256!;
-  }
-  fail('unexpected archive $artifact');
-}
 
 ComposeToolchainResolver _resolverWithPreflight(
   ComposeTestSession session, {
