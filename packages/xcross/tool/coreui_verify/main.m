@@ -167,6 +167,21 @@ static NSDictionary *readJson(NSString *path) {
 
 static double parseScale(NSString *s) { return s ? s.doubleValue : 1; }
 
+// A Contents.json color component the way actool reads it: "0x33" is a hex
+// byte, "0.2" (any string with a dot) a 0-1 float, "51" or "1" an integer
+// byte (so "1" is 1/255). JSON numbers follow the same rule by type.
+static double componentValue(id value) {
+  if ([value isKindOfClass:[NSNumber class]]) {
+    const char *t = [value objCType];
+    BOOL isFloat = strcmp(t, @encode(double)) == 0 || strcmp(t, @encode(float)) == 0;
+    return isFloat ? [value doubleValue] : [value doubleValue] / 255.0;
+  }
+  NSString *v = [[value description] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+  if ([v hasPrefix:@"0x"] || [v hasPrefix:@"0X"]) return strtol(v.UTF8String + 2, NULL, 16) / 255.0;
+  if ([v containsString:@"."]) return v.doubleValue;
+  return v.doubleValue / 255.0;
+}
+
 static void checkAssetutil(NSString *car) {
   NSTask *t = [NSTask new];
   t.executableURL = [NSURL fileURLWithPath:@"/usr/bin/assetutil"];
@@ -312,7 +327,9 @@ int main(int argc, char **argv) {
             long long idiom = idiomValue(idiomName);
             NSString *label = [NSString stringWithFormat:@"%@ %@ %@@%gx", name, idiomName, e[@"size"], scale];
             CGImageRef src = loadSource([dir stringByAppendingPathComponent:e[@"filename"]]);
-            id icon = [catalog iconImageWithName:name scaleFactor:scale deviceIdiom:idiom
+            // Single-size "universal" icons are compiled for iPhone (and iPad);
+            // springboard looks them up with the device idiom.
+            id icon = [catalog iconImageWithName:name scaleFactor:scale deviceIdiom:idiom == 0 ? 1 : idiom
                                    deviceSubtype:0 displayGamut:0 layoutDirection:0
                              sizeClassHorizontal:0 sizeClassVertical:0 desiredSize:pt];
             if (!icon || ![icon image]) {
@@ -340,9 +357,7 @@ int main(int argc, char **argv) {
             NSArray *keys = c[@"red"] ? @[ @"red", @"green", @"blue", @"alpha" ] : @[ @"white", @"alpha" ];
             if (keys.count != n) { problem(@"wrong-color", name, [NSString stringWithFormat:@"%zu components", n]); continue; }
             for (size_t i = 0; i < n; i++) {
-              NSString *v = [c[keys[i]] description];
-              double want = [v hasPrefix:@"0x"] ? strtol(v.UTF8String, NULL, 16) / 255.0
-                          : ([v containsString:@"."] || [v doubleValue] <= 1) ? v.doubleValue : v.doubleValue / 255.0;
+              double want = componentValue(c[keys[i]]);
               if (fabs(want - comp[i]) > 0.01)
                 problem(@"wrong-color", name, [NSString stringWithFormat:@"%@ want %.3f got %.3f", keys[i], want, comp[i]]);
             }

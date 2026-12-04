@@ -271,11 +271,9 @@ final class AssetCatalogReader {
         AssetColorSpace.tryParse(color['color-space'] as String?) ??
         AssetColorSpace.srgb;
     double? c(String key) => _component(comps[key]);
-    final rawAlpha = comps['alpha'];
-    final alpha =
-        rawAlpha is String && (rawAlpha.trim() == '1' || rawAlpha.trim() == '0')
-        ? double.parse(rawAlpha)
-        : c('alpha') ?? 1;
+    // actool reads every component, alpha included, the same way: an
+    // integer string such as "1" is a 0-255 byte (1/255), not 1.0.
+    final alpha = c('alpha') ?? 1;
     final white = c('white');
     if (white != null) {
       return AssetColor(
