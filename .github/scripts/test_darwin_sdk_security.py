@@ -58,8 +58,9 @@ class CacheMissTests(unittest.TestCase):
         self.assertNotIn("- name: Download Darwin SDK", action)
         names = [title for _, title, _ in steps(action)]
         self.assertLess(names.index("Restore Darwin SDK cache"), names.index("Require warmed Darwin SDK cache"))
-        for kept in ("Refresh clang builtin headers", "Materialize Swift compatibility resources", "Verify Darwin Swift SDK"):
+        for kept in ("Relocate Darwin SDK restored onto the workspace drive", "Refresh clang builtin headers", "Materialize Swift compatibility resources", "Verify Darwin Swift SDK"):
             self.assertLess(names.index("Require warmed Darwin SDK cache"), names.index(kept))
+        self.assertLess(names.index("Relocate Darwin SDK restored onto the workspace drive"), names.index("Refresh clang builtin headers"))
 
 
 class WorkflowSecurityTests(unittest.TestCase):
@@ -83,6 +84,16 @@ class WorkflowSecurityTests(unittest.TestCase):
                     for body in cached:
                         paths = re.findall(r"(?m)^ {12}(\S.*)$", body.split("path: |\n", 1)[1])
                         self.assertTrue(paths)
+                        if "key: gradle-" in body:
+                            paths = re.findall(r"(?m)^ {12}(\S.*)$", body.split("path: |\n", 1)[1].split("key:", 1)[0])
+                            # Gradle cache: only the wrapper distribution and the
+                            # dependency store under the Gradle user home. It must
+                            # never reach the Darwin SDK or xcross caches, which are
+                            # restored read-only from the trusted warm workflow.
+                            for path in paths:
+                                self.assertRegex(path, r"^\$\{\{ runner\.temp \}\}/gradle/(wrapper/dists|caches/modules-2)$")
+                                self.assertNotRegex(path.lower(), r"darwin|sdk|xcross")
+                            continue
                         for path in paths:
                             self.assertRegex(path, r"/xcross(-cache)?/open-apple-macros/\*/(identity\.json|OpenAppleMacrosServer\*?)$")
                         self.assertIn("key: open-apple-macros-", body)
@@ -101,6 +112,9 @@ class WorkflowSecurityTests(unittest.TestCase):
                     allowed = {smoke, *staged}
                     if name == "integration.yml":
                         allowed.add("examples/flutter_example/build/xcross-ios-simulator/*.app")
+                        # The release IPA of the same example app: built
+                        # output only, no Darwin SDK content.
+                        allowed.add("examples/flutter_example/build/xcross-ios/*.ipa")
                         allowed.add("${{ runner.temp }}/aot-reference")
                         allowed.add("${{ runner.temp }}/aot-digests")
                         allowed.add("${{ runner.temp }}/aot-apps")

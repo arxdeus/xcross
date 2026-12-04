@@ -17,7 +17,9 @@ AuthArgs _$parseAuthArgsResult(ArgResults result) => AuthArgs()
   ..appleIdWasParsed = result.wasParsed('apple-id')
   ..password = result['password'] as String?
   ..adiLibraryDir = result['adi-library-dir'] as String?
-  ..adiLibraryDirWasParsed = result.wasParsed('adi-library-dir');
+  ..adiLibraryDirWasParsed = result.wasParsed('adi-library-dir')
+  ..anisetteUrl = result['anisette-url'] as String?
+  ..anisetteUrlWasParsed = result.wasParsed('anisette-url');
 
 ArgParser _$populateAuthArgsParser(ArgParser parser) => parser
   ..addOption(
@@ -44,8 +46,21 @@ ArgParser _$populateAuthArgsParser(ArgParser parser) => parser
   ..addOption(
     'adi-library-dir',
     help:
-        'Directory containing libCoreADI.so and libstoreservicescore.so for Apple ID login. Defaults to the xcross config adi-libs directory. Matching x64 or ARM64 libraries are fetched from the Apple Music APK when missing.',
+        'Legacy: sign in with local Android ADI libraries from this '
+        'directory (libCoreADI.so / libstoreservicescore.so). Apple '
+        'currently rejects that identity (-80046); prefer the default '
+        'Omnisette path. Matching x64 or ARM64 libraries are fetched '
+        'from the Apple Music APK when missing.',
     valueHelp: 'path',
+  )
+  ..addOption(
+    'anisette-url',
+    help:
+        'Omnisette Mac-anisette server for Apple ID login. Defaults to '
+        'https://mac-ani.jkcoxson.com. Any omnisette-server v3 '
+        'deployment works (self-hosted or public). Can also be set with '
+        'XCROSS_ANISETTE_URL. Mutually exclusive with --adi-library-dir.',
+    valueHelp: 'url',
   );
 
 final _$parserForAuthArgs = _$populateAuthArgsParser(ArgParser());

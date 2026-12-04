@@ -6,13 +6,14 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/host/shared/flutter/flutter_sdk_host_policy.dart';
+import 'package:xcross/src/shared/errors/build_error.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_packer.dart';
 import 'package:xcross/src/shared/flutter/build/info_plist.dart';
-import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
 import 'package:xcross/src/shared/flutter/flutter_bundle_assembler.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
+import 'package:xcross/src/shared/swiftpm/dynamic_product.dart';
 import 'package:xml/xml.dart';
 
 import '../flutter_test_runtime.dart';
@@ -48,9 +49,8 @@ void main() {
     () async {
       final project = await Directory.systemTemp.createTemp('xcross-plist-');
       addTearDown(() => project.delete(recursive: true));
-      File(
-        p.join(project.path, 'pubspec.yaml'),
-      ).writeAsStringSync('name: example\n');
+      File(p.join(project.path, 'pubspec.yaml'))
+          .writeAsStringSync('name: example\n');
       final flutter = Directory(p.join(project.path, 'ios', 'Flutter'))
         ..createSync(recursive: true);
       File(p.join(flutter.path, 'Generated.xcconfig')).writeAsStringSync(
@@ -104,6 +104,106 @@ void main() {
         '5.0',
         '50',
       ]);
+    },
+  );
+
+  test(
+    testOn: '!windows',
+    'selected flavor xcconfig reaches the final plist substitutions',
+    () async {
+      final project = await Directory.systemTemp.createTemp(
+        'xcross-flavor-xcconfig-',
+      );
+      addTearDown(() => project.delete(recursive: true));
+
+      File(p.join(project.path, 'pubspec.yaml'))
+          .writeAsStringSync('name: example\n');
+
+      final flutter = Directory(p.join(project.path, 'ios', 'Flutter'))
+        ..createSync(recursive: true);
+
+      File(p.join(flutter.path, 'Generated.xcconfig'))
+          .writeAsStringSync('GENERATED_VALUE = generated\n');
+
+      File(p.join(flutter.path, 'prodDebug.xcconfig')).writeAsStringSync(
+        '#include "Generated.xcconfig"\n'
+        'DISPLAY_NAME[config=Debug-prod] = Production\n'
+        'ASSET_PREFIX = prod\n'
+        'APP_ICON = AppIcon-\$(ASSET_PREFIX)\n',
+      );
+
+      final xcodeproj = Directory(
+        p.join(project.path, 'ios', 'Runner.xcodeproj'),
+      )..createSync(recursive: true);
+
+      File(p.join(xcodeproj.path, 'project.pbxproj')).writeAsStringSync('''
+{
+	archiveVersion = 1;
+	objects = {
+		PROJECT = {
+			isa = PBXProject;
+			buildConfigurationList = PROJECT_CONFIGS;
+			targets = (
+				APP,
+			);
+		};
+		PROJECT_CONFIGS = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				PROJECT_DEBUG_PROD,
+			);
+		};
+		PROJECT_DEBUG_PROD = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+			};
+			name = "Debug-prod";
+		};
+		APP = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = APP_CONFIGS;
+			name = Runner;
+			productType = "com.apple.product-type.application";
+		};
+		APP_CONFIGS = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				APP_DEBUG_PROD,
+			);
+		};
+		APP_DEBUG_PROD = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = PROD_CONFIG;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.prod;
+			};
+			name = "Debug-prod";
+		};
+		PROD_CONFIG = {
+			isa = PBXFileReference;
+			path = Flutter/prodDebug.xcconfig;
+			sourceTree = SOURCE_ROOT;
+		};
+	};
+	rootObject = PROJECT;
+}
+''');
+
+      final packer = FlutterPacker(
+        runtime: testIPhoneRuntime(),
+        projectRoot: project.path,
+        bundleId: 'com.example.prod',
+        options: const FlutterBuildOptions(flavor: 'prod'),
+      );
+
+      final substitutions = await FlutterBundleAssembler(
+        FlutterBuildContext(request: packer.request, flutterRoot: '/flutter'),
+      ).buildSubstitutionMap(sdkName: 'iphoneos26.5');
+
+      expect(substitutions['GENERATED_VALUE'], 'generated');
+      expect(substitutions['DISPLAY_NAME'], 'Production');
+      expect(substitutions['ASSET_PREFIX'], 'prod');
+      expect(substitutions['APP_ICON'], 'AppIcon-prod');
     },
   );
 
@@ -188,38 +288,33 @@ void main() {
     },
   );
 
-  test(
-    testOn: '!windows',
-
-    'declarative resolution uses configured tool and rejects missing configuration',
-    () async {
-      final project = await Directory.systemTemp.createTemp(
-        'flutter-resolution-',
-      );
-      addTearDown(() => project.delete(recursive: true));
-      final runtime = testIPhoneRuntime(
-        resolution: const FlutterResolutionConfiguration(
-          executable: '/xcross',
-          declarative: true,
-          tool: '/configured/flutter/bin/flutter',
-        ),
-      );
-      expect(
-        await runtime.resolveFlutterRoot(projectRoot: project.path),
-        '/configured/flutter',
-      );
-      final missing = testIPhoneRuntime(
-        resolution: const FlutterResolutionConfiguration(
-          executable: '/xcross',
-          declarative: true,
-        ),
-      );
-      await expectLater(
-        missing.resolveFlutterRoot(projectRoot: project.path),
-        throwsA(isA<FlutterBuildError>()),
-      );
-    },
-  );
+  test(testOn: '!windows', 'declarative resolution uses configured tool and rejects missing configuration', () async {
+    final project = await Directory.systemTemp.createTemp(
+      'flutter-resolution-',
+    );
+    addTearDown(() => project.delete(recursive: true));
+    final runtime = testIPhoneRuntime(
+      resolution: const FlutterResolutionConfiguration(
+        executable: '/xcross',
+        declarative: true,
+        tool: '/configured/flutter/bin/flutter',
+      ),
+    );
+    expect(
+      await runtime.resolveFlutterRoot(projectRoot: project.path),
+      '/configured/flutter',
+    );
+    final missing = testIPhoneRuntime(
+      resolution: const FlutterResolutionConfiguration(
+        executable: '/xcross',
+        declarative: true,
+      ),
+    );
+    await expectLater(
+      missing.resolveFlutterRoot(projectRoot: project.path),
+      throwsA(isA<XcrossBuildError>()),
+    );
+  });
 
   test(
     testOn: '!windows',
@@ -262,22 +357,53 @@ void main() {
         final dependency = File(p.join(tmp.path, 'libDependency.dylib'))
           ..writeAsStringSync('dependency');
 
-        await testIPhoneRuntime().frameworks.copyPluginLibraries([
-          aggregate.path,
-          dependency.path,
-        ], frameworks.path);
+        await testIPhoneRuntime().frameworks.copyPluginLibraries(
+          [
+            SwiftPmDynamicProduct(
+              libraryPath: aggregate.path,
+              packageIdentity: null,
+            ),
+            SwiftPmDynamicProduct(
+              libraryPath: dependency.path,
+              packageIdentity: 'dependency-1.0.0',
+              minimumOsVersion: '13.0',
+            ),
+          ],
+          frameworks.path,
+          infoPlist: (product) => swiftPmDynamicProductInfoPlist(
+            product,
+            deploymentTarget: '15.0',
+            device: true,
+          ),
+        );
 
         expect(
-          File(
-            p.join(frameworks.path, p.basename(aggregate.path)),
-          ).readAsStringSync(),
+          File(p.join(frameworks.path, 'Aggregate.framework', 'Aggregate'))
+              .readAsStringSync(),
           'aggregate',
         );
         expect(
-          File(
-            p.join(frameworks.path, p.basename(dependency.path)),
-          ).readAsStringSync(),
+          File(p.join(frameworks.path, 'Dependency.framework', 'Dependency'))
+              .readAsStringSync(),
           'dependency',
+        );
+        final plist = File(
+          p.join(frameworks.path, 'Dependency.framework', 'Info.plist'),
+        ).readAsStringSync();
+        expect(plist, contains('<string>dependency-1.0.0.Dependency</string>'));
+        expect(plist, contains('<string>FMWK</string>'));
+        expect(plist, contains('<string>13.0</string>'));
+        expect(
+          File(p.join(frameworks.path, 'Aggregate.framework', 'Info.plist'))
+              .readAsStringSync(),
+          allOf(
+            contains('<string>aggregate.Aggregate</string>'),
+            contains('<string>15.0</string>'),
+          ),
+        );
+        expect(
+          frameworks.listSync().where((e) => e.path.endsWith('.dylib')),
+          isEmpty,
         );
       } finally {
         await _deleteTemp(tmp);
@@ -297,9 +423,8 @@ void main() {
           ..createSync();
         File(p.join(source.path, 'Foo')).writeAsStringSync('binary');
         Directory(p.join(source.path, 'Resources')).createSync();
-        File(
-          p.join(source.path, 'Resources', 'Info.plist'),
-        ).writeAsStringSync('plist');
+        File(p.join(source.path, 'Resources', 'Info.plist'))
+            .writeAsStringSync('plist');
         final destination = Directory(p.join(tmp.path, 'Frameworks'))
           ..createSync();
 
@@ -308,9 +433,8 @@ void main() {
         ], destination.path);
 
         expect(
-          File(
-            p.join(destination.path, 'Foo.framework', 'Foo'),
-          ).readAsStringSync(),
+          File(p.join(destination.path, 'Foo.framework', 'Foo'))
+              .readAsStringSync(),
           'binary',
         );
         expect(

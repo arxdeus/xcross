@@ -26,6 +26,12 @@ ComposeBuildArgs _$parseComposeBuildArgsResult(ArgResults result) =>
       ..bundleId = result['bundle-id'] as String?
       ..appName = result['app-name'] as String?
       ..ipa = result['ipa'] as bool
+      ..framework = result['framework'] as bool
+      ..entry = _$enumValueHelper(
+        _$ComposeEntryPreferenceEnumMapBuildCli,
+        result['entry'] as String,
+      )
+      ..iosAppDir = result['ios-app-dir'] as String?
       ..targetPlatform = result['target-platform'] as String
       ..verbose = result['verbose'] as bool;
 
@@ -33,6 +39,13 @@ const _$ComposeConfigurationEnumMapBuildCli = <ComposeConfiguration, String>{
   ComposeConfiguration.debug: 'debug',
   ComposeConfiguration.release: 'release',
 };
+
+const _$ComposeEntryPreferenceEnumMapBuildCli =
+    <ComposeEntryPreference, String>{
+      ComposeEntryPreference.auto: 'auto',
+      ComposeEntryPreference.swift: 'swift',
+      ComposeEntryPreference.kotlin: 'kotlin',
+    };
 
 ArgParser _$populateComposeBuildArgsParser(ArgParser parser) => parser
   ..addOption(
@@ -48,6 +61,25 @@ ArgParser _$populateComposeBuildArgsParser(ArgParser parser) => parser
     help:
         'Output a .ipa file instead of a .app when the project produces an app.',
     negatable: false,
+  )
+  ..addFlag(
+    'framework',
+    help:
+        'Build only the Kotlin/Native framework, even when the project has a Swift app or a Kotlin entry point.',
+    negatable: false,
+  )
+  ..addOption(
+    'entry',
+    help:
+        'App entry point: auto (the SwiftUI @main host in the iOS app folder when present, else the Kotlin ComposeUIViewController), swift, or kotlin.',
+    defaultsTo: 'auto',
+    allowed: ['auto', 'swift', 'kotlin'],
+  )
+  ..addOption(
+    'ios-app-dir',
+    help:
+        'The iOS app folder (Xcode project, SwiftUI host, Info.plist), relative to the project root. Defaults to the ios_app_dir project setting, then iosApp or a single <dir>/iosApp.',
+    valueHelp: 'path',
   )
   ..addOption(
     'target-platform',

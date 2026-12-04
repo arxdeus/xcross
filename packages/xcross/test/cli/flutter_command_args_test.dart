@@ -8,8 +8,8 @@ import 'package:xcross/src/composition/cli/flutter_build_command.dart';
 import 'package:xcross/src/composition/cli/flutter_run_command.dart';
 import 'package:xcross/src/composition/cli/runner.dart';
 import 'package:xcross/src/shared/cli/basic/auth_command.dart';
+import 'package:xcross/src/shared/errors/build_error.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
-import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
 import 'package:xcross/src/shared/models/pack_result.dart';
@@ -231,19 +231,17 @@ void main() {
       );
     });
 
-    for (final mode in ['--profile', '--release']) {
-      test('DAP rejects a $mode launch', () async {
-        await expectLater(
-          run([mode], environment: const {'XCROSS_DAP': '1'}),
-          throwsA(
-            isA<XcrossError>().having(
-              (e) => e.message,
-              'message',
-              'DAP launch requires a debug build.',
-            ),
-          ),
-        );
-        expect(launched, isEmpty);
+    for (final mode in [
+      ('--profile', FlutterBuildMode.profile, true),
+      ('--release', FlutterBuildMode.release, false),
+    ]) {
+      test('DAP accepts a ${mode.$1} launch', () async {
+        await run([mode.$1], environment: const {'XCROSS_DAP': '1'});
+
+        final profile = launched.single;
+        expect(profile.buildMode, mode.$2);
+        expect(profile.hotReload, isNull);
+        expect(profile.debuggingEnabled, mode.$3);
       });
     }
   });
@@ -277,7 +275,7 @@ void main() {
             throwsA(switch (flags) {
               _ when flags.contains('--ipa') => isA<XcrossError>(),
               _ when flags.contains('simulator') =>
-                isA<FlutterBuildError>().having(
+                isA<XcrossBuildError>().having(
                   (e) => e.message,
                   'message',
                   startsWith(
@@ -358,15 +356,15 @@ void main() {
     setUp(
       () => command = AuthCommand(
         commandPrompt: TestCommandPrompt(),
-        createAdiHttpClient: testRuntime().createHttpClient,
         log: testLog(),
         hostServices: testRuntime().appleHostServices,
-        createNativeLibraryLoader: testRuntime().createNativeLibraryLoader,
         createHttpClient: testRuntime().createAppleHttpClient,
+        createAdiHttpClient: testRuntime().createHttpClient,
+        createNativeLibraryLoader: testRuntime().createNativeLibraryLoader,
       ),
     );
 
-    test('exposes all six option names', () {
+    test('exposes all seven option names', () {
       final options = command.argParser.options;
       expect(
         options.keys,
@@ -377,6 +375,7 @@ void main() {
           'apple-id',
           'password',
           'adi-library-dir',
+          'anisette-url',
         ]),
       );
     });

@@ -27,8 +27,8 @@ import 'package:xcross/src/host/shared/flutter/apple_tool_shim_renderer_posix.da
 import 'package:xcross/src/host/shared/flutter/native_host_tools.dart';
 import 'package:xcross/src/host/windows/flutter/apple_tool_shim_renderer.dart';
 import 'package:xcross/src/host/windows/flutter/native_host_tools.dart';
-import 'package:xcross/src/shared/flutter/build/internal/apple_tool_shims.dart';
-import 'package:xcross/src/shared/flutter/errors.dart';
+import 'package:xcross/src/shared/errors/build_error.dart';
+import 'package:xcross/src/shared/swiftpm/apple_tool_shims.dart';
 
 import 'support/native_flutter_fixtures.dart';
 
@@ -252,7 +252,7 @@ void main() {
         ),
       ).forwarder('/dart', null),
       throwsA(
-        isA<FlutterBuildError>().having(
+        isA<XcrossBuildError>().having(
           (error) => error.toString(),
           'message',
           contains('No xcross.exe was found'),
@@ -283,7 +283,7 @@ void main() {
           renderer: WindowsAppleToolShimRenderer(windowsFixtureHost()),
         ),
         throwsA(
-          isA<FlutterBuildError>().having(
+          isA<XcrossBuildError>().having(
             (e) => e.toString(),
             'message',
             contains('clang.exe'),
@@ -334,7 +334,7 @@ void main() {
     final resolver = appleToolResolver(declarative: true);
     await expectLater(
       resolver.resolveXcrun(),
-      throwsA(isA<FlutterBuildError>()),
+      throwsA(isA<XcrossBuildError>()),
     );
   });
 
@@ -477,6 +477,7 @@ void main() {
           lipo: '/bin/echo',
           otool: OtoolConfig('/bin/echo', usesObjdump: false),
           installNameTool: '/bin/echo',
+          strip: '/toolchain/llvm-strip',
           xcrun: '/bin/echo',
         ),
         toolForwarderExecutable: Platform.resolvedExecutable,
@@ -484,8 +485,31 @@ void main() {
       );
       expect(File(p.join(tmp.path, 'xcrun')).existsSync(), isTrue);
       expect(File(p.join(tmp.path, 'plutil')).existsSync(), isTrue);
+      // Invoke shims by absolute path: on macOS, Process.run resolves bare
+      // executables against the parent PATH, which would hit /usr/bin/xcrun.
+      final xcrunShim = p.join(tmp.path, 'xcrun');
+      final ccShim = p.join(tmp.path, 'cc');
+      // Still prove PATH lookup reaches the shims (flutter_tools runs bare
+      // `xcrun`/`cc`): a shell resolves names against the supplied PATH.
+      for (final tool in ['xcrun', 'cc']) {
+        final lookup = await Process.run(
+          '/bin/sh',
+          ['-c', 'command -v $tool'],
+          environment: {'PATH': tmp.path},
+          includeParentEnvironment: false,
+        );
+        expect(lookup.exitCode, 0, reason: lookup.stderr.toString());
+        expect(lookup.stdout.toString().trim(), p.join(tmp.path, tool));
+      }
+      final viaPath = await Process.run(
+        '/bin/sh',
+        ['-c', 'xcrun --show-sdk-path'],
+        environment: {'PATH': tmp.path},
+        includeParentEnvironment: false,
+      );
+      expect(viaPath.stdout.toString().trim(), '--show-sdk-path');
       final xcrun = await Process.run(
-        'xcrun',
+        xcrunShim,
         const ['--show-sdk-path'],
         environment: {'PATH': tmp.path},
         includeParentEnvironment: false,
@@ -494,7 +518,7 @@ void main() {
       expect(xcrun.stdout.toString().trim(), '--show-sdk-path');
 
       final version = await Process.run(
-        'xcrun',
+        xcrunShim,
         const ['--version'],
         environment: {'PATH': tmp.path},
         includeParentEnvironment: false,
@@ -507,7 +531,7 @@ void main() {
           ['--sdk=$sdk'],
         ]) {
           final probe = await Process.run(
-            'xcrun',
+            xcrunShim,
             [...selection, '--show-sdk-path'],
             environment: {'PATH': tmp.path},
             includeParentEnvironment: false,
@@ -519,7 +543,7 @@ void main() {
         }
       }
       final targeted = await Process.run(
-        'xcrun',
+        xcrunShim,
         const ['--sdk', 'iphoneos', '--show-sdk-path'],
         environment: {'PATH': tmp.path},
         includeParentEnvironment: false,
@@ -567,9 +591,14 @@ void main() {
         contains('/toolchain/ld64.lld'),
         reason: 'Mach-O links still reach the configured ld64.lld',
       );
+      expect(
+        File(p.join(tmp.path, 'strip')).readAsStringSync(),
+        contains('/toolchain/llvm-strip'),
+        reason: 'flutter_tools strips Mach-O frameworks with PATH strip',
+      );
 
       final hostCc = await Process.run(
-        'cc',
+        ccShim,
         const ['-m64', '-Wl,--as-needed', 'host.c'],
         environment: {'PATH': tmp.path},
         includeParentEnvironment: false,
@@ -578,7 +607,7 @@ void main() {
       expect(hostCc.stdout.toString().trim(), '-m64 -Wl,--as-needed host.c');
 
       final plainCc = await Process.run(
-        'cc',
+        ccShim,
         [
           '-target',
           'arm64-apple-ios15.6',
@@ -723,7 +752,7 @@ void declarativeXcrunTests<T extends PlatformHostInterface>(
         await expectLater(
           resolver().resolveXcrun(),
           throwsA(
-            isA<FlutterBuildError>().having(
+            isA<XcrossBuildError>().having(
               (error) => error.toString(),
               'message',
               contains('xcrun not configured'),
@@ -738,7 +767,7 @@ void declarativeXcrunTests<T extends PlatformHostInterface>(
       Directory(files.map(currentSibling)).createSync(recursive: true);
       await expectLater(
         resolver().resolveXcrun(),
-        throwsA(isA<FlutterBuildError>()),
+        throwsA(isA<XcrossBuildError>()),
       );
       expect(files.lookups, [currentSibling]);
     });

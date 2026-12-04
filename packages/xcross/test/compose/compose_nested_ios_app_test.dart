@@ -116,6 +116,27 @@ CLIENT_ID=12345
       );
     });
 
+    test('recognises an app by a SwiftUI host source alone (#183)', () {
+      write('app/iosApp/iosApp/iOSApp.swift', '@main struct A: App {}');
+      expect(
+        IosAppConfigLoader(
+          session.fixtureRunner.host.fileSystem,
+        ).directory(root),
+        p.join(root, 'app', 'iosApp'),
+      );
+    });
+
+    test('Swift only in test targets or xcross output does not count', () {
+      write('app/iosApp/iosAppTests/T.swift', 'import XCTest');
+      write('iosApp/.build/runner/Generated.swift', '');
+      expect(
+        IosAppConfigLoader(
+          session.fixtureRunner.host.fileSystem,
+        ).directory(root),
+        isNull,
+      );
+    });
+
     test('two nested apps are ambiguous and resolve to neither', () {
       nestedApp();
       write('other/iosApp/Info.plist', '<plist><dict/></plist>');

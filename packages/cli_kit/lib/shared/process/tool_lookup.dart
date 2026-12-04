@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:cli_kit/shared/errors/errors.dart';
@@ -142,6 +144,7 @@ final class ProcessToolLookup<T extends PlatformHostInterface>
     if (toolchain != null) {
       seen.add(host.paths.pathKey(toolchain));
     }
+    final swiftTool = _toolchainExecutable(name)?.toolchain == 'swift';
     for (final dir in directories) {
       if (dir.isEmpty) continue;
       for (final candidateName in names) {
@@ -154,12 +157,113 @@ final class ProcessToolLookup<T extends PlatformHostInterface>
           continue;
         }
 
-        if (_isAcceptedTool(candidate, accept)) {
-          found.add(candidate);
+        final resolved = swiftTool && isSwiftlyProxy(candidate)
+            ? await _swiftlyToolchainTool(
+                    host.fileSystem.file(candidate).resolveSymbolicLinksSync(),
+                    candidateName,
+                    env,
+                  ) ??
+                  candidate
+            : candidate;
+        if (resolved != candidate && !seen.add(host.paths.pathKey(resolved))) {
+          continue;
+        }
+        if (_isAcceptedTool(resolved, accept)) {
+          found.add(resolved);
+        }
+      }
+    }
+    if (found.isEmpty && swiftTool) {
+      for (final swiftly in _swiftlyInstallations(env)) {
+        for (final candidateName in names) {
+          final tool = await _swiftlyToolchainTool(swiftly, candidateName, env);
+          if (tool != null && _isAcceptedTool(tool, accept)) {
+            return [tool];
+          }
         }
       }
     }
     return found;
+  }
+
+  final Map<String, Future<String?>> _swiftlyToolchains = {};
+
+  Future<String?> _swiftlyToolchainTool(
+    String swiftly,
+    String name,
+    Map<String, String> environment,
+  ) async {
+    final toolchain = await (_swiftlyToolchains[host.paths.pathKey(swiftly)] ??=
+        _swiftlyToolchainLocation(swiftly, environment));
+    if (toolchain == null) return null;
+    final tool = host.paths.context.join(toolchain, 'usr', 'bin', name);
+    return host.fileSystem.file(tool).existsSync() ? tool : null;
+  }
+
+  Future<String?> _swiftlyToolchainLocation(
+    String swiftly,
+    Map<String, String> environment,
+  ) async {
+    try {
+      final process = await host.processes.start(
+        swiftly,
+        const ['use', '--print-location'],
+        environment: environment,
+        includeParentEnvironment: false,
+      );
+      unawaited(process.stdin.close().catchError((Object _) {}));
+      final output = process.stdout
+          .transform(const Utf8Decoder(allowMalformed: true))
+          .join();
+      final errors = process.stderr.drain<void>();
+      final int code;
+      try {
+        code = await process.exitCode.timeout(_swiftlyTimeout);
+      } on TimeoutException {
+        process.kill();
+        return null;
+      }
+      await errors;
+      if (code != 0) return null;
+      final location = const LineSplitter()
+          .convert(await output)
+          .map((line) => line.trim())
+          .where(host.paths.context.isAbsolute)
+          .lastOrNull;
+      if (location == null) return null;
+      return host.fileSystem.directory(location).existsSync() ? location : null;
+    } on Object {
+      return null;
+    }
+  }
+
+  static const _swiftlyTimeout = Duration(seconds: 30);
+
+  Iterable<String> _swiftlyInstallations(Map<String, String> env) sync* {
+    final paths = host.paths.context;
+    String? value(String name) {
+      final found = environmentValue(env, name);
+      return found == null || found.isEmpty ? null : found;
+    }
+
+    final home = value('HOME');
+    final dataHome = value('XDG_DATA_HOME');
+    final directories = <String>[
+      ?value('SWIFTLY_BIN_DIR'),
+      if (value('SWIFTLY_HOME_DIR') case final swiftlyHome?)
+        paths.join(swiftlyHome, 'bin'),
+      if (dataHome != null) paths.join(dataHome, 'swiftly', 'bin'),
+      if (home != null) ...[
+        paths.join(home, '.local', 'share', 'swiftly', 'bin'),
+        paths.join(home, '.swiftly', 'bin'),
+      ],
+    ];
+    final seen = <String>{};
+    for (final directory in directories) {
+      final swiftly = paths.join(directory, hostExecutableName('swiftly'));
+      if (!seen.add(host.paths.pathKey(swiftly))) continue;
+      if (host.fileSystem.file(swiftly).existsSync()) yield swiftly;
+    }
   }
 
   static const _swiftExecutables = {

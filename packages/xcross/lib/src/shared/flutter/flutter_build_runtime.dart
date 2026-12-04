@@ -5,18 +5,17 @@ import 'package:darwin_sdk_kit/shared/sdk/darwin_sdk_repository.dart';
 import 'package:darwin_sdk_kit/shared/toolchain/darwin_toolchain_resolver.dart';
 import 'package:darwin_sdk_kit/target/shared/ios_target.dart';
 import 'package:meta/meta.dart';
-import 'package:xcross/src/host/shared/flutter/apple_tool_shim_renderer.dart';
 import 'package:xcross/src/host/shared/flutter/flutter_sdk_host_policy.dart';
 import 'package:xcross/src/host/shared/flutter/native_host_tools.dart';
+import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
 import 'package:xcross/src/shared/artifact/plist_storyboard_policy.dart';
 import 'package:xcross/src/shared/flutter/build/adhoc_signature_refresher.dart';
 import 'package:xcross/src/shared/flutter/build/apple_debug_symbols.dart';
+import 'package:xcross/src/shared/flutter/build/bundle_entitlements.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_aot_snapshotter.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_notice_artifact.dart';
-import 'package:xcross/src/shared/flutter/build/internal/apple_tool_shims.dart';
 import 'package:xcross/src/shared/flutter/build/internal/native_asset_frameworks.dart';
 import 'package:xcross/src/shared/flutter/build/internal/native_assets_hook_discovery.dart';
-import 'package:xcross/src/shared/flutter/build/internal/recursive_directory_copy.dart';
 import 'package:xcross/src/shared/flutter/build/internal/xcconfig_resolver.dart';
 import 'package:xcross/src/shared/flutter/build/ios_app_extensions.dart';
 import 'package:xcross/src/shared/flutter/build/ios_bundle_id.dart';
@@ -24,7 +23,6 @@ import 'package:xcross/src/shared/flutter/build/ios_bundle_resources.dart';
 import 'package:xcross/src/shared/flutter/build/ios_engine_cache.dart';
 import 'package:xcross/src/shared/flutter/build/ios_plugin_package.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_options_resolver.dart';
-import 'package:xcross/src/shared/flutter/flutter_framework_copier.dart';
 import 'package:xcross/src/shared/flutter/flutter_project_resolver.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/flutter/project/dart_defines_reader.dart';
@@ -33,6 +31,11 @@ import 'package:xcross/src/shared/flutter/project/ios_deployment_target_resolver
 import 'package:xcross/src/shared/flutter/project/pbx_project_reader.dart';
 import 'package:xcross/src/shared/flutter/project/pubspec_info_reader.dart';
 import 'package:xcross/src/shared/packages/package_config_resolver.dart';
+import 'package:xcross/src/shared/swiftpm/apple_tool_shim_renderer.dart';
+import 'package:xcross/src/shared/swiftpm/apple_tool_shims.dart';
+import 'package:xcross/src/shared/swiftpm/product_embedder.dart';
+import 'package:xcross/src/shared/swiftpm/recursive_directory_copy.dart';
+import 'package:xcross/src/shared/swiftpm/swiftpm_services.dart';
 import 'package:xcross/src/target/shared/flutter/flutter_target_build_policy.dart';
 
 @internal
@@ -55,6 +58,15 @@ final class FlutterResolutionConfiguration {
   final String? launcher;
   final String? xcrun;
   final String? openAppleMacrosServer;
+
+  /// The subset Apple tool shims and SwiftPM builds use.
+  AppleToolResolution get appleTools => AppleToolResolution(
+    executable: executable,
+    launcher: launcher,
+    xcrun: xcrun,
+    openAppleMacrosServer: openAppleMacrosServer,
+    declarative: declarative,
+  );
 }
 
 @internal
@@ -120,7 +132,7 @@ final class FlutterBuildRuntime<T extends PlatformHostInterface> {
         runner: runner,
         copier: directoryCopier,
       );
-  late final FlutterFrameworkCopier frameworks = FlutterFrameworkCopier(
+  late final SwiftPmProductEmbedder frameworks = SwiftPmProductEmbedder(
     host.fileSystem,
     host.paths.context,
     copier: directoryCopier,
@@ -138,6 +150,17 @@ final class FlutterBuildRuntime<T extends PlatformHostInterface> {
     host.paths.context,
     projects,
     copier: directoryCopier,
+  );
+  late final AppResourceCompiler resourceCompiler = AppResourceCompiler(
+    fileSystem: host.fileSystem,
+    paths: host.paths.context,
+    log: runner.log,
+  );
+  late final BundleEntitlements entitlements = BundleEntitlements(
+    fileSystem: host.fileSystem,
+    paths: host.paths.context,
+    projects: projects,
+    log: runner.log,
   );
   late final PbxProjectReader projects = PbxProjectReader(
     host.fileSystem,

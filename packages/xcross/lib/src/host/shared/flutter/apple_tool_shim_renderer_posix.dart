@@ -1,8 +1,8 @@
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
-import 'package:xcross/src/host/shared/flutter/apple_tool_shim_renderer.dart';
-import 'package:xcross/src/host/shared/flutter/apple_tool_shim_templates_posix.dart';
-import 'package:xcross/src/shared/flutter/build/internal/apple_tool_shims.dart';
+import 'package:xcross/src/host/shared/swiftpm/apple_tool_shim_templates_posix.dart';
+import 'package:xcross/src/shared/swiftpm/apple_tool_shim_renderer.dart';
+import 'package:xcross/src/shared/swiftpm/apple_tool_shims.dart';
 import 'package:xcross/src/shared/tool/tool_alias_operation.dart';
 
 @internal
@@ -23,6 +23,7 @@ final class PosixAppleToolShimRenderer<T extends PlatformHostInterface>
       'lipo': config.lipo,
       if (config.otool != null) 'otool': otoolShim,
       'install_name_tool': ?config.installNameTool,
+      'strip': ?config.strip,
     };
     await host.fileSystem.directory(directory).create(recursive: true);
 

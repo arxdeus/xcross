@@ -5,14 +5,15 @@ import 'package:xcross/src/shared/flutter/build/app_extension_builder.dart';
 import 'package:xcross/src/shared/flutter/build/internal/runner_binary.dart';
 import 'package:xcross/src/shared/flutter/build/ios_app_extensions.dart';
 import 'package:xcross/src/shared/flutter/build/ios_bundle_versions.dart';
-import 'package:xcross/src/shared/flutter/build/ios_deployment_target.dart';
-import 'package:xcross/src/shared/flutter/build/ios_plugin_package.dart';
+import 'package:xcross/src/shared/flutter/build/pbxproj.dart';
 import 'package:xcross/src/shared/flutter/build/runner_shim.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/extensions/app_extension_resources.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
+import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
+import 'package:xcross/src/shared/swiftpm/package_types.dart';
 
 @internal
 final class FlutterArtifactLinker<T extends PlatformHostInterface>
@@ -59,9 +60,13 @@ final class FlutterArtifactLinker<T extends PlatformHostInterface>
   Future<List<BuiltAppExtension>> _buildAppExtensions({
     required IosDeploymentTarget deploymentTarget,
     required String flutterXcframework,
-    GeneratedPluginsBuildResult? pluginsBuild,
+    SwiftPmBuildResult? pluginsBuild,
   }) async {
-    final discovered = runtime.extensions.discover(projectRoot);
+    final discovered = runtime.extensions.discover(
+      projectRoot,
+      baseConfiguration: xcodeBaseConfiguration(options.buildMode),
+      flavor: options.flavor,
+    );
     if (discovered.isEmpty) return const [];
 
     final buildable = <IosAppExtension>[];
@@ -128,17 +133,15 @@ final class FlutterArtifactLinker<T extends PlatformHostInterface>
       verbose: verbose,
     );
 
+    final iosSdk = runtime.sdkRepository.iosSdk(
+      darwin,
+      target: deploymentTarget.platform,
+    );
     return RunnerBinary(
       xcframework: xcframework,
       runnerBinary: runnerBinary,
-      sdkName: p
-          .basenameWithoutExtension(
-            runtime.sdkRepository.iosSdk(
-              darwin,
-              target: deploymentTarget.platform,
-            ),
-          )
-          .toLowerCase(),
+      sdkName: p.basenameWithoutExtension(iosSdk).toLowerCase(),
+      sdkPath: iosSdk,
     );
   }
 }

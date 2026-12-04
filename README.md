@@ -130,7 +130,7 @@ The repository is a flake that provides xcross, Swift, LLVM, and `pymobiledevice
 
 Every release archive is built by [`release.yml`](.github/workflows/release.yml) and signed with a [SLSA build provenance attestation](https://docs.github.com/actions/security-for-github-actions/using-artifact-attestations) that binds the archive's digest to the commit it was built from. The release job refuses to publish an artifact whose provenance does not match, so a bundle produced outside this repository can never reach the release page.
 
-To check an archive yourself with the [`gh`](https://cli.github.com) CLI (`SHA256SUMS.txt` is published alongside the archives for plain integrity checks):
+To check an archive yourself with the [`gh`](https://cli.github.com) CLI (each archive has a `.sha256` sidecar, and `SHA256SUMS.txt` lists them all, for plain integrity checks):
 
 ```sh
 gh attestation verify xcross-linux-x64.tar.gz \
@@ -195,10 +195,32 @@ The command prompts for your password and 2FA code, then stores **only** the res
 > [!WARNING]
 > Do not use your primary Apple ID. xcross signs in through a non-standard path for non-macOS systems, and Apple may treat that as unusual activity: an account used with xcross can end up locked, and an appeal may not reinstate it. Creating a throwaway Apple ID takes a minute and a free account is all you need, which keeps that a minor inconvenience rather than losing your purchases, iCloud data, and devices.
 
-Machine attestation uses Android ADI libraries (`libCoreADI.so`, `libstoreservicescore.so`):
+Apple's GrandSlam login expects **Mac**-matching machine attestation (anisette).
+By default `xcross auth` uses a remote [Omnisette](https://github.com/SideStore/omnisette-server)
+**v3** server (`https://mac-ani.jkcoxson.com`) that synthesizes those headers:
 
-- **Windows / Linux, x64 or ARM64** - the matching `x86_64` or `arm64-v8a` slice is downloaded automatically from the Apple Music APK into `%APPDATA%\xcross\adi-libs` (Windows) or `~/.config/xcross/adi-libs` (Linux) on first use.
-- **Other architectures** - extract the matching APK slice yourself and pass `--adi-library-dir`.
+```sh
+xcross auth --apple-id you@example.com
+# override the default server:
+xcross auth --apple-id you@example.com --anisette-url https://example.test
+# or:
+XCROSS_ANISETTE_URL=https://example.test xcross auth --apple-id you@example.com
+```
+
+Pick any Mac Omnisette server from the
+[public list](https://xcross.sh/docs/authentication/#remote-anisette), or
+[self-host](https://github.com/SideStore/omnisette-server). The URL is stored
+with the session so later signing keeps using it; set `XCROSS_ANISETTE_URL`
+again to point at a different server.
+
+`--adi-library-dir` is a legacy opt-in to local Android ADI libraries
+(`libCoreADI.so`, `libstoreservicescore.so`). Apple currently rejects that
+identity (`-80046`); prefer the Omnisette default.
+
+> [!WARNING]
+> A public Omnisette server is a third party: the operator sees your IP and
+> login/signing traffic and holds the device identity your account is attested
+> against. Prefer a self-hosted server, and use a secondary Apple ID.
 
 ### App Store Connect API key
 
@@ -415,6 +437,86 @@ xcross compose run -d <device>
 
 Projects with a Kotlin `ComposeUIViewController` entry or a SwiftUI `@main` host produce an `.app`. Framework-only KMP modules still build the iOS framework, but `xcross compose run` and `--ipa` are unavailable until the project has a runnable app entry. Physical-device launch requires iOS 17 or later.
 
+### Choosing the app entry point
+
+`xcross compose build` and `xcross compose run` take `--entry` to pick what the `.app` launches:
+
+| `--entry` | Builds | When the entry is missing |
+|---|---|---|
+| `auto` (default) | The SwiftUI `@main` host in the [iOS app folder](#choosing-the-ios-app-folder) when there is one, otherwise the Kotlin `ComposeUIViewController` entry from `src/iosMain`, otherwise only the framework | Falls through to the next one |
+| `swift` | The SwiftUI `@main` host, compiled with `swiftc` together with the host's Swift packages | Fails with `--entry swift: no SwiftUI @main App found` |
+| `kotlin` | A generated Objective-C runner whose window shows the Kotlin entry, ignoring any Swift host | Fails with `--entry kotlin: no Kotlin ComposeUIViewController entry found` |
+
+When a project has both, `auto` builds the SwiftUI host, as Xcode would, so its launch setup (`init()`, `@UIApplicationDelegateAdaptor`, SDK configuration) and Swift dependencies are kept. Use `--entry kotlin` to skip the host and launch the Compose screen directly. The generated runner links the Swift runtime too, so a KMP framework with Swift dependencies still links. It does not build the host's Swift packages or run the host's Swift code.
+
+```sh
+xcross compose build                   # auto: SwiftUI host if present
+xcross compose build --entry kotlin    # generated runner around the Kotlin entry
+xcross compose run -d <device> --entry swift
+```
+
+`--framework` takes precedence over `--entry`: it builds only the framework, whatever entry point the project has.
+
+### Choosing the iOS app folder
+
+The iOS app folder holds the SwiftUI host, the Xcode project whose Swift packages are built, `Info.plist`, `Configuration/Config.xcconfig`, entitlements and `Assets.xcassets`. xcross uses, in order:
+
+1. `--ios-app-dir <path>` on `xcross compose build` or `run`
+2. `ios_app_dir` in `xcross_project.yaml` (or under `xcross:` in `pubspec.yaml`), which `xcross compose doctor` also reads
+3. `iosApp/` at the project root, otherwise a single `<dir>/iosApp/` one level down (such as `app/iosApp/` beside `app/shared/`)
+
+A configured path is relative to the project root, or absolute, and may live outside it. A path that does not exist fails the build instead of falling back to another app.
+
+```yaml
+# xcross_project.yaml
+ios_app_dir: mobile/ios
+```
+
+```sh
+xcross compose build --ios-app-dir mobile/ios
+```
+
+<details>
+<summary><b><code>xcross compose build</code> options</b></summary>
+
+```text
+    --configuration      debug | release (default: debug)
+    --bundle-id          override CFBundleIdentifier
+    --app-name           override the iOS product name
+    --ipa                output an .ipa instead of an .app
+    --framework          build only the Kotlin/Native framework
+    --entry              auto | swift | kotlin (default: auto)
+    --ios-app-dir        iOS app folder (default: ios_app_dir setting, then iosApp)
+    --target-platform    iphone | simulator (default: iphone)
+-v, --verbose            full Gradle, Kotlin/Native, and linker output
+```
+</details>
+
+<details>
+<summary><b><code>xcross compose run</code> options</b></summary>
+
+```text
+-d, --device-id            device id or name
+-u, --udid                 device UDID
+    --usb / --wifi         search USB-attached or wireless devices only
+    --device-connection    attached | wireless | both (default: both)
+    --bundle-id            override CFBundleIdentifier
+-a, --app-argument         argument passed to the app, repeatable
+    --entry                auto | swift | kotlin (default: auto)
+    --ios-app-dir          iOS app folder (default: ios_app_dir setting, then iosApp)
+    --watch                rebuild, reinstall, and relaunch on "r"
+-v, --verbose
+```
+</details>
+
+### SwiftUI host
+
+A SwiftUI host can import the KMP framework, any module of the installed Darwin SDK (`SwiftUI`, `UIKit`, `CoreMotion`, `AVFoundation`, `MapKit`, ...), and the Swift packages its app target depends on in the iOS app folder's `*.xcodeproj`. xcross builds those packages (remote, local, with C targets, resources or binary targets) with the same SwiftPM engine it uses for Flutter plugins, respecting the versions pinned in Xcode's `Package.resolved`, and embeds them as Xcode does: one `XcrossHostPackages.framework` under `Frameworks/`, binary frameworks next to it, and resource bundles in the app root. Packages used only by test or extension targets are left out, and the app is built for the app target's `IPHONEOS_DEPLOYMENT_TARGET` when that is above 15.0. Projects without packages build exactly as before. CocoaPods are not supported. An import that neither the SDK nor a declared package provides fails the build with the importing `file:line`, always before the Kotlin compile. When the modules of every package are known up front (no packages, only local ones, or remote ones an earlier build already fetched, transitive dependencies included) this happens before any download, and `xcross compose doctor` reports it as a failure. A remote package not fetched yet can bring modules beyond its product names (product `FirebaseAnalytics` makes `FirebaseCore` importable, as in Xcode), so such an import is checked right after the packages are built, and doctor shows it as a warning. Wrap optional ones in `#if canImport(Module)`, or build just the framework with `xcross compose build --framework` and link it from your own host.
+
+Two limits apply to host packages. The Xcode project is looked up only directly in the [iOS app folder](#choosing-the-ios-app-folder), so a project kept elsewhere contributes no packages unless `--ios-app-dir` or `ios_app_dir` points there. And packages are compiled in SwiftPM's debug configuration for every build configuration, as Flutter plugins are, so `--configuration release` optimizes the Kotlin code but not the packages.
+
+### Debugging and fast restart
+
 Compose launches use native attached debugging to supervise the process after install. There is no Kotlin source DAP yet.
 
 Compose has no in-place hot reload, and cannot have one the way Flutter does: Kotlin/Native compiles the app ahead of time to a Mach-O binary, and JetBrains' own [Compose Hot Reload](https://kotlinlang.org/docs/multiplatform/compose-hot-reload.html) works only on a JVM target, through JetBrains Runtime class redefinition. What xcross offers instead is a fast restart loop:
@@ -431,7 +533,23 @@ Rebuilds are dominated by the Kotlin/Native compile (~133s of a ~147s cycle on t
 
 Swift Package Manager iOS plugins work on both Windows and Linux. Their native code is compiled against the extracted Darwin SDK into `Frameworks/libFlutterPluginsGenerated.dylib` and registered by the generated runner.
 
+Swift runtime back-deployment libraries are embedded as Xcode's "Copy Swift Standard Libraries" step does, for Flutter plugins and Compose host packages alike: when the app or one of its frameworks links one through `@rpath` (such as `libswiftCompatibilitySpan.dylib`, which a package using `Span`, like swift-collections 1.2+, needs below iOS 26), it is copied from the Darwin SDK into `Frameworks/`. SDKs installed before this release do not carry these libraries, so the build warns instead: re-run `xcross sdk install` once.
+
 Plugins that only ship a CocoaPods podspec are currently **skipped with a warning** - prefer plugin releases that include `ios/<package_name>/Package.swift`.
+
+The Runner is also xcross's own (an Objective-C `FlutterAppDelegate` shim), so the project's `AppDelegate.swift` and `SceneDelegate.swift` are **not compiled**. Move native SDK setup into a SwiftPM plugin or initialize it from Dart (for example `firebase_core` initializes from Dart, and `GoogleService-Info.plist` is still copied as a resource).
+
+## App icon, launch screen and entitlements
+
+xcross reproduces Xcode's `actool` and `ibtool` steps in pure Dart, so a bundle built on Windows or Linux carries the same resources a native build does:
+
+- **Asset catalogs**: the app target's `.xcassets` are compiled into `Assets.car` like `actool` does (LZFSE-compressed image renditions), so `UIImage(named:)`, `UIColor(named:)`, the app icon and the launch screen resolve exactly as on a Mac. Image, color and app icon sets are supported, including dark, tinted and light variants. Symbol, data, sprite atlas, `.launchimage`, AR, texture and sticker sets are skipped with a warning.
+- **App icon**: the icon set named by `ASSETCATALOG_COMPILER_APPICON_NAME` (default `AppIcon`) goes into `Assets.car` together with the loose `AppIcon60x60@2x.png` / `AppIcon76x76@2x~ipad.png` and the `CFBundleIcons` / `CFBundleIcons~ipad` keys `actool` writes (every slot for deployment targets below iOS 11). Both the classic per-size sets and Xcode 14+ single 1024 px icons work, as do alternate icons (`ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES`, `ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS`) and `NSAccentColorName` (`ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME`). `UIDeviceFamily` follows `TARGETED_DEVICE_FAMILY`, as in Xcode.
+- **Launch screen**: `LaunchScreen.storyboard` is compiled into `Base.lproj/LaunchScreen.storyboardc` and `UILaunchStoryboardName` is kept, as `ibtool` leaves it. That covers Flutter's default template and similar storyboards (a solid background and at most one image view). A storyboard with more (labels, several images, custom classes) falls back to the iOS 14+ `UILaunchScreen` key with a build warning, so keep it simple or use a Flutter-side splash. A precompiled `.storyboardc` next to the storyboard is used as-is.
+- **Entitlements**: the `CODE_SIGN_ENTITLEMENTS` file of the build configuration (such as `ios/Runner/Runner.entitlements`) is embedded in the ad-hoc signature of `Runner` on device builds, and extensions' own entitlements in theirs, so `xcross flutter build --ipa` keeps push and associated domains when re-signed with tools that preserve binary entitlements (Sideloadly, AltStore, zsign, fastlane `resign`). `xcross flutter run` enables the matching App ID capabilities (Push Notifications, Associated Domains, Sign in with Apple, ...) before provisioning and signs with the declared values. Simulator builds leave them out, as the simulator refuses ad-hoc binaries with restricted entitlements.
+- **Bundle metadata**: `PkgInfo`, the `DTXcode` / `DTXcodeBuild` / `DTSDKBuild` / `DTPlatformBuild` / `DTCompiler` keys (read from the installed SDK; re-run `xcross sdk install` once if your SDK predates this release so `DTXcode` can be filled in) and SwiftPM plugin resource bundles such as privacy manifests are written as Xcode does: each declared resource is copied from its source (a linked top-level resource such as SDWebImage's `PrivacyInfo.xcprivacy` becomes a real file, links nested in a copied directory stay links), only the bundles of targets linked into the app are embedded, and every bundle gets Xcode's `Info.plist` (`BNDL`, `<package identity>.<target>.resources`, the package's own `MinimumOSVersion`). Processed `.xib` resources are compiled to the same `.nib` `ibtool` writes (byte for byte for views, labels, buttons, image and stack views, constraints and the common fonts and color spaces, such as `google_mobile_ads`' native ad templates); a `.xib` using anything else is shipped as-is with a build warning. Package checkouts keep the repository's line endings even where Git's `core.autocrlf` is on, as on a Mac.
+
+Free Apple ID accounts cannot use Push Notifications or Associated Domains (an Apple limitation), and a development profile carries `aps-environment=development`.
 
 ## App extensions
 

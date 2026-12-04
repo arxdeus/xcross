@@ -1,5 +1,7 @@
 import 'package:meta/meta.dart';
+import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/compose/project/ios_app_config.dart';
+import 'package:xcross/src/shared/compose/swift/swift_import.dart';
 
 @internal
 enum KmpEntryKind { runnableApp, swiftApp, frameworkOnly }
@@ -18,8 +20,9 @@ final class KmpProject {
     this.entryClass,
     this.entrySelector,
     this.swiftAppDir,
+    this.iosAppDir,
     this.swiftSources = const [],
-    this.swiftImports = const {},
+    this.swiftImports = const [],
     this.iosConfig,
   });
 
@@ -39,9 +42,46 @@ final class KmpProject {
   final String? entryClass;
   final String? entrySelector;
   final String? swiftAppDir;
+
+  /// The iOS app project's directory (`<root>/iosApp` or a nested
+  /// `<root>/<dir>/iosApp`) the SwiftUI host and its Xcode project are read
+  /// from, or null when the project has none.
+  final String? iosAppDir;
+
+  /// [iosAppDir], or `<root>/iosApp` where a project without one would keep
+  /// it.
+  String get iosAppPath => iosAppDir ?? p.join(root, 'iosApp');
+
+  /// [iosAppPath] relative to [root], for messages (`app/iosApp`).
+  String get iosAppRelativePath => p.relative(iosAppPath, from: root);
   final List<String> swiftSources;
-  final Set<String> swiftImports;
+
+  /// Every `import` in [swiftSources], with its location. Which modules the
+  /// Darwin SDK can resolve is decided at build time against the SDK itself,
+  /// not against a fixed list.
+  final List<SwiftImport> swiftImports;
   final IosAppConfig? iosConfig;
 
+  /// Top-level modules [swiftSources] import outside `#if` blocks.
+  Set<String> get requiredSwiftModules => {
+    for (final import in swiftImports)
+      if (!import.conditional) import.module,
+  };
+
   String get moduleLeaf => moduleName.split(':').last;
+
+  /// This project with only its framework built: no runner is compiled and
+  /// no app is assembled, whatever entry point the sources declare.
+  KmpProject asFrameworkOnly() => KmpProject(
+    root: root,
+    modulePath: modulePath,
+    moduleName: moduleName,
+    baseName: baseName,
+    entryKind: KmpEntryKind.frameworkOnly,
+    bundleId: bundleId,
+    appName: appName,
+    isStaticFramework: isStaticFramework,
+    iosAppDir: iosAppDir,
+    iosConfig: iosConfig,
+  );
 }

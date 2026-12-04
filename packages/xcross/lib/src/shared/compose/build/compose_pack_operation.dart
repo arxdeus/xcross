@@ -13,6 +13,7 @@ import 'package:xcross/src/shared/compose/compose_build_context.dart';
 import 'package:xcross/src/shared/compose/kmp_project_detector.dart';
 import 'package:xcross/src/shared/compose/models/compose_build_options.dart';
 import 'package:xcross/src/shared/compose/project/kmp_project.dart';
+import 'package:xcross/src/shared/compose/swiftpm/host_packages_builder.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/models/pack_result.dart';
 import 'package:xcross/src/target/shared/compose/compose_target.dart';
@@ -26,6 +27,8 @@ typedef ComposeDetectProject =
       String? bundleId,
       String? appName,
       String gradleTarget,
+      ComposeEntryPreference entry,
+      String? iosAppDir,
     });
 @internal
 typedef ComposePackProject =
@@ -45,6 +48,7 @@ final class ComposePackOperation<T extends PlatformHostInterface> {
     required Downloader downloader,
     String? cacheRoot,
     int processorCount = 1,
+    ComposeSwiftPmBuilder<T>? swiftPmBuilder,
   }) : context = ComposeBuildContext(
          target: target,
          runner: runner,
@@ -57,7 +61,8 @@ final class ComposePackOperation<T extends PlatformHostInterface> {
        ),
        _currentDirectory = (() => target.host.paths.context.current),
        _detectProject = null,
-       _packProject = null;
+       _packProject = null,
+       _swiftPmBuilder = swiftPmBuilder;
 
   ComposePackOperation.withSeams(
     ComposeTarget<T> target, {
@@ -83,7 +88,8 @@ final class ComposePackOperation<T extends PlatformHostInterface> {
        ),
        _currentDirectory = currentDirectory,
        _detectProject = detectProject,
-       _packProject = packProject;
+       _packProject = packProject,
+       _swiftPmBuilder = null;
 
   final ComposeBuildContext<T> context;
   ComposeTarget<T> get target => context.target;
@@ -97,14 +103,20 @@ final class ComposePackOperation<T extends PlatformHostInterface> {
   final ComposeCurrentDirectory _currentDirectory;
   final ComposeDetectProject? _detectProject;
   final ComposePackProject? _packProject;
+  final ComposeSwiftPmBuilder<T>? _swiftPmBuilder;
 
   Future<PackResult> pack({
     required ComposeBuildOptions options,
     bool requireRunnableApp = false,
   }) async {
     target.validateOutput(ipa: options.ipa);
+    if (options.frameworkOnly && options.ipa) {
+      throw XcrossError(
+        '--framework builds only the framework; drop --ipa to build one.',
+      );
+    }
     final detectProject = _detectProject;
-    final project = detectProject == null
+    final detected = detectProject == null
         ? KmpProjectDetector(
             files: target.host.fileSystem,
             log: log,
@@ -112,13 +124,20 @@ final class ComposePackOperation<T extends PlatformHostInterface> {
             bundleIdOverride: options.bundleId,
             appNameOverride: options.appName,
             gradleTarget: target.gradleTarget,
+            entry: _entry(options),
+            iosAppDirOverride: options.iosAppDir,
           ).detect()
         : detectProject(
             _currentDirectory(),
             bundleId: options.bundleId,
             appName: options.appName,
             gradleTarget: target.gradleTarget,
+            entry: _entry(options),
+            iosAppDir: options.iosAppDir,
           );
+    final project = options.frameworkOnly
+        ? detected.asFrameworkOnly()
+        : detected;
     if (project.entryKind == KmpEntryKind.frameworkOnly &&
         (requireRunnableApp || options.ipa)) {
       throw XcrossError('This KMP project produces a framework only.');
@@ -140,9 +159,15 @@ final class ComposePackOperation<T extends PlatformHostInterface> {
       sdkRepository: sdkRepository,
       cacheRoot: cacheRoot,
       processorCount: processorCount,
+      swiftPmBuilder: _swiftPmBuilder,
     ).pack();
     return packed;
   }
+
+  /// `--framework` builds only the framework whatever entry the project has,
+  /// so a missing `--entry` choice must not fail detection then.
+  static ComposeEntryPreference _entry(ComposeBuildOptions options) =>
+      options.frameworkOnly ? ComposeEntryPreference.auto : options.entry;
 
   Future<void> _deleteStaleOutputs(KmpProject project) async {
     for (final path in [

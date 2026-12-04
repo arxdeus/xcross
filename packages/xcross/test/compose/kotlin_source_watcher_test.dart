@@ -44,6 +44,101 @@ void main() {
     expect(names, isNot(contains('README.md')));
   });
 
+  test('collects Swift host sources so new imports trigger a rebuild', () {
+    write('iosApp/iosApp/ContentView.swift', 'import SwiftUI');
+    final names = session
+        .fixtureSourceWatcher(root.path)
+        .sourceFiles()
+        .map(p.basename);
+    expect(names, contains('ContentView.swift'));
+  });
+
+  test('ignores Swift files discovery never compiles', () {
+    // A `pod install`, an edited test target or an Xcode preview cannot
+    // change the app xcross builds, so they must not cost a rebuild.
+    write('iosApp/iosApp/ContentView.swift', 'import SwiftUI');
+    write('iosApp/Pods/Alamofire/Source/AF.swift', 'import Foundation');
+    write('iosApp/Carthage/Build/Lib.swift', 'import Foundation');
+    write('iosApp/iosAppTests/AppTests.swift', 'import XCTest');
+    write('iosApp/iosAppUITests/UITests.swift', 'import XCTest');
+    write('iosApp/iosApp/Preview Content/Preview.swift', 'import SwiftUI');
+    write('shared/src/iosMain/Stray.swift', 'import Foundation');
+
+    final names = session
+        .fixtureSourceWatcher(root.path)
+        .sourceFiles()
+        .where((path) => path.endsWith('.swift'))
+        .map(p.basename)
+        .toList();
+
+    expect(names, ['ContentView.swift']);
+  });
+
+  test('collects the Swift sources of a nested iosApp host (#183)', () {
+    write('app/iosApp/iosApp/iOSApp.swift', 'import SwiftUI');
+    write('app/iosApp/iosAppTests/AppTests.swift', 'import XCTest');
+    write('app/shared/src/iosMain/Stray.swift', 'import Foundation');
+
+    final names = session
+        .fixtureSourceWatcher(root.path)
+        .sourceFiles()
+        .where((path) => path.endsWith('.swift'))
+        .map(p.basename)
+        .toList();
+
+    expect(names, ['iOSApp.swift']);
+  });
+
+  test('watches a configured iOS app folder, even outside the root', () {
+    final project = p.join(root.path, 'project');
+    write('project/settings.gradle.kts', '');
+    write('project/iosApp/App.swift', 'import SwiftUI');
+    write('ios/App/MobileApp.swift', 'import SwiftUI');
+    write('ios/App.xcodeproj/project.pbxproj', '{}');
+    write('ios/AppTests/T.swift', 'import XCTest');
+
+    final names = session
+        .fixtureSourceWatcher(project, iosAppDir: '../ios')
+        .sourceFiles()
+        .map(p.basename)
+        .toList();
+
+    expect(
+      names,
+      unorderedEquals([
+        'settings.gradle.kts',
+        'MobileApp.swift',
+        'project.pbxproj',
+      ]),
+    );
+  });
+
+  test('a missing configured folder watches no Swift sources', () {
+    write('iosApp/App.swift', 'import SwiftUI');
+    final names = session
+        .fixtureSourceWatcher(root.path, iosAppDir: 'missing')
+        .sourceFiles()
+        .where((path) => path.endsWith('.swift'));
+    expect(names, isEmpty);
+  });
+
+  test('watches the Swift package declarations of the Xcode project', () {
+    write('iosApp/iosApp.xcodeproj/project.pbxproj', '{}');
+    write(
+      'iosApp/iosApp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/'
+          'Package.resolved',
+      '{}',
+    );
+    write('iosApp/iosApp.xcodeproj/xcuserdata/me.xcuserdatad/x.plist', '');
+
+    final names = session
+        .fixtureSourceWatcher(root.path)
+        .sourceFiles()
+        .map(p.basename)
+        .toSet();
+    expect(names, {'project.pbxproj', 'Package.resolved'});
+  });
+
   test('ignores build output directories', () {
     write('shared/src/commonMain/kotlin/App.kt', 'fun main() {}');
     // Gradle rewrites these on every build; treating them as sources would

@@ -49,6 +49,31 @@ final class ComposeBuildArgs {
   late bool ipa;
 
   @CliOption(
+    negatable: false,
+    help:
+        'Build only the Kotlin/Native framework, even when the project has a Swift app or a Kotlin entry point.',
+  )
+  late bool framework;
+
+  @CliOption(
+    defaultsTo: ComposeEntryPreference.auto,
+    help:
+        'App entry point: auto (the SwiftUI @main host in the iOS app folder '
+        'when present, else the Kotlin ComposeUIViewController), swift, or '
+        'kotlin.',
+  )
+  late ComposeEntryPreference entry;
+
+  @CliOption(
+    valueHelp: 'path',
+    help:
+        'The iOS app folder (Xcode project, SwiftUI host, Info.plist), '
+        'relative to the project root. Defaults to the ios_app_dir project '
+        'setting, then iosApp or a single <dir>/iosApp.',
+  )
+  late String? iosAppDir;
+
+  @CliOption(
     defaultsTo: 'iphone',
     help: 'Target platform: iphone or simulator.',
   )
@@ -121,6 +146,9 @@ final class ComposeBuildCommand<T extends PlatformHostInterface>
       bundleId: options.bundleId,
       appName: options.appName,
       ipa: options.ipa,
+      frameworkOnly: options.framework,
+      entry: options.entry,
+      iosAppDir: options.iosAppDir,
     );
     final result = await _packOperation(
       options: buildOptions,

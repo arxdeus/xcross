@@ -2,10 +2,10 @@ import 'dart:convert';
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
-import 'package:xcross/src/host/shared/flutter/apple_tool_shim_renderer.dart';
 import 'package:xcross/src/host/windows/flutter/apple_tool_shim_templates.dart';
 import 'package:xcross/src/host/windows/flutter/native_host_tools.dart';
-import 'package:xcross/src/shared/flutter/build/internal/apple_tool_shims.dart';
+import 'package:xcross/src/shared/swiftpm/apple_tool_shim_renderer.dart';
+import 'package:xcross/src/shared/swiftpm/apple_tool_shims.dart';
 
 @internal
 final class WindowsAppleToolShimRenderer<T extends WindowsHostInterface>
@@ -25,6 +25,7 @@ final class WindowsAppleToolShimRenderer<T extends WindowsHostInterface>
       'lipo': config.lipo,
       if (config.otool != null) 'otool': otoolShim,
       'install_name_tool': ?config.installNameTool,
+      'strip': ?config.strip,
     };
     await host.fileSystem.directory(directory).create(recursive: true);
 

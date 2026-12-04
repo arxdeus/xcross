@@ -65,6 +65,24 @@ final class ComposeRunArgs {
   late List<String> appArgument;
 
   @CliOption(
+    defaultsTo: ComposeEntryPreference.auto,
+    help:
+        'App entry point: auto (the SwiftUI @main host in the iOS app folder '
+        'when present, else the Kotlin ComposeUIViewController), swift, or '
+        'kotlin.',
+  )
+  late ComposeEntryPreference entry;
+
+  @CliOption(
+    valueHelp: 'path',
+    help:
+        'The iOS app folder (Xcode project, SwiftUI host, Info.plist), '
+        'relative to the project root. Defaults to the ios_app_dir project '
+        'setting, then iosApp or a single <dir>/iosApp.',
+  )
+  late String? iosAppDir;
+
+  @CliOption(
     help:
         'Watch Kotlin sources and rebuild, reinstall, and relaunch on "r". '
         'Kotlin/Native is AOT-compiled, so this is a fast restart, not an '
@@ -177,7 +195,11 @@ final class ComposeRunCommand<T extends PlatformHostInterface>
   Future<void> run() async {
     if (options.verbose) log.setVerbose();
     final pack = await _packOperation(
-      options: ComposeBuildOptions(bundleId: options.bundleId),
+      options: ComposeBuildOptions(
+        bundleId: options.bundleId,
+        entry: options.entry,
+        iosAppDir: options.iosAppDir,
+      ),
       requireRunnableApp: true,
       targetPlatform: 'iphone',
     );
@@ -208,9 +230,14 @@ final class ComposeRunCommand<T extends PlatformHostInterface>
       watcher: KotlinSourceWatcher(
         pack.projectRoot ?? projectRoot,
         files: files,
+        iosAppDir: options.iosAppDir,
       ),
       rebuild: () => _packOperation(
-        options: ComposeBuildOptions(bundleId: options.bundleId),
+        options: ComposeBuildOptions(
+          bundleId: options.bundleId,
+          entry: options.entry,
+          iosAppDir: options.iosAppDir,
+        ),
         requireRunnableApp: true,
         targetPlatform: 'iphone',
       ),

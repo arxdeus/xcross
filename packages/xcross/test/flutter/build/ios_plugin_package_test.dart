@@ -12,37 +12,40 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:test/test.dart';
-import 'package:xcross/src/shared/flutter/build/internal/swiftpm_binary_fixture.dart';
-import 'package:xcross/src/shared/flutter/build/internal/swiftpm_workspace.dart';
-import 'package:xcross/src/shared/flutter/build/ios_deployment_target.dart';
+import 'package:xcross/src/shared/errors/build_error.dart';
 import 'package:xcross/src/shared/flutter/build/ios_plugin_package.dart';
 import 'package:xcross/src/shared/flutter/build/ios_plugins.dart';
-import 'package:xcross/src/shared/flutter/build/swiftpm_binary_artifact_preparer.dart';
-import 'package:xcross/src/shared/flutter/build/swiftpm_binary_artifact_store.dart';
-import 'package:xcross/src/shared/flutter/build/swiftpm_binary_target.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
-import 'package:xcross/src/shared/flutter/swiftpm/artifact_destination_publisher.dart';
-import 'package:xcross/src/shared/flutter/swiftpm/binary_provenance.dart';
 import 'package:xcross/src/shared/flutter/swiftpm/discovery.dart';
-import 'package:xcross/src/shared/flutter/swiftpm/filesystem.dart';
-import 'package:xcross/src/shared/flutter/swiftpm/host_source_normalizer.dart';
 import 'package:xcross/src/shared/flutter/swiftpm/manifest.dart';
-import 'package:xcross/src/shared/flutter/swiftpm/manifest_compiler.dart';
-import 'package:xcross/src/shared/flutter/swiftpm/manifest_dependencies.dart';
-import 'package:xcross/src/shared/flutter/swiftpm/module_files.dart';
-import 'package:xcross/src/shared/flutter/swiftpm/plan_reader.dart';
-import 'package:xcross/src/shared/flutter/swiftpm/process_policy.dart';
-import 'package:xcross/src/shared/flutter/swiftpm/runtime.dart';
-import 'package:xcross/src/shared/flutter/swiftpm/source_fallback.dart';
 import 'package:xcross/src/shared/sdk/sdk_install_constants.dart';
+import 'package:xcross/src/shared/swiftpm/artifact_destination_publisher.dart';
+import 'package:xcross/src/shared/swiftpm/binary_provenance.dart';
+import 'package:xcross/src/shared/swiftpm/checkout.dart';
+import 'package:xcross/src/shared/swiftpm/filesystem.dart';
+import 'package:xcross/src/shared/swiftpm/host_source_normalizer.dart';
+import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
+import 'package:xcross/src/shared/swiftpm/manifest_compiler.dart';
+import 'package:xcross/src/shared/swiftpm/manifest_dependencies.dart';
+import 'package:xcross/src/shared/swiftpm/module_files.dart';
+import 'package:xcross/src/shared/swiftpm/package_types.dart';
+import 'package:xcross/src/shared/swiftpm/plan_reader.dart';
+import 'package:xcross/src/shared/swiftpm/process_policy.dart';
+import 'package:xcross/src/shared/swiftpm/runtime.dart';
+import 'package:xcross/src/shared/swiftpm/source_fallback.dart';
+import 'package:xcross/src/shared/swiftpm/swiftpm_binary_artifact_preparer.dart';
+import 'package:xcross/src/shared/swiftpm/swiftpm_binary_artifact_store.dart';
+import 'package:xcross/src/shared/swiftpm/swiftpm_binary_fixture.dart';
+import 'package:xcross/src/shared/swiftpm/swiftpm_binary_target.dart';
+import 'package:xcross/src/shared/swiftpm/swiftpm_workspace.dart';
 
-import 'swiftpm_test_context.dart';
+import '../../swiftpm/swiftpm_test_context.dart';
 
 final _swiftPmRuntime = testSwiftPmRuntime();
 final _windowsRuntime = testWindowsSwiftPmRuntime();
 
 final _plugins = GeneratedPluginsPackage(
-  _swiftPmRuntime.targetPolicy,
+  _swiftPmRuntime.flutterPolicy,
   runner: _swiftPmRuntime.runner,
   sdkRepository: _swiftPmRuntime.sdkRepository,
   toolchain: _swiftPmRuntime.toolchainResolver,
@@ -86,11 +89,11 @@ void main() {
     'simulator SwiftPM invocation selects simulator target instead of device',
     () {
       final build = _swiftPmRuntime.buildPlan.swiftBuildArguments(
-        pluginsDir: '/plugins',
+        packageDir: '/plugins',
         scratchPath: '/scratch',
         swiftSdksPath: '/sdk',
         iosSdk: '/simulator-sdk',
-        flutterFrameworkSlice: '/ios-arm64_x86_64-simulator',
+        frameworkSearchPaths: ['/ios-arm64_x86_64-simulator'],
         swiftSdkTriple: 'arm64-apple-ios-simulator',
       );
       expect(
@@ -100,7 +103,7 @@ void main() {
       expect(build, isNot(contains('arm64-apple-ios')));
       expect(build, contains('/simulator-sdk'));
       final resolve = _swiftPmRuntime.processPolicy.swiftResolveArguments(
-        pluginsDir: '/plugins',
+        packageDir: '/plugins',
         scratchPath: '/scratch',
         swiftSdksPath: '/sdk',
         toolsetPath: '/toolset',
@@ -216,7 +219,7 @@ flutter:
       File(p.join(framework.path, 'Info.plist')).writeAsStringSync('<plist/>');
 
       Future<String> fingerprint() =>
-          _swiftPmRuntime.discovery.incrementalBuildFingerprint(
+          _plugins.staging.discovery.incrementalBuildFingerprint(
             plugins: [plugin],
             flutterXcframework: framework.path,
             deploymentTarget: const IosDeploymentTarget(
@@ -250,7 +253,7 @@ flutter:
         ..createSync();
 
       Future<String> fingerprint({required bool verbose}) =>
-          _swiftPmRuntime.discovery.incrementalBuildFingerprint(
+          _plugins.staging.discovery.incrementalBuildFingerprint(
             plugins: [plugin],
             flutterXcframework: framework.path,
             deploymentTarget: const IosDeploymentTarget(
@@ -494,7 +497,7 @@ let package = Package(
               const CapturedProcess(128, '', 'not a repository'),
         ),
         throwsA(
-          isA<FlutterBuildError>().having(
+          isA<XcrossBuildError>().having(
             (error) => error.message,
             'message',
             contains('not a repository'),
@@ -1098,7 +1101,7 @@ framework module PublicSDK {
           consumedProducts: {'PublicSDK'},
         ),
         throwsA(
-          isA<FlutterBuildError>().having(
+          isA<XcrossBuildError>().having(
             (error) => error.toString(),
             'message',
             contains('fallback product is ambiguous'),
@@ -1147,7 +1150,7 @@ let package = Package(name: "dependency", products: products, targets: targets)
       final manifestFile = File(p.join(package, 'Package.swift'));
       final stamp = manifestFile.lastModifiedSync();
 
-      final reconciled = await _swiftPmRuntime.workspaceStager
+      final reconciled = await _plugins.staging.workspaceStager
           .reconcileCheckoutFallbacks(
             outputDir: outputDir,
             scratchPath: scratch,
@@ -1195,7 +1198,7 @@ let package = Package(name: "dependency", products: products, targets: targets)
         isTrue,
       );
 
-      final again = await _swiftPmRuntime.workspaceStager
+      final again = await _plugins.staging.workspaceStager
           .reconcileCheckoutFallbacks(
             outputDir: outputDir,
             scratchPath: scratch,
@@ -1702,7 +1705,7 @@ framework module FallbackKit {
           final transport = FixtureSwiftPmArchiveTransport(bytes);
           final preparer = SwiftPmBinaryArtifactPreparer(
             store: store,
-            policy: _windowsRuntime.targetPolicy,
+            policy: _windowsRuntime.flutterPolicy,
             copyPolicy: _windowsRuntime.copyPolicy,
             transport: transport,
           );
@@ -1737,7 +1740,7 @@ framework module FallbackKit {
             ),
           ),
           throwsA(
-            isA<FlutterBuildError>().having(
+            isA<XcrossBuildError>().having(
               (error) => error.isSecurityFailure,
               'isSecurityFailure',
               isTrue,
@@ -1986,7 +1989,7 @@ framework module FallbackKit {
             writeManifest: (_, _) async => writes++,
           ),
           throwsA(
-            isA<FlutterBuildError>().having(
+            isA<XcrossBuildError>().having(
               (error) => error.isSecurityFailure,
               'isSecurityFailure',
               isTrue,
@@ -1997,6 +2000,86 @@ framework module FallbackKit {
         expect(aliases, isEmpty);
         expect(manifestFile.readAsStringSync(), original);
         expect(writes, 0);
+      },
+    );
+  });
+
+  group('checkout line endings', () {
+    test('selects only autocrlf-converted paths', () {
+      expect(
+        SwiftPmCheckout.crlfConvertedPaths(
+          [
+            'i/lf    w/crlf  attr/                 \tconverted.strings',
+            'i/lf    w/crlf  attr/text eol=crlf    \trequested.bat',
+            'i/crlf  w/crlf  attr/                 \tstored-crlf.txt',
+            'i/lf    w/lf    attr/                 \tclean.txt',
+            'i/      w/      attr/                 \tlink',
+            'i/lf    w/crlf  attr/                 \tdir/with space.txt',
+            '',
+          ].join('\u0000'),
+        ),
+        ['converted.strings', 'dir/with space.txt'],
+      );
+    });
+
+    test(
+      // The fixture runtime is the macOS host, which looks git up through
+      // /bin/sh; Windows CI covers the real path through --expect-lf.
+      testOn: '!windows',
+      'restores repository bytes in a checkout made with core.autocrlf',
+      () async {
+        final source = p.join(tmp.path, 'source');
+        final scratch = p.join(tmp.path, 'scratch');
+        final repo = p.join(scratch, 'checkouts', 'dependency');
+        Directory(source).createSync(recursive: true);
+
+        ProcessResult git(List<String> arguments, {String? directory}) {
+          final result = Process.runSync('git', [
+            '-c',
+            'core.autocrlf=true',
+            '-C',
+            directory ?? source,
+            ...arguments,
+          ]);
+          expect(
+            result.exitCode,
+            0,
+            reason: '${result.stdout}${result.stderr}',
+          );
+          return result;
+        }
+
+        git(['init', '-q']);
+        File(p.join(source, 'a.strings')).writeAsStringSync('"a" = "b";\n');
+        File(
+          p.join(source, '.gitattributes'),
+        ).writeAsStringSync('*.bat text eol=crlf\n');
+        File(p.join(source, 'run.bat')).writeAsStringSync('echo\n');
+        git(['add', '.']);
+        git([
+          '-c',
+          'user.email=x@example.com',
+          '-c',
+          'user.name=x',
+          'commit',
+          '-qm',
+          'init',
+        ]);
+        git(['clone', '-q', source, repo], directory: tmp.path);
+        final strings = File(p.join(repo, 'a.strings'));
+        expect(strings.readAsStringSync(), '"a" = "b";\r\n');
+
+        expect(
+          await _swiftPmRuntime.checkout.materializeCheckoutSymlinks(scratch),
+          isTrue,
+        );
+        expect(strings.readAsStringSync(), '"a" = "b";\n');
+        // Attributes asking for CRLF win, exactly as on macOS.
+        expect(File(p.join(repo, 'run.bat')).readAsStringSync(), 'echo\r\n');
+        expect(
+          await _swiftPmRuntime.checkout.materializeCheckoutSymlinks(scratch),
+          isFalse,
+        );
       },
     );
   });
@@ -2308,7 +2391,7 @@ framework module FallbackKit {
             scratch,
             symlinks: true,
           ),
-          throwsA(isA<FlutterBuildError>()),
+          throwsA(isA<XcrossBuildError>()),
         );
       },
     );
@@ -2487,7 +2570,7 @@ let package = Package(targets: [
       final pluginA = makePlugin('plugin_a', pluginClass: 'PluginA');
       final pluginB = makePlugin('plugin_b');
 
-      final source = _swiftPmRuntime.manifest.registrantSource([
+      final source = _plugins.staging.manifest.registrantSource([
         pluginA,
         pluginB,
       ]);
@@ -2526,15 +2609,15 @@ public class NewPlugin: NSObject, FlutterPlugin {
 
       expect(
         plugin.pluginClassIosAvailabilityIn(
-          policy: _swiftPmRuntime.targetPolicy,
+          policy: _swiftPmRuntime.flutterPolicy,
         ),
         '17.0',
       );
-      final registrant = _swiftPmRuntime.manifest.registrantSource([plugin]);
+      final registrant = _plugins.staging.manifest.registrantSource([plugin]);
       expect(registrant, contains('if #available(iOS 17.0, *) {'));
       expect(registrant, contains('NewPlugin.register(with: registrar)'));
       expect(registrant, isNot(contains('NSClassFromString')));
-      final verbose = _swiftPmRuntime.manifest.registrantSource([
+      final verbose = _plugins.staging.manifest.registrantSource([
         plugin,
       ], verbose: true);
       expect(verbose, contains('requires iOS 17.0'));
@@ -2571,12 +2654,12 @@ public class NewPlugin: NSObject, FlutterPlugin {}
 
       expect(
         plugin.pluginClassIosAvailabilityIn(
-          policy: _swiftPmRuntime.targetPolicy,
+          policy: _swiftPmRuntime.flutterPolicy,
         ),
         '17.0',
       );
       expect(
-        _swiftPmRuntime.manifest.registrantSource([plugin]),
+        _plugins.staging.manifest.registrantSource([plugin]),
         contains('if #available(iOS 17.0, *)'),
       );
     });
@@ -2602,12 +2685,12 @@ public class NewPlugin: NSObject, FlutterPlugin {}
 
       expect(
         plugin.pluginClassIosAvailabilityIn(
-          policy: _swiftPmRuntime.targetPolicy,
+          policy: _swiftPmRuntime.flutterPolicy,
         ),
         isNull,
       );
       expect(
-        _swiftPmRuntime.manifest.registrantSource(
+        _plugins.staging.manifest.registrantSource(
           [plugin],
           stagedPackageDirs: {'new_plugin': staged},
         ),
@@ -2650,7 +2733,7 @@ public class NewPlugin: NSObject, FlutterPlugin {}
       }
 
       expect(
-        _swiftPmRuntime.manifest.registrantSource(
+        _plugins.staging.manifest.registrantSource(
           [plugin],
           stagedPackageDirs: {'new_plugin': staged},
         ),
@@ -2671,12 +2754,12 @@ public class NewPlugin: NSObject, FlutterPlugin {}
 
       expect(
         plugin.pluginClassIosAvailabilityIn(
-          policy: _swiftPmRuntime.targetPolicy,
+          policy: _swiftPmRuntime.flutterPolicy,
         ),
         isNull,
       );
       expect(
-        _swiftPmRuntime.manifest.registrantSource([plugin]),
+        _plugins.staging.manifest.registrantSource([plugin]),
         isNot(contains('if #available(iOS 17.0, *)')),
       );
     });
@@ -2694,12 +2777,12 @@ public class NewPlugin: NSObject, FlutterPlugin {}
 
       expect(
         plugin.pluginClassIosAvailabilityIn(
-          policy: _swiftPmRuntime.targetPolicy,
+          policy: _swiftPmRuntime.flutterPolicy,
         ),
         '18.0',
       );
       expect(
-        _swiftPmRuntime.manifest.registrantSource([plugin]),
+        _plugins.staging.manifest.registrantSource([plugin]),
         contains('if #available(iOS 18.0, *)'),
       );
     });
@@ -2721,12 +2804,12 @@ public class NewPlugin: NSObject, FlutterPlugin {}
 
       expect(
         plugin.pluginClassIosAvailabilityIn(
-          policy: _swiftPmRuntime.targetPolicy,
+          policy: _swiftPmRuntime.flutterPolicy,
         ),
         '17.0',
       );
       expect(
-        _swiftPmRuntime.manifest.registrantSource([plugin]),
+        _plugins.staging.manifest.registrantSource([plugin]),
         contains('if #available(iOS 17.0, *)'),
       );
     });
@@ -2743,7 +2826,7 @@ public class NewPlugin: NSObject, FlutterPlugin {}
 
       expect(
         plugin.pluginClassIosAvailabilityIn(
-          policy: _swiftPmRuntime.targetPolicy,
+          policy: _swiftPmRuntime.flutterPolicy,
         ),
         '17.0',
       );
@@ -2764,7 +2847,7 @@ public class NewPlugin: NSObject, FlutterPlugin {}
 
       expect(
         plugin.pluginClassIosAvailabilityIn(
-          policy: _swiftPmRuntime.targetPolicy,
+          policy: _swiftPmRuntime.flutterPolicy,
         ),
         isNull,
       );
@@ -2783,18 +2866,18 @@ API_AVAILABLE(macos(10.15), ios(17.0))
 
       expect(
         plugin.pluginClassIosAvailabilityIn(
-          policy: _swiftPmRuntime.targetPolicy,
+          policy: _swiftPmRuntime.flutterPolicy,
         ),
         '17.0',
       );
       expect(
-        _swiftPmRuntime.manifest.registrantSource([plugin]),
+        _plugins.staging.manifest.registrantSource([plugin]),
         contains('if #available(iOS 17.0, *)'),
       );
     });
 
     test('verbose source tracks each plugin and prints a summary', () {
-      final source = _swiftPmRuntime.manifest.registrantSource([
+      final source = _plugins.staging.manifest.registrantSource([
         makePlugin('plugin_a', pluginClass: 'PluginA'),
       ], verbose: true);
 
@@ -2819,7 +2902,7 @@ API_AVAILABLE(macos(10.15), ios(17.0))
       () {
         final pluginA = makePlugin('plugin_a');
 
-        final source = _swiftPmRuntime.manifest.registrantSource([pluginA]);
+        final source = _plugins.staging.manifest.registrantSource([pluginA]);
 
         expect(source, isNot(contains('import plugin_a')));
         expect(source, isNot(contains('if let registrar')));
@@ -2870,7 +2953,7 @@ let package = Package(
         Directory(flutterXcframework).createSync(recursive: true);
         final outputDir = p.join(tmp.path, 'out');
 
-        await _swiftPmRuntime.workspaceStager.writeGeneratedPackages(
+        await _plugins.staging.workspaceStager.writeGeneratedPackages(
           outputDir: outputDir,
           plugins: [plugin],
           flutterXcframework: flutterXcframework,
@@ -2930,7 +3013,7 @@ let package = Package(name: "generic_plugin")
       Directory(flutterXcframework).createSync(recursive: true);
       final outputDir = p.join(tmp.path, 'out');
 
-      await _swiftPmRuntime.workspaceStager.writeGeneratedPackages(
+      await _plugins.staging.workspaceStager.writeGeneratedPackages(
         outputDir: outputDir,
         plugins: [plugin],
         copyPluginPackages: {plugin.name},
@@ -3012,7 +3095,7 @@ let package = Package(name: "sibling_plugin")
       Directory(flutterXcframework).createSync(recursive: true);
       final outputDir = p.join(tmp.path, 'out');
 
-      await _swiftPmRuntime.workspaceStager.writeGeneratedPackages(
+      await _plugins.staging.workspaceStager.writeGeneratedPackages(
         outputDir: outputDir,
         plugins: [plugin],
         copyPluginPackages: {plugin.name},
@@ -3080,7 +3163,7 @@ let package = Package(name: "stable_plugin")
       final outputDir = p.join(tmp.path, 'out');
 
       Future<void> stage() =>
-          _swiftPmRuntime.workspaceStager.writeGeneratedPackages(
+          _plugins.staging.workspaceStager.writeGeneratedPackages(
             outputDir: outputDir,
             plugins: [plugin],
             copyPluginPackages: {plugin.name},
@@ -3159,7 +3242,7 @@ let package = Package(
       Directory(flutterXcframework).createSync(recursive: true);
       final outputDir = p.join(tmp.path, 'out');
 
-      await _swiftPmRuntime.workspaceStager.writeGeneratedPackages(
+      await _plugins.staging.workspaceStager.writeGeneratedPackages(
         outputDir: outputDir,
         plugins: [plugin],
         copyPluginPackages: {plugin.name},
@@ -3222,7 +3305,7 @@ let package = Package(name: "shared_prefs_foundation")
       Directory(flutterXcframework).createSync(recursive: true);
       final outputDir = p.join(tmp.path, 'out');
 
-      await _swiftPmRuntime.workspaceStager.writeGeneratedPackages(
+      await _plugins.staging.workspaceStager.writeGeneratedPackages(
         outputDir: outputDir,
         plugins: [plugin],
         copyPluginPackages: {plugin.name},
@@ -3271,7 +3354,7 @@ let package = Package(
         Directory(flutterXcframework).createSync(recursive: true);
         final outputDir = p.join(tmp.path, 'out');
 
-        await _swiftPmRuntime.workspaceStager.writeGeneratedPackages(
+        await _plugins.staging.workspaceStager.writeGeneratedPackages(
           outputDir: outputDir,
           plugins: [plugin],
           copyPluginPackages: {plugin.name},
@@ -3345,7 +3428,7 @@ let package = Package(
         Directory(flutterXcframework).createSync(recursive: true);
         final outputDir = p.join(tmp.path, 'out');
 
-        await _swiftPmRuntime.workspaceStager.writeGeneratedPackages(
+        await _plugins.staging.workspaceStager.writeGeneratedPackages(
           outputDir: outputDir,
           plugins: [pluginA],
           flutterXcframework: flutterXcframework,
@@ -3409,7 +3492,7 @@ let package = Package(
       Directory(flutterXcframework).createSync(recursive: true);
       final outputDir = p.join(tmp.path, 'out');
 
-      await _swiftPmRuntime.workspaceStager.writeGeneratedPackages(
+      await _plugins.staging.workspaceStager.writeGeneratedPackages(
         outputDir: outputDir,
         plugins: [plugin, firebaseCore],
         flutterXcframework: flutterXcframework,
@@ -3469,7 +3552,7 @@ let package = Package(
         File(p.join(frameworkPath, 'stale')).writeAsStringSync('stale');
 
         try {
-          await _swiftPmRuntime.workspaceStager.writeGeneratedPackages(
+          await _plugins.staging.workspaceStager.writeGeneratedPackages(
             outputDir: outputDir,
             plugins: [pluginA],
             flutterXcframework: flutterXcframework,
@@ -3544,7 +3627,7 @@ let package = Package(
       Directory(p.dirname(copiedFramework)).createSync(recursive: true);
       File(copiedFramework).writeAsStringSync('stale file');
 
-      await _swiftPmRuntime.workspaceStager.writeGeneratedPackages(
+      await _plugins.staging.workspaceStager.writeGeneratedPackages(
         outputDir: outputDir,
         plugins: [plugin],
         flutterXcframework: flutterXcframework,
@@ -3698,7 +3781,7 @@ let package = Package(
           outputDir: p.join(tmp.path, 'empty output'),
           linkerPath: 'ld64.lld',
         ),
-        throwsA(isA<FlutterBuildError>()),
+        throwsA(isA<XcrossBuildError>()),
       );
     });
 
@@ -3737,11 +3820,11 @@ let package = Package(
 
     test('keeps the iOS SDK, package flags, and Windows toolset', () {
       final arguments = _windowsRuntime.buildPlan.swiftBuildArguments(
-        pluginsDir: 'plugins',
+        packageDir: 'plugins',
         scratchPath: 'scratch',
         swiftSdksPath: 'xcross-swift-sdks',
         iosSdk: 'iPhoneOS.sdk',
-        flutterFrameworkSlice: 'Flutter.xcframework/ios-arm64',
+        frameworkSearchPaths: ['Flutter.xcframework/ios-arm64'],
         objectiveCCompatibilityHeader: 'objective-c-compatibility.h',
         toolsetPath: 'toolset.json',
         linkerPath: '/usr/bin/ld64.lld',
@@ -3945,19 +4028,26 @@ let package = Package(
           _swiftPmRuntime.consumerRepair.missingSwiftInteropTargets(
             buildDir,
             candidates: const {'PluginStore', 'PluginAuth'},
+            productName: 'FlutterPluginsGenerated',
           ),
           isEmpty,
           reason: 'no module map has been written yet',
         );
         expect(
-          _windowsRuntime.planReader.plannedSwiftInteropTargets(buildDir),
+          _windowsRuntime.planReader.plannedSwiftInteropTargets(
+            buildDir,
+            productName: 'FlutterPluginsGenerated',
+          ),
           ['PluginAuth', 'PluginStore', 'Unrelated'],
         );
 
         File(headers[1]).parent.createSync(recursive: true);
         File(headers[1]).writeAsStringSync('// generated');
         expect(
-          _windowsRuntime.planReader.plannedSwiftInteropTargets(buildDir),
+          _windowsRuntime.planReader.plannedSwiftInteropTargets(
+            buildDir,
+            productName: 'FlutterPluginsGenerated',
+          ),
           ['PluginStore', 'Unrelated'],
           reason: 'a header already on disk needs no prebuild',
         );
@@ -3972,6 +4062,7 @@ let package = Package(
       expect(
         _swiftPmRuntime.planReader.plannedSwiftInteropTargets(
           buildDir,
+          productName: 'FlutterPluginsGenerated',
           candidates: const {'PluginStore'},
         ),
         isEmpty,
@@ -4014,6 +4105,7 @@ let package = Package(
       expect(
         _swiftPmRuntime.planReader.plannedSwiftInteropTargets(
           buildDir,
+          productName: 'FlutterPluginsGenerated',
           candidates: const {'Reachable', 'Orphan'},
         ),
         ['Reachable'],
@@ -4043,12 +4135,17 @@ let package = Package(
           },
         }),
       );
-      expect(_windowsRuntime.planReader.plannedSwiftInteropTargets(buildDir), [
-        'InternalSwiftTarget',
-      ]);
+      expect(
+        _windowsRuntime.planReader.plannedSwiftInteropTargets(
+          buildDir,
+          productName: 'FlutterPluginsGenerated',
+        ),
+        ['InternalSwiftTarget'],
+      );
       expect(
         _swiftPmRuntime.planReader.plannedSwiftInteropTargets(
           buildDir,
+          productName: 'FlutterPluginsGenerated',
           candidates: const {'example_plugin'},
         ),
         isEmpty,
@@ -4081,6 +4178,7 @@ let package = Package(
       expect(
         _swiftPmRuntime.planReader.plannedSwiftInteropTargets(
           buildDir,
+          productName: 'FlutterPluginsGenerated',
           candidates: const {'Reachable'},
         ),
         ['Reachable'],
@@ -4106,12 +4204,17 @@ let package = Package(
         }),
       );
 
-      expect(_windowsRuntime.planReader.plannedSwiftInteropTargets(buildDir), [
-        'InternalSwiftTarget',
-      ]);
+      expect(
+        _windowsRuntime.planReader.plannedSwiftInteropTargets(
+          buildDir,
+          productName: 'FlutterPluginsGenerated',
+        ),
+        ['InternalSwiftTarget'],
+      );
       expect(
         _swiftPmRuntime.planReader.plannedSwiftInteropTargets(
           buildDir,
+          productName: 'FlutterPluginsGenerated',
           candidates: const {'example_plugin'},
         ),
         isEmpty,
@@ -4120,7 +4223,7 @@ let package = Package(
       expect(
         _swiftPmRuntime.planReader.orderedInteropTargets(buildDir, [
           'InternalSwiftTarget',
-        ]),
+        ], productName: 'FlutterPluginsGenerated'),
         ['InternalSwiftTarget'],
       );
     });
@@ -4201,6 +4304,7 @@ let package = Package(
         ).build(
           targetBuildDir: buildDir,
           interopTargetCandidates: const {'FirebaseFirestore'},
+          productName: 'FlutterPluginsGenerated',
           skipInitialRecovery: true,
         );
 
@@ -4248,6 +4352,7 @@ let package = Package(
       );
       final planned = _swiftPmRuntime.planReader.plannedSwiftInteropTargets(
         buildDir,
+        productName: 'FlutterPluginsGenerated',
         candidates: headers.keys.toSet(),
       );
       expect(planned, [
@@ -4257,7 +4362,11 @@ let package = Package(
         'example_plugin',
       ]);
       expect(
-        _swiftPmRuntime.planReader.orderedInteropTargets(buildDir, planned),
+        _swiftPmRuntime.planReader.orderedInteropTargets(
+          buildDir,
+          planned,
+          productName: 'FlutterPluginsGenerated',
+        ),
         ['Auxiliary', 'InternalSwiftTarget', 'example_plugin'],
       );
       final events = <String>[];
@@ -4278,6 +4387,7 @@ let package = Package(
       ).build(
         targetBuildDir: buildDir,
         interopTargetCandidates: headers.keys.toSet(),
+        productName: 'FlutterPluginsGenerated',
         skipInitialRecovery: true,
       );
       expect(events, [
@@ -4351,6 +4461,7 @@ let package = Package(
         await testWindowsInteropRecovery(_windowsRuntime, session).build(
           targetBuildDir: buildDir,
           interopTargetCandidates: const {'PublicProduct'},
+          productName: 'FlutterPluginsGenerated',
           skipInitialRecovery: true,
         );
 
@@ -4397,6 +4508,7 @@ let package = Package(
             'Other': <String>[],
           },
           const ['Top', 'Middle', 'Bottom', 'Other'],
+          productName: 'FlutterPluginsGenerated',
         ),
         [
           ['Other', 'Bottom'],
@@ -4405,7 +4517,10 @@ let package = Package(
         ],
       );
       expect(
-        SwiftPmPlanReader.layerTargetsByDependencies(null, const ['B', 'A']),
+        SwiftPmPlanReader.layerTargetsByDependencies(null, const [
+          'B',
+          'A',
+        ], productName: 'FlutterPluginsGenerated'),
         [
           ['B'],
           ['A'],
@@ -4420,7 +4535,7 @@ let package = Package(
       void check() => expect(
         () =>
             _swiftPmRuntime.planReader.plannedSwiftInteropSearchPaths(buildDir),
-        throwsA(isA<FlutterBuildError>()),
+        throwsA(isA<XcrossBuildError>()),
       );
       check();
       for (final value in [
@@ -4506,6 +4621,7 @@ let package = Package(
         ).build(
           targetBuildDir: buildDir,
           interopTargetCandidates: const {'PluginStore', 'PluginAuth'},
+          productName: 'FlutterPluginsGenerated',
           skipInitialRecovery: true,
         );
         expect(events, [
@@ -4543,6 +4659,7 @@ let package = Package(
           ).build(
             targetBuildDir: buildDir,
             interopTargetCandidates: const {'Plugin'},
+            productName: 'FlutterPluginsGenerated',
             skipInitialRecovery: true,
           ),
           throwsA(isA<StateError>()),
@@ -4603,6 +4720,7 @@ let package = Package(
         ).build(
           targetBuildDir: buildDir,
           interopTargetCandidates: const {},
+          productName: 'FlutterPluginsGenerated',
           skipInitialRecovery: true,
         );
         expect(events, ['repair', 'build1', 'repair', 'build2']);
@@ -4636,11 +4754,11 @@ let package = Package(
 
       expect(
         _swiftPmRuntime.buildPlan.swiftBuildArguments(
-          pluginsDir: 'plugins',
+          packageDir: 'plugins',
           scratchPath: 'scratch',
           swiftSdksPath: 'xcross-swift-sdks',
           iosSdk: 'iPhoneOS.sdk',
-          flutterFrameworkSlice: 'Flutter.xcframework/ios-arm64',
+          frameworkSearchPaths: ['Flutter.xcframework/ios-arm64'],
 
           interopSearchPaths: ['-Xcc', '-I', '-Xcc', built],
         ),
@@ -4730,6 +4848,7 @@ module FirebaseAI {
         ).build(
           targetBuildDir: buildDir,
           interopTargetCandidates: const {'FirebaseFirestore'},
+          productName: 'FlutterPluginsGenerated',
         );
 
         expect(prebuilt, ['FirebaseFirestore']);
@@ -4775,6 +4894,7 @@ module FirebaseFirestore {
         ).build(
           targetBuildDir: buildDir,
           interopTargetCandidates: const {'FirebaseFirestore'},
+          productName: 'FlutterPluginsGenerated',
         );
 
         expect(attempts, 2);
@@ -4798,6 +4918,7 @@ module FirebaseFirestore {
         ).build(
           targetBuildDir: p.join(tmp.path, 'arm64-apple-ios', 'debug'),
           interopTargetCandidates: const {'FirebaseFirestore'},
+          productName: 'FlutterPluginsGenerated',
         ),
         throwsStateError,
       );
@@ -4836,6 +4957,7 @@ module FirebaseFirestore {
         ).build(
           targetBuildDir: buildDir,
           interopTargetCandidates: const {'FirebaseFirestore'},
+          productName: 'FlutterPluginsGenerated',
         );
 
         expect(attempts, 2);
@@ -4868,6 +4990,7 @@ module FirebaseFirestore {
           ).build(
             targetBuildDir: buildDir,
             interopTargetCandidates: const {'FirebaseFirestore'},
+            productName: 'FlutterPluginsGenerated',
           ),
           throwsStateError,
         );
@@ -4879,11 +5002,11 @@ module FirebaseFirestore {
     test('drops Clang implicit module locks only on Windows', () {
       List<String> argumentsFor(SwiftPmRuntime runtime) =>
           runtime.buildPlan.swiftBuildArguments(
-            pluginsDir: 'plugins',
+            packageDir: 'plugins',
             scratchPath: 'scratch',
             swiftSdksPath: 'xcross-swift-sdks',
             iosSdk: 'iPhoneOS.sdk',
-            flutterFrameworkSlice: 'Flutter.xcframework/ios-arm64',
+            frameworkSearchPaths: ['Flutter.xcframework/ios-arm64'],
             toolsetPath: 'toolset.json',
           );
 
@@ -4918,7 +5041,7 @@ module FirebaseFirestore {
       () async {
         expect(
           _swiftPmRuntime.processPolicy.swiftResolveArguments(
-            pluginsDir: 'plugins',
+            packageDir: 'plugins',
             scratchPath: 'scratch',
             swiftSdksPath: 'xcross-swift-sdks',
             toolsetPath: 'toolset.json',
@@ -4941,7 +5064,7 @@ module FirebaseFirestore {
         );
         expect(await _windowsRuntime.processPolicy.swiftProcessEnvironment(), {
           ...SwiftPmProcessPolicy.nonInteractiveGitEnvironment,
-          'GIT_CONFIG_COUNT': '6',
+          'GIT_CONFIG_COUNT': '8',
           'GIT_CONFIG_KEY_0': 'credential.helper',
           // Two quotes, not the empty string: git rejects a genuinely empty
           // GIT_CONFIG_VALUE_* and would then fail every command.
@@ -4953,10 +5076,16 @@ module FirebaseFirestore {
           'GIT_CONFIG_VALUE_2': '1024',
           'GIT_CONFIG_KEY_3': 'http.lowSpeedTime',
           'GIT_CONFIG_VALUE_3': '60',
-          'GIT_CONFIG_KEY_4': 'core.symlinks',
+          // A checkout keeps repository bytes whatever core.autocrlf the
+          // user configured, as a macOS clone does.
+          'GIT_CONFIG_KEY_4': 'core.autocrlf',
           'GIT_CONFIG_VALUE_4': 'false',
-          'GIT_CONFIG_KEY_5': 'core.longpaths',
-          'GIT_CONFIG_VALUE_5': 'true',
+          'GIT_CONFIG_KEY_5': 'core.eol',
+          'GIT_CONFIG_VALUE_5': 'lf',
+          'GIT_CONFIG_KEY_6': 'core.symlinks',
+          'GIT_CONFIG_VALUE_6': 'false',
+          'GIT_CONFIG_KEY_7': 'core.longpaths',
+          'GIT_CONFIG_VALUE_7': 'true',
           'EXPERIMENTAL_SPM_BUILDS': '1',
         });
       },
@@ -4983,12 +5112,20 @@ module FirebaseFirestore {
       final posix = await _swiftPmRuntime.processPolicy
           .swiftProcessEnvironment();
       expect(posix.containsKey('EXPERIMENTAL_SPM_BUILDS'), isFalse);
-      // Only the credential settings, never the Windows symlink lane.
-      expect(posix['GIT_CONFIG_COUNT'], '4');
+      // Credential and line-ending settings, never the Windows symlink lane.
+      expect(posix['GIT_CONFIG_COUNT'], '6');
       expect(posix['GIT_CONFIG_KEY_0'], 'credential.helper');
       expect(posix['GIT_CONFIG_VALUE_0'], '""');
       expect(posix['GIT_CONFIG_KEY_1'], 'credential.interactive');
-      expect(posix.containsKey('GIT_CONFIG_KEY_4'), isFalse);
+      expect(
+        [posix['GIT_CONFIG_KEY_4'], posix['GIT_CONFIG_VALUE_4']],
+        ['core.autocrlf', 'false'],
+      );
+      expect(
+        [posix['GIT_CONFIG_KEY_5'], posix['GIT_CONFIG_VALUE_5']],
+        ['core.eol', 'lf'],
+      );
+      expect(posix.containsKey('GIT_CONFIG_KEY_6'), isFalse);
       expect(
         [posix['GIT_CONFIG_KEY_2'], posix['GIT_CONFIG_KEY_3']],
         ['http.lowSpeedLimit', 'http.lowSpeedTime'],
@@ -5087,11 +5224,11 @@ module FirebaseFirestore {
         'server#PreviewsMacros',
       ];
       final arguments = _swiftPmRuntime.buildPlan.swiftBuildArguments(
-        pluginsDir: 'plugins',
+        packageDir: 'plugins',
         scratchPath: 'scratch',
         swiftSdksPath: 'xcross-swift-sdks',
         iosSdk: 'iPhoneOS.sdk',
-        flutterFrameworkSlice: 'Flutter.xcframework/ios-arm64',
+        frameworkSearchPaths: ['Flutter.xcframework/ios-arm64'],
         macroServerArguments: macros,
       );
       expect(arguments, containsAllInOrder(macros));
@@ -5101,11 +5238,11 @@ module FirebaseFirestore {
       );
       expect(
         _swiftPmRuntime.buildPlan.swiftBuildArguments(
-          pluginsDir: 'plugins',
+          packageDir: 'plugins',
           scratchPath: 'scratch',
           swiftSdksPath: 'xcross-swift-sdks',
           iosSdk: 'iPhoneOS.sdk',
-          flutterFrameworkSlice: 'Flutter.xcframework/ios-arm64',
+          frameworkSearchPaths: ['Flutter.xcframework/ios-arm64'],
         ),
         isNot(contains('-load-plugin-executable')),
       );
@@ -5126,6 +5263,7 @@ module FirebaseFirestore {
 
       final result = await _swiftPmRuntime.assembly.discoverAndRewriteDylibs(
         output.path,
+        productName: 'FlutterPluginsGenerated',
       );
 
       expect(result.libraryPath, p.absolute(aggregate.path));
@@ -5174,9 +5312,242 @@ module FirebaseFirestore {
 
       final result = await _swiftPmRuntime.assembly.discoverAndRewriteDylibs(
         output.path,
+        productName: 'FlutterPluginsGenerated',
       );
 
       expect(result.frameworkPaths, [thinDynamic, universalDynamic]);
+    });
+
+    test('returns SwiftPM resource bundles for the app root', () async {
+      final output = Directory(p.join(tmp.path, 'debug'))..createSync();
+      File(
+        p.join(output.path, 'libFlutterPluginsGenerated.dylib'),
+      ).writeAsBytesSync(_emptyMachO());
+      String bundle(String name) {
+        final directory = Directory(p.join(output.path, '$name.bundle'))
+          ..createSync();
+        File(
+          p.join(directory.path, 'PrivacyInfo.xcprivacy'),
+        ).writeAsStringSync('<plist/>');
+        return p.absolute(directory.path);
+      }
+
+      final sqlite = bundle('sqlite3_flutter_libs_sqlite3_flutter_libs');
+      final prefs = bundle(
+        'shared_preferences_foundation_shared_preferences_foundation',
+      );
+      File(p.join(output.path, 'stray.bundle')).writeAsStringSync('file');
+
+      final result = await _swiftPmRuntime.assembly.discoverAndRewriteDylibs(
+        output.path,
+        productName: 'FlutterPluginsGenerated',
+      );
+
+      expect(result.resourceBundlePaths, [prefs, sqlite]);
+    });
+
+    test('keeps manifest bundles swift build did not recreate', () async {
+      final scratch = Directory(p.join(tmp.path, 'scratch'))..createSync();
+      final output = Directory(p.join(scratch.path, 'arm64-apple-ios', 'debug'))
+        ..createSync(recursive: true);
+      File(
+        p.join(output.path, 'libFlutterPluginsGenerated.dylib'),
+      ).writeAsBytesSync(_emptyMachO());
+      Directory(p.join(output.path, 'SDWebImage.build')).createSync();
+      final source = p.join(
+        tmp.path,
+        'checkouts',
+        'SDWebImage',
+        'SDWebImage',
+        'Resources',
+        'PrivacyInfo.xcprivacy',
+      );
+      final missing = p.join(output.path, 'SDWebImage_SDWebImage.bundle');
+      final testOnly = p.join(output.path, 'SDWebImage_Tests.bundle');
+      final mapKit = p.join(output.path, 'SDWebImage_SDWebImageMapKit.bundle');
+      Directory(p.join(output.path, 'SDWebImageMapKit.build')).createSync();
+      String copy(String bundle) =>
+          '  "${p.join(bundle, 'PrivacyInfo.xcprivacy')}":\n'
+          '    tool: copy-tool\n'
+          '    inputs: ${jsonEncode([source])}\n'
+          '    outputs: ${jsonEncode([p.join(bundle, 'PrivacyInfo.xcprivacy')])}\n';
+      final dylib = p.join(output.path, 'libFlutterPluginsGenerated.dylib');
+      final link =
+          '  "C.dylib":\n'
+          '    tool: shell\n'
+          '    inputs: ${jsonEncode([p.join(output.path, 'SDWebImage.build', 'SDImageCache.m.o')])}\n'
+          '    outputs: ${jsonEncode([dylib])}\n';
+      File(p.join(scratch.path, 'debug.yaml')).writeAsStringSync(
+        'commands:\n${copy(missing)}${copy(testOnly)}${copy(mapKit)}$link',
+      );
+
+      final result = await _swiftPmRuntime.assembly.discoverAndRewriteDylibs(
+        output.path,
+        productName: 'FlutterPluginsGenerated',
+      );
+
+      expect(result.resourceBundlePaths, [p.absolute(missing)]);
+      final bundle = result.resourceBundles.single;
+      expect(bundle.targetName, 'SDWebImage');
+      expect(bundle.resources?.single.source, source);
+    });
+
+    test('names dynamic products as the frameworks the app embeds', () async {
+      final scratch = Directory(p.join(tmp.path, 'scratch'))..createSync();
+      final output = Directory(p.join(scratch.path, 'arm64-apple-ios', 'debug'))
+        ..createSync(recursive: true);
+      final aggregate =
+          File(p.join(output.path, 'libFlutterPluginsGenerated.dylib'))
+            ..writeAsBytesSync(
+              _dylibMachO([
+                (0x0d, '/build/libFlutterPluginsGenerated.dylib'),
+                (0x0c, '/build/libflutter-soloud.dylib'),
+              ]),
+            );
+      final soloud = File(p.join(output.path, 'libflutter-soloud.dylib'))
+        ..writeAsBytesSync(
+          _dylibMachO([(0x0d, '@rpath/libflutter-soloud.dylib')]),
+        );
+      final plugin = Directory(p.join(tmp.path, 'Packages', 'flutter_soloud'))
+        ..createSync(recursive: true);
+      File(p.join(plugin.path, 'Package.swift')).writeAsStringSync(
+        'platforms: [.iOS("13.0")],\n'
+        'products: [.library(name: "flutter-soloud", type: .dynamic, '
+        'targets: ["flutter_soloud"])]',
+      );
+      File(p.join(scratch.path, 'workspace-state.json')).writeAsStringSync(
+        jsonEncode({
+          'object': {
+            'dependencies': [
+              {
+                'packageRef': {
+                  'identity': 'flutter_soloud',
+                  'kind': 'fileSystem',
+                  'location': plugin.path,
+                  'name': 'flutter_soloud',
+                },
+                'subpath': 'flutter_soloud',
+              },
+            ],
+          },
+        }),
+      );
+
+      final result = await _swiftPmRuntime.assembly.discoverAndRewriteDylibs(
+        output.path,
+        productName: 'FlutterPluginsGenerated',
+        packageIdentities: const {'flutter_soloud': 'flutter_soloud-5.1.2'},
+      );
+
+      final products = {
+        for (final product in result.dynamicProducts) product.name: product,
+      };
+      expect(products.keys, {'FlutterPluginsGenerated', 'flutter-soloud'});
+      final soloudProduct = products['flutter-soloud']!;
+      expect(soloudProduct.frameworkName, 'flutter-soloud.framework');
+      expect(
+        soloudProduct.bundleIdentifier,
+        'flutter-soloud-5.1.2.flutter-soloud',
+      );
+      expect(soloudProduct.minimumOsVersion, '13.0');
+      final aggregateProduct = products['FlutterPluginsGenerated']!;
+      expect(
+        aggregateProduct.bundleIdentifier,
+        'flutterpluginsgenerated.FlutterPluginsGenerated',
+      );
+      expect(aggregateProduct.minimumOsVersion, isNull);
+      expect(_dylibMachONames(aggregate.readAsBytesSync()), [
+        '@rpath/FlutterPluginsGenerated.framework/FlutterPluginsGenerated',
+        '@rpath/flutter-soloud.framework/flutter-soloud',
+      ]);
+      expect(_dylibMachONames(soloud.readAsBytesSync()), [
+        '@rpath/flutter-soloud.framework/flutter-soloud',
+      ]);
+
+      // A reused build passes through again unchanged.
+      final again = await _swiftPmRuntime.assembly.discoverAndRewriteDylibs(
+        output.path,
+        productName: 'FlutterPluginsGenerated',
+      );
+      expect(again.dylibPaths, result.dylibPaths);
+      expect(_dylibMachONames(soloud.readAsBytesSync()), [
+        '@rpath/flutter-soloud.framework/flutter-soloud',
+      ]);
+    });
+
+    test('names bundle identity and minimum from workspace state', () async {
+      final scratch = Directory(p.join(tmp.path, 'scratch'))..createSync();
+      final output = Directory(p.join(scratch.path, 'arm64-apple-ios', 'debug'))
+        ..createSync(recursive: true);
+      File(
+        p.join(output.path, 'libFlutterPluginsGenerated.dylib'),
+      ).writeAsBytesSync(_emptyMachO());
+      final checkout = Directory(
+        p.join(scratch.path, 'checkouts', 'GoogleUtilities'),
+      )..createSync(recursive: true);
+      File(
+        p.join(checkout.path, 'Package.swift'),
+      ).writeAsStringSync('platforms: [.iOS(.v12), .macOS(.v10_15)]');
+      final plugin = Directory(p.join(tmp.path, 'Packages', 'file_picker'))
+        ..createSync(recursive: true);
+      File(
+        p.join(plugin.path, 'Package.swift'),
+      ).writeAsStringSync('platforms: [.iOS("14.0")]');
+      File(p.join(scratch.path, 'workspace-state.json')).writeAsStringSync(
+        jsonEncode({
+          'object': {
+            'dependencies': [
+              {
+                'packageRef': {
+                  'identity': 'googleutilities',
+                  'kind': 'remoteSourceControl',
+                  'location': 'https://github.com/google/GoogleUtilities.git',
+                  'name': 'GoogleUtilities',
+                },
+                'subpath': 'GoogleUtilities',
+              },
+              {
+                'packageRef': {
+                  'identity': 'file_picker',
+                  'kind': 'fileSystem',
+                  'location': plugin.path,
+                  'name': 'file_picker',
+                },
+                'subpath': 'file_picker',
+              },
+            ],
+          },
+        }),
+      );
+      for (final name in [
+        'GoogleUtilities_GoogleUtilities-Logger',
+        'file_picker_file_picker',
+      ]) {
+        Directory(p.join(output.path, '$name.bundle')).createSync();
+      }
+
+      final result = await _swiftPmRuntime.assembly.discoverAndRewriteDylibs(
+        output.path,
+        productName: 'FlutterPluginsGenerated',
+        packageIdentities: const {'file_picker': 'file_picker-1.0.4'},
+      );
+
+      final bundles = {
+        for (final bundle in result.resourceBundles)
+          p.basename(bundle.bundlePath): bundle,
+      };
+      final logger = bundles['GoogleUtilities_GoogleUtilities-Logger.bundle']!;
+      expect(
+        logger.bundleIdentifier,
+        'googleutilities.GoogleUtilities-Logger.resources',
+      );
+      expect(logger.minimumOsVersion, '12.0');
+      final picker = bundles['file_picker_file_picker.bundle']!;
+      expect(
+        picker.bundleIdentifier,
+        'file-picker-1.0.4.file-picker.resources',
+      );
+      expect(picker.minimumOsVersion, '14.0');
     });
   });
 
@@ -5187,7 +5558,7 @@ module FirebaseFirestore {
         final workspace = SwiftPmWorkspace.forProject(
           tmp.path,
           environment: {'XCROSS_CACHE_DIR': tmp.path},
-          policy: _swiftPmRuntime.targetPolicy,
+          policy: _swiftPmRuntime.flutterPolicy,
         );
 
         final result = await _plugins.build(
@@ -5224,7 +5595,7 @@ module FirebaseFirestore {
         final workspace = SwiftPmWorkspace.forProject(
           tmp.path,
           environment: {'XCROSS_CACHE_DIR': tmp.path},
-          policy: _swiftPmRuntime.targetPolicy,
+          policy: _swiftPmRuntime.flutterPolicy,
         );
 
         final result = await _plugins.build(
@@ -5250,7 +5621,7 @@ module FirebaseFirestore {
       final workspace = SwiftPmWorkspace.forProject(
         tmp.path,
         environment: {'XCROSS_CACHE_DIR': tmp.path},
-        policy: _swiftPmRuntime.targetPolicy,
+        policy: _swiftPmRuntime.flutterPolicy,
       );
       var resolverCalls = 0;
 
@@ -5289,7 +5660,7 @@ module FirebaseFirestore {
           ),
         ),
         throwsA(
-          isA<FlutterBuildError>().having(
+          isA<XcrossBuildError>().having(
             (error) => error.message,
             'message',
             allOf(contains('xcross sdk install'), contains('switching Swift')),
@@ -5313,6 +5684,50 @@ module FirebaseFirestore {
       );
     });
   });
+}
+
+/// A thin dylib holding [commands] (`dylib_command` type and name), with
+/// 512 bytes of header padding for names to grow into.
+Uint8List _dylibMachO(List<(int, String)> commands) {
+  final names = [for (final command in commands) utf8.encode(command.$2)];
+  final sizes = [for (final name in names) (24 + name.length + 1 + 7) & ~7];
+  final commandsSize = sizes.fold(0, (sum, size) => sum + size);
+  final bytes = Uint8List(32 + commandsSize + 512);
+  final data = ByteData.sublistView(bytes)
+    ..setUint32(0, 0xfeedfacf, Endian.little)
+    ..setUint32(12, 6, Endian.little)
+    ..setUint32(16, commands.length, Endian.little)
+    ..setUint32(20, commandsSize, Endian.little);
+  var offset = 32;
+  for (var index = 0; index < commands.length; index++) {
+    data
+      ..setUint32(offset, commands[index].$1, Endian.little)
+      ..setUint32(offset + 4, sizes[index], Endian.little)
+      ..setUint32(offset + 8, 24, Endian.little);
+    bytes.setRange(
+      offset + 24,
+      offset + 24 + names[index].length,
+      names[index],
+    );
+    offset += sizes[index];
+  }
+  return bytes;
+}
+
+List<String> _dylibMachONames(Uint8List bytes) {
+  final data = ByteData.sublistView(bytes);
+  final names = <String>[];
+  var offset = 32;
+  for (var index = 0; index < data.getUint32(16, Endian.little); index++) {
+    final start = offset + data.getUint32(offset + 8, Endian.little);
+    var end = start;
+    while (bytes[end] != 0) {
+      end++;
+    }
+    names.add(utf8.decode(bytes.sublist(start, end)));
+    offset += data.getUint32(offset + 4, Endian.little);
+  }
+  return names;
 }
 
 Uint8List _emptyMachO() {
