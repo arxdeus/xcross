@@ -11,14 +11,12 @@ import 'package:xcross/src/shared/compose/compose_install_effects.dart';
 import 'package:xcross/src/shared/compose/compose_setup_options.dart';
 import 'package:xcross/src/shared/compose/toolchain/archive_extractor.dart';
 import 'package:xcross/src/shared/compose/toolchain/host_manager_patcher.dart';
-import 'package:xcross/src/shared/compose/verified_compose_artifact_acquirer.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 
 @internal
 final class ComposeToolchainInstaller<T extends PlatformHostInterface> {
   const ComposeToolchainInstaller(this.runner, this.downloader)
     : _downloadToFile = null,
-      _digestFile = null,
       _extractArchive = null,
       _patchCompilerJar = null,
       _runChecked = null,
@@ -29,14 +27,12 @@ final class ComposeToolchainInstaller<T extends PlatformHostInterface> {
     this.runner, {
     required this.downloader,
     DownloadToFile? downloadToFile,
-    DigestFile? digestFile,
     ExtractArchive? extractArchive,
     PatchCompilerJar? patchCompilerJar,
     RunChecked? runChecked,
     InstallRoot? installRoot,
     RenameDirectory? renameDirectory,
   }) : _downloadToFile = downloadToFile,
-       _digestFile = digestFile,
        _extractArchive = extractArchive,
        _patchCompilerJar = patchCompilerJar,
        _runChecked = runChecked,
@@ -46,7 +42,6 @@ final class ComposeToolchainInstaller<T extends PlatformHostInterface> {
   final ProcessRunner<T> runner;
   final Downloader downloader;
   final DownloadToFile? _downloadToFile;
-  final DigestFile? _digestFile;
   final ExtractArchive? _extractArchive;
   final PatchCompilerJar? _patchCompilerJar;
   final RunChecked? _runChecked;
@@ -58,12 +53,9 @@ final class ComposeToolchainInstaller<T extends PlatformHostInterface> {
     bool force = false,
   }) async {
     if (!force && _isComplete(options)) return options.kotlinHome;
-    final artifacts = VerifiedComposeArtifactAcquirer(
-      downloadToFile: _downloadToFile ?? downloader.downloadToFile,
-      digestFile: _digestFile ?? digestComposeArtifact,
-      extractArchive:
-          _extractArchive ?? ArchiveExtractor(runner.host).extractArchive,
-    );
+    final downloadToFile = _downloadToFile ?? downloader.downloadToFile;
+    final extractArchive =
+        _extractArchive ?? ArchiveExtractor(runner.host).extractArchive;
     final installRoot = _installRoot;
     if (installRoot != null) {
       final injectedHome = await installRoot(options, force: force);
@@ -95,28 +87,37 @@ final class ComposeToolchainInstaller<T extends PlatformHostInterface> {
                     .first,
               ),
             );
-      final hostSha256 = artifacts.requireDigest(
-        p.basename(hostArchive.path),
-        options.hostArchiveSha256,
-      );
-      final overlaySha256 = overlayArchive == null
-          ? null
-          : artifacts.requireDigest(
-              p.basename(overlayArchive.path),
-              options.overlayArchiveSha256,
-            );
-      await artifacts.downloadToFile(options.hostArchiveUrl, hostArchive);
-      await artifacts.verifyDigest(hostArchive, hostSha256);
+      // The overlay goes first so an unpublished overlay fails before the
+      // larger host archive is downloaded.
       if (overlayArchive != null) {
-        await artifacts.downloadToFile(
-          options.overlayArchiveUrl!,
-          overlayArchive,
-        );
-        await artifacts.verifyDigest(overlayArchive, overlaySha256!);
+        final url = options.overlayArchiveUrl!;
+        try {
+          await downloadToFile(url, overlayArchive);
+        } on DownloadNotFoundError {
+          throw XcrossError(
+            unpublishedOverlayMessage(
+              version: options.version,
+              hostClassifier: options.host.classifier,
+              artifact: p.basename(overlayArchive.path),
+              url: url,
+            ),
+          );
+        }
       }
-      await artifacts.extract(hostArchive, hostExtract);
+      try {
+        await downloadToFile(options.hostArchiveUrl, hostArchive);
+      } on DownloadNotFoundError {
+        throw XcrossError(
+          unpublishedHostMessage(
+            version: options.version,
+            artifact: p.basename(hostArchive.path),
+            url: options.hostArchiveUrl,
+          ),
+        );
+      }
+      await extractArchive(hostArchive, hostExtract);
       if (overlayArchive != null && overlayExtract != null) {
-        await artifacts.extract(overlayArchive, overlayExtract);
+        await extractArchive(overlayArchive, overlayExtract);
       }
       await _moveRoot(_archiveRoot(hostExtract), staging);
       _restoreExecutables(options.host, staging.path);
@@ -145,6 +146,29 @@ final class ComposeToolchainInstaller<T extends PlatformHostInterface> {
     }
   }
 
+  static String unpublishedHostMessage({
+    required String version,
+    required String artifact,
+    required String url,
+  }) =>
+      'Kotlin/Native $version is not available: JetBrains has not published '
+      '$artifact on Maven Central ($url). Check the Kotlin version in '
+      'gradle/libs.versions.toml or gradle.properties (or KN_VERSION), or use '
+      'a released Kotlin version.';
+
+  static String unpublishedOverlayMessage({
+    required String version,
+    required String hostClassifier,
+    required String artifact,
+    required String url,
+  }) =>
+      'Kotlin $version is not supported by xcross on $hostClassifier hosts: '
+      'JetBrains has not published $artifact on Maven Central ($url). xcross '
+      'takes the iOS (ios_arm64) platform libraries from that archive to build '
+      'on Linux and Windows. Use a Kotlin version that publishes it, such as '
+      '${ComposeSetupOptions.defaultKotlinNativeVersion}, until xcross '
+      'supports this release.';
+
   static bool isComplete(ComposeSetupOptions options) {
     if (!options.host.host.fileSystem
         .file(options.host.konancExecutable(options.kotlinHome))
@@ -155,7 +179,9 @@ final class ComposeToolchainInstaller<T extends PlatformHostInterface> {
       completionMarkerPath(options.kotlinHome),
     );
     if (!marker.existsSync()) return false;
-    return marker.readAsStringSync() == completionMarkerContent(options);
+    final actual = _parseMarker(marker.readAsStringSync());
+    final expected = _parseMarker(completionMarkerContent(options));
+    return expected.entries.every((e) => actual[e.key] == e.value);
   }
 
   bool _isComplete(ComposeSetupOptions options) => isComplete(options);
@@ -327,9 +353,16 @@ final class ComposeToolchainInstaller<T extends PlatformHostInterface> {
       'version=${options.version}\n'
       'host=${options.host.classifier}\n'
       'hostArchive=${options.host.hostArtifact(options.version)}\n'
-      'hostSha256=${options.hostArchiveSha256}\n'
-      'overlayArchive=${options.host.installationArtifacts(options.version).skip(1).firstOrNull ?? 'none'}\n'
-      'overlaySha256=${options.overlayArchiveSha256}\n';
+      'overlayArchive=${options.host.installationArtifacts(options.version).skip(1).firstOrNull ?? 'none'}\n';
+
+  /// Parses `key=value` marker lines. Only the keys [completionMarkerContent]
+  /// writes are compared, so markers from older xcross versions (which also
+  /// carried `hostSha256`/`overlaySha256` lines) stay valid.
+  static Map<String, String> _parseMarker(String content) => {
+    for (final line in content.split('\n'))
+      if (line.indexOf('=') case final i when i > 0)
+        line.substring(0, i): line.substring(i + 1),
+  };
 
   static String completionMarkerPath(String kotlinHome) =>
       p.join(kotlinHome, '.xcross-compose-toolchain-complete');

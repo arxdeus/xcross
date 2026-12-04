@@ -5,6 +5,14 @@ import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:cli_kit/shared/progress/progress.dart';
 import 'package:path/path.dart' as p;
 
+/// The server answered 404 or 410: the resource does not exist.
+final class DownloadNotFoundError extends CliError {
+  DownloadNotFoundError(this.url, this.statusCode)
+    : super('download failed: HTTP $statusCode for $url');
+  final String url;
+  final int statusCode;
+}
+
 final class Downloader {
   Downloader({required HttpClient Function() createClient, required this.log})
     : _createClient = createClient;
@@ -26,11 +34,16 @@ final class Downloader {
         final response = await request.close();
         if (response.statusCode < 200 || response.statusCode >= 300) {
           await response.drain<void>();
+          if (response.statusCode == 404 || response.statusCode == 410) {
+            throw DownloadNotFoundError(url, response.statusCode);
+          }
           throw CliError(
             'download failed: HTTP ${response.statusCode} for $url',
           );
         }
         return response;
+      } on DownloadNotFoundError {
+        rethrow;
       } on Object catch (e) {
         lastError = e;
         if (attempt == maxAttempts) break;

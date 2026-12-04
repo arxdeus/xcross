@@ -160,10 +160,37 @@ void main() {
     expect(client.closed, isTrue);
   });
 
+  for (final status in [404, 410]) {
+    test('HTTP $status throws DownloadNotFoundError without retry', () async {
+      final response = DownloadTestResponse(status, []);
+      final client = DownloadTestClient([
+        response,
+        DownloadTestResponse(200, []),
+      ]);
+      const url = 'https://example.invalid/missing';
+      await expectLater(
+        Downloader(createClient: () => client, log: log).downloadToFile(
+          url,
+          File('${temp.path}/file.txt'),
+          retryDelay: Duration.zero,
+        ),
+        throwsA(
+          isA<DownloadNotFoundError>()
+              .having((e) => e.url, 'url', url)
+              .having((e) => e.statusCode, 'statusCode', status),
+        ),
+      );
+      expect(client.attempts, 1);
+      expect(response.drained, isTrue);
+      expect(client.closed, isTrue);
+      expect(output.lines, isEmpty);
+    });
+  }
+
   test('exhausted retries close client and report error', () async {
     final client = DownloadTestClient([
-      DownloadTestResponse(404, []),
-      DownloadTestResponse(404, []),
+      DownloadTestResponse(503, []),
+      DownloadTestResponse(503, []),
     ]);
     await expectLater(
       Downloader(createClient: () => client, log: log).downloadToFile(
