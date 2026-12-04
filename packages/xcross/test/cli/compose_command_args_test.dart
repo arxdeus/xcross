@@ -54,7 +54,10 @@ void main() {
   group('ComposeBuildCommand', () {
     late Command<void> command;
 
-    setUp(() => command = ComposeBuildCommand(testRuntime()));
+    setUp(
+      () =>
+          command = ComposeBuildCommand(testRuntime(), testApplication().pymd),
+    );
 
     test('defaults to debug configuration and ipa off', () {
       final results = command.argParser.parse([]);
@@ -180,7 +183,9 @@ void main() {
         expect(targets, ['simulator']);
         expect(seen, hasLength(1));
         final reject = CommandRunner<void>('xcross', 'test')
-          ..addCommand(ComposeBuildCommand(testRuntime()));
+          ..addCommand(
+            ComposeBuildCommand(testRuntime(), testApplication().pymd),
+          );
         await expectLater(
           reject.run(['build', '--target-platform', 'simulator', '--ipa']),
           throwsA(isA<XcrossError>()),
@@ -217,8 +222,69 @@ void main() {
 
       expect(seenOptions.single.configuration, ComposeConfiguration.debug);
       expect(seenOptions.single.ipa, isTrue);
-      expect(writes, ['ipa:build/Demo.app', 'Wrote build/Demo.ipa']);
+      expect(writes, [
+        'ipa:build/Demo.app',
+        startsWith('Wrote unsigned build/Demo.ipa'),
+      ]);
     });
+
+    test('signs the app before packaging the ipa', () async {
+      final writes = <String>[];
+      final command = ComposeBuildCommand.withSeams(
+        log: testLog(),
+        packOperation:
+            ({
+              required options,
+              required requireRunnableApp,
+              required targetPlatform,
+            }) async => const PackResult(
+              outputPath: 'build/Demo.app',
+              bundleId: 'dev.example.demo',
+            ),
+        packageIpa: (appPath) async {
+          writes.add('ipa:$appPath');
+          return 'build/Demo.ipa';
+        },
+        sign:
+            ({
+              required appPath,
+              required bundleId,
+              required projectRoot,
+              required udid,
+              required deviceSelector,
+            }) async {
+              writes.add('sign:$appPath:$bundleId:$udid:$deviceSelector');
+              return 'XCR-T.$bundleId';
+            },
+        logDone: writes.add,
+      );
+      final runner = CommandRunner<void>('xcross', 'test')..addCommand(command);
+
+      await runner.run(['build', '--ipa', '--sign', '-u', '0000']);
+
+      expect(writes, [
+        'sign:build/Demo.app:dev.example.demo:0000:null',
+        'ipa:build/Demo.app',
+        'Wrote build/Demo.ipa (signed as XCR-T.dev.example.demo)',
+      ]);
+    });
+
+    for (final flags in [
+      ['-d', 'phone'],
+      ['--sign', '--framework'],
+      ['--sign', '--target-platform', 'simulator'],
+    ]) {
+      test('rejects misused signing flags $flags', () async {
+        final runner = CommandRunner<void>('xcross', 'test')
+          ..addCommand(
+            ComposeBuildCommand(testRuntime(), testApplication().pymd),
+          );
+        await expectLater(
+          runner.run(['build', ...flags]),
+          throwsA(isA<UsageException>()),
+        );
+      });
+    }
 
     test('does not package ipa for framework output', () async {
       final writes = <String>[];

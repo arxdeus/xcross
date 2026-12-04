@@ -3,7 +3,6 @@ library;
 
 import 'package:build_cli_annotations/build_cli_annotations.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
-import 'package:dart_mobile_device/shared/device/models/device.dart';
 import 'package:dart_mobile_device/target/iphone/device/pymd/pymd.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/composition/ios_target.dart';
@@ -12,7 +11,7 @@ import 'package:xcross/src/shared/cli/shared/ipa_packager.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_pack_operation.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/runtime/xcross_runtime.dart';
-import 'package:xcross/src/target/iphone/device/device_backend.dart';
+import 'package:xcross/src/target/iphone/device/device_bundle_signing.dart';
 
 part 'flutter_build_command.g.dart';
 
@@ -223,35 +222,14 @@ final class FlutterBuildCommand<T extends PlatformHostInterface>
     );
   }
 
-  Future<String> _sign(
-    String appPath,
-    String bundleId,
-    String projectRoot,
-  ) async {
-    final backend = await DeviceBackend.resolve(
-      pymd,
-      hostServices: runtime.appleHostServices,
-      createNativeLibraryLoader: runtime.createNativeLibraryLoader,
-      httpClients: runtime.signingHttpClients,
-      prompt: runtime.commandPrompt,
-    );
-    final device = switch (options.udid) {
-      final udid? => Device(name: udid, udid: udid, type: ConnectionType.usb),
-      null => await backend.resolveDevice(
-        selector: options.deviceId,
-        mode: DeviceSearchMode.all,
-      ),
-    };
-    runtime.log.logInfo(
-      'Device',
-      '${device.name} ${runtime.log.dim(device.udid)}',
-    );
-    final signed = await backend.sign(
-      appPath,
-      device: device,
-      bundleId: bundleId,
-      projectRoot: projectRoot,
-    );
-    return signed;
-  }
+  Future<String> _sign(String appPath, String bundleId, String projectRoot) =>
+      signBundleForDevice(
+        runtime,
+        pymd,
+        appPath: appPath,
+        bundleId: bundleId,
+        projectRoot: projectRoot,
+        udid: options.udid,
+        deviceSelector: options.deviceId,
+      );
 }

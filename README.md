@@ -384,7 +384,7 @@ Edit it with `xcross config`, inspect it with `xcross config show`, prove it wit
 | `xcross flutter doctor` | Read-only check of the Flutter project, Swift/LLVM iOS toolchain, Darwin SDK, authentication, and devices |
 | `xcross compose setup` | Install Kotlin/Compose iOS cross-build helpers |
 | `xcross compose doctor` | Read-only check of the Gradle project, Kotlin/Native, JDK 21+, Gradle, swiftc, clang, Darwin SDK, `ld64.lld`, authentication, and devices |
-| `xcross compose build` | Build a KMP iOS framework or `.app` from the current Gradle project |
+| `xcross compose build` | Build a KMP iOS framework or `.app` from the current Gradle project. Apps are unsigned unless `--sign -d <device>` or `--sign -u <udid>` is given |
 | `xcross compose run -d <device>` | Build, sign, install, and launch a runnable KMP iOS app |
 | `xcross compose run --watch` | Same, plus `r` to rebuild + reinstall + relaunch (Compose has no in-place reload) |
 | `xcross flutter clean` | Clear this Flutter project's xcross native asset and SwiftPM build caches (device and simulator) |
