@@ -5,8 +5,8 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:meta/meta.dart';
 
 /// Client identity string Apple's servers expect. Intentionally a stable
-/// fixed value, never real host hardware. Local ADI comes from Apple Music's
-/// Android libraries, so this claims Android: since 2026-10-12 GrandSlam
+/// fixed value, never real host hardware. Remote providers override it with
+/// their own identity: since 2026-10-12 GrandSlam
 /// refuses (-80045) a sign-in whose platform does not match its anisette.
 /// Only the platform part is checked, not the program named at the end.
 /// Also avoid com.apple.dt.Xcode (HTTP 503):

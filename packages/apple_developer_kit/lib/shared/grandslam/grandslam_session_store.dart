@@ -11,7 +11,10 @@ import 'package:apple_developer_kit/shared/grandslam/app_token_exchange.dart';
 import 'package:apple_developer_kit/shared/secure/local_cipher.dart';
 import 'package:apple_developer_kit/src/shared/secure/secure_file.dart';
 import 'package:meta/meta.dart';
-import 'package:path/path.dart' as p;
+
+/// Provider ID recorded for sessions signed in with the removed local
+/// Android ADI backend. Such sessions must be signed in again.
+const String kLegacyAdiProviderId = 'android-adi';
 
 @immutable
 final class GrandSlamSession {
@@ -21,14 +24,7 @@ final class GrandSlamSession {
     required this.teamId,
     this.anisetteProvider,
     this.anisetteUrl,
-    this.adiLibraryDirectory,
   }) {
-    final directory = adiLibraryDirectory;
-    if (directory != null && !p.isAbsolute(directory)) {
-      throw const AppleError(
-        'GrandSlam session: "adiLibraryDirectory" must be absolute',
-      );
-    }
     final url = anisetteUrl;
     if (url != null) {
       final parsed = Uri.tryParse(url);
@@ -57,14 +53,6 @@ final class GrandSlamSession {
       throw const AppleError('GrandSlam session: missing/invalid "expiryMs"');
     }
     final teamId = required('teamId');
-    final adiLibraryDirectory = json['adiLibraryDirectory'];
-    if (adiLibraryDirectory != null &&
-        (adiLibraryDirectory is! String ||
-            !p.isAbsolute(adiLibraryDirectory))) {
-      throw const AppleError(
-        'GrandSlam session: invalid "adiLibraryDirectory"',
-      );
-    }
     String? optionalString(String key) {
       final value = json[key];
       if (value is! String || value.isEmpty) return null;
@@ -74,9 +62,12 @@ final class GrandSlamSession {
     return GrandSlamSession(
       username: username,
       teamId: teamId,
-      anisetteProvider: optionalString('anisetteProvider'),
+      anisetteProvider:
+          optionalString('anisetteProvider') ??
+          (optionalString('adiLibraryDirectory') != null
+              ? kLegacyAdiProviderId
+              : null),
       anisetteUrl: optionalString('anisetteUrl'),
-      adiLibraryDirectory: adiLibraryDirectory as String?,
       token: DeveloperServicesLoginToken(
         adsid: adsid,
         token: token,
@@ -90,22 +81,15 @@ final class GrandSlamSession {
   final String teamId;
 
   /// Anisette backend that provisioned the machine identity this session
-  /// was signed in with: [kAdiProviderId] (local Android ADI libraries) or
-  /// [kOmnisetteProviderId] (remote Omnisette server). Null on sessions
-  /// saved before backends were recorded: one with an
-  /// [adiLibraryDirectory] is a local-ADI session, anything else was
-  /// provisioned by an Omnisette server.
+  /// was signed in with: [kOmnisetteProviderId] (remote Omnisette server)
+  /// or [kLegacyAdiProviderId] (removed local Android ADI backend, loaded
+  /// from older sessions). Null on sessions saved before backends were
+  /// recorded, which were provisioned by an Omnisette server.
   final String? anisetteProvider;
 
   /// Base URL of the Omnisette server used at sign-in. Only meaningful
   /// with [anisetteProvider] == [kOmnisetteProviderId].
   final String? anisetteUrl;
-
-  /// Absolute directory holding the Android ADI libraries
-  /// (`libCoreADI.so`, `libstoreservicescore.so`) used for Anisette. Set
-  /// by the local-ADI sign-in path; also loaded from sessions saved by
-  /// older xcross versions.
-  final String? adiLibraryDirectory;
 
   bool get isExpired => token.isExpired;
 
@@ -117,7 +101,6 @@ final class GrandSlamSession {
     'teamId': teamId,
     if (anisetteProvider != null) 'anisetteProvider': anisetteProvider,
     if (anisetteUrl != null) 'anisetteUrl': anisetteUrl,
-    if (adiLibraryDirectory != null) 'adiLibraryDirectory': adiLibraryDirectory,
   };
 }
 

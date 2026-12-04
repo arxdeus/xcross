@@ -1,20 +1,13 @@
-import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 
 import 'package:apple_developer_kit/composition/apple_host.dart';
-import 'package:apple_developer_kit/composition/native_library_loader.dart';
-import 'package:apple_developer_kit/host/shared/adi/loader/loader.dart';
 import 'package:apple_developer_kit/host/shared/apple_host_services.dart';
 import 'package:apple_developer_kit/shared/secure/local_cipher.dart';
 import 'package:apple_developer_kit/src/host/linux/linux_machine_identity.dart';
 import 'package:apple_developer_kit/src/host/macos/macos_machine_identity.dart';
-import 'package:apple_developer_kit/src/host/shared/adi/loader/internal/posix_loaded_library.dart';
 import 'package:apple_developer_kit/src/host/shared/file_system_file_permissions.dart';
-import 'package:apple_developer_kit/src/host/windows/adi/loader/internal/windows_loaded_library.dart';
 import 'package:apple_developer_kit/src/host/windows/windows_machine_identity.dart';
-import 'package:apple_developer_kit/src/shared/adi/adi_bindings.dart';
-import 'package:apple_developer_kit/src/shared/adi/adi_client.dart';
 import 'package:apple_developer_kit/src/shared/config/config_dir.dart';
 import 'package:apple_developer_kit/src/shared/grandslam/anisette/anisette_headers.dart';
 import 'package:apple_developer_kit/src/shared/secure/secure_file.dart';
@@ -30,78 +23,6 @@ import 'package:test/test.dart';
 import '../support/host_services.dart';
 
 void main() {
-  test('ADI preserves POSIX path bytes and the caller-facing state path', () {
-    final library = RecordingPathLibrary(PosixLoadedLibrary(InertElfLibrary()));
-    addTearDown(library.close);
-    final client = AdiClient.fromDirectory(
-      r'/tmp/ADI\literal/日本語',
-      loader: library,
-      paths: p.Context(style: p.Style.posix),
-    );
-    const state = r'/tmp/state\literal/日本語/';
-    client.provisioningPath = state;
-    expect(library.loadedPaths, [
-      r'/tmp/ADI\literal/日本語/libstoreservicescore.so',
-    ]);
-    expect(library.pathBytes, [
-      utf8.encode(r'/tmp/ADI\literal/日本語'),
-      utf8.encode(state),
-    ]);
-    expect(client.provisioningPath, state);
-    client.provisioningPath = null;
-    expect(client.provisioningPath, state);
-    expect(library.pathBytes, hasLength(2));
-  });
-
-  for (final (directory, expected) in [
-    (r'C:\ADI\日本語', 'C:/ADI/日本語'),
-    (r'\\server\share\ADI', '//server/share/ADI'),
-    (r'\\?\C:\ADI', '//?/C:/ADI'),
-    (r'\\?\UNC\server\share\ADI', '//?/UNC/server/share/ADI'),
-  ]) {
-    test('ADI uses Windows adapter bytes for $directory', () {
-      final library = RecordingPathLibrary(
-        WindowsLoadedLibrary(InertElfLibrary()),
-      );
-      addTearDown(library.close);
-      final client = AdiClient.fromDirectory(
-        directory,
-        loader: library,
-        paths: p.Context(style: p.Style.windows),
-      );
-      final state = '$directory\\state\\';
-      client.provisioningPath = state;
-      expect(library.loadedPaths, ['$directory\\libstoreservicescore.so']);
-      expect(library.pathBytes, [
-        utf8.encode(expected),
-        utf8.encode('$expected/state/'),
-      ]);
-      expect(client.provisioningPath, state);
-    });
-  }
-
-  test(
-    testOn: '!windows',
-    'native loader refuses a mismatched ABI before creating memory',
-    () {
-      switch (Abi.current()) {
-        case Abi.macosX64 || Abi.macosArm64:
-          expect(createLinuxNativeLibraryLoader, throwsUnsupportedError);
-          expect(createWindowsNativeLibraryLoader, throwsUnsupportedError);
-        case Abi.linuxX64 || Abi.linuxArm64:
-          expect(createMacOSNativeLibraryLoader, throwsUnsupportedError);
-          expect(createWindowsNativeLibraryLoader, throwsUnsupportedError);
-        case Abi.windowsX64:
-          expect(createLinuxNativeLibraryLoader, throwsUnsupportedError);
-          expect(createMacOSNativeLibraryLoader, throwsUnsupportedError);
-        default:
-          expect(createLinuxNativeLibraryLoader, throwsUnsupportedError);
-          expect(createMacOSNativeLibraryLoader, throwsUnsupportedError);
-          expect(createWindowsNativeLibraryLoader, throwsUnsupportedError);
-      }
-    },
-  );
-
   test('selected hosts own configuration and path identity', () {
     final linux = createLinuxAppleHostServices(
       LinuxHost(
@@ -293,13 +214,6 @@ void main() {
     expect(() => permissions.harden('secret'), returnsNormally);
     expect(() => permissions.preserve('binary', 0x1ed), throwsStateError);
   });
-
-  test('shared bindings request callable pointers with ABI arity', () {
-    final library = RecordingLibrary();
-    AdiNativeBindings(library);
-    expect(library.arities.values.toList(), [1, 2, 1, 1, 7, 1, 5, 6, 1, 1, 5]);
-    expect(library.rawLookups, 0);
-  });
 }
 
 @internal
@@ -344,30 +258,6 @@ final class Identity implements MachineIdentityProvider {
   final String value;
   @override
   Future<String> read() async => value;
-}
-
-@internal
-final class RecordingLibrary implements LoadedNativeLibrary {
-  final Map<String, int> arities = {};
-  int rawLookups = 0;
-
-  @override
-  String normalizePath(String path) => path;
-
-  @override
-  Pointer<NativeFunction<T>> callable<T extends Function>(
-    String symbolName,
-    int argumentCount,
-  ) {
-    arities[symbolName] = argumentCount;
-    return Pointer.fromAddress(1);
-  }
-
-  @override
-  Pointer<NativeFunction<T>> lookup<T extends Function>(String symbolName) {
-    rawLookups++;
-    return Pointer.fromAddress(1);
-  }
 }
 
 @internal

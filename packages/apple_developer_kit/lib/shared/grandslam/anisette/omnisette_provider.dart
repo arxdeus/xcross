@@ -2,8 +2,8 @@
 /// (v3 of https://github.com/SideStore/omnisette-server), which synthesizes
 /// Mac anisette data. Since 2026-10 Apple's GSA rejects clients whose
 /// platform identity does not match their anisette, and it now blocks
-/// Android-identifying clients outright (-80046), so the local Android ADI
-/// libraries can no longer log in; Mac anisette is the working identity.
+/// Android-identifying clients outright (-80046); Mac anisette is the working
+/// identity.
 ///
 /// Protocol, ported from xtool's `OmnisetteADIProvider`:
 /// - `GET /v3/client_info` returns Mac `client_info` and matching `user_agent`.
