@@ -53,10 +53,17 @@ base class AssetsCarWriter {
       for (final name in {?appIconName, ...alternateAppIconNames})
         ?catalog.appIconSet(name),
     ];
+    // Like actool, sets without any image or color are not compiled and do
+    // not take part in identifier assignment. An image set and a color set
+    // sharing a name share one facet (actool keeps both renditions and
+    // reports the facet as an image).
     final names = <String>{
-      for (final set in catalog.imageSets) set.name,
-      for (final set in catalog.colorSets) set.name,
-      for (final set in iconSets) set.name,
+      for (final set in catalog.imageSets)
+        if (set.images.isNotEmpty) set.name,
+      for (final set in catalog.colorSets)
+        if (set.colors.isNotEmpty) set.name,
+      for (final set in iconSets)
+        if (set.images.isNotEmpty) set.name,
     }.toList()..sort();
     final identifiers = CarIndex.facetIdentifiers(names);
     final facetParts = <String, int>{};
@@ -90,6 +97,7 @@ base class AssetsCarWriter {
     }
 
     for (final set in catalog.colorSets) {
+      if (set.colors.isEmpty) continue;
       facetParts[set.name] = CarPart.color;
       for (final entry in set.colors) {
         final color = entry.color;
@@ -117,6 +125,7 @@ base class AssetsCarWriter {
     }
 
     for (final set in catalog.imageSets) {
+      if (set.images.isEmpty) continue;
       facetParts[set.name] = CarPart.image;
       for (final entry in set.images) {
         add({
@@ -131,6 +140,7 @@ base class AssetsCarWriter {
     }
 
     for (final iconSet in iconSets) {
+      if (iconSet.images.isEmpty) continue;
       facetParts[iconSet.name] = CarPart.iconImage;
       _addIconSet(
         iconSet,

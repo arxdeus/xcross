@@ -283,6 +283,93 @@ void main() {
     );
   });
 
+  test('skips empty sets like actool', () {
+    // actool (Xcode 26.6) compiles no facet for a set without images.
+    final bom = BomTestReader(
+      const AssetsCarWriter().write(
+        AssetCatalog(
+          path: '/c',
+          imageSets: [
+            ...catalog.imageSets,
+            const ImageSetAsset(name: 'Empty', images: []),
+          ],
+          colorSets: [
+            ...catalog.colorSets,
+            const ColorSetAsset(name: 'NoColor', colors: []),
+          ],
+          appIconSets: [
+            ...catalog.appIconSets,
+            const AppIconSetAsset(name: 'EmptyIcon', images: []),
+          ],
+        ),
+        readFile: read,
+        deploymentTarget: '15.0',
+        appIconName: 'AppIcon',
+        alternateAppIconNames: const ['EmptyIcon'],
+      ),
+    );
+    expect(
+      [for (final (k, _) in bom.tree('FACETKEYS')) String.fromCharCodes(k)],
+      ['AppIcon', 'Background', 'Launch'],
+    );
+    expect(bom.inlineTree('BITMAPKEYS'), hasLength(3));
+  });
+
+  test('merges an image set and a color set of the same name like actool', () {
+    // actool keeps both renditions under one image facet, without a notice.
+    final bom = BomTestReader(
+      const AssetsCarWriter().write(
+        AssetCatalog(
+          path: '/c',
+          imageSets: catalog.imageSets,
+          colorSets: [
+            ColorSetAsset(name: 'Launch', colors: catalog.colorSets[0].colors),
+          ],
+        ),
+        readFile: read,
+        deploymentTarget: '15.0',
+      ),
+    );
+    final facets = bom.tree('FACETKEYS');
+    expect(facets, hasLength(1));
+    expect(_u16(facets.single.$2, 12), 181);
+    expect(bom.tree('RENDITIONS'), hasLength(4));
+  });
+
+  test('writes 29-byte tree headers', () {
+    final bom = BomTestReader(write());
+    List<int> tail(String name) => bom.variable(name).sublist(20);
+    for (final name in ['RENDITIONS', 'FACETKEYS', 'APPEARANCEKEYS']) {
+      expect(tail(name), List.filled(9, 0), reason: name);
+    }
+    expect(tail('BITMAPKEYS'), [1, 0, 0, 0, 0, 0, 0, 0, 0]);
+  });
+
+  test('keeps large catalogs readable through branch pages', () {
+    final images = [
+      for (var i = 0; i < 200; i++)
+        ImageSetAsset(
+          name: 'img$i',
+          images: [
+            for (final scale in [1, 2, 3])
+              ImageSetEntry(filePath: '/c/Launch.imageset/a.png', scale: scale),
+          ],
+        ),
+    ];
+    final bom = BomTestReader(
+      const AssetsCarWriter().write(
+        AssetCatalog(path: '/c', imageSets: images),
+        readFile: read,
+        deploymentTarget: '15.0',
+      ),
+    );
+    expect(bom.tree('RENDITIONS'), hasLength(600));
+    expect(bom.tree('FACETKEYS'), hasLength(200));
+    final ids = [for (final (id, _) in bom.inlineTree('BITMAPKEYS')) id];
+    expect(ids, hasLength(200));
+    expect(ids, [...ids]..sort());
+  });
+
   test('is deterministic', () {
     expect(write(), write());
   });
