@@ -28,6 +28,7 @@ typedef ComposeDetectProject =
       String? appName,
       String gradleTarget,
       ComposeEntryPreference entry,
+      String? iosAppDir,
     });
 @internal
 typedef ComposePackProject =
@@ -124,6 +125,7 @@ final class ComposePackOperation<T extends PlatformHostInterface> {
             appNameOverride: options.appName,
             gradleTarget: target.gradleTarget,
             entry: _entry(options),
+            iosAppDirOverride: options.iosAppDir,
           ).detect()
         : detectProject(
             _currentDirectory(),
@@ -131,6 +133,7 @@ final class ComposePackOperation<T extends PlatformHostInterface> {
             appName: options.appName,
             gradleTarget: target.gradleTarget,
             entry: _entry(options),
+            iosAppDir: options.iosAppDir,
           );
     final project = options.frameworkOnly
         ? detected.asFrameworkOnly()

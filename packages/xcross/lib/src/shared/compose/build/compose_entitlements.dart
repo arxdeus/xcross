@@ -25,8 +25,13 @@ final class ComposeEntitlements {
   /// to the profile, so failing the build over a malformed one would turn a
   /// project that builds today into one that does not, for a file Xcode itself
   /// may never have required.
-  Map<String, Object?>? read(String root, String appName, {String? appDir}) {
-    final path = find(root, appName, appDir: appDir);
+  Map<String, Object?>? read(
+    String root,
+    String appName, {
+    String? appDir,
+    String? iosAppDir,
+  }) {
+    final path = find(root, appName, appDir: appDir, iosAppDir: iosAppDir);
     if (path == null) return null;
     try {
       final object = PropertyListSerialization.propertyListWithString(
@@ -45,9 +50,16 @@ final class ComposeEntitlements {
   /// project has one; an entitlements file sits next to it, so it is both the
   /// cheapest and the most accurate place to look. The `iosApp` layouts follow,
   /// matching where the Info.plist is looked for, and only then does it scan -
-  /// a Compose project may keep its iOS app anywhere.
-  String? find(String root, String appName, {String? appDir}) {
-    final iosApp = IosAppConfigLoader(files).directory(root);
+  /// a Compose project may keep its iOS app anywhere. [iosAppDir] is the iOS
+  /// app directory the project resolved (`--ios-app-dir`, the `ios_app_dir`
+  /// setting or detection); without it the layouts are detected here.
+  String? find(
+    String root,
+    String appName, {
+    String? appDir,
+    String? iosAppDir,
+  }) {
+    final iosApp = iosAppDir ?? IosAppConfigLoader(files).directory(root);
     for (final directory in [
       if (appDir != null) files.directory(appDir),
       if (iosApp != null) ...[

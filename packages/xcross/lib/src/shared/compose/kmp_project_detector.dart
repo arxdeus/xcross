@@ -21,6 +21,7 @@ final class KmpProjectDetector {
     this.appNameOverride,
     this.gradleTarget = 'iosArm64',
     this.entry = ComposeEntryPreference.auto,
+    this.iosAppDirOverride,
   }) : metadata = GradleKmpMetadataParser(log),
        entries = KmpEntryDiscovery(files);
 
@@ -33,6 +34,9 @@ final class KmpProjectDetector {
   final String gradleTarget;
   final ComposeEntryPreference entry;
 
+  /// `--ios-app-dir`: the iOS app directory, absolute or relative to [root].
+  final String? iosAppDirOverride;
+
   KmpProject detect() {
     final rootDir = files.directory(root);
     if (!rootDir.existsSync()) {
@@ -40,16 +44,18 @@ final class KmpProjectDetector {
     }
     final modules = _includedModules();
     final candidates = _composeCandidates(modules);
+    final iosApp = IosAppConfigLoader(files);
+    final iosAppDir = iosApp.resolve(root, explicit: iosAppDirOverride);
     final chosen = candidates.length == 1
         ? candidates.first
-        : entries.pickBySwiftImport(root, candidates);
+        : entries.pickBySwiftImport(candidates, iosAppDir: iosAppDir);
     final found = entries.classifyEntry(
       chosen.modulePath,
       root,
-      chosen.baseName,
+      iosAppDir: iosAppDir,
       entry: entry,
     );
-    final iosConfig = IosAppConfigLoader(files).load(root);
+    final iosConfig = iosAppDir == null ? null : iosApp.loadFrom(iosAppDir);
     final defaults = _defaultIdentity(root);
     return KmpProject(
       root: root,
@@ -71,6 +77,7 @@ final class KmpProjectDetector {
       entryClass: found.entryClass,
       entrySelector: found.entrySelector,
       swiftAppDir: found.swiftAppDir,
+      iosAppDir: iosAppDir,
       swiftSources: found.swiftSources,
       swiftImports: found.swiftImports,
       iosConfig: iosConfig,

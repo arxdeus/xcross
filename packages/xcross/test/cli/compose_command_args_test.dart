@@ -63,6 +63,33 @@ void main() {
       expect(results.flag('framework'), isFalse);
       expect(results.option('target-platform'), 'iphone');
       expect(results.option('entry'), 'auto');
+      expect(results.option('ios-app-dir'), isNull);
+    });
+
+    test('passes --ios-app-dir through to the build', () async {
+      final seen = <ComposeBuildOptions>[];
+      final command = ComposeBuildCommand.withSeams(
+        log: testLog(),
+        packOperation:
+            ({
+              required options,
+              required requireRunnableApp,
+              required targetPlatform,
+            }) async {
+              seen.add(options);
+              return const PackResult(
+                outputPath: 'build/xcross-ios/Demo.app',
+                bundleId: 'dev.example.demo',
+              );
+            },
+        packageIpa: (_) async => throw StateError('unexpected IPA'),
+        logDone: (_) {},
+      );
+      final runner = CommandRunner<void>('xcross', 'test')..addCommand(command);
+
+      await runner.run(['build', '--ios-app-dir', 'app/iosApp']);
+
+      expect(seen.single.iosAppDir, 'app/iosApp');
     });
 
     test('parses --entry', () {
@@ -238,6 +265,16 @@ void main() {
       expect(
         command.argParser.parse(['--entry', 'kotlin']).option('entry'),
         'kotlin',
+      );
+    });
+
+    test('parses --ios-app-dir', () {
+      expect(command.argParser.parse([]).option('ios-app-dir'), isNull);
+      expect(
+        command.argParser
+            .parse(['--ios-app-dir', 'mobile/ios'])
+            .option('ios-app-dir'),
+        'mobile/ios',
       );
     });
 

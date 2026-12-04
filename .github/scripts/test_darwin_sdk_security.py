@@ -58,8 +58,9 @@ class CacheMissTests(unittest.TestCase):
         self.assertNotIn("- name: Download Darwin SDK", action)
         names = [title for _, title, _ in steps(action)]
         self.assertLess(names.index("Restore Darwin SDK cache"), names.index("Require warmed Darwin SDK cache"))
-        for kept in ("Refresh clang builtin headers", "Materialize Swift compatibility resources", "Verify Darwin Swift SDK"):
+        for kept in ("Relocate Darwin SDK restored onto the workspace drive", "Refresh clang builtin headers", "Materialize Swift compatibility resources", "Verify Darwin Swift SDK"):
             self.assertLess(names.index("Require warmed Darwin SDK cache"), names.index(kept))
+        self.assertLess(names.index("Relocate Darwin SDK restored onto the workspace drive"), names.index("Refresh clang builtin headers"))
 
 
 class WorkflowSecurityTests(unittest.TestCase):

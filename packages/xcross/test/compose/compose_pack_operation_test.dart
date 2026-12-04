@@ -68,6 +68,7 @@ void main() {
               appName,
               gradleTarget = 'iosArm64',
               entry = ComposeEntryPreference.auto,
+              iosAppDir,
             }) => project,
         packProject: ({required project, required options}) async =>
             PackResult(outputPath: 'Demo.app', bundleId: project.bundleId),
@@ -75,6 +76,7 @@ void main() {
       await operation.pack(options: const ComposeBuildOptions());
       expect(app.existsSync(), isFalse);
       ComposeEntryPreference? seenEntry;
+      String? seenIosAppDir;
       ComposePackOperation<PlatformHostInterface> entryOperation() =>
           ComposePackOperation.withSeams(
             target,
@@ -97,8 +99,10 @@ void main() {
                   appName,
                   gradleTarget = 'iosArm64',
                   entry = ComposeEntryPreference.auto,
+                  iosAppDir,
                 }) {
                   seenEntry = entry;
+                  seenIosAppDir = iosAppDir;
                   return project;
                 },
             packProject: ({required project, required options}) async =>
@@ -110,6 +114,11 @@ void main() {
         ),
       );
       expect(seenEntry, ComposeEntryPreference.kotlin);
+      expect(seenIosAppDir, isNull);
+      await entryOperation().pack(
+        options: const ComposeBuildOptions(iosAppDir: 'mobile/ios'),
+      );
+      expect(seenIosAppDir, 'mobile/ios');
       // --framework ignores --entry, so a missing entry cannot fail it.
       await entryOperation().pack(
         options: const ComposeBuildOptions(
@@ -309,6 +318,7 @@ kotlin {
                 appName,
                 gradleTarget = 'iosArm64',
                 entry = ComposeEntryPreference.auto,
+                iosAppDir,
               }) {
                 detections++;
                 expect(gradleTarget, 'iosSimulatorArm64');
@@ -377,6 +387,7 @@ kotlin {
                 appName,
                 gradleTarget = 'iosArm64',
                 entry = ComposeEntryPreference.auto,
+                iosAppDir,
               }) {
                 expect(gradleTarget, 'iosArm64');
                 events.add('detect:$path:$bundleId:$appName');
@@ -433,6 +444,7 @@ kotlin {
               appName,
               gradleTarget = 'iosArm64',
               entry = ComposeEntryPreference.auto,
+              iosAppDir,
             }) {
               events.add('detect');
               return _project(root.path, KmpEntryKind.frameworkOnly);
@@ -488,6 +500,7 @@ kotlin {
               appName,
               gradleTarget = 'iosArm64',
               entry = ComposeEntryPreference.auto,
+              iosAppDir,
             }) {
               events.add('detect');
               return _project(root.path, KmpEntryKind.frameworkOnly);
@@ -541,6 +554,7 @@ kotlin {
                 appName,
                 gradleTarget = 'iosArm64',
                 entry = ComposeEntryPreference.auto,
+                iosAppDir,
               }) {
                 events.add('detect');
                 return _project(projectRoot, KmpEntryKind.swiftApp);
@@ -591,6 +605,7 @@ kotlin {
               appName,
               gradleTarget = 'iosArm64',
               entry = ComposeEntryPreference.auto,
+              iosAppDir,
             }) {
               events.add('detect');
               return _project(root.path, KmpEntryKind.swiftApp);
@@ -928,6 +943,42 @@ kotlin {
                 (e) => e.message,
                 'message',
                 allOf(contains('iosApp/*.xcodeproj'), contains('--framework')),
+              ),
+            ),
+          );
+        });
+
+        test('without packages, points at the nested iosApp (#183)', () async {
+          final base = withImports('/proj', [
+            const SwiftImport(
+              'Alamofire',
+              path: '/proj/app/iosApp/iosApp/A.swift',
+              line: 3,
+            ),
+          ]);
+          final packer = _packer(
+            session,
+            events: [],
+            project: KmpProject(
+              root: base.root,
+              modulePath: base.modulePath,
+              moduleName: base.moduleName,
+              baseName: base.baseName,
+              entryKind: base.entryKind,
+              bundleId: base.bundleId,
+              appName: base.appName,
+              iosAppDir: p.join('/proj', 'app', 'iosApp'),
+              swiftSources: base.swiftSources,
+              swiftImports: base.swiftImports,
+            ),
+          );
+          await expectLater(
+            packer.pack(),
+            throwsA(
+              isA<XcrossError>().having(
+                (e) => e.message,
+                'message',
+                contains('${p.join('app', 'iosApp')}/*.xcodeproj'),
               ),
             ),
           );

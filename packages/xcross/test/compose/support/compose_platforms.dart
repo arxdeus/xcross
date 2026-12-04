@@ -164,6 +164,7 @@ final class ComposeTestSession {
     String? appName,
     String gradleTarget = 'iosArm64',
     ComposeEntryPreference entry = ComposeEntryPreference.auto,
+    String? iosAppDir,
   }) => KmpProjectDetector(
     files: fixtureRunner.host.fileSystem,
     log: fixtureLog,
@@ -172,6 +173,7 @@ final class ComposeTestSession {
     appNameOverride: appName,
     gradleTarget: gradleTarget,
     entry: entry,
+    iosAppDirOverride: iosAppDir,
   ).detect();
   FrameworkBuildStamp fixtureFrameworkStamp(String path) =>
       FrameworkBuildStamp.forFramework(
@@ -181,10 +183,12 @@ final class ComposeTestSession {
   KotlinSourceWatcher fixtureSourceWatcher(
     String root, {
     List<String>? searchRoots,
+    String? iosAppDir,
   }) => KotlinSourceWatcher(
     root,
     files: fixtureRunner.host.fileSystem,
     searchRoots: searchRoots,
+    iosAppDir: iosAppDir,
   );
   Future<void> dispose() async {
     await Future.wait([stdoutSink.close(), stderrSink.close()]);

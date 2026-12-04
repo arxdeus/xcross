@@ -33,6 +33,7 @@ ComposeRunArgs _$parseComposeRunArgsResult(ArgResults result) =>
         _$ComposeEntryPreferenceEnumMapBuildCli,
         result['entry'] as String,
       )
+      ..iosAppDir = result['ios-app-dir'] as String?
       ..watch = result['watch'] as bool
       ..verbose = result['verbose'] as bool;
 
@@ -77,9 +78,15 @@ ArgParser _$populateComposeRunArgsParser(ArgParser parser) => parser
   ..addOption(
     'entry',
     help:
-        'App entry point: auto (the SwiftUI @main host in iosApp when present, else the Kotlin ComposeUIViewController), swift, or kotlin.',
+        'App entry point: auto (the SwiftUI @main host in the iOS app folder when present, else the Kotlin ComposeUIViewController), swift, or kotlin.',
     defaultsTo: 'auto',
     allowed: ['auto', 'swift', 'kotlin'],
+  )
+  ..addOption(
+    'ios-app-dir',
+    help:
+        'The iOS app folder (Xcode project, SwiftUI host, Info.plist), relative to the project root. Defaults to the ios_app_dir project setting, then iosApp or a single <dir>/iosApp.',
+    valueHelp: 'path',
   )
   ..addFlag(
     'watch',

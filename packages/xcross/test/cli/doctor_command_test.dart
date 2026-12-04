@@ -371,8 +371,8 @@ void main() {
       expect(check.status, DoctorStatus.warning);
     });
 
-    void packageProject() =>
-        write('/project/iosApp/iosApp.xcodeproj/project.pbxproj', r'''
+    void packageProject({String iosApp = '/project/iosApp'}) =>
+        write('$iosApp/iosApp.xcodeproj/project.pbxproj', r'''
 // !$*UTF8*$!
 {
   archiveVersion = 1;
@@ -543,6 +543,63 @@ let package = Package(
       installSdk();
       final checks = await run();
       expect(checks.map((c) => c.name), contains('Swift imports'));
+    });
+
+    test(
+      'a nested iosApp host and its Xcode project are checked (#183)',
+      () async {
+        write('/project/settings.gradle.kts', 'include(":app:shared")');
+        write(
+          '/project/app/shared/build.gradle.kts',
+          'kotlin { iosArm64() { binaries.framework { baseName = "Shared" } } }',
+        );
+        write(
+          '/project/app/iosApp/iosApp/iOSApp.swift',
+          '@main\nstruct DemoApp: App {}\nimport UIKit\nimport Alamofire',
+        );
+        packageProject(iosApp: '/project/app/iosApp');
+        installSdk();
+        final check = (await run()).singleWhere(
+          (c) => c.name == 'Swift imports',
+        );
+        expect(check.status, DoctorStatus.success);
+        expect(
+          check.message,
+          '2 modules resolve: 1 from the Darwin SDK, 1 from Swift packages',
+        );
+      },
+    );
+
+    test('the ios_app_dir project setting picks the iOS app', () async {
+      write('/project/settings.gradle.kts', 'include(":shared")');
+      write(
+        '/project/shared/build.gradle.kts',
+        'kotlin { iosArm64() { binaries.framework { baseName = "Shared" } } }',
+      );
+      write('/project/xcross_project.yaml', 'ios_app_dir: mobile/ios\n');
+      write(
+        '/project/mobile/ios/App/MobileApp.swift',
+        '@main\nstruct DemoApp: App {}\nimport UIKit\nimport Alamofire',
+      );
+      packageProject(iosApp: '/project/mobile/ios');
+      installSdk();
+      final checks = await run();
+      expect(
+        checks.singleWhere((c) => c.name == 'iOS app').message,
+        p.join('mobile', 'ios'),
+      );
+      expect(
+        checks.singleWhere((c) => c.name == 'Swift imports').message,
+        '2 modules resolve: 1 from the Darwin SDK, 1 from Swift packages',
+      );
+    });
+
+    test('a missing configured iOS app fails the project row', () async {
+      project(swift: 'import UIKit');
+      write('/project/xcross_project.yaml', 'ios_app_dir: nowhere\n');
+      final check = (await run()).single;
+      expect(check.status, DoctorStatus.failure);
+      expect(check.message, contains('ios_app_dir'));
     });
   });
 

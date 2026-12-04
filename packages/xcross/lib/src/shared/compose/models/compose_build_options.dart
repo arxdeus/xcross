@@ -6,8 +6,9 @@ enum ComposeConfiguration { debug, release }
 /// Which app entry point to build when a project declares more than one.
 @internal
 enum ComposeEntryPreference {
-  /// The SwiftUI `@main` host in `iosApp/` when there is one, otherwise the
-  /// Kotlin `ComposeUIViewController` entry, otherwise the framework only.
+  /// The SwiftUI `@main` host in the iOS app directory when there is one,
+  /// otherwise the Kotlin `ComposeUIViewController` entry, otherwise the
+  /// framework only.
   auto,
 
   /// The SwiftUI `@main` host. Fails when the project has none.
@@ -27,6 +28,7 @@ final class ComposeBuildOptions {
     this.ipa = false,
     this.frameworkOnly = false,
     this.entry = ComposeEntryPreference.auto,
+    this.iosAppDir,
   });
   final ComposeConfiguration configuration;
   final String? bundleId;
@@ -43,4 +45,9 @@ final class ComposeBuildOptions {
 
   /// The entry point the app is built from.
   final ComposeEntryPreference entry;
+
+  /// `--ios-app-dir`: the iOS app directory (the folder holding the Xcode
+  /// project and the SwiftUI host), absolute or relative to the project root.
+  /// Null detects it.
+  final String? iosAppDir;
 }

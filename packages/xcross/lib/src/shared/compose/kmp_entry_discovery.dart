@@ -47,19 +47,21 @@ final class ComposeEntryResult {
 final class KmpEntryDiscovery {
   const KmpEntryDiscovery(this.files);
   final HostFileSystemInterface files;
+
+  /// The candidate the Swift sources of the iOS app in [iosAppDir] import.
   ComposeCandidate pickBySwiftImport(
-    String projectRoot,
-    List<ComposeCandidate> candidates,
-  ) {
-    final iosAppDir = files.directory(p.join(projectRoot, swiftHostDirectory));
+    List<ComposeCandidate> candidates, {
+    required String? iosAppDir,
+  }) {
     final supported = <ComposeCandidate>{};
-    if (iosAppDir.existsSync()) {
+    final hostDir = iosAppDir == null ? null : files.directory(iosAppDir);
+    if (hostDir != null && hostDir.existsSync()) {
       for (final file
-          in iosAppDir
+          in hostDir
               .listSync(recursive: true)
               .whereType<File>()
               .where(
-                (f) => isSwiftHostSource(f.path, projectRoot: projectRoot),
+                (f) => isSwiftHostSource(f.path, hostDirectory: hostDir.path),
               )) {
         final source = file.readAsStringSync();
         // Exact top-level module match: `import SharedUI` must not select a
@@ -78,18 +80,21 @@ final class KmpEntryDiscovery {
     );
   }
 
+  /// The app entry of [modulePath]. The SwiftUI host is looked for in
+  /// [iosAppDir], the iOS app directory of the project at [projectRoot].
   ComposeEntryResult classifyEntry(
     String modulePath,
-    String projectRoot,
-    String baseName, {
+    String projectRoot, {
+    required String? iosAppDir,
     ComposeEntryPreference entry = ComposeEntryPreference.auto,
   }) {
     switch (entry) {
       case ComposeEntryPreference.swift:
-        return _detectSwiftAppEntry(projectRoot, baseName) ??
+        return _detectSwiftAppEntry(iosAppDir) ??
             (throw XcrossError(
               '--entry swift: no SwiftUI `@main` App found in '
-              '${p.join(projectRoot, swiftHostDirectory)}.',
+              '${iosAppDir ?? '${p.join(projectRoot, 'iosApp')} or a single '
+                      '${p.join(projectRoot, '*', 'iosApp')}'}.',
             ));
       case ComposeEntryPreference.kotlin:
         return _detectKotlinEntry(modulePath) ??
@@ -102,7 +107,7 @@ final class KmpEntryDiscovery {
         // `ComposeUIViewController` entry: it is the app Xcode builds,
         // usually hosts that very entry, and may do launch setup (and link
         // Swift dependencies) that a generated Objective-C runner would skip.
-        return _detectSwiftAppEntry(projectRoot, baseName) ??
+        return _detectSwiftAppEntry(iosAppDir) ??
             _detectKotlinEntry(modulePath) ??
             const ComposeEntryResult(KmpEntryKind.frameworkOnly);
     }
@@ -135,16 +140,14 @@ final class KmpEntryDiscovery {
     return null;
   }
 
-  ComposeEntryResult? _detectSwiftAppEntry(
-    String projectRoot,
-    String baseName,
-  ) {
-    final iosApp = files.directory(p.join(projectRoot, swiftHostDirectory));
+  ComposeEntryResult? _detectSwiftAppEntry(String? iosAppDir) {
+    if (iosAppDir == null) return null;
+    final iosApp = files.directory(iosAppDir);
     if (!iosApp.existsSync()) return null;
     final allSwift = iosApp
         .listSync(recursive: true)
         .whereType<File>()
-        .where((f) => isSwiftHostSource(f.path, projectRoot: projectRoot))
+        .where((f) => isSwiftHostSource(f.path, hostDirectory: iosApp.path))
         .toList();
     File? mainFile;
     for (final file in allSwift) {
@@ -161,7 +164,7 @@ final class KmpEntryDiscovery {
             .directory(appDir)
             .listSync(recursive: true)
             .whereType<File>()
-            .where((f) => isSwiftHostSource(f.path, projectRoot: projectRoot))
+            .where((f) => isSwiftHostSource(f.path, hostDirectory: iosApp.path))
             .map((f) => f.path)
             .toList()
           ..sort();
