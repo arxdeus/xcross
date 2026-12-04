@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/csi_writer.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/car/lzfse_writer.dart';
 
 import 'lzfse_writer_test.dart' show LzfseTestDecoder;
 
@@ -70,49 +71,52 @@ void main() {
     });
   }
 
-  test('lzfse chunks are 341 rows of 1024-wide stride and decode padded', () {
-    const w = 999; // 3996 bytes of pixels, 4000-byte stride
-    const h = 700;
-    final bgra = Uint8List(w * h * 4);
-    for (var i = 0; i < bgra.length; i += 4) {
-      bgra.setAll(i, [10, 20, 30, 255]);
-    }
-    final (tlv, payload) = _parse(
-      CsiWriter.image(
-        name: 'big.png',
-        width: w,
-        height: h,
-        scale: 2,
-        opaque: true,
-        bgra: bgra,
-      ),
-    );
-    final stride = CsiWriter.rowBytes(w);
-    expect(tlv[0x3EF], stride);
-    final d = ByteData.sublistView(payload);
-    expect(String.fromCharCodes(payload, 0, 4), 'MLEC');
-    expect(d.getUint32(4, Endian.little), 3);
-    expect(d.getUint32(8, Endian.little), 4);
-    final chunks = d.getUint32(12, Endian.little);
-    final rowsPerChunk = 341 * 4096 ~/ stride;
-    expect(chunks, (h + rowsPerChunk - 1) ~/ rowsPerChunk);
-    final all = BytesBuilder();
-    var p = 16;
-    for (var c = 0; c < chunks; c++) {
-      expect(String.fromCharCodes(payload, p, p + 4), 'KCBC');
-      final rows = d.getUint32(p + 12, Endian.little);
-      final size = d.getUint32(p + 16, Endian.little);
-      final part = LzfseTestDecoder.decode(
-        Uint8List.sublistView(payload, p + 20, p + 20 + size),
+  test(
+    'lzfse chunks stay within the streaming decoder limit and decode padded',
+    () {
+      const w = 999; // 3996 bytes of pixels, 4000-byte stride
+      const h = 700;
+      final bgra = Uint8List(w * h * 4);
+      for (var i = 0; i < bgra.length; i += 4) {
+        bgra.setAll(i, [10, 20, 30, 255]);
+      }
+      final (tlv, payload) = _parse(
+        CsiWriter.image(
+          name: 'big.png',
+          width: w,
+          height: h,
+          scale: 2,
+          opaque: true,
+          bgra: bgra,
+        ),
       );
-      expect(part.length, rows * stride);
-      all.add(part);
-      p += 20 + size;
-    }
-    _expectPadded(all.toBytes(), bgra, w, h);
-  });
+      final stride = CsiWriter.rowBytes(w);
+      expect(tlv[0x3EF], stride);
+      final d = ByteData.sublistView(payload);
+      expect(String.fromCharCodes(payload, 0, 4), 'MLEC');
+      expect(d.getUint32(4, Endian.little), 3);
+      expect(d.getUint32(8, Endian.little), 4);
+      final chunks = d.getUint32(12, Endian.little);
+      final rowsPerChunk = LzfseWriter.maxInputBytes ~/ stride;
+      expect(chunks, (h + rowsPerChunk - 1) ~/ rowsPerChunk);
+      final all = BytesBuilder();
+      var p = 16;
+      for (var c = 0; c < chunks; c++) {
+        expect(String.fromCharCodes(payload, p, p + 4), 'KCBC');
+        final rows = d.getUint32(p + 12, Endian.little);
+        final size = d.getUint32(p + 16, Endian.little);
+        final part = LzfseTestDecoder.decode(
+          Uint8List.sublistView(payload, p + 20, p + 20 + size),
+        );
+        expect(part.length, rows * stride);
+        all.add(part);
+        p += 20 + size;
+      }
+      _expectPadded(all.toBytes(), bgra, w, h);
+    },
+  );
 
-  test('1024-wide images use 341-row chunks', () {
+  test('1024-wide images use 192-row chunks', () {
     const w = 1024;
     const h = 1024;
     final bgra = Uint8List(w * h * 4);
@@ -127,8 +131,9 @@ void main() {
       ),
     );
     final d = ByteData.sublistView(payload);
-    expect(d.getUint32(12, Endian.little), 4);
-    expect(d.getUint32(16 + 12, Endian.little), 341);
+    // 1024 rows of 4096 bytes in chunks of at most 0xC0000 bytes.
+    expect(d.getUint32(12, Endian.little), 6);
+    expect(d.getUint32(16 + 12, Endian.little), 192);
   });
 
   test('rejects pixel buffers of the wrong size', () {

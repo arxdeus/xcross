@@ -181,12 +181,15 @@ abstract final class CsiWriter {
     return out;
   }
 
-  /// Pixel rows per `KCBC` chunk, bounded like actool (about 1.4 MB of raw
-  /// pixels per chunk).
-  static const _chunkBytes = 341 * 4096;
+  /// Raw bytes per `KCBC` chunk. actool's `bvx2` chunks hold 341 rows of a
+  /// 1024-wide image (about 1.4 MB), but CoreUI's streaming LZFSE decoder
+  /// rejects the LZVN streams xcross writes beyond
+  /// [LzfseWriter.maxInputBytes] (192 rows at 1024 wide), leaving the rest
+  /// of each chunk black.
+  static const _chunkBytes = LzfseWriter.maxInputBytes;
 
   /// `MLEC` pixel data compressed with LZFSE, split into `KCBC` chunks of
-  /// whole rows the way `actool` writes it.
+  /// whole rows, each its own LZFSE stream.
   static Uint8List _lzfsePixels(
     Uint8List bgra, {
     required int width,
