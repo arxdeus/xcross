@@ -226,9 +226,12 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
     await target.host.fileSystem.directory(stagingPath).create(recursive: true);
     // What the app declares it needs. A profile only grants what the App ID has
     // switched on, so provisioning enables these before the profile is issued.
-    final declared = ComposeEntitlements(
-      target.host.fileSystem,
-    ).read(project.root, project.appName, appDir: project.swiftAppDir);
+    final declared = ComposeEntitlements(target.host.fileSystem).read(
+      project.root,
+      project.appName,
+      appDir: project.swiftAppDir,
+      iosAppDir: project.iosAppDir,
+    );
     final capabilities = AscCapabilities.forEntitlements(declared ?? const {});
     final runnerDest = p.join(stagingPath, 'Runner');
     await runner.copy(target.host.fileSystem.file(runnerDest).path);
@@ -404,7 +407,8 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
   /// otherwise in the `iosApp` layouts the Info.plist is looked for in.
   String? _assetCatalog(KmpProject project) {
     final files = target.host.fileSystem;
-    final iosApp = IosAppConfigLoader(files).directory(project.root);
+    final iosApp =
+        project.iosAppDir ?? IosAppConfigLoader(files).directory(project.root);
     for (final directory in [
       ?project.swiftAppDir,
       if (iosApp != null) ...[p.join(iosApp, 'iosApp'), iosApp],

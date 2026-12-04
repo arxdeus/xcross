@@ -440,6 +440,289 @@ kotlin {
       });
     });
 
+    group('nested iosApp host (#183)', () {
+      const swiftMain =
+          'import SwiftUI\n@main\nstruct FixtureApp: App {\n'
+          '    var body: some Scene { WindowGroup { Text("Hello") } }\n}';
+
+      /// The fixture from the issue: `app/iosApp` beside `app/shared`, with
+      /// nothing but the `@main` Swift file to mark the iOS app.
+      Directory nested() {
+        final root = _fixture();
+        _settings(root, 'include(":app:shared")');
+        _framework(root, p.join('app', 'shared'), baseName: 'Shared');
+        _kotlinEntry(
+          root,
+          p.join('app', 'shared'),
+          file: 'MainViewController.kt',
+        );
+        _swift(
+          root,
+          p.join('app', 'iosApp', 'iosApp', 'iOSApp.swift'),
+          swiftMain,
+        );
+        return root;
+      }
+
+      test('entry swift finds the nested SwiftUI host', () {
+        final root = nested();
+        final project = session.detectKmpProject(
+          root.path,
+          entry: ComposeEntryPreference.swift,
+        );
+        final iosApp = p.join(root.path, 'app', 'iosApp');
+        expect(project.entryKind, KmpEntryKind.swiftApp);
+        expect(project.iosAppDir, iosApp);
+        expect(project.swiftAppDir, p.join(iosApp, 'iosApp'));
+        expect(project.swiftSources, [
+          p.join(iosApp, 'iosApp', 'iOSApp.swift'),
+        ]);
+      });
+
+      test('auto prefers the nested SwiftUI host over the Kotlin entry', () {
+        final root = nested();
+        final project = session.detectKmpProject(root.path);
+        expect(project.entryKind, KmpEntryKind.swiftApp);
+        expect(
+          project.swiftAppDir,
+          p.join(root.path, 'app', 'iosApp', 'iosApp'),
+        );
+      });
+
+      test('entry kotlin still selects the Kotlin entry', () {
+        final root = nested();
+        final project = session.detectKmpProject(
+          root.path,
+          entry: ComposeEntryPreference.kotlin,
+        );
+        expect(project.entryKind, KmpEntryKind.runnableApp);
+        expect(project.iosAppDir, p.join(root.path, 'app', 'iosApp'));
+      });
+
+      test('excludes test targets and previews of the nested host', () {
+        final root = nested();
+        _swift(
+          root,
+          p.join('app', 'iosApp', 'iosAppTests', 'AppTests.swift'),
+          'import XCTest\n$swiftMain',
+        );
+        _swift(
+          root,
+          p.join('app', 'iosApp', 'iosApp', 'Preview Content', 'P.swift'),
+          'import Missing',
+        );
+        final project = session.detectKmpProject(root.path);
+        expect(project.swiftSources, [
+          p.join(root.path, 'app', 'iosApp', 'iosApp', 'iOSApp.swift'),
+        ]);
+        expect(project.requiredSwiftModules, {'SwiftUI'});
+      });
+
+      test('reads the identity from the nested app xcconfig', () {
+        final root = nested();
+        File(
+            p.join(
+              root.path,
+              'app',
+              'iosApp',
+              'Configuration',
+              'Config.xcconfig',
+            ),
+          )
+          ..createSync(recursive: true)
+          ..writeAsStringSync(
+            'PRODUCT_NAME = Nested\n'
+            'PRODUCT_BUNDLE_IDENTIFIER = org.example.nested\n',
+          );
+        final project = session.detectKmpProject(root.path);
+        expect(project.appName, 'Nested');
+        expect(project.bundleId, 'org.example.nested');
+      });
+
+      test('disambiguates modules by the nested host imports', () {
+        final root = _fixture();
+        _settings(root, 'include(":app:shared", ":app:other")');
+        _framework(root, p.join('app', 'shared'), baseName: 'Shared');
+        _framework(root, p.join('app', 'other'), baseName: 'Other');
+        _swift(
+          root,
+          p.join('app', 'iosApp', 'iosApp', 'iOSApp.swift'),
+          'import Other\n$swiftMain',
+        );
+        expect(session.detectKmpProject(root.path).moduleName, 'app:other');
+      });
+
+      test('a root iosApp wins over a nested one', () {
+        final root = nested();
+        _swift(root, p.join('iosApp', 'App.swift'), swiftMain);
+        final project = session.detectKmpProject(root.path);
+        expect(project.iosAppDir, p.join(root.path, 'iosApp'));
+        expect(project.swiftAppDir, p.join(root.path, 'iosApp'));
+      });
+
+      test('an iosApp holding only build output does not shadow it', () {
+        final root = nested();
+        Directory(
+          p.join(root.path, 'iosApp', '.build', 'runner'),
+        ).createSync(recursive: true);
+        final project = session.detectKmpProject(root.path);
+        expect(project.iosAppDir, p.join(root.path, 'app', 'iosApp'));
+        expect(project.entryKind, KmpEntryKind.swiftApp);
+      });
+
+      test('entry swift names where it looked when there is no host', () {
+        final root = _fixture();
+        _settings(root, 'include(":shared")');
+        _framework(root, 'shared', baseName: 'Shared');
+        _kotlinEntry(root, 'shared', file: 'MainViewController.kt');
+        expect(
+          () => session.detectKmpProject(
+            root.path,
+            entry: ComposeEntryPreference.swift,
+          ),
+          throwsA(
+            isA<XcrossError>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                contains(p.join(root.path, 'iosApp')),
+                contains(p.join(root.path, '*', 'iosApp')),
+              ),
+            ),
+          ),
+        );
+      });
+    });
+
+    group('configured iOS app directory', () {
+      const swiftMain =
+          'import SwiftUI\nimport Shared\n@main\nstruct FixtureApp: App {\n'
+          '    var body: some Scene { WindowGroup { Text("Hello") } }\n}';
+
+      /// Two candidate apps (`mobile/ios` that detection would never find and
+      /// a detectable root `iosApp`), so only configuration can select the
+      /// first one.
+      Directory twoApps() {
+        final root = _fixture();
+        _settings(root, 'include(":shared")');
+        _framework(root, 'shared', baseName: 'Shared');
+        _kotlinEntry(root, 'shared', file: 'MainViewController.kt');
+        _swift(
+          root,
+          p.join('mobile', 'ios', 'App', 'MobileApp.swift'),
+          swiftMain,
+        );
+        _swift(root, p.join('iosApp', 'App.swift'), swiftMain);
+        return root;
+      }
+
+      void setting(Directory root, String value) => File(
+        p.join(root.path, 'xcross_project.yaml'),
+      ).writeAsStringSync('ios_app_dir: $value\n');
+
+      test('--ios-app-dir selects a folder detection does not find', () {
+        final root = twoApps();
+        final project = session.detectKmpProject(
+          root.path,
+          iosAppDir: p.join('mobile', 'ios'),
+        );
+        final ios = p.join(root.path, 'mobile', 'ios');
+        expect(project.iosAppDir, ios);
+        expect(project.entryKind, KmpEntryKind.swiftApp);
+        expect(project.swiftAppDir, p.join(ios, 'App'));
+        expect(project.swiftSources, [p.join(ios, 'App', 'MobileApp.swift')]);
+      });
+
+      test('accepts an absolute path', () {
+        final root = twoApps();
+        final ios = p.join(root.path, 'mobile', 'ios');
+        expect(
+          session.detectKmpProject(root.path, iosAppDir: ios).iosAppDir,
+          ios,
+        );
+      });
+
+      test('the ios_app_dir project setting selects it too', () {
+        final root = twoApps();
+        setting(root, 'mobile/ios');
+        final project = session.detectKmpProject(root.path);
+        expect(project.iosAppDir, p.join(root.path, 'mobile', 'ios'));
+        expect(project.entryKind, KmpEntryKind.swiftApp);
+      });
+
+      test('--ios-app-dir wins over the project setting', () {
+        final root = twoApps();
+        setting(root, 'mobile/ios');
+        expect(
+          session.detectKmpProject(root.path, iosAppDir: 'iosApp').iosAppDir,
+          p.join(root.path, 'iosApp'),
+        );
+      });
+
+      test('reads the xcconfig identity from the configured folder', () {
+        final root = twoApps();
+        File(
+            p.join(
+              root.path,
+              'mobile',
+              'ios',
+              'Configuration',
+              'Config.xcconfig',
+            ),
+          )
+          ..createSync(recursive: true)
+          ..writeAsStringSync(
+            'PRODUCT_NAME = Mobile\n'
+            'PRODUCT_BUNDLE_IDENTIFIER = org.example.mobile\n',
+          );
+        final project = session.detectKmpProject(
+          root.path,
+          iosAppDir: 'mobile/ios',
+        );
+        expect(project.appName, 'Mobile');
+        expect(project.bundleId, 'org.example.mobile');
+      });
+
+      test('entry kotlin keeps the Kotlin entry with a configured folder', () {
+        final root = twoApps();
+        final project = session.detectKmpProject(
+          root.path,
+          iosAppDir: 'mobile/ios',
+          entry: ComposeEntryPreference.kotlin,
+        );
+        expect(project.entryKind, KmpEntryKind.runnableApp);
+        expect(project.iosAppDir, p.join(root.path, 'mobile', 'ios'));
+      });
+
+      test('a missing configured folder fails instead of falling back', () {
+        final root = twoApps();
+        expect(
+          () => session.detectKmpProject(root.path, iosAppDir: 'mobile/oops'),
+          throwsA(
+            isA<XcrossError>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                contains('--ios-app-dir'),
+                contains(p.join(root.path, 'mobile', 'oops')),
+              ),
+            ),
+          ),
+        );
+        setting(root, 'mobile/oops');
+        expect(
+          () => session.detectKmpProject(root.path),
+          throwsA(
+            isA<XcrossError>().having(
+              (e) => e.message,
+              'message',
+              allOf(contains('ios_app_dir'), contains('xcross_project.yaml')),
+            ),
+          ),
+        );
+      });
+    });
+
     test('detects Swift @main app and excludes Preview Content sources', () {
       final root = _fixture();
       _settings(root, 'include(":shared")');

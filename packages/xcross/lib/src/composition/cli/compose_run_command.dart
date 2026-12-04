@@ -67,11 +67,20 @@ final class ComposeRunArgs {
   @CliOption(
     defaultsTo: ComposeEntryPreference.auto,
     help:
-        'App entry point: auto (the SwiftUI @main host in iosApp when '
-        'present, else the Kotlin ComposeUIViewController), swift, or '
+        'App entry point: auto (the SwiftUI @main host in the iOS app folder '
+        'when present, else the Kotlin ComposeUIViewController), swift, or '
         'kotlin.',
   )
   late ComposeEntryPreference entry;
+
+  @CliOption(
+    valueHelp: 'path',
+    help:
+        'The iOS app folder (Xcode project, SwiftUI host, Info.plist), '
+        'relative to the project root. Defaults to the ios_app_dir project '
+        'setting, then iosApp or a single <dir>/iosApp.',
+  )
+  late String? iosAppDir;
 
   @CliOption(
     help:
@@ -189,6 +198,7 @@ final class ComposeRunCommand<T extends PlatformHostInterface>
       options: ComposeBuildOptions(
         bundleId: options.bundleId,
         entry: options.entry,
+        iosAppDir: options.iosAppDir,
       ),
       requireRunnableApp: true,
       targetPlatform: 'iphone',
@@ -220,11 +230,13 @@ final class ComposeRunCommand<T extends PlatformHostInterface>
       watcher: KotlinSourceWatcher(
         pack.projectRoot ?? projectRoot,
         files: files,
+        iosAppDir: options.iosAppDir,
       ),
       rebuild: () => _packOperation(
         options: ComposeBuildOptions(
           bundleId: options.bundleId,
           entry: options.entry,
+          iosAppDir: options.iosAppDir,
         ),
         requireRunnableApp: true,
         targetPlatform: 'iphone',
