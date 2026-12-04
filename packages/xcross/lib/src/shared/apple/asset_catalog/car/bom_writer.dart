@@ -36,6 +36,10 @@ final class BomWriter {
       entries.length,
       blockSize: blockSize,
       inlineKeys: false,
+      // actool stores the common key length here (or 0xFFFFFFFF when
+      // lengths vary), but CoreUI then fails to find xcross' renditions, so
+      // the field stays 0 like BOM's default.
+      keySize: 0,
       entry: (i) {
         final (key, value) = entries[i];
         final keyIndex = addBlock(key);
@@ -51,6 +55,7 @@ final class BomWriter {
         entries.length,
         blockSize: blockSize,
         inlineKeys: true,
+        keySize: 0,
         entry: (i) => (addBlock(entries[i].$2), entries[i].$1),
       );
 
@@ -58,6 +63,7 @@ final class BomWriter {
     int count, {
     required int blockSize,
     required bool inlineKeys,
+    required int keySize,
     required (int, int) Function(int index) entry,
   }) {
     final capacity = (blockSize - 12) ~/ 8;
@@ -105,14 +111,15 @@ final class BomWriter {
       }
       level = next;
     }
-    final tree = Uint8List(inlineKeys ? 29 : 21);
+    final tree = Uint8List(29);
     ByteData.sublistView(tree)
       ..setUint32(0, 0x74726565) // 'tree'
       ..setUint32(4, 1)
       ..setUint32(8, level.single.$1)
       ..setUint32(12, blockSize)
       ..setUint32(16, count)
-      ..setUint8(20, inlineKeys ? 1 : 0);
+      ..setUint8(20, inlineKeys ? 1 : 0)
+      ..setUint32(21, keySize);
     return addBlock(tree);
   }
 
