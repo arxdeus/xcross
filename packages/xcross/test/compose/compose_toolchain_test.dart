@@ -1029,7 +1029,9 @@ void main() {
   });
 
   group('ComposeToolchainInstaller', () {
-    group('unpublished Kotlin/Native archives', () {
+    // The Linux and macOS fixture hosts use POSIX paths, which do not map
+    // onto a Windows temp directory (see the other `!windows` installer tests).
+    group('unpublished Kotlin/Native archives', testOn: '!windows', () {
       test(
         'explains a missing macos-x86_64 overlay before the host download',
         () async {
@@ -1511,7 +1513,7 @@ void main() {
       },
     );
 
-    group('completion marker', () {
+    group('completion marker', testOn: '!windows', () {
       late Directory home;
       late Directory project;
       setUp(() {
