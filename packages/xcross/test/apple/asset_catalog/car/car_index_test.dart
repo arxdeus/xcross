@@ -108,12 +108,6 @@ void main() {
         ).sublist(4),
         [0xFFFFFFFF, 3, 4, 2, 3, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF],
       );
-      expect(
-        () => CarIndex.bitmapKey(format, [
-          {16: 1234},
-        ]),
-        throwsArgumentError,
-      );
     });
   });
 

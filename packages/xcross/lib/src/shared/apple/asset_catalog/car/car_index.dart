@@ -106,7 +106,7 @@ abstract final class CarIndex {
   /// (little-endian u32) with one 32-bit presence mask per [format]
   /// attribute over the facet's [renditions].
   ///
-  /// Throws [ArgumentError] for a subtype CoreUI does not know.
+  /// Every subtype must be a key of [iosSubtypeIndex].
   static Uint8List bitmapKey(
     List<int> format,
     Iterable<Map<int, int>> renditions,
@@ -123,13 +123,8 @@ abstract final class CarIndex {
         if (attribute == 13) {
           value = value != 0 ? 1 : 0;
         } else if (attribute == 16) {
-          value =
-              iosSubtypeIndex[value] ??
-              (throw ArgumentError.value(
-                value,
-                'subtype',
-                'unknown to CoreUI',
-              ));
+          // Callers reject unknown subtypes before building the car.
+          value = iosSubtypeIndex[value]!;
         }
         final bit = 32 * i + value;
         if (bit < 32 * n) words[bit >> 5] |= 1 << (bit & 31);
