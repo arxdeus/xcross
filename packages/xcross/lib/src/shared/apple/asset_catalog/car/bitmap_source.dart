@@ -34,7 +34,9 @@ final class BitmapSource {
   /// Decodes [bytes] (PNG, JPEG, GIF, BMP, TIFF, WebP, TGA, ICO, ...) of the
   /// file [path]. Throws a [FormatException] naming [path] when it can't.
   static BitmapSource decode(Uint8List bytes, String path) {
-    final ext = path.split('.').last.toLowerCase();
+    final fileName = path.split(RegExp(r'[/\\]')).last;
+    final dot = fileName.lastIndexOf('.');
+    final ext = dot < 0 ? '' : fileName.substring(dot + 1).toLowerCase();
     final unsupported = _unsupported[ext];
     if (unsupported != null) {
       throw FormatException(

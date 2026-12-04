@@ -164,4 +164,17 @@ void main() {
       ),
     );
   });
+
+  test('takes the extension from the file name only', () {
+    expect(
+      () => BitmapSource.decode(Uint8List(0), 'x.heic/noext'),
+      throwsA(
+        isA<FormatException>().having(
+          (e) => e.message,
+          'message',
+          isNot(contains('HEIC')),
+        ),
+      ),
+    );
+  });
 }
