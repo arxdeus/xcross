@@ -105,9 +105,7 @@ void main() {
             LocalCipher.defaultKeyFilePath(
               hostServices: testRuntime().appleHostServices,
             ),
-            AnisetteStateStore(
-              hostServices: testRuntime().appleHostServices,
-            ).provisioningDirectory,
+            p.join(configDirectory, 'adi'),
             SigningSession.signingRoot(configDirectory),
           ].map(p.normalize),
         ),

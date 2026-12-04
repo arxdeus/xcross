@@ -119,8 +119,6 @@ void main() {
           localeName: 'en_US',
           abi: Abi.macosArm64,
         ),
-        createNativeLibraryLoader: () =>
-            throw StateError('unexpected native loading'),
         httpClients: const HttpSigningClientFactory(),
         signingSessions: provider,
       );
@@ -326,8 +324,6 @@ void main() {
           abi: Abi.macosArm64,
         ),
         httpClients: const ThrowingHttpClients(),
-        createNativeLibraryLoader: () =>
-            throw StateError('unexpected native loading'),
       );
     }
 

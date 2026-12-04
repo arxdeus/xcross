@@ -2,7 +2,6 @@ import 'dart:ffi';
 import 'dart:io';
 
 import 'package:apple_developer_kit/composition/apple_host.dart';
-import 'package:apple_developer_kit/composition/native_library_loader.dart';
 import 'package:cli_kit/host/windows/windows_privileges.dart';
 import 'package:cli_kit/shared/download/download.dart';
 import 'package:cli_kit/shared/http/local_http.dart';
@@ -429,7 +428,6 @@ final class WindowsXcrossHostContext
       vmOutput: vmOutput,
       sdkInstall: installer,
       configPolicy: configPolicy,
-      createNativeLibraryLoader: createWindowsNativeLibraryLoader,
     );
   }
 }

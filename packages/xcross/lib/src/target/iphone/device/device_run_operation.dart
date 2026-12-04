@@ -1,4 +1,3 @@
-import 'package:apple_developer_kit/host/shared/adi/loader/loader.dart';
 import 'package:apple_developer_kit/host/shared/apple_host_services.dart';
 import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:dart_mobile_device/shared/device/models/device.dart';
@@ -45,7 +44,6 @@ final class DeviceRunOperation {
   static Future<DeviceRunOperation> resolve(
     Pymd pymd, {
     required AppleHostServices hostServices,
-    required NativeLibraryLoader Function() createNativeLibraryLoader,
     required SigningHttpClientFactory httpClients,
     required VmServiceConnector connector,
     required DeviceSockets sockets,
@@ -63,7 +61,6 @@ final class DeviceRunOperation {
       backend: await DeviceBackend.resolve(
         pymd,
         hostServices: hostServices,
-        createNativeLibraryLoader: createNativeLibraryLoader,
         httpClients: httpClients,
         prompt: prompt,
       ),
