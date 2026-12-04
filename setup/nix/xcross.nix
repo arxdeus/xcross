@@ -1,15 +1,9 @@
 # xcross release archive, made runnable from the Nix store.
-#
-# `bin/xcross` and `bin/xcrun` are Dart AOT executables. They are rewritten by
-# ./patch-dart-aot.py so they use the Nix dynamic loader without corrupting the
-# appended snapshot, then wrapped so every launch (terminal, IDE, DAP, nested
-# xcross) sees the toolchain environment below.
 {
   lib,
   stdenv,
   makeWrapper,
   patchelf,
-  python3,
   autoPatchelfHook,
   fetchurl,
   version,
@@ -27,24 +21,19 @@ stdenv.mkDerivation {
     sources.${stdenv.hostPlatform.system}
       or (throw "xcross: no release archive for ${stdenv.hostPlatform.system}")
   );
-  # The archive has bin/, lib/ and THIRD_PARTY_LICENSES/ at its root.
   sourceRoot = ".";
 
   nativeBuildInputs = [
     autoPatchelfHook
     makeWrapper
     patchelf
-    python3
   ];
 
-  # lib/libsysv_abi_bridge.so only needs libc.
   buildInputs = [ stdenv.cc.libc ];
 
   dontConfigure = true;
   dontBuild = true;
   dontStrip = true;
-  # The Dart executables are handled by patch-dart-aot.py; autoPatchelf would
-  # corrupt their appended snapshots, so it only runs on lib/ in postFixup.
   dontAutoPatchelf = true;
 
   installPhase = ''
@@ -59,11 +48,13 @@ stdenv.mkDerivation {
       install -m 0644 ${license.file} "$out/share/licenses/xcross/${license.name}"
     '') licenses}
 
+    interp="$(cat $NIX_CC/nix-support/dynamic-linker)"
     for executable in xcross xcrun; do
-      python3 ${./patch-dart-aot.py} \
-        "bin/$executable" \
-        "$out/libexec/xcross/bin/$executable" \
-        "$(cat $NIX_CC/nix-support/dynamic-linker)"
+      install -m755 "bin/$executable" "$out/libexec/xcross/bin/$executable"
+      patchelf \
+        --set-interpreter "$interp" \
+        --set-rpath '$ORIGIN/../lib' \
+        "$out/libexec/xcross/bin/$executable"
     done
 
     runHook postInstall
@@ -72,9 +63,6 @@ stdenv.mkDerivation {
   postFixup = ''
     autoPatchelf "$out/libexec/xcross/lib"
 
-    # xcross runs xcrun for itself and for SwiftPM/native-asset hooks that put
-    # their own tools first, so xcrun appends the runtime PATH instead of
-    # prepending it.
     for executable in xcross xcrun; do
       pathMode=--prefix
       if [ "$executable" = xcrun ]; then

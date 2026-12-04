@@ -6,15 +6,15 @@
 # covers the same files.
 {
   xcross = rec {
-    version = "2.0.5";
+    version = "2.1.3";
     sources = {
       x86_64-linux = {
         url = "https://github.com/arxdeus/xcross/releases/download/v${version}/xcross-linux-x64.tar.gz";
-        hash = "sha256-WCwjsxghDgndLAk4iHLdbrL6YU6XU7rPf+0NHn336fA=";
+        hash = "sha256-O/nWO8BQ90/s2BVUp2ADIa4BaJIRi/S3I915W2b7prc=";
       };
       aarch64-linux = {
         url = "https://github.com/arxdeus/xcross/releases/download/v${version}/xcross-linux-arm64.tar.gz";
-        hash = "sha256-JXxEswWSpatbAnWfpzJLR+dqhg2cS2w7s1deXGzK0ms=";
+        hash = "sha256-2G1Glh7VTsFYD11AcxsgfrZeg4HF2uMIcUtU7/bqvok=";
       };
     };
   };
