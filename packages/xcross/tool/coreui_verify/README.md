@@ -52,3 +52,25 @@ Builds a catalog with gradient icon artwork at every legacy Flutter AppIcon
 size (29/58/87/167 px included), a translucent odd-width image set and a
 color set, compiles it with actool (control) and with the xcross writer, and
 runs the verifier on both. Skipped unless on macOS with the env var set.
+
+## Simulator Home Screen check
+
+```sh
+cd packages/xcross
+tool/coreui_verify/simulator_icon_check.sh /tmp/simcheck <iphone-udid> <ipad-udid>
+```
+
+Builds a tiny UIKit app (clang, `arm64-apple-ios13.0-simulator`) three ways
+with a legacy Flutter AppIcon whose every slot has a unique solid key color
+(`xcross_bundle.dart fixture`, colors in `slots.json`):
+
+- `A`: actool `Assets.car`, loose icons and partial Info.plist (control)
+- `B`: the xcross pipeline (`AppIconStager` + `AssetsCarWriter`, as in
+  `app_resource_compiler`)
+- `C`: B's `Assets.car` only, with no loose PNGs and no `CFBundleIconFiles`
+
+Each variant is installed alone, the Home Screen is screenshotted before and
+after (`home-<udid>-<variant>.png`), and the key colors that appeared name
+the slot SpringBoard used (`NO ICON` means a blank or placeholder icon).
+Shut-down simulators are booted and shut down again. Use simulators that
+are not in use, since the probe app goes on the Home Screen.
