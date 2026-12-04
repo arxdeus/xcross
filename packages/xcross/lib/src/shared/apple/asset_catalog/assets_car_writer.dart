@@ -1,8 +1,8 @@
 import 'dart:typed_data';
 
-import 'package:image/image.dart' as img;
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/asset_catalog.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/car/bitmap_source.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/bom_writer.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/csi_writer.dart';
 
@@ -280,37 +280,24 @@ base class AssetsCarWriter {
     Uint8List Function(String path) readFile, {
     bool icon = false,
   }) {
-    img.Image? decoded;
+    final BitmapSource source;
     try {
-      decoded = img.decodeImage(readFile(path));
+      source = BitmapSource.decode(readFile(path), path);
+    } on FormatException catch (error) {
+      throw AssetsCarException('asset $name: ${error.message}');
     } on Object catch (error) {
       throw AssetsCarException(
         'cannot read image $path of asset $name: $error',
       );
     }
-    if (decoded == null) {
-      throw AssetsCarException('cannot decode image $path of asset $name');
-    }
-    final rgba = decoded.convert(numChannels: 4, format: img.Format.uint8);
-    final bytes = rgba.getBytes(order: img.ChannelOrder.bgra);
-    var opaque = true;
-    // Premultiply alpha, as CoreUI expects for ARGB renditions.
-    for (var i = 0; i < bytes.length; i += 4) {
-      final alpha = bytes[i + 3];
-      if (alpha == 255) continue;
-      opaque = false;
-      for (var c = 0; c < 3; c++) {
-        bytes[i + c] = (bytes[i + c] * alpha + 127) ~/ 255;
-      }
-    }
     final fileName = path.split(RegExp(r'[/\\]')).last;
     return CsiWriter.image(
       name: fileName,
-      width: rgba.width,
-      height: rgba.height,
+      width: source.width,
+      height: source.height,
       scale: scale,
-      opaque: opaque,
-      bgra: bytes,
+      opaque: source.opaque,
+      bgra: source.bgra,
       icon: icon,
     );
   }

@@ -70,8 +70,13 @@ abstract final class CarLayout {
 abstract final class CsiWriter {
   static const _headerSize = 184;
 
-  /// A bitmap rendition holding [bgra] (premultiplied BGRA, row-major,
-  /// uncompressed) of [width]x[height] pixels.
+  /// Bytes per row of a [width] pixel BGRA bitmap: aligned to 32 bytes, as
+  /// `actool` writes it.
+  static int rowBytes(int width) => (width * 4 + 31) ~/ 32 * 32;
+
+  /// A bitmap rendition holding [bgra] (premultiplied BGRA, tightly packed
+  /// row-major) of [width]x[height] pixels. Rows are stored padded to
+  /// [rowBytes] with zeros.
   static Uint8List image({
     required String name,
     required int width,
@@ -113,18 +118,19 @@ abstract final class CsiWriter {
       // Bytes per row of the pixel data.
       ..u32(0x3EF)
       ..u32(4)
-      ..u32(width * 4);
+      ..u32(rowBytes(width));
+    final pixels = _padRows(bgra, width: width, height: height);
     Uint8List? compressed;
     if (compress) {
       try {
         compressed = _lzfsePixels(
-          bgra,
+          pixels,
           width: width,
           height: height,
           opaque: opaque,
         );
         // Incompressible pixels are cheaper (and faster to load) raw.
-        if (compressed.length >= bgra.length) compressed = null;
+        if (compressed.length >= pixels.length) compressed = null;
       } on Object {
         compressed = null;
       }
@@ -135,8 +141,8 @@ abstract final class CsiWriter {
               ..ascii('MLEC')
               ..u32(opaque ? 2 : 0) // flags: bit 1 marks an opaque bitmap
               ..u32(0) // compression: none
-              ..u32(bgra.length)
-              ..bytes(bgra))
+              ..u32(pixels.length)
+              ..bytes(pixels))
             .toBytes();
     return _rendition(
       name: name,
@@ -153,6 +159,28 @@ abstract final class CsiWriter {
     );
   }
 
+  static Uint8List _padRows(
+    Uint8List bgra, {
+    required int width,
+    required int height,
+  }) {
+    final packed = width * 4;
+    if (bgra.length != packed * height) {
+      throw ArgumentError.value(
+        bgra.length,
+        'bgra',
+        'expected ${packed * height} bytes for ${width}x$height',
+      );
+    }
+    final stride = rowBytes(width);
+    if (stride == packed) return bgra;
+    final out = Uint8List(stride * height);
+    for (var row = 0; row < height; row++) {
+      out.setRange(row * stride, row * stride + packed, bgra, row * packed);
+    }
+    return out;
+  }
+
   /// Pixel rows per `KCBC` chunk, bounded like actool (about 1.4 MB of raw
   /// pixels per chunk).
   static const _chunkBytes = 341 * 4096;
@@ -165,7 +193,7 @@ abstract final class CsiWriter {
     required int height,
     required bool opaque,
   }) {
-    final rowBytes = width * 4;
+    final rowBytes = CsiWriter.rowBytes(width);
     final rowsPerChunk = rowBytes == 0
         ? 1
         : (_chunkBytes ~/ rowBytes).clamp(1, height < 1 ? 1 : height);
