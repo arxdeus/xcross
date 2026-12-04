@@ -149,4 +149,48 @@ void main() {
       throwsArgumentError,
     );
   });
+  test('a 0x0 image stores an empty uncompressed bitmap', () {
+    final (tlv, payload) = _parse(
+      CsiWriter.image(
+        name: 'empty.png',
+        width: 0,
+        height: 0,
+        scale: 1,
+        opaque: false,
+        bgra: Uint8List(0),
+      ),
+    );
+    expect(tlv[0x3EF], 0);
+    final d = ByteData.sublistView(payload);
+    expect(String.fromCharCodes(payload, 0, 4), 'MLEC');
+    expect(d.getUint32(8, Endian.little), 0, reason: 'no compression');
+    expect(d.getUint32(12, Endian.little), 0);
+    expect(payload.length, 16);
+  });
+
+  test('rows wider than one LZFSE chunk fall back to uncompressed', () {
+    // One padded row exceeds LzfseWriter.maxInputBytes, so no KCBC chunk
+    // can hold it.
+    const w = LzfseWriter.maxInputBytes ~/ 4 + 8;
+    const h = 2;
+    expect(CsiWriter.rowBytes(w), greaterThan(LzfseWriter.maxInputBytes));
+    final bgra = _pixels(w, h);
+    final (tlv, payload) = _parse(
+      CsiWriter.image(
+        name: 'wide.png',
+        width: w,
+        height: h,
+        scale: 1,
+        opaque: true,
+        bgra: bgra,
+      ),
+    );
+    expect(tlv[0x3EF], CsiWriter.rowBytes(w));
+    final d = ByteData.sublistView(payload);
+    expect(String.fromCharCodes(payload, 0, 4), 'MLEC');
+    expect(d.getUint32(4, Endian.little), 2, reason: 'opaque flag');
+    expect(d.getUint32(8, Endian.little), 0, reason: 'no compression');
+    final len = d.getUint32(12, Endian.little);
+    _expectPadded(Uint8List.sublistView(payload, 16, 16 + len), bgra, w, h);
+  });
 }

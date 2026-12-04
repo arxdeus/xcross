@@ -11,6 +11,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 import 'package:meta/meta.dart';
@@ -20,6 +21,7 @@ import 'package:xcross/src/shared/apple/asset_catalog/asset_catalog_reader.dart'
 import 'package:xcross/src/shared/apple/asset_catalog/assets_car_writer.dart';
 
 import '../../support/native_test_file_system.dart';
+import 'assets_car_writer_test.dart';
 
 /// Legacy Flutter AppIcon entries: (idiom, point size, scale).
 const _icons = [
@@ -142,6 +144,66 @@ void writeXcrossCar(String xcassets, String carPath) {
     ..writeAsBytesSync(car);
 }
 
+/// Image sets in the large fixture: more than 510 facets, so FACETKEYS,
+/// BITMAPKEYS (126 per 1 KiB page) and RENDITIONS (510 per 4 KiB page)
+/// all need branch pages.
+const _largeSets = 530;
+
+@internal
+/// Writes a catalog with [_largeSets] small image sets (every third one
+/// also @2x) and a few color sets to [root].
+void writeLargeCatalog(String root) {
+  void put(String rel, Object content) {
+    final f = File(p.join(root, rel))..parent.createSync(recursive: true);
+    content is List<int>
+        ? f.writeAsBytesSync(content)
+        : f.writeAsStringSync(content as String);
+  }
+
+  put('Contents.json', '{"info":{"version":1,"author":"xcode"}}');
+  for (var i = 0; i < _largeSets; i++) {
+    final name = 'Item${i.toString().padLeft(4, '0')}';
+    final images = <Map<String, Object>>[];
+    for (final scale in [1, if (i % 3 == 0) 2]) {
+      final art = img.Image(width: 5 * scale, height: 3 * scale);
+      for (var y = 0; y < art.height; y++) {
+        for (var x = 0; x < art.width; x++) {
+          art.setPixelRgb(x, y, i & 0xFF, (i >> 8) * 64 + x * 9, y * 40);
+        }
+      }
+      final file = 'i@${scale}x.png';
+      put('$name.imageset/$file', img.encodePng(art));
+      images.add({
+        'idiom': 'universal',
+        'scale': '${scale}x',
+        'filename': file,
+      });
+    }
+    put('$name.imageset/Contents.json', jsonEncode({'images': images}));
+  }
+  for (var i = 0; i < 5; i++) {
+    put(
+      'Tint$i.colorset/Contents.json',
+      jsonEncode({
+        'colors': [
+          {
+            'idiom': 'universal',
+            'color': {
+              'color-space': 'srgb',
+              'components': {
+                'red': '${i * 50}',
+                'green': '0.500',
+                'blue': '0x${(i * 40).toRadixString(16)}',
+                'alpha': '1.000',
+              },
+            },
+          },
+        ],
+      }),
+    );
+  }
+}
+
 String? _skipReason() {
   if (!Platform.isMacOS) return 'macOS only';
   if (Platform.environment['XCROSS_COREUI_VERIFY'] != '1') {
@@ -180,12 +242,12 @@ void main() {
     }
   });
 
-  Map<String, Object?> verify(String car, String label) {
+  Map<String, Object?> verify(String car, String label, {String? source}) {
     final report = p.join(work.path, '$label.json');
     final r = Process.runSync(script, [
       car,
       '--source',
-      xcassets,
+      source ?? xcassets,
       '--png-dir',
       p.join(work.path, '$label-png'),
       '--json',
@@ -230,4 +292,53 @@ void main() {
     writeXcrossCar(xcassets, car);
     verify(car, 'xcross');
   }, skip: skip);
+
+  group('large catalog (multi-page BOM trees)', () {
+    late String large;
+    setUpAll(() {
+      if (skip != null) return;
+      large = p.join(work.path, 'Large.xcassets');
+      if (Directory(large).existsSync()) {
+        Directory(large).deleteSync(recursive: true);
+      }
+      writeLargeCatalog(large);
+    });
+
+    test('actool output passes the CoreUI verifier (control)', () {
+      final out = p.join(work.path, 'actool-large');
+      Directory(out).createSync(recursive: true);
+      final r = Process.runSync('xcrun', [
+        'actool',
+        large,
+        '--compile',
+        out,
+        '--platform',
+        'iphoneos',
+        '--minimum-deployment-target',
+        '13.0',
+        '--target-device',
+        'iphone',
+        '--output-partial-info-plist',
+        p.join(out, 'partial.plist'),
+      ]);
+      if (r.exitCode != 0) markTestSkipped('actool unavailable: ${r.stderr}');
+      if (r.exitCode != 0) return;
+      verify(p.join(out, 'Assets.car'), 'actool-large', source: large);
+    }, skip: skip);
+
+    test('xcross output with branch pages renders through CoreUI', () {
+      final car = p.join(work.path, 'xcross-large', 'Assets.car');
+      writeXcrossCar(large, car);
+      final bom = BomTestReader(File(car).readAsBytesSync());
+      expect(bom.tree('RENDITIONS').length, greaterThan(510));
+      expect(bom.tree('FACETKEYS').length, _largeSets + 5);
+      expect(bom.inlineTree('BITMAPKEYS').length, _largeSets + 5);
+      for (final name in ['RENDITIONS', 'FACETKEYS', 'BITMAPKEYS']) {
+        final tree = ByteData.sublistView(bom.variable(name));
+        final root = ByteData.sublistView(bom.block(tree.getUint32(8)));
+        expect(root.getUint16(0), 0, reason: '$name root is a branch page');
+      }
+      verify(car, 'xcross-large', source: large);
+    }, skip: skip);
+  });
 }
