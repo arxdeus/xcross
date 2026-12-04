@@ -51,6 +51,29 @@ runs:
         echo "::error::Darwin SDK cache $CACHE_KEY is missing. Run the \"Warm Darwin SDK cache\" workflow with xcode_xip_url set to an Xcode .xip download URL."
         exit 1
 
+    - name: Relocate Darwin SDK restored onto the workspace drive
+      shell: python
+      run: |
+        import os
+        import shutil
+        from pathlib import Path
+
+        bundle = Path(os.environ["XCROSS_DARWIN_BUNDLE"])
+        workspace = Path(os.environ["GITHUB_WORKSPACE"])
+        drive = workspace.drive
+        if (bundle / "info.json").is_file() or not drive:
+            raise SystemExit(0)
+        if drive.lower() == bundle.drive.lower():
+            raise SystemExit(0)
+        stray = Path(drive + os.sep).joinpath(*bundle.parts[1:])
+        if not (stray / "info.json").is_file():
+            raise SystemExit(0)
+        print(f"Moving Darwin SDK from {stray} to {bundle}")
+        if bundle.exists():
+            shutil.rmtree(bundle)
+        bundle.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(stray), str(bundle))
+
     - name: Refresh clang builtin headers
       shell: python
       run: |
