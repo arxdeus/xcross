@@ -74,7 +74,7 @@ ArgParser _$populateComposeBuildArgsParser(ArgParser parser) => parser
   ..addFlag(
     'sign',
     help:
-        'Sign the app with the account saved by "xcross auth" and a development profile for the device from --device-id or --udid.',
+        'Sign the app with the account saved by "xcross auth" and a development profile for one device: --udid, else --device-id, else the connected device.',
     negatable: false,
   )
   ..addOption(
@@ -86,7 +86,7 @@ ArgParser _$populateComposeBuildArgsParser(ArgParser parser) => parser
     'udid',
     abbr: 'u',
     help:
-        'Device UDID to sign for (with --sign); the device need not be connected.',
+        'Device UDID to sign for (with --sign); the device need not be connected. Wins if both selectors are set.',
   )
   ..addOption(
     'entry',

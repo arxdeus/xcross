@@ -191,7 +191,7 @@ final class NativeBackend implements DeviceBackend {
     try {
       signing = await _signingSessions.resolve();
     } on SigningServiceUnavailable catch (unavailable) {
-      final installed = await _installOffline(
+      final installed = await _provisionOffline(
         appOrIpaPath,
         device: device,
         bundleId: bundleId,
@@ -213,7 +213,7 @@ final class NativeBackend implements DeviceBackend {
         // The first call an App Store Connect key makes, and nothing has
         // been changed on Apple's side yet, so falling back is still safe.
         if (!SigningServiceUnavailable.isConnectivityFailure(error)) rethrow;
-        return await _installOffline(
+        return await _provisionOffline(
           appOrIpaPath,
           device: device,
           bundleId: bundleId,
@@ -322,7 +322,7 @@ final class NativeBackend implements DeviceBackend {
   /// nothing from Apple. Anything that would change the profile (a new
   /// device, extension, capability or App Group) does, and fails here with
   /// a pointer to reconnect.
-  Future<String> _installOffline(
+  Future<String> _provisionOffline(
     String appOrIpaPath, {
     required Device device,
     required String bundleId,

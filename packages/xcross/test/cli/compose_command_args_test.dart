@@ -86,6 +86,7 @@ void main() {
               );
             },
         packageIpa: (_) async => throw StateError('unexpected IPA'),
+        sign: _unexpectedSign,
         logDone: (_) {},
       );
       final runner = CommandRunner<void>('xcross', 'test')..addCommand(command);
@@ -128,6 +129,7 @@ void main() {
               );
             },
         packageIpa: (_) async => throw StateError('unexpected IPA'),
+        sign: _unexpectedSign,
         logDone: (_) {},
       );
       final runner = CommandRunner<void>('xcross', 'test')..addCommand(command);
@@ -175,6 +177,7 @@ void main() {
                 );
               },
           packageIpa: (_) async => throw StateError('unexpected IPA'),
+          sign: _unexpectedSign,
           logDone: (_) {},
         );
         final runner = CommandRunner<void>('xcross', 'test')
@@ -214,6 +217,7 @@ void main() {
           writes.add('ipa:$appPath');
           return 'build/Demo.ipa';
         },
+        sign: _unexpectedSign,
         logDone: writes.add,
       );
       final runner = CommandRunner<void>('xcross', 'test')..addCommand(command);
@@ -260,13 +264,30 @@ void main() {
       );
       final runner = CommandRunner<void>('xcross', 'test')..addCommand(command);
 
-      await runner.run(['build', '--ipa', '--sign', '-u', '0000']);
+      await runner.run([
+        'build',
+        '--ipa',
+        '--sign',
+        '-u',
+        '00008030-001A2B3C4D5E6F70',
+      ]);
 
       expect(writes, [
-        'sign:build/Demo.app:dev.example.demo:0000:null',
+        'sign:build/Demo.app:dev.example.demo:00008030-001A2B3C4D5E6F70:null',
         'ipa:build/Demo.app',
         'Wrote build/Demo.ipa (signed as XCR-T.dev.example.demo)',
       ]);
+    });
+
+    test('rejects a malformed UDID before building', () async {
+      final runner = CommandRunner<void>(
+        'xcross',
+        'test',
+      )..addCommand(ComposeBuildCommand(testRuntime(), testApplication().pymd));
+      await expectLater(
+        runner.run(['build', '--sign', '-u', 'not-a-udid']),
+        throwsA(isA<XcrossError>()),
+      );
     });
 
     for (final flags in [
@@ -304,6 +325,7 @@ void main() {
           writes.add('unexpected-ipa:$appPath');
           return 'build/Demo.ipa';
         },
+        sign: _unexpectedSign,
         logDone: writes.add,
       );
       final runner = CommandRunner<void>('xcross', 'test')..addCommand(command);
@@ -530,3 +552,11 @@ void main() {
     );
   });
 }
+
+Future<String> _unexpectedSign({
+  required String appPath,
+  required String bundleId,
+  required String? projectRoot,
+  required String? udid,
+  required String? deviceSelector,
+}) => throw StateError('unexpected sign of $appPath');

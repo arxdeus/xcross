@@ -89,7 +89,13 @@ final class BundleIdentityResolver {
     if (await client.findBundleId(prefixed.exact) != null) return prefixed;
 
     final asked = _ask(requested: requested, prefixed: prefixed.exact);
-    if (asked == null) return prefixed;
+    if (asked == null) {
+      log.logWarn(
+        'Registering the prefixed App ID ${prefixed.exact} without asking; '
+        'set $modeVariable=original to register $requested instead.',
+      );
+      return prefixed;
+    }
     // Save what was actually registered: an original id another team owns
     // falls back to prefixed, and retrying it on every build would only
     // repeat the same failure.

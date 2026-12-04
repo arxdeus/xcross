@@ -310,6 +310,62 @@ void main() {
       });
     }
 
+    group('signing', () {
+      late List<String> events;
+
+      Future<void> build(List<String> args) {
+        final application = testApplication();
+        final runner = CommandRunner<void>('xcross', 'test')
+          ..addCommand(
+            FlutterBuildCommand.withSeams(
+              application.runtime,
+              application.pymd,
+              pack: (options) async => const PackResult(
+                outputPath: 'build/Runner.app',
+                bundleId: 'dev.example.app',
+              ),
+              sign:
+                  ({
+                    required appPath,
+                    required bundleId,
+                    required projectRoot,
+                  }) async {
+                    events.add('sign:$appPath:$bundleId');
+                    return 'XCR-T.$bundleId';
+                  },
+              packageIpa: (appPath) async {
+                events.add('ipa:$appPath');
+                return 'build/Runner.ipa';
+              },
+            ),
+          );
+        return runner.run(['build', ...args]);
+      }
+
+      setUp(() => events = []);
+
+      test('--sign signs the app before packaging the ipa', () async {
+        await build(['--ipa', '--sign', '-u', '00008030-001A2B3C4D5E6F70']);
+        expect(events, [
+          'sign:build/Runner.app:dev.example.app',
+          'ipa:build/Runner.app',
+        ]);
+      });
+
+      test('without --sign the bundle is not signed', () async {
+        await build(['--ipa']);
+        expect(events, ['ipa:build/Runner.app']);
+      });
+
+      test('rejects a malformed UDID before building', () async {
+        await expectLater(
+          build(['--sign', '-u', 'not-a-udid']),
+          throwsA(isA<XcrossError>()),
+        );
+        expect(events, isEmpty);
+      });
+    });
+
     test('--sign with device selectors parses', () {
       final results = command.argParser.parse([
         '--sign',

@@ -71,7 +71,8 @@ final class ComposeBuildArgs {
     negatable: false,
     help:
         'Sign the app with the account saved by "xcross auth" and a '
-        'development profile for the device from --device-id or --udid.',
+        'development profile for one device: --udid, else --device-id, else '
+        'the connected device.',
   )
   late bool sign;
 
@@ -85,7 +86,7 @@ final class ComposeBuildArgs {
     abbr: 'u',
     help:
         'Device UDID to sign for (with --sign); the device need not be '
-        'connected.',
+        'connected. Wins if both selectors are set.',
   )
   late String? udid;
 
@@ -166,7 +167,7 @@ final class ComposeBuildCommand<T extends PlatformHostInterface>
     required ComposeCliPackOperation packOperation,
     required ComposeIpaPackage packageIpa,
     required ComposeLogDone logDone,
-    ComposeSign? sign,
+    required ComposeSign sign,
   }) : _sign = sign,
        _packOperation = packOperation,
        _packageIpa = packageIpa,
@@ -182,7 +183,7 @@ final class ComposeBuildCommand<T extends PlatformHostInterface>
   final ComposeCliPackOperation _packOperation;
   final ComposeIpaPackage _packageIpa;
   final ComposeLogDone _logDone;
-  final ComposeSign? _sign;
+  final ComposeSign _sign;
 
   @override
   String get name => 'build';
@@ -194,14 +195,17 @@ final class ComposeBuildCommand<T extends PlatformHostInterface>
   @override
   Future<void> run() async {
     if (options.verbose) log.setVerbose();
-    if (!options.sign && (options.deviceId != null || options.udid != null)) {
-      usageException('--device-id and --udid require --sign.');
-    }
+    validateBuildSigningArgs(
+      sign: options.sign,
+      udid: options.udid,
+      deviceSelector: options.deviceId,
+      usageException: usageException,
+    );
     if (options.sign && options.targetPlatform != 'iphone') {
       usageException('--sign applies to iphone builds only.');
     }
     if (options.sign && options.framework) {
-      usageException('--sign signs an app; drop --framework.');
+      usageException('--sign cannot be combined with --framework.');
     }
     final buildOptions = ComposeBuildOptions(
       configuration: options.configuration,
@@ -223,12 +227,8 @@ final class ComposeBuildCommand<T extends PlatformHostInterface>
         '--sign needs an app, but this project built a framework.',
       );
     }
-    final sign = _sign;
-    if (options.sign && sign == null) {
-      throw StateError('ComposeBuildCommand has no signer.');
-    }
     final signed = options.sign
-        ? await sign!(
+        ? await _sign(
             appPath: result.appPath,
             bundleId: result.bundleId,
             projectRoot: result.projectRoot,
