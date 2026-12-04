@@ -44,10 +44,7 @@ ArgParser _$populateAuthArgsParser(ArgParser parser) => parser
   ..addOption(
     'anisette-url',
     help:
-        'Omnisette Mac-anisette server for Apple ID login. Defaults to '
-        'https://mac-ani.jkcoxson.com. Any omnisette-server v3 '
-        'deployment works (self-hosted or public). Can also be set with '
-        'XCROSS_ANISETTE_URL.',
+        'Omnisette Mac-anisette server for Apple ID login. Defaults to https://mac-ani.jkcoxson.com. Any omnisette-server v3 deployment works (self-hosted or public). Can also be set with XCROSS_ANISETTE_URL.',
     valueHelp: 'url',
   );
 
