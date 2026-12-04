@@ -22,40 +22,97 @@ final class BomWriter {
   void addVariable(String name, int blockIndex) =>
       _variables.add((name, blockIndex));
 
-  /// Adds a single-leaf BOM tree holding [entries] (key bytes → value bytes)
-  /// in the given order and returns the index of its `tree` block.
+  /// Adds a BOM tree holding [entries] (key bytes -> value bytes, already
+  /// sorted by key) and returns the index of its `tree` block.
+  ///
+  /// Entries that do not fit one [blockSize] page are split into chained
+  /// leaf pages under branch pages, a real B+tree like `BOMTreeCommit`
+  /// writes.
   int addTree(List<(Uint8List, Uint8List)> entries, {int blockSize = 4096}) {
-    final pathsLength = 12 + entries.length * 8;
-    var size = blockSize;
-    while (size < pathsLength) {
-      size *= 2;
-    }
-    final paths = Uint8List(size);
-    final pathsData = ByteData.sublistView(paths)
-      ..setUint16(0, 1) // isLeaf
-      ..setUint16(2, entries.length)
-      ..setUint32(4, 0) // forward
-      ..setUint32(8, 0); // backward
-    // Paths block is added before the entry blocks, but its pair table
-    // needs their indices, so reserve it first and patch it in place.
-    final pathsIndex = addBlock(paths);
     // The same value object (e.g. one icon bitmap used for iPhone and iPad)
     // is stored once and referenced by every key that maps to it.
     final shared = Map<Uint8List, int>.identity();
-    for (final (i, (key, value)) in entries.indexed) {
-      final keyIndex = addBlock(key);
-      final valueIndex = shared[value] ??= addBlock(value);
-      pathsData
-        ..setUint32(12 + i * 8, valueIndex)
-        ..setUint32(16 + i * 8, keyIndex);
+    return _addTree(
+      entries.length,
+      blockSize: blockSize,
+      inlineKeys: false,
+      entry: (i) {
+        final (key, value) = entries[i];
+        final keyIndex = addBlock(key);
+        return (shared[value] ??= addBlock(value), keyIndex);
+      },
+    );
+  }
+
+  /// Adds a BOM tree with inline `u32` [entries] keys (sorted ascending),
+  /// as CoreUI's `BITMAPKEYS` uses, and returns its `tree` block index.
+  int addInlineTree(List<(int, Uint8List)> entries, {int blockSize = 1024}) =>
+      _addTree(
+        entries.length,
+        blockSize: blockSize,
+        inlineKeys: true,
+        entry: (i) => (addBlock(entries[i].$2), entries[i].$1),
+      );
+
+  int _addTree(
+    int count, {
+    required int blockSize,
+    required bool inlineKeys,
+    required (int, int) Function(int index) entry,
+  }) {
+    final capacity = (blockSize - 12) ~/ 8;
+    final leafCount = count == 0 ? 1 : (count + capacity - 1) ~/ capacity;
+    final leaves = [
+      for (var i = 0; i < leafCount; i++) addBlock(Uint8List(blockSize)),
+    ];
+    // (page block, last key) per page of the current level.
+    var level = <(int, int)>[];
+    for (final (l, leafIndex) in leaves.indexed) {
+      final first = l * capacity;
+      final n = count - first < capacity ? count - first : capacity;
+      final data = ByteData.sublistView(_blocks[leafIndex])
+        ..setUint16(0, 1) // isLeaf
+        ..setUint16(2, n)
+        ..setUint32(4, l + 1 < leaves.length ? leaves[l + 1] : 0) // forward
+        ..setUint32(8, l > 0 ? leaves[l - 1] : 0); // backward
+      var lastKey = 0;
+      for (var i = 0; i < n; i++) {
+        final (value, key) = entry(first + i);
+        data
+          ..setUint32(12 + i * 8, value)
+          ..setUint32(16 + i * 8, key);
+        lastKey = key;
+      }
+      level.add((leafIndex, lastKey));
     }
-    final tree = Uint8List(21);
+    while (level.length > 1) {
+      final next = <(int, int)>[];
+      for (var first = 0; first < level.length; first += capacity) {
+        final children = level.sublist(
+          first,
+          first + capacity < level.length ? first + capacity : level.length,
+        );
+        final page = Uint8List(blockSize);
+        final data = ByteData.sublistView(page)
+          ..setUint16(0, 0) // branch
+          ..setUint16(2, children.length - 1);
+        for (final (i, (child, lastKey)) in children.indexed) {
+          data
+            ..setUint32(12 + i * 8, child)
+            ..setUint32(16 + i * 8, i == children.length - 1 ? 0 : lastKey);
+        }
+        next.add((addBlock(page), children.last.$2));
+      }
+      level = next;
+    }
+    final tree = Uint8List(inlineKeys ? 29 : 21);
     ByteData.sublistView(tree)
       ..setUint32(0, 0x74726565) // 'tree'
       ..setUint32(4, 1)
-      ..setUint32(8, pathsIndex)
-      ..setUint32(12, size)
-      ..setUint32(16, entries.length);
+      ..setUint32(8, level.single.$1)
+      ..setUint32(12, blockSize)
+      ..setUint32(16, count)
+      ..setUint8(20, inlineKeys ? 1 : 0);
     return addBlock(tree);
   }
 
