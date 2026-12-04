@@ -4,7 +4,7 @@ import 'package:test/test.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/csi_writer.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/lzfse_writer.dart';
 
-import 'lzfse_writer_test.dart' show LzfseTestDecoder;
+import 'lzfse_writer_test.dart';
 
 /// Splits a CSI blob into its TLV map and payload.
 (Map<int, int>, Uint8List) _parse(Uint8List csi) {

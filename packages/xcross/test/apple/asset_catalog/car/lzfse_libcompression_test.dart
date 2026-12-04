@@ -8,6 +8,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
+import 'package:meta/meta.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/lzfse_writer.dart';
 
@@ -43,7 +44,8 @@ Uint8List _appleDecode(Uint8List stream, int expected) {
 }
 
 /// `compression_stream` from `<compression.h>`.
-final class _Stream extends Struct {
+@internal
+final class CompressionStream extends Struct {
   external Pointer<Uint8> dst;
   @Size()
   external int dstSize;
@@ -53,12 +55,12 @@ final class _Stream extends Struct {
   external Pointer<Void> state;
 }
 
-typedef _InitC = Int32 Function(Pointer<_Stream>, Int32, Int32);
-typedef _Init = int Function(Pointer<_Stream>, int, int);
-typedef _ProcessC = Int32 Function(Pointer<_Stream>, Int32);
-typedef _Process = int Function(Pointer<_Stream>, int);
-typedef _DestroyC = Int32 Function(Pointer<_Stream>);
-typedef _Destroy = int Function(Pointer<_Stream>);
+typedef _InitC = Int32 Function(Pointer<CompressionStream>, Int32, Int32);
+typedef _Init = int Function(Pointer<CompressionStream>, int, int);
+typedef _ProcessC = Int32 Function(Pointer<CompressionStream>, Int32);
+typedef _Process = int Function(Pointer<CompressionStream>, int);
+typedef _DestroyC = Int32 Function(Pointer<CompressionStream>);
+typedef _Destroy = int Function(Pointer<CompressionStream>);
 
 /// Decodes [stream] with libcompression's streaming API, handing out
 /// [window]-byte output buffers the way CoreUI does. Returns the bytes
@@ -72,13 +74,14 @@ Uint8List _appleStreamDecode(Uint8List stream, int window) {
   final destroy = lib.lookupFunction<_DestroyC, _Destroy>(
     'compression_stream_destroy',
   );
-  final s = calloc<_Stream>();
+  final s = calloc<CompressionStream>();
   final src = calloc<Uint8>(stream.length + 1);
   final dst = calloc<Uint8>(window);
   final out = BytesBuilder(copy: false);
   try {
     src.asTypedList(stream.length).setAll(0, stream);
     expect(init(s, 1 /* DECODE */, 0x801 /* LZFSE */), 0);
+    expect(s.ref.state, isNot(nullptr), reason: 'decoder state allocated');
     s.ref
       ..src = src
       ..srcSize = stream.length;

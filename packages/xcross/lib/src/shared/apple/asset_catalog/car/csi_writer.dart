@@ -15,20 +15,6 @@ abstract final class CarAttribute {
   static const idiom = 15;
   static const subtype = 16;
   static const identifier = 17;
-
-  /// The key format every rendition key follows, in token order. Matches
-  /// what `actool` emits for iOS catalogs.
-  static const keyFormat = [
-    appearance,
-    localization,
-    scale,
-    idiom,
-    subtype,
-    dimension2,
-    identifier,
-    element,
-    part,
-  ];
 }
 
 /// `kCRThemeIdiom*` values.
