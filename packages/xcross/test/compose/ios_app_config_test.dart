@@ -205,6 +205,30 @@ PRODUCT_NAME = My.App_x
 
     test(
       testOn: '!windows',
+      'falls back to the declared configuration and defaults PRODUCT_NAME to the target',
+      () {
+        final root = Directory.systemTemp.createTempSync('xcross_ios_debug_');
+        addTearDown(() => root.deleteSync(recursive: true));
+        final app = p.join(root.path, 'iosApp');
+        Directory(p.join(app, 'iosApp.xcodeproj')).createSync(recursive: true);
+        File(
+          p.join(app, 'iosApp.xcodeproj', 'project.pbxproj'),
+        ).writeAsStringSync(_debugOnlyPbxproj);
+
+        final config = IosAppConfigLoader(
+          session.fixtureRunner.host.fileSystem,
+        ).loadFrom(app, configuration: 'Release')!;
+
+        expect(config.configuration, 'Debug');
+        expect(config.buildSettings['CONFIGURATION'], 'Debug');
+        expect(config.productName, 'iosApp');
+        expect(config.bundleId, 'org.example.iosApp');
+        expect(config.undefinedBundleIdSettings, isEmpty);
+      },
+    );
+
+    test(
+      testOn: '!windows',
       'reads the SwiftUI example app project',
       () {
         final app = p.join(
@@ -247,6 +271,23 @@ const _pbxproj = r'''
 		TL = {isa = XCConfigurationList; buildConfigurations = (TD, TR);};
 		TD = {isa = XCBuildConfiguration; name = Debug; buildSettings = {INFOPLIST_FILE = iosApp/Info.plist; PRODUCT_BUNDLE_IDENTIFIER = "${BUNDLE_ID}.debug";};};
 		TR = {isa = XCBuildConfiguration; name = Release; buildSettings = {INFOPLIST_FILE = iosApp/Info.plist; PRODUCT_BUNDLE_IDENTIFIER = "$(BUNDLE_ID)";};};
+	};
+	rootObject = P1;
+}
+''';
+
+const _debugOnlyPbxproj = r'''
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	objectVersion = 56;
+	objects = {
+		P1 = {isa = PBXProject; buildConfigurationList = PL; targets = (T1);};
+		PL = {isa = XCConfigurationList; buildConfigurations = (PD);};
+		PD = {isa = XCBuildConfiguration; name = Debug; buildSettings = {SDKROOT = iphoneos;};};
+		T1 = {isa = PBXNativeTarget; name = iosApp; productType = "com.apple.product-type.application"; buildConfigurationList = TL;};
+		TL = {isa = XCConfigurationList; buildConfigurations = (TD);};
+		TD = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = "org.example.$(PRODUCT_NAME:rfc1034identifier)";};};
 	};
 	rootObject = P1;
 }

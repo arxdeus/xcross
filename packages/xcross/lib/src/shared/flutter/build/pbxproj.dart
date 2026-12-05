@@ -214,7 +214,8 @@ final class PbxProject {
     return result;
   }
 
-  List<({String? xcconfig, Map<String, Object?> settings})> configurationLayers(
+  List<({String? name, String? xcconfig, Map<String, Object?> settings})>
+  configurationLayers(
     PbxObject target, {
     String preferredConfiguration = 'Debug',
   }) {
@@ -232,6 +233,7 @@ final class PbxProject {
     return [
       for (final configuration in [projectConfig, targetConfig])
         (
+          name: configuration?.string('name'),
           xcconfig: resolveFileReference(
             configuration?.string('baseConfigurationReference'),
           ),

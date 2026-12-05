@@ -237,9 +237,10 @@ final class IosAppConfigLoader {
       target,
       preferredConfiguration: configuration,
     );
+    final resolved = layers.last.name ?? layers.first.name ?? configuration;
     final projectDir = project.projectDirectory;
     var values = <String, String>{
-      'CONFIGURATION': configuration,
+      'CONFIGURATION': resolved,
       'SRCROOT': projectDir,
       'PROJECT_DIR': projectDir,
       'SOURCE_ROOT': projectDir,
@@ -273,10 +274,14 @@ final class IosAppConfigLoader {
         if (raw != null) values[key] = IosAppConfig.inherit(raw, values[key]);
       }
     }
+    final targetName = target.string('name');
+    if (targetName != null) {
+      values.putIfAbsent('PRODUCT_NAME', () => targetName);
+    }
     return IosAppConfig.fromSettings(
       values,
       infoPlistBase: projectDir,
-      configuration: configuration,
+      configuration: resolved,
     );
   }
 
