@@ -12,7 +12,7 @@ Future<String> flutterRootFromExecutable<T extends PlatformHostInterface>(
   ProcessRunner<T> runner,
 ) async {
   final p = runner.host.paths.context;
-  var resolved = executable;
+  String resolved;
   try {
     resolved = runner.host.fileSystem
         .file(executable)
@@ -44,8 +44,11 @@ Future<String> flutterRootFromExecutable<T extends PlatformHostInterface>(
 String? parseFlutterRoot(String output) {
   final end = output.lastIndexOf('}');
   if (end < 0) return null;
-  var start = output.indexOf('{');
-  while (start >= 0 && start < end) {
+  for (
+    var start = output.indexOf('{');
+    start >= 0 && start < end;
+    start = output.indexOf('{', start + 1)
+  ) {
     try {
       final Object? decoded = jsonDecode(output.substring(start, end + 1));
       if (decoded case {
@@ -54,10 +57,8 @@ String? parseFlutterRoot(String output) {
         return root;
       }
     } on FormatException {
-      start = output.indexOf('{', start + 1);
       continue;
     }
-    start = output.indexOf('{', start + 1);
   }
   return null;
 }

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:dds/dap.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/config/project_settings.dart';
 import 'package:xcross/src/shared/dap/dap_router.dart';
 import 'package:xcross/src/shared/flutter/project_flutter_sdk.dart';
 
@@ -41,8 +42,8 @@ final class DapRouter {
     final fs = runner.host.fileSystem;
     var dir = p.normalize(p.absolute(start));
     while (true) {
-      if (fs.file(p.join(dir, 'xcross_project.yaml')).existsSync() ||
-          fs.file(p.join(dir, 'pubspec.yaml')).existsSync()) {
+      if (fs.file(p.join(dir, ProjectSettings.projectFileName)).existsSync() ||
+          fs.file(p.join(dir, ProjectSettings.pubspecFileName)).existsSync()) {
         return dir;
       }
       final parent = p.dirname(dir);
