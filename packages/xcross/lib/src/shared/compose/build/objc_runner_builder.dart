@@ -206,9 +206,13 @@ final class ObjcRunnerBuilder<T extends PlatformHostInterface> {
         '    XcrossInstallRoot(self.window);\n'
         '    return YES;\n'
         '}\n'
-        // Pins the scene delegate to the class in this binary, even when a
-        // user Info.plist names a delegate class that does not exist here.
+        // Pins the application-role scene delegate to the class in this
+        // binary, even when a user Info.plist names a delegate class that
+        // does not exist here. Other roles (external display, CarPlay) keep
+        // the configuration UIKit matched from Info.plist, so an external
+        // display mirrors instead of hosting a second Compose root.
         '- (UISceneConfiguration *)application:(UIApplication *)application configurationForConnectingSceneSession:(UISceneSession *)connectingSceneSession options:(UISceneConnectionOptions *)options {\n'
+        '    if (![connectingSceneSession.role isEqualToString:UIWindowSceneSessionRoleApplication]) { return connectingSceneSession.configuration; }\n'
         '    UISceneConfiguration *config = [[UISceneConfiguration alloc] initWithName:@"$composeSceneConfigurationName" sessionRole:connectingSceneSession.role];\n'
         '    config.sceneClass = [UIWindowScene class];\n'
         '    config.delegateClass = [$composeSceneDelegateClassName class];\n'

@@ -51,6 +51,17 @@ void main() {
       expect(source, contains('config.sceneClass = [UIWindowScene class];'));
     });
 
+    test('only overrides the application session role', () {
+      expect(
+        source,
+        contains(
+          '[connectingSceneSession.role '
+          'isEqualToString:UIWindowSceneSessionRoleApplication]',
+        ),
+      );
+      expect(source, contains('return connectingSceneSession.configuration;'));
+    });
+
     test('keeps the legacy window path without a scene manifest', () {
       expect(
         source,
