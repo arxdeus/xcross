@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:cli_kit/host/linux/linux_host.dart';
+import 'package:cli_kit/host/windows/windows_host.dart';
+import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
@@ -9,6 +11,9 @@ import 'package:xcross/src/shared/update/install_layout.dart';
 import '../host_operations_fixtures.dart';
 
 String _exeName() => Platform.isWindows ? 'xcross.exe' : 'xcross';
+
+PlatformHostInterface _nativeHost() =>
+    Platform.isWindows ? WindowsHost() : LinuxHost();
 
 void main() {
   late Directory prefix;
@@ -158,7 +163,7 @@ void main() {
 
       final layout = InstallLayout.forExecutable(
         p.join(prefix.path, 'bin', _exeName()),
-        host: LinuxHost(),
+        host: _nativeHost(),
       );
 
       expect(layout.libDir, lib.path);

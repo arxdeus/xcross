@@ -7,6 +7,7 @@ import 'package:apple_developer_kit/host/shared/apple_host_services.dart';
 import 'package:apple_developer_kit/shared/grandslam/app_token_exchange.dart';
 import 'package:apple_developer_kit/shared/grandslam/grandslam_session_store.dart';
 import 'package:cli_kit/host/linux/linux_host.dart';
+import 'package:cli_kit/host/windows/windows_host.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:cli_kit/shared/process/process_models.dart';
@@ -210,10 +211,17 @@ void main() {
     addTearDown(fixture.dispose);
     await GrandSlamSessionStore(
       hostServices: AppleHostServices(
-        host: LinuxHost(
-          currentDirectory: fixture.root.path,
-          environment: {'HOME': fixture.root.path},
-        ),
+        // The session is written straight to the fixture's backing directory,
+        // so it needs a host whose path style matches the real filesystem.
+        host: Platform.isWindows
+            ? WindowsHost(
+                currentDirectory: fixture.root.path,
+                environment: {'USERPROFILE': fixture.root.path},
+              )
+            : LinuxHost(
+                currentDirectory: fixture.root.path,
+                environment: {'HOME': fixture.root.path},
+              ),
         machineIdentity: const AuthNamespaceIdentity(),
         permissions: AuthNamespacePermissions(),
       ),
