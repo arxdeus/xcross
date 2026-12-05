@@ -5,17 +5,6 @@ import 'package:dart_mobile_device/src/shared/preparation/tunnel_failure_guidanc
 abstract base class PosixDeviceHost implements DeviceHostPolicy {
   const PosixDeviceHost(this.runner);
   final ProcessRunner runner;
-  List<String> get pipxDirectories {
-    final env = runner.effectiveEnvironment;
-    final home = env['HOME'] ?? env['USERPROFILE'];
-    return [
-      if (env['PIPX_BIN_DIR'] case final String configured
-          when configured.isNotEmpty)
-        configured,
-      if (home != null && home.isNotEmpty)
-        runner.host.paths.context.join(home, '.local', 'bin'),
-    ];
-  }
 
   @override
   String get preparationDeniedMessage =>
@@ -27,16 +16,7 @@ abstract base class PosixDeviceHost implements DeviceHostPolicy {
       describeDeviceTunnelFailure(recent);
 
   @override
-  String get installCommand =>
-      'pipx install pymobiledevice3 --pip-args=--prefer-binary && '
-      'pipx ensurepath';
-
-  @override
   String elevatedCommand(String arguments) => 'sudo pymobiledevice3 $arguments';
-
-  @override
-  Future<String?> resolvePipx() =>
-      runner.which('pipx', extraDirectories: pipxDirectories);
 
   @override
   Future<bool> lockdownTunnelLooksAlive() async {

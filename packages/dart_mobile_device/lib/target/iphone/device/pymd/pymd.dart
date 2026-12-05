@@ -43,7 +43,14 @@ final class Pymd {
     this.hostname = 'xcross',
     this.executable = '',
     this.pairingHome,
+    this.installHint = defaultInstallHint,
   });
+
+  static const defaultInstallHint =
+      'pymobiledevice3 is not installed. Install it and put it on PATH.';
+
+  /// Guidance logged when pymobiledevice3 is missing, supplied by the host app.
+  final String installHint;
   final ProcessRunner runner;
   final String hostname;
   final String executable;
@@ -68,30 +75,21 @@ final class Pymd {
   PymdInvocation? _cached;
   TunneldInvocation? _tunneldCached;
 
-  String get _installCommand => hostPolicy.installCommand;
-
-  /// Directories pipx links its entry points into.
-  ///
-  /// `pipx ensurepath` only edits shell profiles, so a process started before
-  /// that (or by a shell that never sourced them) still has to look there
-  /// itself.
-  List<String> get pipxBinDirectories {
+  /// User bin directory (XDG `~/.local/bin`) that a process started before
+  /// the user's shell profile updated PATH may still be missing.
+  List<String> get userBinDirectories {
     final env = runner.effectiveEnvironment;
-    final configured = env['PIPX_BIN_DIR'];
     final home = env['HOME'] ?? env['USERPROFILE'];
     return [
-      if (configured != null && configured.isNotEmpty) configured,
       if (home != null && home.isNotEmpty)
         runner.host.paths.context.join(home, '.local', 'bin'),
     ];
   }
 
-  /// Human-readable install hint shown when pymobiledevice3 is not found.
   String get _notFoundMessage =>
       'Could not find `pymobiledevice3` in PATH (or a Python 3 that can '
       '`import pymobiledevice3`).\n'
-      'Install it once on this machine, e.g.:\n'
-      '    $_installCommand';
+      '$installHint';
 
   Future<PymdInvocation> resolve() async {
     if (_cached != null) return _cached!;
@@ -99,7 +97,7 @@ final class Pymd {
     // Prefer the bare CLI when available.
     final cli = await runner.which(
       'pymobiledevice3',
-      extraDirectories: pipxBinDirectories,
+      extraDirectories: userBinDirectories,
     );
     if (cli != null) {
       _cached = PymdInvocation(cli, []);
@@ -133,7 +131,7 @@ final class Pymd {
   /// separately from [resolve], because the bare `pymobiledevice3` CLI (or
   /// launcher shims around it) may pin an older python that breaks only for
   /// tunneld's TCP tunnels. The interpreter behind the bare CLI is tried
-  /// too: pipx and other venv installs keep pymobiledevice3 importable only
+  /// too: venv installs keep pymobiledevice3 importable only
   /// from their private python. All candidates are probed concurrently and
   /// the first in priority order wins. Falls back to the regular invocation
   /// with `modernPython: false` when no such python exists.
@@ -182,7 +180,7 @@ final class Pymd {
   Future<List<String>> _cliInterpreters() async {
     final cli = await runner.which(
       'pymobiledevice3',
-      extraDirectories: pipxBinDirectories,
+      extraDirectories: userBinDirectories,
     );
     if (cli == null) return const [];
     final fs = runner.host.fileSystem;
@@ -237,37 +235,11 @@ final class Pymd {
     }
   }
 
-  /// Ensure pymobiledevice3 is installed; install system-wide if missing.
-  /// Returns true if available after the call.
+  /// Returns true if pymobiledevice3 is available, otherwise logs
+  /// [installHint] and returns false.
   Future<bool> ensureInstalled() async {
     if (await _isInstalled()) return true;
-
-    final step = runner.log.beginStep('Installing pymobiledevice3 (one-time)');
-
-    final py = await _resolvePython();
-    if (py == null) {
-      step.fail();
-      runner.log.logError('no Python 3 found. Install Python 3 first.');
-      return false;
-    }
-
-    for (final attempt in await _buildInstallAttempts(py)) {
-      runner.log.logTrace('[python] running: ${attempt.join(' ')}');
-      final result = await runner.run(attempt[0], attempt.sublist(1));
-      if (result.exitCode == 0) {
-        _cached = null;
-        if (await _isInstalled()) {
-          step.done();
-          return true;
-        }
-      }
-    }
-
-    step.fail();
-    runner.log.logError(
-      'failed to install pymobiledevice3. Install it manually:\n'
-      '    $_installCommand',
-    );
+    runner.log.logError(installHint);
     return false;
   }
 
@@ -275,33 +247,6 @@ final class Pymd {
       await runner.which('python3') ??
       await runner.which('python') ??
       await runner.which('py');
-
-  /// Absolute path to `pipx`, including the bin directory it installs into
-  /// but may not have put on PATH yet.
-  Future<String?> resolvePipx() =>
-      runner.which('pipx', extraDirectories: pipxBinDirectories);
-
-  /// Build the ordered list of install command vectors to try: pipx first (the
-  /// only supported route on PEP 668 distros), then system-wide pip with
-  /// `--break-system-packages`, then without, then the `--user` variants
-  /// (which need no sudo).
-  Future<List<List<String>>> _buildInstallAttempts(String py) async {
-    final sudo = await privileges.resolve();
-    final pipx = await hostPolicy.resolvePipx();
-    const pipInstall = ['-m', 'pip', 'install', '--prefer-binary'];
-    const upgradeTarget = ['-U', 'pymobiledevice3'];
-    const breakSystem = '--break-system-packages';
-
-    return <List<String>>[
-      if (pipx != null)
-        [pipx, 'install', 'pymobiledevice3', '--pip-args=--prefer-binary'],
-      if (sudo != null)
-        [sudo, py, ...pipInstall, breakSystem, ...upgradeTarget],
-      if (sudo != null) [sudo, py, ...pipInstall, ...upgradeTarget],
-      [py, ...pipInstall, '--user', breakSystem, ...upgradeTarget],
-      [py, ...pipInstall, '--user', ...upgradeTarget],
-    ];
-  }
 
   /// Launch [bundleId] suspended via DVT ProcessControl, returning the device
   /// PID.
