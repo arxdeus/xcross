@@ -214,6 +214,32 @@ final class PbxProject {
     return result;
   }
 
+  List<({String? xcconfig, Map<String, Object?> settings})> configurationLayers(
+    PbxObject target, {
+    String preferredConfiguration = 'Debug',
+  }) {
+    final targetConfig = _configuration(
+      target.string('buildConfigurationList'),
+      preferredConfiguration,
+    );
+    final root = object(rootObjectId);
+    final projectConfig = root?.isa == 'PBXProject'
+        ? _configuration(
+            root!.string('buildConfigurationList'),
+            targetConfig?.string('name') ?? preferredConfiguration,
+          )
+        : null;
+    return [
+      for (final configuration in [projectConfig, targetConfig])
+        (
+          xcconfig: resolveFileReference(
+            configuration?.string('baseConfigurationReference'),
+          ),
+          settings: configuration?.map('buildSettings') ?? const {},
+        ),
+    ];
+  }
+
   /// The `XCBuildConfiguration` named [name] in the list [listId], falling
   /// back to the first configuration that has settings.
   PbxObject? _configuration(String? listId, String name) {

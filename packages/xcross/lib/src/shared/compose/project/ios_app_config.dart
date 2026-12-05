@@ -18,6 +18,7 @@ final class IosAppConfig {
     this.buildSettings = const {},
     this.infoPlistPath,
     this.undefinedBundleIdSettings = const [],
+    this.configuration = 'Debug',
   });
 
   factory IosAppConfig.parse(String content) =>
@@ -26,17 +27,19 @@ final class IosAppConfig {
   factory IosAppConfig.fromSettings(
     Map<String, String> values, {
     String? infoPlistBase,
+    String configuration = 'Debug',
   }) {
-    final undefined = <String>{};
-    String expand(String value) {
+    String expand(String value, [Set<String>? undefined]) {
       var expanded = value;
       for (var i = 0; i < 8; i++) {
         final next = expanded.replaceAllMapped(_reference, (match) {
           final parts = (match.group(1) ?? match.group(2)!).split(':');
           final name = parts.first;
           final resolved = values[name];
-          if (resolved == null && name.isNotEmpty && name != 'inherited') {
-            undefined.add(name);
+          if (resolved == null &&
+              name.isNotEmpty &&
+              !_builtInSettings.contains(name)) {
+            undefined?.add(name);
           }
           return parts.skip(1).fold(resolved ?? '', _applyModifier);
         });
@@ -46,16 +49,18 @@ final class IosAppConfig {
       return expanded.replaceAll(_reference, '');
     }
 
-    String? setting(String key) {
+    String? setting(String key, [Set<String>? undefined]) {
       final raw = values[key];
       if (raw == null) return null;
-      final value = expand(raw).trim();
+      final value = expand(raw, undefined).trim();
       return value.isEmpty ? null : value;
     }
 
-    final bundleId = setting('PRODUCT_BUNDLE_IDENTIFIER') ?? '';
-    final bundleIdUndefined = undefined.toList()..sort();
-    final infoPlist = setting('INFOPLIST_FILE');
+    final bundleIdUndefined = <String>{};
+    final bundleId =
+        setting('PRODUCT_BUNDLE_IDENTIFIER', bundleIdUndefined) ?? '';
+    final infoPlistUndefined = <String>{};
+    final infoPlist = setting('INFOPLIST_FILE', infoPlistUndefined);
     return IosAppConfig(
       productName:
           setting('PRODUCT_NAME') ??
@@ -68,18 +73,55 @@ final class IosAppConfig {
       buildSettings: {
         for (final entry in values.entries) entry.key: expand(entry.value),
       },
-      infoPlistPath: infoPlist == null || infoPlistBase == null
+      infoPlistPath:
+          infoPlist == null ||
+              infoPlistBase == null ||
+              infoPlistUndefined.isNotEmpty
           ? null
           : p.normalize(p.join(infoPlistBase, infoPlist)),
-      undefinedBundleIdSettings: bundleIdUndefined,
+      undefinedBundleIdSettings: bundleIdUndefined.toList()..sort(),
+      configuration: configuration,
     );
   }
+
+  static const _builtInSettings = {
+    'inherited',
+    'TARGET_NAME',
+    'PRODUCT_NAME',
+    'PROJECT_NAME',
+    'SRCROOT',
+    'PROJECT_DIR',
+    'SOURCE_ROOT',
+    'CONFIGURATION',
+    'EXECUTABLE_NAME',
+    'PRODUCT_MODULE_NAME',
+    'DEVELOPMENT_LANGUAGE',
+    'PLATFORM_NAME',
+    'EFFECTIVE_PLATFORM_NAME',
+    'SDKROOT',
+    'SDK_NAME',
+    'ARCHS',
+    'CURRENT_ARCH',
+    'BUILT_PRODUCTS_DIR',
+    'TARGET_BUILD_DIR',
+    'CONFIGURATION_BUILD_DIR',
+    'BUILD_DIR',
+    'DERIVED_FILE_DIR',
+    'OBJROOT',
+    'SYMROOT',
+    'WRAPPER_NAME',
+    'WRAPPER_EXTENSION',
+    'FULL_PRODUCT_NAME',
+    'CONTENTS_FOLDER_PATH',
+    'HOME',
+    'USER',
+  };
 
   static final _reference = RegExp(r'\$(?:\(([^)]*)\)|\{([^}]*)\})');
 
   static String _applyModifier(String value, String modifier) =>
       switch (modifier) {
-        'rfc1034identifier' => value.replaceAll(RegExp('[^A-Za-z0-9.-]'), '-'),
+        'rfc1034identifier' => value.replaceAll(RegExp('[^A-Za-z0-9-]'), '-'),
         'c99extidentifier' => value.replaceAll(RegExp('[^A-Za-z0-9_]'), '_'),
         'lower' => value.toLowerCase(),
         'upper' => value.toUpperCase(),
@@ -129,6 +171,8 @@ final class IosAppConfig {
 
   /// Undefined settings `PRODUCT_BUNDLE_IDENTIFIER` references.
   final List<String> undefinedBundleIdSettings;
+
+  final String configuration;
 }
 
 @internal
@@ -177,41 +221,62 @@ final class IosAppConfigLoader {
       p.join(appDir, 'Configuration', 'Config.xcconfig'),
     );
     final legacyFile = files.file(legacy);
-    var values = legacyFile.existsSync()
-        ? IosAppConfig.parseSettings(legacyFile.readAsStringSync())
-        : <String, String>{};
     final reader = PbxProjectReader(files, p.context);
     final path = reader.findPbxprojIn(appDir);
     final project = path == null ? null : reader.parseFile(path);
     final target = project?.applicationTarget;
     if (project == null || target == null) {
-      return legacyFile.existsSync() ? IosAppConfig.fromSettings(values) : null;
+      return legacyFile.existsSync()
+          ? IosAppConfig.fromSettings(
+              IosAppConfig.parseSettings(legacyFile.readAsStringSync()),
+              configuration: configuration,
+            )
+          : null;
     }
-    for (final xcconfig in project.baseConfigurationPaths(
-      target,
-      preferredConfiguration: configuration,
-    )) {
-      final file = files.file(xcconfig);
-      if (p.normalize(xcconfig) == legacy || !file.existsSync()) continue;
-      values = IosAppConfig.parseSettings(file.readAsStringSync(), values);
-    }
-    final targetName = target.string('name');
-    if (targetName != null) values.putIfAbsent('TARGET_NAME', () => targetName);
-    final settings = project.buildSettings(
+    final layers = project.configurationLayers(
       target,
       preferredConfiguration: configuration,
     );
-    for (final MapEntry(:key, :value) in settings.entries) {
-      final raw = switch (value) {
-        final String text => text,
-        final List<Object?> list => list.whereType<String>().join(' '),
-        _ => null,
-      };
-      if (raw != null) values[key] = IosAppConfig.inherit(raw, values[key]);
+    final projectDir = project.projectDirectory;
+    var values = <String, String>{
+      'CONFIGURATION': configuration,
+      'SRCROOT': projectDir,
+      'PROJECT_DIR': projectDir,
+      'SOURCE_ROOT': projectDir,
+      'PROJECT_NAME': p.basenameWithoutExtension(p.dirname(path!)),
+      'TARGET_NAME': ?target.string('name'),
+    };
+    final legacyReferenced = layers.any(
+      (layer) =>
+          layer.xcconfig != null && p.normalize(layer.xcconfig!) == legacy,
+    );
+    if (!legacyReferenced && legacyFile.existsSync()) {
+      values = IosAppConfig.parseSettings(
+        legacyFile.readAsStringSync(),
+        values,
+      );
+    }
+    for (final layer in layers) {
+      final xcconfig = layer.xcconfig;
+      if (xcconfig != null && files.file(xcconfig).existsSync()) {
+        values = IosAppConfig.parseSettings(
+          files.file(xcconfig).readAsStringSync(),
+          values,
+        );
+      }
+      for (final MapEntry(:key, :value) in layer.settings.entries) {
+        final raw = switch (value) {
+          final String text => text,
+          final List<Object?> list => list.whereType<String>().join(' '),
+          _ => null,
+        };
+        if (raw != null) values[key] = IosAppConfig.inherit(raw, values[key]);
+      }
     }
     return IosAppConfig.fromSettings(
       values,
-      infoPlistBase: project.projectDirectory,
+      infoPlistBase: projectDir,
+      configuration: configuration,
     );
   }
 
