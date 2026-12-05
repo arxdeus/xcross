@@ -15,19 +15,24 @@ import '../flutter_test_log.dart';
 
 void main() {
   test(
-    'Windows shim SDK strategy resolves mise rather than the shims directory',
+    'Windows shim SDK strategy reads flutterRoot from the shimmed executable',
     () async {
-      final root = Directory.systemTemp.createTempSync('xcross_windows_mise_');
+      final root = Directory.systemTemp.createTempSync('xcross_windows_shim_');
       addTearDown(() => root.deleteSync(recursive: true));
       final sdk = Directory(p.join(root.path, 'selected-sdk'))..createSync();
-      Directory(p.join(sdk.path, 'bin')).createSync();
-      final mise = File(p.join(root.path, 'mise'))
-        ..writeAsStringSync("#!/bin/sh\nprintf '%s\\n' '${sdk.path}'\n");
+      Directory(
+        p.join(sdk.path, 'bin', 'internal'),
+      ).createSync(recursive: true);
+      Directory(p.join(root.path, 'shims')).createSync();
+      final shim = File(p.join(root.path, 'shims', 'flutter.bat'))
+        ..writeAsStringSync(
+          "#!/bin/sh\nprintf '%s\\n' '{\"flutterRoot\": \"${sdk.path}\"}'\n",
+        );
       final native = LinuxHost(
         currentDirectory: root.path,
         temporaryDirectory: root.path,
       );
-      native.fileSystem.makeExecutable(mise.path);
+      native.fileSystem.makeExecutable(shim.path);
       final host = WindowsHost(
         paths: native.paths,
         fileSystem: native.fileSystem,
@@ -40,13 +45,12 @@ void main() {
         stdoutSink: stdout,
         stderrSink: stderr,
         configuration: ProcessConfiguration(
-          normalizedTools: {'mise': mise.path},
+          normalizedTools: const {},
           effectiveChildEnvironment: const {},
         ),
       );
       final policy = WindowsFlutterSdkPolicy<WindowsHost>();
-      final shim = p.join(root.path, 'shims', 'flutter.bat');
-      expect(await policy.rootFromExecutable(shim, runner), sdk.path);
+      expect(await policy.rootFromExecutable(shim.path, runner), sdk.path);
       expect(
         await policy.rootFromExecutable(
           p.join(sdk.path, 'bin', 'flutter.bat'),
