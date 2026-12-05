@@ -1887,7 +1887,7 @@ jobs:
         with:
           path: |
             ${{ runner.temp }}/konan/kotlin-native-prebuilt-*
-          key: konan-prebuilt-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('examples/compose_app/gradle/libs.versions.toml', 'examples/compose_app/gradle.properties') }}
+          key: konan-prebuilt-${{ runner.os }}-${{ runner.arch }}-${{ matrix.example }}-${{ hashFiles(format('examples/{0}/gradle/libs.versions.toml', matrix.example), format('examples/{0}/gradle.properties', matrix.example)) }}
 
       - name: Set up Compose toolchain
         if: steps.darwin.outputs.available == 'true'
