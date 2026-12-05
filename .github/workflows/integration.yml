@@ -1863,6 +1863,19 @@ jobs:
           restore-keys: |
             gradle-${{ runner.os }}-${{ runner.arch }}-${{ matrix.example }}-
 
+      - name: Check Android SDK for the KMP example
+        if: steps.darwin.outputs.available == 'true' && matrix.example == 'kmp_swiftui_xcodeproj_example'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # AGP configures the example's Android modules even for iOS builds.
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ -z "$sdk" || ! -d "$sdk" ]]; then
+            echo "::error::ANDROID_HOME is not set to an Android SDK on this runner"
+            exit 1
+          fi
+          echo "Android SDK: $sdk"
+
       - name: Pre-download Gradle wrapper with retry
         if: steps.darwin.outputs.available == 'true'
         shell: bash
@@ -1919,8 +1932,8 @@ jobs:
           test -f "$app/Info.plist"
           runner="$app/Runner"
           test -f "$runner"
-          llvm-readobj --file-headers "$runner" | tee runner-headers.txt
-          grep -Eq 'Format: Mach-O arm64|Arch: aarch64' runner-headers.txt
+          llvm-readobj --file-headers "$runner" | tee "$RUNNER_TEMP/runner-headers.txt"
+          grep -Eq 'Format: Mach-O arm64|Arch: aarch64' "$RUNNER_TEMP/runner-headers.txt"
           if [[ -d "$app/Frameworks" ]]; then
             for framework in "$app"/Frameworks/*.framework; do
               name="$(basename "$framework" .framework)"
@@ -1942,12 +1955,22 @@ jobs:
         working-directory: examples/${{ matrix.example }}
         run: |
           set -euo pipefail
-          app="$(ls -d build/xcross-ios/*.app)"
+          shopt -s nullglob
+          apps=(build/xcross-ios/*.app)
+          if [[ ${#apps[@]} -ne 1 ]]; then
+            printf 'Expected one .app, found %s\n' "${#apps[@]}"
+            exit 1
+          fi
+          app="${apps[0]}"
           test ! -e "$app/Frameworks/shared.framework"
           test -f "$app/fire.json"
-          llvm-nm --defined-only "$app/Runner" > runner-symbols.txt
-          grep -Eq 'kfun:|_Kotlin_' runner-symbols.txt
-          py="$(command -v python3 || command -v python)"
+          # The static shared framework is linked into Runner, so its Kotlin
+          # functions must be defined there.
+          symbols="$RUNNER_TEMP/runner-symbols.txt"
+          llvm-nm --defined-only "$app/Runner" > "$symbols"
+          grep -q 'kfun:' "$symbols"
+          # On Windows, python3 can resolve to the Microsoft Store stub.
+          if [[ "$RUNNER_OS" == "Windows" ]]; then py=python; else py=python3; fi
           "$py" - "$app/Info.plist" <<'PY'
           import plistlib, sys
           with open(sys.argv[1], 'rb') as f:
@@ -1970,7 +1993,7 @@ jobs:
           shopt -s nullglob
           ipas=(build/xcross-ios/*.ipa)
           test "${#ipas[@]}" -eq 1
-          py="$(command -v python3 || command -v python)"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then py=python; else py=python3; fi
           "$py" -c 'import sys, zipfile; names = zipfile.ZipFile(sys.argv[1]).namelist(); assert any(n.startswith("Payload/") and n.endswith(".app/Runner") for n in names), names' "${ipas[0]}"
 
   simulator-report:
