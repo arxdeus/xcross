@@ -47,7 +47,7 @@ Both platforms need the same five ingredients:
 | A complete `Xcode.xip` ([xcodereleases.com](https://xcodereleases.com/)) | Processed **once** by `xcross sdk install` into a private Darwin Swift SDK |
 
 > [!IMPORTANT]
-> **Install the Swift toolchain before running `xcross setup` or `xcross sdk install`.** xcross never installs Swift for you on any host, and both commands refuse to run without it.
+> **Have a Swift toolchain before running `xcross sdk install`.** xcross itself never installs Swift. The `xcross setup` scripts may offer to install it through the host's toolchain manager (such as swiftly), but only after you confirm. Otherwise install it yourself first.
 >
 > `xcross sdk install` patches the Darwin SDK with the *selected* Swift toolchain's clang headers and records which toolchain that was. The resulting SDK is only usable by that toolchain, so changing Swift afterwards (`swiftly use`, `mise use`, a distro upgrade) means re-running `xcross sdk install`. Pick your Swift version first and stay on it.
 >
