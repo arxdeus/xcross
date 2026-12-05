@@ -109,7 +109,7 @@ known="$(apt-cache pkgnames 2>/dev/null | sort -u)"
 packages=""
 skipped=""
 for name in $wanted; do
-	if [ -z "$known" ] || printf '%s\n' "$known" | grep -Fqx "$name"; then
+	if [ -z "$known" ] || printf '%s\n' "$known" | grep -Fx "$name" >/dev/null; then
 		packages="$packages $name"
 	else
 		skipped="$skipped $name"
