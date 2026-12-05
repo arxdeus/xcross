@@ -1868,7 +1868,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # AGP configures the example's Android modules even for iOS builds.
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           if [[ -z "$sdk" || ! -d "$sdk" ]]; then
             echo "::error::ANDROID_HOME is not set to an Android SDK on this runner"
@@ -1964,12 +1963,9 @@ jobs:
           app="${apps[0]}"
           test ! -e "$app/Frameworks/shared.framework"
           test -f "$app/fire.json"
-          # The static shared framework is linked into Runner, so its Kotlin
-          # functions must be defined there.
           symbols="$RUNNER_TEMP/runner-symbols.txt"
           llvm-nm --defined-only "$app/Runner" > "$symbols"
           grep -q 'kfun:' "$symbols"
-          # On Windows, python3 can resolve to the Microsoft Store stub.
           if [[ "$RUNNER_OS" == "Windows" ]]; then py=python; else py=python3; fi
           "$py" - "$app/Info.plist" <<'PY'
           import plistlib, sys
