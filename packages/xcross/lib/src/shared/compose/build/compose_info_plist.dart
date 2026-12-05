@@ -49,23 +49,27 @@ const composeSceneConfigurationName = 'Default Configuration';
 /// and scenes only activate when Info.plist declares this manifest. Scenes
 /// exist since iOS 13, so iOS 15..26 behave the same with it.
 ///
-/// The application role is always replaced: a partial plist written for a
-/// Swift host may point at `$(PRODUCT_MODULE_NAME).SceneDelegate` or a
-/// storyboard, neither of which exists in the runner binary. Other roles
-/// and a boolean `UIApplicationSupportsMultipleScenes` are kept. A
+/// `UISceneConfigurations` is always replaced by the single application
+/// role: the runner binary holds only Kotlin and the generated runner, so
+/// any user role (the Swift host's application role, CarPlay, external
+/// display) naming `$(PRODUCT_MODULE_NAME).SceneDelegate`, a custom scene
+/// class or a storyboard would fail when UIKit connects it. A role without
+/// a configuration falls back to the runner's delegate, which returns the
+/// session's own configuration for non-application roles.
+///
+/// A boolean `UIApplicationSupportsMultipleScenes` is kept (iPad multiwindow
+/// gets one Compose root per scene) and other manifest keys are kept. A
 /// malformed (non-dict) manifest is replaced.
 @internal
 Map<String, Object?> composeSceneManifest(Object? existing) {
   final manifest = existing is Map
       ? existing.cast<String, Object?>()
       : const <String, Object?>{};
-  final configs = manifest['UISceneConfigurations'];
   final multiple = manifest['UIApplicationSupportsMultipleScenes'];
   return {
     ...manifest,
     'UIApplicationSupportsMultipleScenes': multiple is bool && multiple,
     'UISceneConfigurations': <String, Object?>{
-      if (configs is Map) ...configs.cast<String, Object?>(),
       'UIWindowSceneSessionRoleApplication': [
         <String, Object?>{
           'UISceneClassName': 'UIWindowScene',
@@ -89,20 +93,59 @@ final class ComposeInfoPlist {
     String minimumOsVersion = composeMinimumIosVersion,
   }) {
     final merged = <String, Object?>{..._composeDefaults};
-    final partial = _readPartial(project);
+    final runnable = project.entryKind == KmpEntryKind.runnableApp;
+    var partial = _readPartial(project);
+    if (partial != null && runnable) partial = _withoutHostKeys(partial);
     if (partial != null) {
       merged.addAll(
         _expandMap(_safeMap(partial, 'partial plist'), _buildSettings(project)),
       );
     }
     merged.addAll(_safeMap(extras, 'extras'));
-    if (project.entryKind == KmpEntryKind.runnableApp) {
+    if (runnable) {
       merged['UIApplicationSceneManifest'] = composeSceneManifest(
         merged['UIApplicationSceneManifest'],
       );
     }
     merged.addAll(_required(project, target, minimumOsVersion));
     return PropertyListSerialization.stringWithPropertyList(merged);
+  }
+
+  /// Keys of a Swift host's Info.plist that name storyboards, nibs or
+  /// classes the generated runner bundle does not contain.
+  ///
+  /// `UIApplicationMain` loads `UIMainStoryboardFile` / `NSMainNibFile`
+  /// before any scene connects and raises when the file is missing, and a
+  /// runnable app bundle compiles no storyboards. The user's scene roles are
+  /// dropped here, before `$(VAR)` expansion, so a discarded
+  /// `$(PRODUCT_MODULE_NAME).SceneDelegate` does not warn.
+  static const _hostOnlyKeys = {
+    'UIMainStoryboardFile',
+    'UIMainStoryboardFile~ipad',
+    'UIMainStoryboardFile~iphone',
+    'NSMainNibFile',
+    'NSMainNibFile~ipad',
+    'NSMainNibFile~iphone',
+  };
+
+  Map<String, Object?> _withoutHostKeys(Map<String, Object?> partial) {
+    final result = <String, Object?>{};
+    for (final MapEntry(:key, :value) in partial.entries) {
+      if (_hostOnlyKeys.contains(key)) {
+        log.logWarn(
+          'Dropping $key from Info.plist: the Compose runner has no '
+          'storyboard or nib to load.',
+        );
+      } else if (key == 'UIApplicationSceneManifest' && value is Map) {
+        result[key] = {
+          for (final MapEntry(:key, :value) in value.entries)
+            if (key != 'UISceneConfigurations') key: value,
+        };
+      } else {
+        result[key] = value;
+      }
+    }
+    return result;
   }
 
   /// Defaults a Compose app needs but Xcode templates normally supply.

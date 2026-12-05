@@ -4,6 +4,7 @@ library;
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:darwin_sdk_kit/target/iphone/iphone_build_platform.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
@@ -15,6 +16,7 @@ import 'package:xcross/src/shared/compose/project/kmp_project.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/flutter/constants.dart';
 
+import '../log_fixture.dart';
 import 'support/compose_platforms.dart';
 
 void main() {
@@ -208,7 +210,7 @@ void main() {
       });
     });
 
-    test('runnableApp replaces a Swift host application role', () {
+    test('runnableApp replaces every user scene role and host key', () {
       final fixture = ComposeFixture.create()..writeSceneManifestPlist();
       addTearDown(fixture.dispose);
       final manifest =
@@ -218,11 +220,25 @@ void main() {
               as Map;
       expect(manifest['UIApplicationSupportsMultipleScenes'], isTrue);
       expect(manifest['CustomManifestKey'], 'kept');
-      final configs = manifest['UISceneConfigurations']! as Map;
-      expect(configs['UIWindowSceneSessionRoleApplication'], ourRole);
-      expect(configs['CPTemplateApplicationSceneSessionRoleApplication'], [
-        {'UISceneConfigurationName': 'CarPlay'},
-      ]);
+      expect(manifest['UISceneConfigurations'], {
+        'UIWindowSceneSessionRoleApplication': ourRole,
+      });
+      final output = TestLogOutput();
+      final plist =
+          PropertyListSerialization.propertyListWithString(
+                ComposeInfoPlist(
+                  session.fixtureRunner.host.fileSystem,
+                  Log(output: output),
+                ).build(
+                  project: fixture.projectOf(KmpEntryKind.runnableApp),
+                  target: const IPhoneBuildPlatform(),
+                ),
+              )
+              as Map;
+      expect(plist, isNot(contains('UIMainStoryboardFile')));
+      expect(plist, isNot(contains('NSMainNibFile')));
+      expect(output.messages, isNot(contains(contains('PRODUCT_MODULE_NAME'))));
+      expect(output.messages, contains(contains('UIMainStoryboardFile')));
     });
 
     test('malformed manifest is replaced', () {
@@ -329,6 +345,8 @@ final class ComposeFixture {
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
+<key>UIMainStoryboardFile</key><string>Main</string>
+<key>NSMainNibFile</key><string>MainWindow</string>
 <key>UIApplicationSceneManifest</key><dict>
   <key>UIApplicationSupportsMultipleScenes</key><true/>
   <key>CustomManifestKey</key><string>kept</string>
