@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:cli_kit/host/linux/linux_host.dart';
+import 'package:cli_kit/host/windows/windows_host.dart';
+import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
@@ -47,7 +49,15 @@ void main() {
     },
   );
 
-  group('interpreter', testOn: '!windows', () {
+  group('interpreter', () {
+    late PlatformHostInterface nativeHost;
+
+    setUp(() {
+      nativeHost = Platform.isWindows
+          ? WindowsHost(temporaryDirectory: temporary.path)
+          : LinuxHost(temporaryDirectory: temporary.path);
+    });
+
     Future<List<String>> invoked(
       String name, {
       List<String>? interpreter,
@@ -55,10 +65,10 @@ void main() {
       final script = File(p.join(temporary.path, name))..writeAsStringSync('x');
       late List<String> command;
       await SetupScriptManager(
-        host: host,
+        host: nativeHost,
         createHttpClient: () => throw StateError('unexpected HTTP'),
-        runner: runner,
-        policy: PosixSetupScript(host),
+        runner: fixtureRunner(nativeHost, log: fixtureLog()),
+        policy: PosixSetupScript(nativeHost),
         source: script.path,
         interpreter: interpreter,
         execute: (executable, arguments, _) async =>
