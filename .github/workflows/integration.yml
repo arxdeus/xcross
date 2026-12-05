@@ -1944,6 +1944,7 @@ jobs:
           set -euo pipefail
           app="$(ls -d build/xcross-ios/*.app)"
           test ! -e "$app/Frameworks/shared.framework"
+          test -f "$app/fire.json"
           llvm-nm --defined-only "$app/Runner" > runner-symbols.txt
           grep -Eq 'kfun:|_Kotlin_' runner-symbols.txt
           py="$(command -v python3 || command -v python)"
