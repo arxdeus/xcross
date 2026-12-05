@@ -52,7 +52,7 @@ final class ComposeCleanCommand extends Command<void> {
       paths.join(projectRoot, 'build', 'xcross-ios'),
       // Simulator: the same set plus its runners.
       paths.join(projectRoot, 'build', 'xcross-ios-simulator'),
-      // Device Swift runner, generated runner sources, Swift module cache.
+      // Device Swift runner, generated-runner sources, Swift module cache.
       paths.join(projectRoot, 'build', 'xcross-compose'),
       // Device Objective-C runner objects.
       paths.join(projectRoot, 'iosApp', '.build', 'runner'),

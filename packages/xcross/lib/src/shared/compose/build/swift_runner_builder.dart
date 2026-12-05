@@ -68,9 +68,11 @@ final class SwiftRunnerBuilder<T extends PlatformHostInterface> {
     // Older xcross versions wrote generated runner sources into a
     // `Runner/` directory at this exact path, which makes ld fail with
     // "Is a directory". Clear any such stale tree before linking (#184).
-    final staleRunnerDir = runner.host.fileSystem.directory(runnerPath);
-    if (staleRunnerDir.existsSync()) {
-      await staleRunnerDir.delete(recursive: true);
+    // Only a real directory is removed, never a symlink's target.
+    final fileSystem = runner.host.fileSystem;
+    if (!fileSystem.link(runnerPath).existsSync() &&
+        fileSystem.directory(runnerPath).existsSync()) {
+      await fileSystem.directory(runnerPath).delete(recursive: true);
     }
     final resourceDir = swiftResourceDir(toolchain.darwinSdkBundle);
     final moduleCache = p.join(buildDir, 'swift-module-cache');
