@@ -213,13 +213,12 @@ final class IosAppConfigLoader {
         : loadFrom(appDir, configuration: configuration);
   }
 
-  /// The build settings of the iOS app in [appDir] for [configuration]:
-  /// `Configuration/Config.xcconfig`, then the app target's xcconfigs, then
-  /// the target's Xcode project settings.
+  /// The build settings of the iOS app in [appDir] for [configuration], in
+  /// Xcode's order: project xcconfig, project settings, target xcconfig,
+  /// target settings, over `Configuration/Config.xcconfig` when no
+  /// configuration references it.
   IosAppConfig? loadFrom(String appDir, {String configuration = 'Debug'}) {
-    final legacy = p.normalize(
-      p.join(appDir, 'Configuration', 'Config.xcconfig'),
-    );
+    final legacy = p.join(appDir, 'Configuration', 'Config.xcconfig');
     final legacyFile = files.file(legacy);
     final reader = PbxProjectReader(files, p.context);
     final path = reader.findPbxprojIn(appDir);
@@ -248,8 +247,7 @@ final class IosAppConfigLoader {
       'TARGET_NAME': ?target.string('name'),
     };
     final legacyReferenced = layers.any(
-      (layer) =>
-          layer.xcconfig != null && p.normalize(layer.xcconfig!) == legacy,
+      (layer) => layer.xcconfig != null && p.equals(layer.xcconfig!, legacy),
     );
     if (!legacyReferenced && legacyFile.existsSync()) {
       values = IosAppConfig.parseSettings(
