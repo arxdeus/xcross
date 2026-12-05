@@ -166,9 +166,7 @@ void main() {
       // black screen on device, so the runner must colour the window.
       expect(
         mainSource,
-        contains(
-          'self.window.backgroundColor = [UIColor systemBackgroundColor];',
-        ),
+        contains('window.backgroundColor = [UIColor systemBackgroundColor];'),
       );
 
       expect(calls.first.executable, fixture.toolchain.clang);
