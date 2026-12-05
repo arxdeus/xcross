@@ -3,7 +3,9 @@ import 'dart:io';
 
 import 'package:args/command_runner.dart';
 import 'package:cli_kit/host/linux/linux_host.dart';
+import 'package:cli_kit/host/windows/windows_host.dart';
 import 'package:cli_kit/shared/logging/logging.dart';
+import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:crypto/crypto.dart';
 import 'package:meta/meta.dart';
@@ -11,6 +13,8 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/host/shared/config/posix_config_host.dart';
 import 'package:xcross/src/host/shared/setup/posix_setup_script.dart';
+import 'package:xcross/src/host/windows/config/windows_config_host.dart';
+import 'package:xcross/src/host/windows/setup/windows_setup_script.dart';
 import 'package:xcross/src/shared/cli/basic/setup_command.dart';
 import 'package:xcross/src/shared/cli/command_prompt.dart';
 import 'package:xcross/src/shared/config/config.dart';
@@ -21,7 +25,7 @@ import '../host_operations_fixtures.dart';
 
 void main() {
   late Directory temporary;
-  late LinuxHost host;
+  late PlatformHostInterface host;
   late ProcessRunner runner;
   late File script;
   late List<Map<String, String>> executions;
@@ -32,16 +36,26 @@ void main() {
   setUp(() {
     temporary = Directory.systemTemp.createTempSync('xcross-setup-command-');
     bin = Directory(p.join(temporary.path, 'bin'))..createSync();
-    host = LinuxHost(
-      environment: {
-        'XDG_CACHE_HOME': temporary.path,
-        'HOME': temporary.path,
-        'PATH': bin.path,
-      },
-    );
+    final environment = {
+      'XDG_CACHE_HOME': temporary.path,
+      'LOCALAPPDATA': temporary.path,
+      'HOME': temporary.path,
+      'PATH': bin.path,
+    };
+    host = Platform.isWindows
+        ? WindowsHost(
+            environment: environment,
+            temporaryDirectory: temporary.path,
+          )
+        : LinuxHost(
+            environment: environment,
+            temporaryDirectory: temporary.path,
+          );
     store = XcrossConfigStore(
       host,
-      policy: const PosixConfigHost(),
+      policy: Platform.isWindows
+          ? const WindowsConfigHost()
+          : const PosixConfigHost(),
       directory: p.join(temporary.path, 'config'),
       environment: const {},
     );
@@ -64,7 +78,9 @@ void main() {
       host: host,
       createHttpClient: () => throw StateError('unexpected HTTP'),
       runner: runner,
-      scriptHost: PosixSetupScript(host),
+      scriptHost: Platform.isWindows
+          ? WindowsSetupScript(host, runner)
+          : PosixSetupScript(host),
       commandPrompt: prompt,
       configStore: store,
       setupSource: configured ? source ?? script.path : null,
@@ -82,59 +98,43 @@ void main() {
     )..addCommand(command)).run(['setup', ...arguments]);
   }
 
-  test(
-    testOn: '!windows',
-    'asks with the script name and source before running',
-    () async {
-      final prompt = FixturePrompt(answer: 'y');
-      await runSetup(prompt);
-      expect(prompt.asked.single, contains('apt.sh'));
-      expect(prompt.asked.single, contains(script.path));
-      expect(executions, [<String, String>{}]);
-    },
-  );
+  test('asks with the script name and source before running', () async {
+    final prompt = FixturePrompt(answer: 'y');
+    await runSetup(prompt);
+    expect(prompt.asked.single, contains('apt.sh'));
+    expect(prompt.asked.single, contains(script.path));
+    expect(executions, [<String, String>{}]);
+  });
 
-  test(
-    testOn: '!windows',
-    'anything but yes leaves the host untouched',
-    () async {
-      for (final answer in ['', 'n', 'no', 'sure', null]) {
-        await runSetup(FixturePrompt(answer: answer));
-      }
-      expect(executions, isEmpty);
-    },
-  );
+  test('anything but yes leaves the host untouched', () async {
+    for (final answer in ['', 'n', 'no', 'sure', null]) {
+      await runSetup(FixturePrompt(answer: answer));
+    }
+    expect(executions, isEmpty);
+  });
 
-  test(
-    testOn: '!windows',
-    'refuses to run unconfirmed without a terminal',
-    () async {
-      await expectLater(
-        runSetup(FixturePrompt(interactive: false)),
-        throwsA(
-          isA<XcrossError>().having(
-            (error) => error.message,
-            'message',
-            contains('--yes'),
-          ),
+  test('refuses to run unconfirmed without a terminal', () async {
+    await expectLater(
+      runSetup(FixturePrompt(interactive: false)),
+      throwsA(
+        isA<XcrossError>().having(
+          (error) => error.message,
+          'message',
+          contains('--yes'),
         ),
-      );
-      expect(executions, isEmpty);
-    },
-  );
+      ),
+    );
+    expect(executions, isEmpty);
+  });
 
-  test(
-    testOn: '!windows',
-    '--yes skips the prompt and tells the script',
-    () async {
-      final prompt = FixturePrompt(interactive: false);
-      await runSetup(prompt, arguments: ['--yes']);
-      expect(prompt.asked, isEmpty);
-      expect(executions, [
-        {'XCROSS_SETUP_ASSUME_YES': '1'},
-      ]);
-    },
-  );
+  test('--yes skips the prompt and tells the script', () async {
+    final prompt = FixturePrompt(interactive: false);
+    await runSetup(prompt, arguments: ['--yes']);
+    expect(prompt.asked, isEmpty);
+    expect(executions, [
+      {'XCROSS_SETUP_ASSUME_YES': '1'},
+    ]);
+  });
 
   test('--manager conflicts with a configured setup script', () async {
     final prompt = FixturePrompt(answer: 'y');
@@ -156,20 +156,16 @@ void main() {
     expect(executions, isEmpty);
   });
 
-  test(
-    testOn: '!windows',
-    'logs the SHA-256 of the exact bytes it is about to run',
-    () async {
-      final output = CapturedLogOutput();
-      runner = fixtureRunner(host, log: Log(output: output));
-      await runSetup(FixturePrompt(answer: 'y'));
-      final digest = sha256.convert(utf8.encode('echo setup')).toString();
-      expect(output.text, contains(digest));
-      expect(output.text, contains('apt.sh'));
-    },
-  );
+  test('logs the SHA-256 of the exact bytes it is about to run', () async {
+    final output = CapturedLogOutput();
+    runner = fixtureRunner(host, log: Log(output: output));
+    await runSetup(FixturePrompt(answer: 'y'));
+    final digest = sha256.convert(utf8.encode('echo setup')).toString();
+    expect(output.text, contains(digest));
+    expect(output.text, contains('apt.sh'));
+  });
 
-  group('manager manifest', () {
+  group('manager manifest', testOn: '!windows', () {
     late String manifest;
 
     setUp(() {
@@ -217,7 +213,6 @@ managers:
         );
 
     test(
-      testOn: '!windows',
       'runs the only available manager, resolved next to the manifest',
       () async {
         install('dnf');
@@ -229,43 +224,31 @@ managers:
       },
     );
 
-    test(
-      testOn: '!windows',
-      'offers the fallback only when nothing else is available',
-      () async {
-        final prompt = FixturePrompt(answer: 'y');
-        await setup(prompt);
-        expect(ran(prompt), 'direct.sh');
-      },
-    );
+    test('offers the fallback only when nothing else is available', () async {
+      final prompt = FixturePrompt(answer: 'y');
+      await setup(prompt);
+      expect(ran(prompt), 'direct.sh');
+    });
 
-    test(
-      testOn: '!windows',
-      'asks which manager when several are available',
-      () async {
-        install('apt-get');
-        install('dnf');
-        final prompt = FixturePrompt(answers: ['7', '2', 'y']);
-        await setup(prompt);
-        expect(prompt.written.join(), contains('[2] dnf'));
-        expect(prompt.written.join(), isNot(contains('direct')));
-        expect(prompt.written.join(), contains('Invalid choice "7"'));
-        expect(ran(prompt), 'dnf.sh');
-      },
-    );
+    test('asks which manager when several are available', () async {
+      install('apt-get');
+      install('dnf');
+      final prompt = FixturePrompt(answers: ['7', '2', 'y']);
+      await setup(prompt);
+      expect(prompt.written.join(), contains('[2] dnf'));
+      expect(prompt.written.join(), isNot(contains('direct')));
+      expect(prompt.written.join(), contains('Invalid choice "7"'));
+      expect(ran(prompt), 'dnf.sh');
+    });
 
-    test(
-      testOn: '!windows',
-      '--manager picks an entry by name, including a fallback',
-      () async {
-        install('apt-get');
-        final prompt = FixturePrompt(answer: 'y');
-        await setup(prompt, ['--manager', 'direct']);
-        expect(ran(prompt), 'direct.sh');
-      },
-    );
+    test('--manager picks an entry by name, including a fallback', () async {
+      install('apt-get');
+      final prompt = FixturePrompt(answer: 'y');
+      await setup(prompt, ['--manager', 'direct']);
+      expect(ran(prompt), 'direct.sh');
+    });
 
-    test(testOn: '!windows', '--manager rejects unknown names', () async {
+    test('--manager rejects unknown names', () async {
       await expectLater(
         setup(FixturePrompt(answer: 'y'), ['--manager', 'brew']),
         throwsA(
@@ -279,74 +262,57 @@ managers:
       expect(executions, isEmpty);
     });
 
-    test(
-      testOn: '!windows',
-      '--manager rejects a manager that is not installed',
-      () async {
-        await expectLater(
-          setup(FixturePrompt(answer: 'y'), ['--manager', 'apt']),
-          throwsA(isA<XcrossError>()),
-        );
-        expect(executions, isEmpty);
-      },
-    );
+    test('--manager rejects a manager that is not installed', () async {
+      await expectLater(
+        setup(FixturePrompt(answer: 'y'), ['--manager', 'apt']),
+        throwsA(isA<XcrossError>()),
+      );
+      expect(executions, isEmpty);
+    });
 
-    test(
-      testOn: '!windows',
-      'fails naming the manifest managers when none is available',
-      () async {
-        File(manifest).writeAsStringSync('''
+    test('fails naming the manifest managers when none is available', () async {
+      File(manifest).writeAsStringSync('''
 managers:
   - name: apt
     hosts: [linux]
     detect: [apt-get]
     script: apt.sh
 ''');
-        await expectLater(
-          setup(FixturePrompt(answer: 'y')),
-          throwsA(
-            isA<XcrossError>().having(
-              (error) => error.message,
-              'message',
-              allOf(contains('apt'), contains('setup_managers:')),
-            ),
+      await expectLater(
+        setup(FixturePrompt(answer: 'y')),
+        throwsA(
+          isA<XcrossError>().having(
+            (error) => error.message,
+            'message',
+            allOf(contains('apt'), contains('setup_managers:')),
           ),
-        );
-      },
-    );
+        ),
+      );
+    });
+
+    test('a configured setup: script wins over the manifest', () async {
+      install('apt-get');
+      final prompt = FixturePrompt(answer: 'y');
+      await runSetup(prompt, manifest: manifest);
+      expect(ran(prompt), 'apt.sh');
+      expect(prompt.asked.single, contains(script.path));
+    });
+
+    test('saves reported toolchains into the config', () async {
+      install('dnf');
+      await store.save(
+        XcrossConfig(
+          toolchains: const XcrossConfigToolchains(llvm: ['/opt/a/bin']),
+        ),
+      );
+      reported = 'llvm=/opt/a/bin\nllvm=/opt/b/bin\nswift=/opt/s/bin\nx=1\n';
+      await setup(FixturePrompt(answer: 'y'));
+      final config = (await store.load())!;
+      expect(config.toolchains.llvm, ['/opt/a/bin', '/opt/b/bin']);
+      expect(config.toolchains.swift, '/opt/s/bin');
+    });
 
     test(
-      testOn: '!windows',
-      'a configured setup: script wins over the manifest',
-      () async {
-        install('apt-get');
-        final prompt = FixturePrompt(answer: 'y');
-        await runSetup(prompt, manifest: manifest);
-        expect(ran(prompt), 'apt.sh');
-        expect(prompt.asked.single, contains(script.path));
-      },
-    );
-
-    test(
-      testOn: '!windows',
-      'saves reported toolchains into the config',
-      () async {
-        install('dnf');
-        await store.save(
-          XcrossConfig(
-            toolchains: const XcrossConfigToolchains(llvm: ['/opt/a/bin']),
-          ),
-        );
-        reported = 'llvm=/opt/a/bin\nllvm=/opt/b/bin\nswift=/opt/s/bin\nx=1\n';
-        await setup(FixturePrompt(answer: 'y'));
-        final config = (await store.load())!;
-        expect(config.toolchains.llvm, ['/opt/a/bin', '/opt/b/bin']);
-        expect(config.toolchains.swift, '/opt/s/bin');
-      },
-    );
-
-    test(
-      testOn: '!windows',
       'without a terminal picks the first available and says how to choose',
       () async {
         install('apt-get');
@@ -363,7 +329,6 @@ managers:
     );
 
     test(
-      testOn: '!windows',
       'edits toolchains in place, keeping comments and other keys',
       () async {
         install('dnf');
@@ -384,15 +349,11 @@ managers:
       },
     );
 
-    test(
-      testOn: '!windows',
-      'leaves the config alone when nothing is reported',
-      () async {
-        install('dnf');
-        await setup(FixturePrompt(answer: 'y'));
-        expect(store.selectedFile(), isNull);
-      },
-    );
+    test('leaves the config alone when nothing is reported', () async {
+      install('dnf');
+      await setup(FixturePrompt(answer: 'y'));
+      expect(store.selectedFile(), isNull);
+    });
   });
 }
 

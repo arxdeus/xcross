@@ -158,22 +158,7 @@ final class SetupCommand extends Command<void> {
     final names = forHost.map((manager) => manager.name).join(', ');
     final requested = argResults?[_managerOption] as String?;
     if (requested != null) {
-      final matches = forHost.where((manager) => manager.name == requested);
-      if (matches.isEmpty) {
-        throw XcrossError(
-          'Unknown setup manager "$requested" for ${host.name}. '
-          '${names.isEmpty ? 'The manifest lists none for this host.' : 'Choose one of: $names.'}',
-        );
-      }
-      final manager = matches.first;
-      for (final executable in manager.detect) {
-        if (await processRunner.which(executable) == null) {
-          throw XcrossError(
-            '$requested needs $executable, which is not on PATH. Install '
-            'it, or pick another with --manager ($names).',
-          );
-        }
-      }
+      final manager = await _requested(requested, forHost, names);
       return manager;
     }
 
@@ -197,6 +182,34 @@ final class SetupCommand extends Command<void> {
       );
       return chosen;
     }
+    return _ask(available);
+  }
+
+  Future<SetupManager> _requested(
+    String requested,
+    List<SetupManager> forHost,
+    String names,
+  ) async {
+    final matches = forHost.where((manager) => manager.name == requested);
+    if (matches.isEmpty) {
+      throw XcrossError(
+        'Unknown setup manager "$requested" for ${host.name}. '
+        '${names.isEmpty ? 'The manifest lists none for this host.' : 'Choose one of: $names.'}',
+      );
+    }
+    final manager = matches.first;
+    for (final executable in manager.detect) {
+      if (await processRunner.which(executable) == null) {
+        throw XcrossError(
+          '$requested needs $executable, which is not on PATH. Install '
+          'it, or pick another with --manager ($names).',
+        );
+      }
+    }
+    return manager;
+  }
+
+  SetupManager _ask(List<SetupManager> available) {
     commandPrompt.write('Several setup managers can set up this host:\n');
     for (var i = 0; i < available.length; i++) {
       commandPrompt.write('  [${i + 1}] ${available[i].name}\n');
