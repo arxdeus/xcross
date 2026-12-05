@@ -9,6 +9,7 @@ import 'package:xcross/src/shared/config/config.dart';
 import 'package:xcross/src/shared/config/config_store.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/setup/setup_manifest.dart';
+import 'package:xcross/src/shared/setup/setup_refresh.dart';
 import 'package:xcross/src/shared/setup/setup_result.dart';
 import 'package:xcross/src/shared/setup/setup_script.dart';
 import 'package:xcross/src/shared/setup/setup_script_host.dart';
@@ -80,8 +81,8 @@ final class SetupCommand extends Command<void> {
   String get description => 'Install or verify host requirements';
 
   SetupScriptManager _manager(
-    String? source, {
-    String? kind,
+    String source, {
+    String kind = 'setup script',
     List<String>? interpreter,
   }) => SetupScriptManager(
     interpreter: interpreter,
@@ -90,7 +91,7 @@ final class SetupCommand extends Command<void> {
     runner: processRunner,
     source: source,
     policy: scriptHost,
-    kind: kind ?? 'setup script',
+    kind: kind,
     execute: _executeScript,
     download: _download,
   );
@@ -106,23 +107,24 @@ final class SetupCommand extends Command<void> {
           'config sets `setup:` to $configured.',
         );
       }
-      final script = _manager(configured);
-      if (refreshOnly) {
-        if (script.isRemote) await script.refresh();
+      if (!refreshOnly) {
+        await _run(_manager(configured), refreshFirst: false);
         return;
       }
-      await _run(script, refreshFirst: false);
+    }
+    if (refreshOnly) {
+      await refreshSetupScripts(
+        setupScript: configured,
+        manifestSource: _manifestSource,
+        hostName: host.name,
+        context: _context,
+        scripts: _manager,
+        log: processRunner.log,
+      );
       return;
     }
 
-    final manifest = await _loadManifest(refreshFirst: true);
-    if (refreshOnly) {
-      for (final manager in await _available(manifest)) {
-        final script = _manager(manifest.scriptSource(manager, _context));
-        if (script.isRemote) await script.refresh();
-      }
-      return;
-    }
+    final manifest = await loadSetupManifest(_manifestSource, _manager);
     final manager = await _select(manifest);
     await _run(
       _manager(
@@ -135,17 +137,7 @@ final class SetupCommand extends Command<void> {
 
   p.Context get _context => host.paths.context;
 
-  Future<SetupManifest> _loadManifest({required bool refreshFirst}) async {
-    final source = manifestSource ?? SetupManifest.defaultSource;
-    final file = await _manager(
-      source,
-      kind: 'setup manager manifest',
-    ).fetch(refreshFirst: refreshFirst);
-    if (file == null || !file.existsSync()) {
-      throw XcrossError('Setup manager manifest does not exist: $source');
-    }
-    return SetupManifest.parse(file.readAsStringSync(), source: source);
-  }
+  String get _manifestSource => manifestSource ?? SetupManifest.defaultSource;
 
   Future<List<SetupManager>> _available(SetupManifest manifest) =>
       manifest.available(

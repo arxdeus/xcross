@@ -21,9 +21,9 @@ final class SetupResult {
       final separator = line.indexOf('=');
       final key = separator < 0 ? line : line.substring(0, separator).trim();
       final value = separator < 0 ? '' : line.substring(separator + 1).trim();
-      final safe = !value.contains(RegExp(r'[\x00-\x1f\x7f]')) &&
-          (value.startsWith('/') ||
-              RegExp(r'^[A-Za-z]:[\\/]').hasMatch(value));
+      final safe =
+          !value.contains(RegExp(r'[\x00-\x1f\x7f]')) &&
+          (value.startsWith('/') || RegExp(r'^[A-Za-z]:[\\/]').hasMatch(value));
       if (value.isNotEmpty && !safe) {
         onUnknown?.call(line);
         continue;
@@ -73,10 +73,7 @@ final class SetupResult {
   /// `toolchains` edited, keeping the rest of the document as written.
   String editYaml(String source, XcrossConfigToolchains current) {
     final applied = applyTo(current).toolchains;
-    final added = [
-      for (final directory in llvm)
-        if (!current.llvm.contains(directory)) directory,
-    ];
+    final added = applied.llvm.skip(current.llvm.length);
     final editor = YamlEditor(source);
     final toolchains = editor.parseAt(const [
       'toolchains',
@@ -105,10 +102,7 @@ final class SetupResult {
       }
     } else {
       final current = existing.value as Object?;
-      editor.update(
-        const ['toolchains', 'llvm'],
-        [?current, ...added],
-      );
+      editor.update(const ['toolchains', 'llvm'], [?current, ...added]);
     }
     return editor.toString();
   }

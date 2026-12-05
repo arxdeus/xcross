@@ -10,6 +10,7 @@ import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/runtime/version.dart';
 import 'package:xcross/src/shared/runtime/xcross_runtime.dart';
 import 'package:xcross/src/shared/setup/setup_manifest.dart';
+import 'package:xcross/src/shared/setup/setup_refresh.dart';
 import 'package:xcross/src/shared/setup/setup_script.dart';
 import 'package:xcross/src/shared/update/git_ref_source_bundle_builder.dart';
 import 'package:xcross/src/shared/update/git_update_ref_resolver.dart';
@@ -311,35 +312,27 @@ final class UpdateCommand extends ParsedCommand<UpdateArgs, void> {
   static bool _defaultCurrentIsReleased() => XcrossVersion.isReleased;
 
   static Future<void> _defaultRefreshSetupScript(XcrossRuntime runtime) async {
-    SetupScriptManager manager(String source, String kind) =>
-        SetupScriptManager(
+    final config = runtime.config.config;
+    try {
+      await refreshSetupScripts(
+        setupScript: config?.setup,
+        manifestSource: config?.setupManagers ?? SetupManifest.defaultSource,
+        hostName: runtime.host.name,
+        context: runtime.host.paths.context,
+        scripts: (source, {kind = 'setup script'}) => SetupScriptManager(
           createHttpClient: runtime.createHttpClient,
           host: runtime.host,
           runner: runtime.runner,
           policy: runtime.operations.setupScript,
           source: source,
           kind: kind,
-        );
-    final config = runtime.config.config;
-    if (config?.setup case final setup?) {
-      final script = manager(setup, 'setup script');
-      if (script.isRemote) await script.refresh();
-      return;
-    }
-    final source = config?.setupManagers;
-    if (source == null) return;
-    final file = await manager(source, 'setup manager manifest').refresh();
-    if (file == null || !file.existsSync()) return;
-    final manifest = SetupManifest.parse(
-      file.readAsStringSync(),
-      source: source,
-    );
-    for (final entry in manifest.managers) {
-      final script = manager(
-        manifest.scriptSource(entry, runtime.host.paths.context),
-        'setup script',
+        ),
+        log: runtime.runner.log,
       );
-      if (script.isRemote) await script.refresh();
+    } on XcrossError catch (error) {
+      runtime.runner.log.logWarn(
+        'Could not refresh setup scripts: ${error.message}',
+      );
     }
   }
 
