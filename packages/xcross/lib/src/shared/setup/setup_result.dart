@@ -97,9 +97,10 @@ final class SetupResult {
         editor.appendToList(const ['toolchains', 'llvm'], directory);
       }
     } else {
+      final current = existing.value as Object?;
       editor.update(
         const ['toolchains', 'llvm'],
-        [if (existing.value case final Object value) value, ...added],
+        [?current, ...added],
       );
     }
     return editor.toString();
