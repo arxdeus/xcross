@@ -1,10 +1,8 @@
-import 'dart:ffi';
 import 'dart:io';
 
 import 'package:apple_developer_kit/host/shared/apple_host_services.dart';
 import 'package:cli_kit/host/linux/linux_host.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
-import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/cli/basic/auth_command.dart';
@@ -13,26 +11,17 @@ import '../log_fixture.dart';
 import 'runtime_fixture.dart';
 
 @internal
-AuthCommand authFixture({
-  AppleHostServices? services,
-  Abi abi = Abi.linuxX64,
-  http.Client Function()? createAdiHttpClient,
-}) {
+AuthCommand authFixture({AppleHostServices? services}) {
   final base = services ?? testRuntime().appleHostServices;
   return AuthCommand(
     log: testLog(),
     commandPrompt: TestCommandPrompt(),
     hostServices: AppleHostServices(
       host: base.host,
-      abi: abi,
       machineIdentity: base.machineIdentity,
       permissions: base.permissions,
     ),
-    createAdiHttpClient:
-        createAdiHttpClient ?? () => throw StateError('Unexpected ADI HTTP'),
     createHttpClient: () => throw StateError('Unexpected Apple HTTP'),
-    createNativeLibraryLoader: () =>
-        throw StateError('Unexpected native loader'),
   );
 }
 
@@ -54,7 +43,6 @@ final class AuthNamespaceFixture {
     );
     services = AppleHostServices(
       host: host,
-      abi: Abi.linuxX64,
       machineIdentity: const AuthNamespaceIdentity(),
       permissions: AuthNamespacePermissions(),
     );

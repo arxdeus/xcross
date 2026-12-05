@@ -1,15 +1,11 @@
 @internal
 library;
 
-import 'dart:ffi';
 import 'dart:io';
 
-import 'package:apple_developer_kit/host/shared/adi/loader/loader.dart';
 import 'package:apple_developer_kit/host/shared/apple_host_services.dart';
-import 'package:apple_developer_kit/shared/adi/apk_fetch.dart';
 import 'package:apple_developer_kit/shared/appstoreconnect/asc_config.dart';
 import 'package:apple_developer_kit/shared/appstoreconnect/developer_services_team_discovery_client.dart';
-import 'package:apple_developer_kit/shared/grandslam/anisette/anisette_data_provider.dart';
 import 'package:apple_developer_kit/shared/grandslam/anisette/anisette_provider.dart';
 import 'package:apple_developer_kit/shared/grandslam/anisette/omnisette_provider.dart';
 import 'package:apple_developer_kit/shared/grandslam/app_token_exchange.dart';
@@ -60,25 +56,12 @@ final class AuthArgs {
   late String? password;
 
   @CliOption(
-    valueHelp: 'path',
-    help:
-        'Legacy: sign in with local Android ADI libraries from this '
-        'directory (libCoreADI.so / libstoreservicescore.so). Apple '
-        'currently rejects that identity (-80046); prefer the default '
-        'Omnisette path. Matching x64 or ARM64 libraries are fetched '
-        'from the Apple Music APK when missing.',
-  )
-  late String? adiLibraryDir;
-
-  late bool adiLibraryDirWasParsed;
-
-  @CliOption(
     valueHelp: 'url',
     help:
         'Omnisette Mac-anisette server for Apple ID login. Defaults to '
         'https://mac-ani.jkcoxson.com. Any omnisette-server v3 '
         'deployment works (self-hosted or public). Can also be set with '
-        'XCROSS_ANISETTE_URL. Mutually exclusive with --adi-library-dir.',
+        'XCROSS_ANISETTE_URL.',
   )
   late String? anisetteUrl;
 
@@ -91,7 +74,6 @@ const _authOptionNames = [
   'private-key',
   'apple-id',
   'password',
-  'adi-library-dir',
   'anisette-url',
 ];
 
@@ -103,9 +85,7 @@ final class AuthCommand extends ParsedCommand<AuthArgs, void> {
   AuthCommand({
     required this.log,
     required this.commandPrompt,
-    required this.createAdiHttpClient,
     required this.hostServices,
-    required this.createNativeLibraryLoader,
     required this.createHttpClient,
   });
   @override
@@ -117,9 +97,7 @@ final class AuthCommand extends ParsedCommand<AuthArgs, void> {
   final http.Client Function() createHttpClient;
   final Log log;
   final CommandPrompt commandPrompt;
-  final http.Client Function() createAdiHttpClient;
   final AppleHostServices hostServices;
-  final NativeLibraryLoader Function() createNativeLibraryLoader;
   @override
   String get name => 'auth';
 
@@ -167,8 +145,8 @@ final class AuthCommand extends ParsedCommand<AuthArgs, void> {
   /// material, under [configDirectory] (defaults to the xcross config dir).
   ///
   /// Deliberately an explicit list rather than the whole config directory:
-  /// unrelated state (the update-check cache) and the architecture-specific
-  /// ADI libraries live there too, and neither identifies an account.
+  /// unrelated state such as the update-check cache lives there too. `adi`
+  /// holds leftover Android ADI libraries from older releases.
   @visibleForTesting
   List<FileSystemEntity> authArtifacts(String configDirectory) {
     final files = hostServices.host.fileSystem;
@@ -249,7 +227,6 @@ final class AuthCommand extends ParsedCommand<AuthArgs, void> {
       );
     }
     for (final (name, parsed) in [
-      ('--adi-library-dir', options.adiLibraryDirWasParsed),
       ('--anisette-url', options.anisetteUrlWasParsed),
     ]) {
       if (parsed) {
@@ -289,49 +266,24 @@ final class AuthCommand extends ParsedCommand<AuthArgs, void> {
     }
 
     final anisetteUrl = resolveOmnisetteUrl();
-    if (anisetteUrl == null) {
-      // Legacy local Android ADI: refuse unsupported hosts before prompting.
-      requireAppleIdHost(hostServices.abi);
-      commandPrompt.write(
-        'Heads up:\n'
-        "  --adi-library-dir uses local Android ADI libraries. Apple's GSA\n"
-        '  currently rejects that identity (-80046). Prefer Omnisette Mac\n'
-        '  anisette (the default), or pick a server from\n'
-        '  https://xcross.sh/docs/authentication/#remote-anisette\n',
-      );
-    } else {
-      commandPrompt.write(
-        'Heads up:\n'
-        '  Anisette data comes from the remote Omnisette server at\n'
-        '  $anisetteUrl — a third party you must trust with your\n'
-        '  device identity (self-host an omnisette-server to avoid\n'
-        '  this). Your credentials are only ever sent to Apple.\n'
-        '  Consider using a secondary Apple ID since this is a\n'
-        '  private API.\n',
-      );
-    }
+    commandPrompt.write(
+      'Heads up:\n'
+      '  Anisette data comes from the remote Omnisette server at\n'
+      '  $anisetteUrl — a third party you must trust with your\n'
+      '  device identity (self-host an omnisette-server to avoid\n'
+      '  this). Your credentials are only ever sent to Apple.\n'
+      '  Consider using a secondary Apple ID since this is a\n'
+      '  private API.\n',
+    );
 
     // Credentials before any await: keeps interactive stdin simple on Windows.
     final (:username, :password) = _readAppleIdCredentials(appleId);
 
-    final AnisetteProvider anisette;
-    final String? adiLibraryDirectory;
-    if (anisetteUrl != null) {
-      adiLibraryDirectory = null;
-      anisette = OmnisetteAnisetteProvider(
-        baseUrl: anisetteUrl,
-        httpClient: createHttpClient(),
-        hostServices: hostServices,
-      );
-    } else {
-      adiLibraryDirectory = await _resolveAdiLibraryDirectory();
-      anisette = AnisetteDataProvider(
-        adiLibraryDirectory,
-        hostServices: hostServices,
-        loader: createNativeLibraryLoader(),
-        httpClient: createHttpClient(),
-      );
-    }
+    final AnisetteProvider anisette = OmnisetteAnisetteProvider(
+      baseUrl: anisetteUrl,
+      httpClient: createHttpClient(),
+      hostServices: hostServices,
+    );
     GrandSlamClient? loginClient;
     GrandSlamAppTokenExchange? tokenExchange;
     try {
@@ -367,7 +319,6 @@ final class AuthCommand extends ParsedCommand<AuthArgs, void> {
         token: token,
         team: team,
         anisetteUrl: anisetteUrl,
-        adiLibraryDirectory: adiLibraryDirectory,
       );
     } on XcrossError {
       rethrow;
@@ -383,24 +334,15 @@ final class AuthCommand extends ParsedCommand<AuthArgs, void> {
     }
   }
 
-  /// User-facing wrap of a failed Apple ID login, with anisette advice when
-  /// useful: local ADI → use Omnisette; unreachable remote → try another
-  /// from the public list.
+  /// User-facing wrap of a failed Apple ID login, suggesting another
+  /// Omnisette server when the current one looks unreachable.
   @visibleForTesting
   static String appleIdLoginFailureMessage(
     Object error, {
-    required String? anisetteUrl,
+    required String anisetteUrl,
   }) {
     const docs = 'https://xcross.sh/docs/authentication/#remote-anisette';
     final base = 'Apple ID login failed: $error';
-    if (anisetteUrl == null) {
-      final androidBlocked = '$error'.contains('-80046');
-      return '$base\n'
-          '${androidBlocked ? 'Apple rejects Android anisette (-80046). ' : ''}'
-          'Omit --adi-library-dir to use the default Omnisette Mac server, '
-          'or pick any from $docs with --anisette-url '
-          '(or $kAnisetteUrlEnvVar).';
-    }
     final hasConnectivityFailure =
         SigningServiceUnavailable.isConnectivityFailure(error);
     if (hasConnectivityFailure) {
@@ -411,25 +353,22 @@ final class AuthCommand extends ParsedCommand<AuthArgs, void> {
     return base;
   }
 
-  /// The Omnisette server URL to sign in through, or null to use the
-  /// legacy local Android ADI libraries. Defaults to
+  /// The Omnisette server URL to sign in through. Defaults to
   /// [kDefaultOmnisetteUrl]. `--anisette-url` wins over
-  /// `XCROSS_ANISETTE_URL`; `--adi-library-dir` alone keeps local ADI.
+  /// `XCROSS_ANISETTE_URL`.
   @visibleForTesting
-  String? resolveOmnisetteUrl({String? environmentValue}) => omnisetteUrlChoice(
+  String resolveOmnisetteUrl({String? environmentValue}) => omnisetteUrlChoice(
     flagValue: options.anisetteUrl,
     flagParsed: options.anisetteUrlWasParsed,
-    adiLibraryDirParsed: options.adiLibraryDirWasParsed,
     environmentValue: environmentValue ?? _anisetteUrlEnvironmentValue(),
   );
 
   /// Pure form of [resolveOmnisetteUrl] over the raw inputs, so the choice
   /// logic is testable without a parsed command line.
   @visibleForTesting
-  static String? omnisetteUrlChoice({
+  static String omnisetteUrlChoice({
     required String? flagValue,
     required bool flagParsed,
-    required bool adiLibraryDirParsed,
     String? environmentValue,
   }) {
     final fromFlag = flagValue?.trim();
@@ -437,19 +376,10 @@ final class AuthCommand extends ParsedCommand<AuthArgs, void> {
       throw XcrossError('--anisette-url requires a non-empty URL.');
     }
     final fromEnvironment = environmentValue?.trim();
-    if (!_present(fromFlag) && adiLibraryDirParsed) {
-      if (_present(fromEnvironment)) {
-        throw XcrossError(
-          'Use either --adi-library-dir or '
-          '--anisette-url/$kAnisetteUrlEnvVar, not both.',
-        );
-      }
-      return null;
-    }
     final url = _present(fromFlag)
-        ? fromFlag
-        : (_present(fromEnvironment) ? fromEnvironment : kDefaultOmnisetteUrl);
-    final parsed = Uri.tryParse(url!);
+        ? fromFlag!
+        : (_present(fromEnvironment) ? fromEnvironment! : kDefaultOmnisetteUrl);
+    final parsed = Uri.tryParse(url);
     if (parsed == null ||
         (parsed.scheme != 'http' && parsed.scheme != 'https') ||
         parsed.host.isEmpty) {
@@ -464,25 +394,11 @@ final class AuthCommand extends ParsedCommand<AuthArgs, void> {
   String? _anisetteUrlEnvironmentValue() =>
       hostServices.host.environment.values[kAnisetteUrlEnvVar];
 
-  Future<String> _resolveAdiLibraryDirectory() {
-    final host = hostServices.host;
-    final environment = host.environment.values;
-    final home = environment['HOME'] ?? environment['USERPROFILE'];
-    if (home == null) {
-      throw StateError('Cannot determine a home directory (HOME is not set).');
-    }
-    return resolveAdiLibraryDirectory(
-      configuredDirectory: options.adiLibraryDir,
-      cacheDirectory: host.paths.context.join(home, '.cache', 'provision_dart'),
-    );
-  }
-
   Future<void> _saveAppleIdSession({
     required String username,
     required DeveloperServicesLoginToken token,
     required DeveloperServicesTeam team,
-    required String? anisetteUrl,
-    required String? adiLibraryDirectory,
+    required String anisetteUrl,
   }) async {
     final store = GrandSlamSessionStore(hostServices: hostServices);
     await store.save(
@@ -490,11 +406,8 @@ final class AuthCommand extends ParsedCommand<AuthArgs, void> {
         username: username,
         token: token,
         teamId: team.id,
-        anisetteProvider: anisetteUrl == null
-            ? kAdiProviderId
-            : kOmnisetteProviderId,
+        anisetteProvider: kOmnisetteProviderId,
         anisetteUrl: anisetteUrl,
-        adiLibraryDirectory: adiLibraryDirectory,
       ),
     );
     log.logDone('Signed in as $username. Session saved to ${store.path}');
@@ -577,67 +490,6 @@ final class AuthCommand extends ParsedCommand<AuthArgs, void> {
         'Enter the verification code sent to your trusted device: ',
       GrandSlamTwoFactorMode.unspecified => 'Enter the verification code: ',
     });
-  }
-
-  // ------------------------------------------------------------- ADI libs
-
-  @visibleForTesting
-  static void requireAppleIdHost(Abi abi) {
-    if (!AdiLibraryFetcher.supportsAbi(abi)) {
-      throw XcrossError(
-        'Built-in Apple ID/password login supports Linux and macOS x64/ARM64 '
-        'and Windows x64/ARM64 (got $abi). '
-        'On this platform use App Store Connect API key flags.',
-      );
-    }
-  }
-
-  @visibleForTesting
-  Future<String> resolveAdiLibraryDirectory({
-    required String cacheDirectory,
-    String? configuredDirectory,
-  }) async {
-    final hostAbi = hostServices.abi;
-    requireAppleIdHost(hostAbi);
-    final logicalDirectory = hostServices.host.paths.context.absolute(
-      configuredDirectory ?? cacheDirectory,
-    );
-    try {
-      final existing = AdiLibraryResolver(
-        hostServices: hostServices,
-      ).resolve(logicalDirectory, abi: hostAbi);
-      if (existing != null) return logicalDirectory;
-    } on FormatException catch (error) {
-      if (configuredDirectory != null) {
-        throw XcrossError(
-          'Invalid ADI libraries at "$logicalDirectory": ${error.message}',
-        );
-      }
-    }
-    if (configuredDirectory != null) {
-      _throwMissingAdiLibs(logicalDirectory);
-    }
-
-    final fetcher = AdiLibraryFetcher(
-      cacheDir: logicalDirectory,
-      hostServices: hostServices,
-      abi: hostAbi,
-      createClient: createAdiHttpClient,
-    );
-    await log.logStep('Fetching Apple ADI libraries', fetcher.ensureLibraries);
-    final resolved = AdiLibraryResolver(
-      hostServices: hostServices,
-    ).resolve(logicalDirectory, abi: hostAbi);
-    if (resolved == null) _throwMissingAdiLibs(fetcher.libraryDirectory.path);
-    return logicalDirectory;
-  }
-
-  static Never _throwMissingAdiLibs(String dir) {
-    throw XcrossError(
-      'Apple ID login needs ADI libraries at "$dir" '
-      '(libCoreADI.so and/or libstoreservicescore.so missing). Place both '
-      'there, or pass --adi-library-dir.',
-    );
   }
 
   String _readRequiredLine(String label) {

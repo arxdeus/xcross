@@ -14,15 +14,13 @@ void main() {
     for (final expected in [
       'xcross-linux-x64.tar.gz',
       'xcross-linux-arm64.tar.gz',
-      'LICENSE_ASSET="ADI_LICENSE"',
       r'staging_dir="$(mktemp -d)"',
       r'''trap 'rm -rf "$staging_dir"' EXIT HUP INT TERM''',
       r'download "$base_url/$archive_name" "$staging_dir/$archive_name"',
-      r'download "$base_url/$LICENSE_ASSET" "$staging_dir/$LICENSE_ASSET"',
       r'tar -C "$staging_dir" -xzf "$staging_dir/$archive_name"',
       r'install -m 0755 "$staging_dir/bin/$BINARY_NAME" "$installed_binary"',
       r'install -m 0755 "$staging_dir/bin/xcrun" "$INSTALL_DIR/xcrun"',
-      r'install -m 0644 "$staging_dir/$LICENSE_ASSET" "$installed_license"',
+      r'"$LICENSE_DIR/$(basename "$notice")"',
       r'"$installed_binary" --help',
       '--local',
       r'(cd "$script_dir" && dart pub get)',
@@ -32,7 +30,13 @@ void main() {
     ]) {
       expect(installer, contains(expected));
     }
-    for (final removed in ['zsign', 'ZSIGN', 'XCROSS_ZSIGN_PATH']) {
+    for (final removed in [
+      'zsign',
+      'ZSIGN',
+      'XCROSS_ZSIGN_PATH',
+      'ADI_LICENSE',
+      'provision-dart',
+    ]) {
       expect(installer, isNot(contains(removed)));
     }
   });
@@ -48,7 +52,6 @@ void main() {
       r"$archSources -contains 'ARM64'",
       r'$Asset = $Assets[$arch]',
       'LOCALAPPDATA',
-      'sysv_abi_bridge.dll',
       r'bin\xcross.exe',
       r'bin\xcrun.exe',
       '--help',

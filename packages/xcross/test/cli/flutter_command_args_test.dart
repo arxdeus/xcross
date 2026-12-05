@@ -445,12 +445,10 @@ void main() {
         log: testLog(),
         hostServices: testRuntime().appleHostServices,
         createHttpClient: testRuntime().createAppleHttpClient,
-        createAdiHttpClient: testRuntime().createHttpClient,
-        createNativeLibraryLoader: testRuntime().createNativeLibraryLoader,
       ),
     );
 
-    test('exposes all seven option names', () {
+    test('exposes all six option names', () {
       final options = command.argParser.options;
       expect(
         options.keys,
@@ -460,7 +458,6 @@ void main() {
           'private-key',
           'apple-id',
           'password',
-          'adi-library-dir',
           'anisette-url',
         ]),
       );

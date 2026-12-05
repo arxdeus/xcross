@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:apple_developer_kit/host/shared/adi/loader/loader.dart';
 import 'package:apple_developer_kit/host/shared/apple_host_services.dart';
 import 'package:cli_kit/shared/download/download.dart';
 import 'package:cli_kit/shared/http/local_http.dart';
@@ -49,7 +48,6 @@ final class XcrossRuntime<T extends PlatformHostInterface> {
     required this.appleHostServices,
     required this.sdkInstall,
     required this.configPolicy,
-    required this.createNativeLibraryLoader,
     required this.createAppleHttpClient,
     required this.vmConnector,
     required this.vmOutput,
@@ -112,5 +110,4 @@ final class XcrossRuntime<T extends PlatformHostInterface> {
   final AppleHostServices appleHostServices;
   final SdkInstall<T> sdkInstall;
   final ConfigHostInterface configPolicy;
-  final NativeLibraryLoader Function() createNativeLibraryLoader;
 }

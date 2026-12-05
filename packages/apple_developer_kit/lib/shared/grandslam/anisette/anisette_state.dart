@@ -1,7 +1,6 @@
-/// Persisted state for [AnisetteDataProvider]: the per-install
-/// pseudo-identity UUID plus, once provisioning completes, the
-/// provisioning marker and `routingInfo`. ADI never returns `routingInfo`
-/// again after `endProvisioning`, so losing this file is unrecoverable.
+/// Persisted Anisette state: the per-install pseudo-identity UUID plus,
+/// once provisioning completes, the provisioning marker, `routingInfo` and
+/// the provider's `adi.pb` material.
 library;
 
 import 'dart:convert';
@@ -55,9 +54,8 @@ final class AnisetteState {
   /// `X-Apple-I-MD-RINFO`, parsed as a u64. Meaningful once [provisioned].
   final int? routingInfo;
 
-  /// Opaque ADI provisioning blob (`adi.pb`), base64. Only set by providers
-  /// that obtain provisioning material remotely; the local-ADI provider
-  /// keeps it in ADI's own on-disk state instead.
+  /// Opaque ADI provisioning blob (`adi.pb`), base64, obtained from the
+  /// remote provider.
   final String? adiPb;
 
   /// Identifies the anisette backend that provisioned this state. A stored
@@ -118,9 +116,8 @@ final class AnisetteState {
 /// Reads/writes [AnisetteState] to a per-user JSON config file.
 ///
 /// Deliberately *not* encrypted with `LocalCipher`, unlike the GrandSlam
-/// session: ADI never returns `routingInfo` again after `endProvisioning`,
-/// so a key that could rotate would turn a recoverable inconvenience into
-/// permanent loss. The file is owner-only instead. It holds a device
+/// session: a key that could rotate would silently discard the device
+/// provisioning. The file is owner-only instead. It holds a device
 /// pseudo-identity, not a credential.
 final class AnisetteStateStore {
   AnisetteStateStore({required AppleHostServices hostServices, String? path})
@@ -138,16 +135,6 @@ final class AnisetteStateStore {
         xcrossConfigDir(hostServices: hostServices),
         'anisette-state.json',
       );
-
-  /// Directory the ADI library provisions itself into, next to [path].
-  ///
-  /// Holds the machine attestation material ADI writes itself; it belongs to
-  /// the same install identity as [path] and is only meaningful with it.
-  @useResult
-  String get provisioningDirectory => hostServices.host.paths.context.join(
-    hostServices.host.paths.context.dirname(path),
-    'adi',
-  );
 
   /// Loads the persisted state, creating and saving a fresh one (with a
   /// new [AnisetteState.localUserUid]) if none exists yet.

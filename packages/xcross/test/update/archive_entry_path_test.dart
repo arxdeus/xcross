@@ -9,8 +9,8 @@ void main() {
     test('keeps the payload entries a release archive really has', () {
       expect(ArchiveEntryPath.sanitize('bin/xcross'), 'bin/xcross');
       expect(
-        ArchiveEntryPath.sanitize('lib/sysv_abi_bridge.dll'),
-        'lib/sysv_abi_bridge.dll',
+        ArchiveEntryPath.sanitize('lib/OpenAppleMacrosServer.exe'),
+        'lib/OpenAppleMacrosServer.exe',
       );
       expect(ArchiveEntryPath.sanitize(r'bin\xcross.exe'), 'bin/xcross.exe');
       expect(ArchiveEntryPath.sanitize('./bin/xcross'), 'bin/xcross');

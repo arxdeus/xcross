@@ -1,9 +1,7 @@
-import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
 
 import 'package:apple_developer_kit/composition/apple_host.dart';
-import 'package:apple_developer_kit/shared/grandslam/anisette/anisette_data_provider.dart';
 import 'package:apple_developer_kit/shared/grandslam/anisette/anisette_provider.dart';
 import 'package:apple_developer_kit/shared/grandslam/anisette/grandslam_endpoints.dart';
 import 'package:apple_developer_kit/shared/grandslam/anisette/omnisette_provider.dart';
@@ -16,7 +14,6 @@ import 'package:cli_kit/shared/process/process.dart';
 import 'package:dart_mobile_device/host/macos/macos_device_host.dart';
 import 'package:dart_mobile_device/target/iphone/device/pymd/pymd.dart';
 import 'package:meta/meta.dart';
-import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/target/iphone/device/device_backend.dart';
@@ -35,42 +32,30 @@ void main() {
   );
 
   group('saved Apple ID session provider', () {
-    final directory = p.join(Directory.systemTemp.absolute.path, 'adi-fixture');
-
     AnisetteProvider resolve(
       GrandSlamSession session, {
-      Abi hostAbi = Abi.macosArm64,
       String? anisetteUrlOverride,
     }) => SigningSessionResolver.anisetteForSession(
       session,
-      hostAbi: hostAbi,
       anisetteUrlOverride: anisetteUrlOverride,
-      createAndroidProvider: RecordingAnisetteProvider.new,
       createOmnisetteProvider: RecordingAnisetteProvider.new,
     );
 
-    test('uses the saved ADI directory for recorded local sessions', () {
-      final provider = resolve(
-        _session(directory, anisetteProvider: kAdiProviderId),
-      );
-      expect(provider, isA<RecordingAnisetteProvider>());
-      expect((provider as RecordingAnisetteProvider).argument, directory);
-    });
-
-    test('legacy sessions with an ADI directory stay local', () {
-      final provider = resolve(_session(directory));
-      expect((provider as RecordingAnisetteProvider).argument, directory);
-    });
-
     test('uses the recorded Omnisette URL for remote sessions', () {
       final provider = resolve(
-        _session(null, anisetteProvider: kOmnisetteProviderId, url: 'https://om.example.test'),
+        _session(
+          anisetteProvider: kOmnisetteProviderId,
+          url: 'https://om.example.test',
+        ),
       );
-      expect((provider as RecordingAnisetteProvider).argument, 'https://om.example.test');
+      expect(
+        (provider as RecordingAnisetteProvider).argument,
+        'https://om.example.test',
+      );
     });
 
-    test('omnisette-only-build sessions without a directory go remote', () {
-      final provider = resolve(_session(null));
+    test('sessions without a provider use the default Omnisette server', () {
+      final provider = resolve(_session());
       expect(
         (provider as RecordingAnisetteProvider).argument,
         kDefaultOmnisetteUrl,
@@ -79,7 +64,10 @@ void main() {
 
     test('XCROSS_ANISETTE_URL redirects a remote session', () {
       final provider = resolve(
-        _session(null, anisetteProvider: kOmnisetteProviderId, url: 'https://om.example.test'),
+        _session(
+          anisetteProvider: kOmnisetteProviderId,
+          url: 'https://om.example.test',
+        ),
         anisetteUrlOverride: 'https://self.example.test',
       );
       expect(
@@ -88,52 +76,55 @@ void main() {
       );
     });
 
-    test('XCROSS_ANISETTE_URL never reroutes a local session', () {
-      final provider = resolve(
-        _session(directory, anisetteProvider: kAdiProviderId),
-        anisetteUrlOverride: 'https://om.example.test',
-      );
-      expect((provider as RecordingAnisetteProvider).argument, directory);
-    });
-
-    test('unknown recorded providers are refused', () {
+    test('legacy local ADI sessions must sign in again', () {
       expect(
-        () => resolve(_session(directory, anisetteProvider: 'future-thing')),
+        () => resolve(_session(anisetteProvider: kLegacyAdiProviderId)),
         throwsA(
           isA<XcrossError>().having(
             (error) => error.message,
             'message',
-            contains('unknown anisette provider "future-thing"'),
+            allOf(
+              contains('local Android ADI anisette'),
+              contains('no longer supported'),
+              contains('xcross auth --apple-id <email>'),
+            ),
           ),
         ),
       );
     });
 
-    for (final abi in const [Abi.windowsIA32, Abi.linuxArm, Abi.androidArm64]) {
-      test('preflights unsupported local $abi', () {
-        expect(
-          () => resolve(_session(directory), hostAbi: abi),
-          throwsA(
-            isA<XcrossError>().having(
-              (error) => error.message,
-              'message',
-              'Saved native Apple ID sessions support Linux and macOS x64/ARM64 '
-                  'and Windows x64/ARM64 (got $abi).',
-            ),
-          ),
-        );
+    test('sessions saved with an ADI directory must sign in again', () {
+      final session = GrandSlamSession.fromJson({
+        'username': 'legacy@example.com',
+        'adsid': '1',
+        'token': 'token',
+        'expiryMs': DateTime.now()
+            .toUtc()
+            .add(const Duration(days: 1))
+            .millisecondsSinceEpoch,
+        'teamId': 'TEAM123',
+        'adiLibraryDirectory': '/legacy/adi',
       });
-    }
-
-    test('local sessions still need a directory', () {
       expect(
-        () => resolve(_session(null, anisetteProvider: kAdiProviderId)),
+        () => resolve(session),
         throwsA(
           isA<XcrossError>().having(
             (error) => error.message,
             'message',
-            'Saved Apple ID session is missing adiLibraryDirectory. '
-                'Run xcross auth --apple-id <email> again.',
+            contains('no longer supported'),
+          ),
+        ),
+      );
+    });
+
+    test('unknown recorded providers are refused', () {
+      expect(
+        () => resolve(_session(anisetteProvider: 'future-thing')),
+        throwsA(
+          isA<XcrossError>().having(
+            (error) => error.message,
+            'message',
+            contains('unknown anisette provider "future-thing"'),
           ),
         ),
       );
@@ -154,11 +145,8 @@ void main() {
           runner.host as MacOSHostInterface,
           runner: runner,
           localeName: 'en_US',
-          abi: Abi.macosArm64,
         ),
         httpClients: const HttpSigningClientFactory(),
-        createNativeLibraryLoader: () =>
-            throw StateError('no native loading in test'),
       ),
       isA<NativeBackend>(),
     );
@@ -180,22 +168,18 @@ void main() {
   });
 }
 
-GrandSlamSession _session(
-  String? directory, {
-  String? anisetteProvider,
-  String? url,
-}) => GrandSlamSession(
-  username: 'fixture@example.invalid',
-  token: DeveloperServicesLoginToken(
-    adsid: 'fixture',
-    token: 'not-a-real-token',
-    expiry: DateTime.utc(2099),
-  ),
-  teamId: 'FIXTURE',
-  anisetteProvider: anisetteProvider,
-  anisetteUrl: url,
-  adiLibraryDirectory: directory,
-);
+GrandSlamSession _session({String? anisetteProvider, String? url}) =>
+    GrandSlamSession(
+      username: 'fixture@example.invalid',
+      token: DeveloperServicesLoginToken(
+        adsid: 'fixture',
+        token: 'not-a-real-token',
+        expiry: DateTime.utc(2099),
+      ),
+      teamId: 'FIXTURE',
+      anisetteProvider: anisetteProvider,
+      anisetteUrl: url,
+    );
 
 @internal
 final class RecordingAnisetteProvider implements AnisetteProvider {
