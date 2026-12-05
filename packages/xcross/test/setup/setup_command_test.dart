@@ -354,6 +354,18 @@ managers:
       await setup(FixturePrompt(answer: 'y'));
       expect(store.selectedFile(), isNull);
     });
+
+    test('never creates a config just to save reported toolchains', () async {
+      install('dnf');
+      final output = CapturedLogOutput();
+      runner = fixtureRunner(host, log: Log(output: output));
+      reported = 'llvm=/opt/b/bin\nswift=/opt/s/bin\n';
+      await setup(FixturePrompt(answer: 'y'));
+      expect(store.selectedFile()?.existsSync() ?? false, isFalse);
+      expect(output.text, contains('/opt/b/bin'));
+      expect(output.text, contains('/opt/s/bin'));
+      expect(output.text, contains('PATH'));
+    });
   });
 }
 
