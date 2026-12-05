@@ -232,7 +232,7 @@ final class ProcessToolLookup<T extends PlatformHostInterface>
       final text = await output;
       final start = text.indexOf('{');
       if (start < 0) return null;
-      final info = jsonDecode(text.substring(start));
+      final Object? info = jsonDecode(text.substring(start));
       if (info case {'paths': {'runtimeResourcePath': final String resource}}) {
         final paths = host.paths.context;
         if (!paths.isAbsolute(resource)) return null;
