@@ -342,10 +342,12 @@ final class ComposePacker<T extends PlatformHostInterface> {
             'not provide.',
           );
         }
+        final swiftPm = builder();
         return HostPackagesBuilder(
-          builder: builder(),
+          builder: swiftPm,
           files: runner.host.fileSystem,
           log: log,
+          moduleWarmup: swiftPm.engine.hostPolicy.warmsImplicitModules,
         ).build(
           projectRoot: project.root,
           packages: declared,

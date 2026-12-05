@@ -126,6 +126,7 @@ final class ComposePackOperation<T extends PlatformHostInterface> {
             gradleTarget: target.gradleTarget,
             entry: _entry(options),
             iosAppDirOverride: options.iosAppDir,
+            configuration: options.configuration,
           ).detect()
         : detectProject(
             _currentDirectory(),

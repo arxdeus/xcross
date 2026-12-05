@@ -6,6 +6,7 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
 import 'package:xcross/src/shared/artifact/app_capabilities.dart';
 import 'package:xcross/src/shared/artifact/app_entitlements.dart';
@@ -17,6 +18,8 @@ import 'package:xcross/src/shared/compose/project/kmp_project.dart';
 import 'package:xcross/src/shared/compose/swiftpm/host_package_link.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/flutter/build/bundle_pkg_info.dart';
+import 'package:xcross/src/shared/flutter/build/ios_bundle_resources.dart';
+import 'package:xcross/src/shared/flutter/project/pbx_project_reader.dart';
 import 'package:xcross/src/shared/swiftpm/dynamic_product.dart';
 import 'package:xcross/src/shared/swiftpm/product_embedder.dart';
 import 'package:xcross/src/shared/swiftpm/recursive_directory_copy.dart';
@@ -376,31 +379,102 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
     required String stagingPath,
     required String infoPlist,
     required String deploymentTarget,
-  }) {
-    final catalog = _assetCatalog(project);
-    if (catalog == null) return Future.value(infoPlist);
+  }) async {
+    final staged = await _stageXcodeResources(project, stagingPath);
+    final plist = staged == null
+        ? infoPlist
+        : _withoutSkippedLaunchStoryboard(infoPlist, staged.storyboards);
+    final fallback = _assetCatalog(project);
+    final catalogs = staged != null && staged.assetCatalogs.isNotEmpty
+        ? staged.assetCatalogs
+        : [?fallback];
+    if (catalogs.isEmpty) return plist;
     final settings = project.iosConfig?.buildSettings ?? const {};
-    return AppResourceCompiler(
-      fileSystem: target.host.fileSystem,
-      paths: p.context,
-      log: log,
-    ).compile(
-      bundleDir: stagingPath,
-      infoPlistXml: infoPlist,
-      catalogs: [catalog],
-      deploymentTarget: deploymentTarget,
-      appIconName: settings['ASSETCATALOG_COMPILER_APPICON_NAME'],
-      alternateAppIconNames:
-          (settings['ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES'] ?? '')
-              .split(RegExp(r'\s+'))
-              .where((n) => n.isNotEmpty)
-              .toList(),
-      includeAllAppIcons:
-          settings['ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS'] == 'YES',
-      accentColorName:
-          settings['ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME'],
-      deviceFamilies: AppResourceCompiler.deviceFamiliesOf(infoPlist),
+    final compiled =
+        await AppResourceCompiler(
+          fileSystem: target.host.fileSystem,
+          paths: p.context,
+          log: log,
+        ).compile(
+          bundleDir: stagingPath,
+          infoPlistXml: plist,
+          catalogs: catalogs,
+          deploymentTarget: deploymentTarget,
+          appIconName: settings['ASSETCATALOG_COMPILER_APPICON_NAME'],
+          alternateAppIconNames:
+              (settings['ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES'] ?? '')
+                  .split(RegExp(r'\s+'))
+                  .where((n) => n.isNotEmpty)
+                  .toList(),
+          includeAllAppIcons:
+              settings['ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS'] ==
+              'YES',
+          accentColorName:
+              settings['ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME'],
+          deviceFamilies: AppResourceCompiler.deviceFamiliesOf(plist),
+        );
+    return compiled;
+  }
+
+  Future<StagedIosResources?> _stageXcodeResources(
+    KmpProject project,
+    String stagingPath,
+  ) async {
+    final iosApp = project.iosAppDir;
+    if (project.entryKind != KmpEntryKind.swiftApp || iosApp == null) {
+      return null;
+    }
+    final files = target.host.fileSystem;
+    final reader = PbxProjectReader(files, p.context);
+    if (reader.findPbxprojIn(iosApp) == null) return null;
+    final staged =
+        await IosBundleResources(
+          files,
+          p.context,
+          reader,
+          copier: RecursiveDirectoryCopier(fileSystem: files, paths: p.context),
+        ).stage(
+          projectRoot: project.root,
+          bundleDir: stagingPath,
+          configuration: project.iosConfig?.configuration ?? 'Debug',
+          iosDirectory: iosApp,
+          skipDevelopmentAssets: true,
+          warn: log.logWarn,
+        );
+    for (final storyboard in staged.storyboards) {
+      log.logWarn('Skipping uncompiled storyboard: $storyboard');
+    }
+    return StagedIosResources(
+      assetCatalogs: [
+        for (final catalog in staged.assetCatalogs)
+          if (p.basename(catalog) != 'Preview Assets.xcassets') catalog,
+      ],
+      storyboards: staged.storyboards,
     );
+  }
+
+  String _withoutSkippedLaunchStoryboard(
+    String infoPlist,
+    List<String> skipped,
+  ) {
+    if (skipped.isEmpty) return infoPlist;
+    final plist = PropertyListSerialization.propertyListWithString(infoPlist);
+    if (plist is! Map) return infoPlist;
+    final launch = plist['UILaunchStoryboardName'];
+    if (launch is! String ||
+        !skipped.any((s) => p.basenameWithoutExtension(s) == launch)) {
+      return infoPlist;
+    }
+    log.logWarn(
+      'Dropping UILaunchStoryboardName $launch: its storyboard is not '
+      'compiled, so UILaunchScreen is used instead.',
+    );
+    final updated = <String, Object>{
+      for (final MapEntry(:key, :value) in plist.entries)
+        if (key != 'UILaunchStoryboardName') key as String: value as Object,
+    };
+    updated.putIfAbsent('UILaunchScreen', () => <String, Object>{});
+    return PropertyListSerialization.stringWithPropertyList(updated);
   }
 
   /// The iOS app's asset catalog: beside its `@main` Swift file when known,

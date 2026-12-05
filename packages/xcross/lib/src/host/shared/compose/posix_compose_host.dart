@@ -25,7 +25,20 @@ abstract class PosixComposeHost<T extends PlatformHostInterface>
   String gradleWrapper(String root) => p.join(root, 'gradlew');
   @override
   ProcessInvocation invocation(String executable, List<String> arguments) =>
-      ProcessInvocation(executable: executable, arguments: arguments);
+      _needsShell(executable)
+      ? ProcessInvocation(
+          executable: '/bin/sh',
+          arguments: [executable, ...arguments],
+        )
+      : ProcessInvocation(executable: executable, arguments: arguments);
+
+  bool _needsShell(String executable) {
+    if (p.basename(executable) != 'gradlew') return false;
+    final file = host.fileSystem.file(executable);
+    if (!file.existsSync()) return false;
+    return file.statSync().mode & 0x49 == 0;
+  }
+
   @override
   List<String> compilerArguments(
     List<String> launcher,
