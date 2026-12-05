@@ -22,8 +22,7 @@ const String _defaultCountry = 'US';
 /// `User-Agent` for every GrandSlam request. Apple's GSA rejects the
 /// default empty/Dart agent on the two-factor endpoints.
 @internal
-const String anisetteAkdUserAgent =
-    'akd/1.0 CFNetwork/978.0.7 Darwin/18.7.0';
+const String anisetteAkdUserAgent = 'akd/1.0 CFNetwork/978.0.7 Darwin/18.7.0';
 
 /// Builders for the `X-Apple-*`/`X-Mme-*` header sets GrandSlam requires.
 /// Every header name, spelling, and casing below is a protocol constant.
