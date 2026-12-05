@@ -165,8 +165,7 @@ jobs:
           persist-credentials: false
           submodules: true
 
-      # Pin the SDK architecture: the AOT executable and the native bridge are
-      # built for the architecture of the Dart SDK that runs the build, so an
+      # Pin the SDK architecture: the AOT executable is built for the architecture of the Dart SDK that runs the build, so an
       # emulated x64 SDK on the ARM64 runner would silently ship x64 binaries.
       - name: Set up Dart
         # v1
@@ -284,9 +283,6 @@ jobs:
             -Force dist/THIRD_PARTY_LICENSES | Out-Null
           Copy-Item LICENSE dist/LICENSE
           Copy-Item `
-            packages/apple_developer_kit/ADI_LICENSE `
-            dist/THIRD_PARTY_LICENSES/provision-dart.txt
-          Copy-Item `
             third_party/OpenAppleMacros/LICENSE.md `
             dist/THIRD_PARTY_LICENSES/OpenAppleMacros.txt
           # The bundled server statically includes swift-syntax and, on
@@ -305,7 +301,6 @@ jobs:
           $required = @(
             'LICENSE'
             'THIRD_PARTY_LICENSES/OpenAppleMacros.txt'
-            'THIRD_PARTY_LICENSES/provision-dart.txt'
             'THIRD_PARTY_LICENSES/swift.txt'
             'bin/xcross.exe'
             'bin/xcrun.exe'
@@ -443,6 +438,5 @@ jobs:
             dist/xcross-windows-arm64.zip \
             dist/xcross-windows-arm64.zip.sha256 \
             dist/SHA256SUMS.txt \
-            packages/apple_developer_kit/ADI_LICENSE \
             --title "$(cat title.txt)" \
             --notes-file notes.md
