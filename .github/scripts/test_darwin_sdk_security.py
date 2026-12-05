@@ -278,8 +278,9 @@ class WorkflowSecurityTests(unittest.TestCase):
 
     def test_windows_ci_setup_runs_the_checkout_direct_script(self):
         install = step(job((WORKFLOWS / "integration.yml").read_text(), "flutter-build"), "Install official Swift and LLVM on Windows")
-        self.assertIn("$setupScript = (Resolve-Path 'setup\\direct.ps1').Path", install)
-        self.assertIn('xcross.exe" setup --yes', install)
+        self.assertIn("$manifest = (Resolve-Path 'setup\\managers.yaml').Path", install)
+        self.assertIn("setup_managers: '$manifest'", install)
+        self.assertIn('xcross.exe" setup --yes --manager direct', install)
         for manager in ("winget", "scoop", "choco"):
             with self.subTest(manager=manager):
                 self.assertNotIn(f"setup\\{manager}.ps1", install)
