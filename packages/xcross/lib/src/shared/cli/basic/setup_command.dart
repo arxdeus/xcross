@@ -267,6 +267,7 @@ final class SetupCommand extends Command<void> {
     log.logInfo('Source', script.source);
     if (script.path != script.source) log.logInfo('Cached at', script.path);
     log.logInfo('SHA-256', script.sha256);
+    log.logInfo('Command', script.command.join(' '));
     if (assumeYes) return true;
     if (!commandPrompt.isInteractive) {
       throw XcrossError(

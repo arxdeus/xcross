@@ -21,6 +21,13 @@ final class SetupResult {
       final separator = line.indexOf('=');
       final key = separator < 0 ? line : line.substring(0, separator).trim();
       final value = separator < 0 ? '' : line.substring(separator + 1).trim();
+      final safe = !value.contains(RegExp(r'[\x00-\x1f\x7f]')) &&
+          (value.startsWith('/') ||
+              RegExp(r'^[A-Za-z]:[\\/]').hasMatch(value));
+      if (value.isNotEmpty && !safe) {
+        onUnknown?.call(line);
+        continue;
+      }
       switch (key) {
         case 'llvm' when value.isNotEmpty:
           if (!llvm.contains(value)) llvm.add(value);

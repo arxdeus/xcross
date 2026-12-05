@@ -224,7 +224,9 @@ final class XcrossConfig {
   static Uri? remoteSetupScriptUri(String value) {
     final uri = Uri.tryParse(value);
     if (uri == null || uri.host.isEmpty) return null;
-    return uri.scheme == 'https' || uri.scheme == 'http' ? uri : null;
+    if (uri.scheme == 'https') return uri;
+    final loopback = const {'localhost', '127.0.0.1', '::1', '[::1]'};
+    return uri.scheme == 'http' && loopback.contains(uri.host) ? uri : null;
   }
 
   static String _normalizeCommandName(String name) => name.trim().toLowerCase();

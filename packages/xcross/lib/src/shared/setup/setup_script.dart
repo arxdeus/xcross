@@ -31,6 +31,7 @@ typedef SetupScriptApproval = ({
   String source,
   String path,
   String sha256,
+  List<String> command,
 });
 
 @internal
@@ -61,6 +62,8 @@ final class SetupScriptManager {
              label: 'setup script',
            ));
   static const _downloadTimeout = Duration(seconds: 30);
+  static const _maxDownloadBytes = 4 << 20;
+  static const _maxResultBytes = 64 << 10;
   static final _contentHashPattern = RegExp(r'^[0-9a-f]{64}$');
 
   final PlatformHostInterface host;
@@ -148,16 +151,16 @@ final class SetupScriptManager {
 
     final source = this.source!;
     final uri = _remoteUri(source);
-    _command(uri?.path ?? source);
+    final command = _command(uri?.path ?? source);
     final approved = approve((
       name: host.paths.context.basename(uri?.path ?? source),
       source: uri == null ? source : _displayUri(uri),
       path: script.path,
       sha256: sha256.convert(script.readAsBytesSync()).toString(),
+      command: [...command, script.path],
     ));
     if (!approved) return null;
 
-    final command = _command(uri?.path ?? source);
     final executable = await _policy.locate(command.first);
     final resultDirectory = host.fileSystem
         .directory(host.paths.temporaryRoot)
@@ -174,6 +177,10 @@ final class SetupScriptManager {
           SetupResult.environmentVariable: resultFile.path,
         },
       );
+      if (resultFile.existsSync() &&
+          resultFile.lengthSync() > _maxResultBytes) {
+        throw XcrossError('Setup result file is too large; ignoring it.');
+      }
       return SetupResult.parse(
         resultFile.existsSync() ? resultFile.readAsStringSync() : '',
         onUnknown: (line) => _log.logTrace('Ignoring setup result line: $line'),
@@ -293,14 +300,25 @@ final class SetupScriptManager {
     http.Client? client;
     try {
       client = createClient();
-      final response = await client.get(uri).timeout(_downloadTimeout);
+      final request = http.Request('GET', uri)..followRedirects = false;
+      final response = await client.send(request).timeout(_downloadTimeout);
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw XcrossError(
           'Failed to download $kind: '
           'HTTP ${response.statusCode}',
         );
       }
-      return response.bodyBytes;
+      final bytes = <int>[];
+      await for (final chunk in response.stream.timeout(_downloadTimeout)) {
+        bytes.addAll(chunk);
+        if (bytes.length > _maxDownloadBytes) {
+          throw XcrossError(
+            'Failed to download $kind: larger than '
+            '${_maxDownloadBytes >> 20} MiB (${_displayUri(uri)})',
+          );
+        }
+      }
+      return bytes;
     } on XcrossError {
       rethrow;
     } on TimeoutException {
