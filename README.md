@@ -100,11 +100,12 @@ Both installers download the latest release, install it, **add xcross to your `P
    curl -fsSL https://raw.githubusercontent.com/arxdeus/xcross/main/install.sh | sh
    ```
 
-2. Install the Swift toolchain, which xcross does not install for you ([swiftly](https://www.swift.org/install/linux/) is the easiest route):
+2. Install the Swift toolchain ([swiftly](https://www.swift.org/install/linux/) is the easiest route; `xcross setup` in the next step also offers it, after asking):
 
    ```sh
-   curl -fsSL https://swiftlang.github.io/swiftly/swiftly-install.sh | bash
-   swiftly install latest
+   curl -O "https://download.swift.org/swiftly/linux/swiftly-$(uname -m).tar.gz"
+   tar zxf "swiftly-$(uname -m).tar.gz" && ./swiftly init --quiet-shell-followup
+   . "${SWIFTLY_HOME_DIR:-$HOME/.local/share/swiftly}/env.sh"
    swift --version   # must work before the next step
    ```
 
@@ -116,7 +117,7 @@ Both installers download the latest release, install it, **add xcross to your `P
    xcross sdk install ~/Downloads/Xcode.xip   # once, takes a while
    ```
 
-   `xcross setup` runs [`apt.sh`](setup/apt.sh), [`dnf.sh`](setup/dnf.sh), or [`pacman.sh`](setup/pacman.sh), whichever matches your package manager (it asks when several do; `--manager apt|dnf|pacman` picks one). Besides clang, lld (20+ and a fixed `ld64.lld` 19+, from apt.llvm.org on older Debian/Ubuntu) and llvm, it installs `usbmuxd`, `usbutils`, and `libimobiledevice` for USB device access and diagnostics. `pymobiledevice3` goes into its own `pipx` venv, and `pipx ensurepath` puts `~/.local/bin` on your `PATH` - open a new shell for that to take effect.
+   `xcross setup` runs [`apt.sh`](setup/apt.sh), [`dnf.sh`](setup/dnf.sh), or [`pacman.sh`](setup/pacman.sh), whichever matches your package manager (it asks when several do; `--manager apt|dnf|pacman` picks one). Besides clang 20+, lld (`ld64.lld` 19+; apt.llvm.org on older Debian/Ubuntu, offered after asking) and llvm, it installs `usbmuxd`, `usbutils`, and `libimobiledevice` for USB device access and diagnostics. `pymobiledevice3` goes into its own `pipx` venv, and `pipx ensurepath` puts `~/.local/bin` on your `PATH` - open a new shell for that to take effect.
 
    The SDK is tied to the Swift you had active here. If you later switch Swift versions, re-run `xcross sdk install`.
 

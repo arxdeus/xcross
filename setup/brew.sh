@@ -93,7 +93,7 @@ for formula in lld llvm; do
 		warn "could not locate the $formula keg (brew --prefix $formula)"
 	fi
 done
-PATH="${llvm_dirs#:}:$PATH"
+[ -z "$llvm_dirs" ] || PATH="${llvm_dirs#:}:$PATH"
 hash -r 2>/dev/null || true
 
 # ---------------------------------------------------------------------------
