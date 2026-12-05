@@ -127,6 +127,17 @@ void main() {
     }
   });
 
+  test('rejects inputs over the streaming decoder limit', () {
+    expect(
+      LzfseWriter.compress(Uint8List(LzfseWriter.maxInputBytes)),
+      isNotEmpty,
+    );
+    expect(
+      () => LzfseWriter.compress(Uint8List(LzfseWriter.maxInputBytes + 1)),
+      throwsArgumentError,
+    );
+  });
+
   test('compresses flat and patterned pixels and round-trips them', () {
     final flat = Uint8List.fromList(
       List.generate(1024 * 64 * 4, (i) => [0, 200, 0, 255][i % 4]),

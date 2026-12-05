@@ -1,0 +1,196 @@
+import 'dart:typed_data';
+
+import 'package:test/test.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/car/csi_writer.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/car/lzfse_writer.dart';
+
+import 'lzfse_writer_test.dart';
+
+/// Splits a CSI blob into its TLV map and payload.
+(Map<int, int>, Uint8List) _parse(Uint8List csi) {
+  final d = ByteData.sublistView(csi);
+  final tlvLength = d.getUint32(168, Endian.little);
+  final tlv = <int, int>{};
+  for (var p = 184; p < 184 + tlvLength;) {
+    final tag = d.getUint32(p, Endian.little);
+    final len = d.getUint32(p + 4, Endian.little);
+    tlv[tag] = d.getUint32(p + 4 + len, Endian.little); // last u32 of value
+    p += 8 + len;
+  }
+  return (tlv, Uint8List.sublistView(csi, 184 + tlvLength));
+}
+
+Uint8List _pixels(int w, int h) =>
+    Uint8List.fromList([for (var i = 0; i < w * h * 4; i++) 1 + i % 251]);
+
+void _expectPadded(Uint8List rows, Uint8List bgra, int w, int h) {
+  final stride = CsiWriter.rowBytes(w);
+  expect(rows.length, stride * h);
+  for (var y = 0; y < h; y++) {
+    expect(
+      Uint8List.sublistView(rows, y * stride, y * stride + w * 4),
+      orderedEquals(Uint8List.sublistView(bgra, y * w * 4, (y + 1) * w * 4)),
+    );
+    expect(
+      Uint8List.sublistView(rows, y * stride + w * 4, (y + 1) * stride),
+      everyElement(0),
+    );
+  }
+}
+
+void main() {
+  test('row bytes are 32-byte aligned like actool', () {
+    expect(CsiWriter.rowBytes(10), 64);
+    expect(CsiWriter.rowBytes(29), 128);
+    expect(CsiWriter.rowBytes(180), 736);
+    expect(CsiWriter.rowBytes(20), 96);
+    expect(CsiWriter.rowBytes(1024), 4096);
+    expect(CsiWriter.rowBytes(0), 0);
+  });
+
+  for (final (w, h) in [(10, 3), (29, 29), (20, 7), (1, 1), (8, 2)]) {
+    test('uncompressed ${w}x$h stores padded rows', () {
+      final bgra = _pixels(w, h);
+      final (tlv, payload) = _parse(
+        CsiWriter.image(
+          name: 'a.png',
+          width: w,
+          height: h,
+          scale: 1,
+          opaque: false,
+          bgra: bgra,
+          compress: false,
+        ),
+      );
+      expect(tlv[0x3EF], CsiWriter.rowBytes(w));
+      final d = ByteData.sublistView(payload);
+      expect(String.fromCharCodes(payload, 0, 4), 'MLEC');
+      expect(d.getUint32(8, Endian.little), 0);
+      final len = d.getUint32(12, Endian.little);
+      _expectPadded(Uint8List.sublistView(payload, 16, 16 + len), bgra, w, h);
+    });
+  }
+
+  test(
+    'lzfse chunks stay within the streaming decoder limit and decode padded',
+    () {
+      const w = 999; // 3996 bytes of pixels, 4000-byte stride
+      const h = 700;
+      final bgra = Uint8List(w * h * 4);
+      for (var i = 0; i < bgra.length; i += 4) {
+        bgra.setAll(i, [10, 20, 30, 255]);
+      }
+      final (tlv, payload) = _parse(
+        CsiWriter.image(
+          name: 'big.png',
+          width: w,
+          height: h,
+          scale: 2,
+          opaque: true,
+          bgra: bgra,
+        ),
+      );
+      final stride = CsiWriter.rowBytes(w);
+      expect(tlv[0x3EF], stride);
+      final d = ByteData.sublistView(payload);
+      expect(String.fromCharCodes(payload, 0, 4), 'MLEC');
+      expect(d.getUint32(4, Endian.little), 3);
+      expect(d.getUint32(8, Endian.little), 4);
+      final chunks = d.getUint32(12, Endian.little);
+      final rowsPerChunk = LzfseWriter.maxInputBytes ~/ stride;
+      expect(chunks, (h + rowsPerChunk - 1) ~/ rowsPerChunk);
+      final all = BytesBuilder();
+      var p = 16;
+      for (var c = 0; c < chunks; c++) {
+        expect(String.fromCharCodes(payload, p, p + 4), 'KCBC');
+        final rows = d.getUint32(p + 12, Endian.little);
+        final size = d.getUint32(p + 16, Endian.little);
+        final part = LzfseTestDecoder.decode(
+          Uint8List.sublistView(payload, p + 20, p + 20 + size),
+        );
+        expect(part.length, rows * stride);
+        all.add(part);
+        p += 20 + size;
+      }
+      _expectPadded(all.toBytes(), bgra, w, h);
+    },
+  );
+
+  test('1024-wide images use 192-row chunks', () {
+    const w = 1024;
+    const h = 1024;
+    final bgra = Uint8List(w * h * 4);
+    final (_, payload) = _parse(
+      CsiWriter.image(
+        name: 'icon.png',
+        width: w,
+        height: h,
+        scale: 1,
+        opaque: false,
+        bgra: bgra,
+      ),
+    );
+    final d = ByteData.sublistView(payload);
+    // 1024 rows of 4096 bytes in chunks of at most 0xC0000 bytes.
+    expect(d.getUint32(12, Endian.little), 6);
+    expect(d.getUint32(16 + 12, Endian.little), 192);
+  });
+
+  test('rejects pixel buffers of the wrong size', () {
+    expect(
+      () => CsiWriter.image(
+        name: 'x',
+        width: 2,
+        height: 2,
+        scale: 1,
+        opaque: true,
+        bgra: Uint8List(15),
+      ),
+      throwsArgumentError,
+    );
+  });
+  test('a 0x0 image stores an empty uncompressed bitmap', () {
+    final (tlv, payload) = _parse(
+      CsiWriter.image(
+        name: 'empty.png',
+        width: 0,
+        height: 0,
+        scale: 1,
+        opaque: false,
+        bgra: Uint8List(0),
+      ),
+    );
+    expect(tlv[0x3EF], 0);
+    final d = ByteData.sublistView(payload);
+    expect(String.fromCharCodes(payload, 0, 4), 'MLEC');
+    expect(d.getUint32(8, Endian.little), 0, reason: 'no compression');
+    expect(d.getUint32(12, Endian.little), 0);
+    expect(payload.length, 16);
+  });
+
+  test('rows wider than one LZFSE chunk fall back to uncompressed', () {
+    // One padded row exceeds LzfseWriter.maxInputBytes, so no KCBC chunk
+    // can hold it.
+    const w = LzfseWriter.maxInputBytes ~/ 4 + 8;
+    const h = 2;
+    expect(CsiWriter.rowBytes(w), greaterThan(LzfseWriter.maxInputBytes));
+    final bgra = _pixels(w, h);
+    final (tlv, payload) = _parse(
+      CsiWriter.image(
+        name: 'wide.png',
+        width: w,
+        height: h,
+        scale: 1,
+        opaque: true,
+        bgra: bgra,
+      ),
+    );
+    expect(tlv[0x3EF], CsiWriter.rowBytes(w));
+    final d = ByteData.sublistView(payload);
+    expect(String.fromCharCodes(payload, 0, 4), 'MLEC');
+    expect(d.getUint32(4, Endian.little), 2, reason: 'opaque flag');
+    expect(d.getUint32(8, Endian.little), 0, reason: 'no compression');
+    final len = d.getUint32(12, Endian.little);
+    _expectPadded(Uint8List.sublistView(payload, 16, 16 + len), bgra, w, h);
+  });
+}

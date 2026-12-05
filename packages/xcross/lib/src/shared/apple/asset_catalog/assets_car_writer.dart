@@ -1,9 +1,11 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:image/image.dart' as img;
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/asset_catalog.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/car/bitmap_source.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/bom_writer.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/car/car_index.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/csi_writer.dart';
 
 /// Thrown when an asset cannot be compiled into `Assets.car`.
@@ -32,7 +34,8 @@ base class AssetsCarWriter {
   const AssetsCarWriter();
 
   static const _authoringTool =
-      '@(#)PROGRAM:CoreThemeDefinition  PROJECT:CoreThemeDefinition-653.4';
+      '@(#)PROGRAM:CoreThemeDefinition  PROJECT:CoreThemeDefinition-653.4  '
+      '[IIO-2784.5.4]';
   static const _mainVersion = '@(#)PROGRAM:CoreUI  PROJECT:CoreUI-975';
   static const _versionString = 'xcross';
   static const _xrSubtype = 1792;
@@ -50,22 +53,31 @@ base class AssetsCarWriter {
       for (final name in {?appIconName, ...alternateAppIconNames})
         ?catalog.appIconSet(name),
     ];
+    // Like actool, sets without any image or color are not compiled and do
+    // not take part in identifier assignment. An image set and a color set
+    // sharing a name share one facet (actool keeps both renditions and
+    // reports the facet as an image).
     final names = <String>{
-      for (final set in catalog.imageSets) set.name,
-      for (final set in catalog.colorSets) set.name,
-      for (final set in iconSets) set.name,
+      for (final set in catalog.imageSets)
+        if (set.images.isNotEmpty) set.name,
+      for (final set in catalog.colorSets)
+        if (set.colors.isNotEmpty) set.name,
+      for (final set in iconSets)
+        if (set.images.isNotEmpty) set.name,
     }.toList()..sort();
-    final identifiers = {for (final (i, name) in names.indexed) name: i + 1};
+    final identifiers = CarIndex.facetIdentifiers(names);
     final facetParts = <String, int>{};
-    final renditions = <(Uint8List, Uint8List)>[];
+    final renditions = <(Map<int, int>, Uint8List)>[];
     final appearances = <String, int>{'UIAppearanceAny': 0};
 
     void add(Map<int, int> attributes, Uint8List csi) {
-      final key = ByteData(CarAttribute.keyFormat.length * 2);
-      for (final (i, attribute) in CarAttribute.keyFormat.indexed) {
-        key.setUint16(i * 2, attributes[attribute] ?? 0, Endian.little);
+      final subtype = attributes[CarAttribute.subtype] ?? 0;
+      if (!CarIndex.iosSubtypeIndex.containsKey(subtype)) {
+        throw AssetsCarException(
+          'device subtype $subtype is unknown to CoreUI',
+        );
       }
-      renditions.add((key.buffer.asUint8List(), csi));
+      renditions.add((attributes, csi));
     }
 
     int appearanceId(AssetAppearance appearance) {
@@ -85,6 +97,7 @@ base class AssetsCarWriter {
     }
 
     for (final set in catalog.colorSets) {
+      if (set.colors.isEmpty) continue;
       facetParts[set.name] = CarPart.color;
       for (final entry in set.colors) {
         final color = entry.color;
@@ -112,6 +125,7 @@ base class AssetsCarWriter {
     }
 
     for (final set in catalog.imageSets) {
+      if (set.images.isEmpty) continue;
       facetParts[set.name] = CarPart.image;
       for (final entry in set.images) {
         add({
@@ -126,6 +140,7 @@ base class AssetsCarWriter {
     }
 
     for (final iconSet in iconSets) {
+      if (iconSet.images.isEmpty) continue;
       facetParts[iconSet.name] = CarPart.iconImage;
       _addIconSet(
         iconSet,
@@ -137,30 +152,39 @@ base class AssetsCarWriter {
       );
     }
 
-    renditions.sort((a, b) => _compareBytes(a.$1, b.$1));
+    // actool drops every optional attribute no rendition uses.
+    final keyFormat = CarIndex.keyFormat([for (final (a, _) in renditions) a]);
+    final keyed = [
+      for (final (attributes, csi) in renditions)
+        (_key(keyFormat, attributes), csi),
+    ]..sort((a, b) => _compareBytes(a.$1, b.$1));
 
     final bom = BomWriter();
-    bom.addVariable('CARHEADER', bom.addBlock(_carHeader(renditions.length)));
-    bom.addVariable('RENDITIONS', bom.addTree(renditions));
+    bom.addVariable('CARHEADER', bom.addBlock(_carHeader(keyed.length)));
+    bom.addVariable('RENDITIONS', bom.addTree(keyed));
     final facets = [
       for (final name in names)
         if (facetParts[name] case final part?)
-          (_ascii(name), _facetValue(part, identifiers[name]!)),
+          (_utf8(name), _facetValue(part, identifiers[name]!)),
     ]..sort((a, b) => _compareBytes(a.$1, b.$1));
     bom.addVariable('FACETKEYS', bom.addTree(facets));
     final appearanceEntries = [
       for (final MapEntry(:key, :value) in appearances.entries)
         (
-          _ascii(key),
+          _utf8(key),
           Uint8List(2)..buffer.asByteData().setUint16(0, value, Endian.little),
         ),
     ]..sort((a, b) => _compareBytes(a.$1, b.$1));
     bom
       ..addVariable('APPEARANCEKEYS', bom.addTree(appearanceEntries))
-      ..addVariable('KEYFORMAT', bom.addBlock(_keyFormat()))
+      ..addVariable('KEYFORMAT', bom.addBlock(_keyFormat(keyFormat)))
       ..addVariable(
         'EXTENDED_METADATA',
         bom.addBlock(_extendedMetadata(platformVersion)),
+      )
+      ..addVariable(
+        'BITMAPKEYS',
+        bom.addInlineTree(_bitmapKeys(keyFormat, renditions)),
       );
     return bom.build();
   }
@@ -280,37 +304,24 @@ base class AssetsCarWriter {
     Uint8List Function(String path) readFile, {
     bool icon = false,
   }) {
-    img.Image? decoded;
+    final BitmapSource source;
     try {
-      decoded = img.decodeImage(readFile(path));
+      source = BitmapSource.decode(readFile(path), path);
+    } on FormatException catch (error) {
+      throw AssetsCarException('asset $name: ${error.message}');
     } on Object catch (error) {
       throw AssetsCarException(
         'cannot read image $path of asset $name: $error',
       );
     }
-    if (decoded == null) {
-      throw AssetsCarException('cannot decode image $path of asset $name');
-    }
-    final rgba = decoded.convert(numChannels: 4, format: img.Format.uint8);
-    final bytes = rgba.getBytes(order: img.ChannelOrder.bgra);
-    var opaque = true;
-    // Premultiply alpha, as CoreUI expects for ARGB renditions.
-    for (var i = 0; i < bytes.length; i += 4) {
-      final alpha = bytes[i + 3];
-      if (alpha == 255) continue;
-      opaque = false;
-      for (var c = 0; c < 3; c++) {
-        bytes[i + c] = (bytes[i + c] * alpha + 127) ~/ 255;
-      }
-    }
     final fileName = path.split(RegExp(r'[/\\]')).last;
     return CsiWriter.image(
       name: fileName,
-      width: rgba.width,
-      height: rgba.height,
+      width: source.width,
+      height: source.height,
       scale: scale,
-      opaque: opaque,
-      bgra: bytes,
+      opaque: source.opaque,
+      bgra: source.bgra,
       icon: icon,
     );
   }
@@ -368,8 +379,35 @@ base class AssetsCarWriter {
     return header;
   }
 
-  static Uint8List _keyFormat() {
-    const format = CarAttribute.keyFormat;
+  /// The rendition key of [attributes] in [format]: one little-endian u16
+  /// per attribute.
+  static Uint8List _key(List<int> format, Map<int, int> attributes) {
+    final key = ByteData(format.length * 2);
+    for (final (i, attribute) in format.indexed) {
+      key.setUint16(i * 2, attributes[attribute] ?? 0, Endian.little);
+    }
+    return key.buffer.asUint8List();
+  }
+
+  /// One `BITMAPKEYS` entry per facet identifier, sorted by identifier.
+  static List<(int, Uint8List)> _bitmapKeys(
+    List<int> format,
+    List<(Map<int, int>, Uint8List)> renditions,
+  ) {
+    final byIdentifier = <int, List<Map<int, int>>>{};
+    for (final (attributes, _) in renditions) {
+      final identifier = attributes[CarAttribute.identifier] ?? 0;
+      if (identifier != 0) {
+        byIdentifier.putIfAbsent(identifier, () => []).add(attributes);
+      }
+    }
+    return [
+      for (final identifier in byIdentifier.keys.toList()..sort())
+        (identifier, CarIndex.bitmapKey(format, byIdentifier[identifier]!)),
+    ];
+  }
+
+  static Uint8List _keyFormat(List<int> format) {
     final data = ByteData(12 + format.length * 4);
     data
       ..setUint32(0, 0x6B666D74, Endian.little) // 'kfmt'
@@ -391,7 +429,7 @@ base class AssetsCarWriter {
     return meta;
   }
 
-  static Uint8List _ascii(String value) => Uint8List.fromList(value.codeUnits);
+  static Uint8List _utf8(String value) => utf8.encode(value);
 
   static int _compareBytes(Uint8List a, Uint8List b) {
     for (var i = 0; i < a.length && i < b.length; i++) {
