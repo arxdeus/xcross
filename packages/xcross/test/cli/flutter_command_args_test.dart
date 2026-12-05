@@ -4,8 +4,10 @@
 // `Command.argParser` seam from package:args — no private state.
 import 'package:args/command_runner.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
+import 'package:dart_mobile_device/shared/device/models/device.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/composition/cli/flutter_build_command.dart';
+import 'package:xcross/src/composition/cli/flutter_install_command.dart';
 import 'package:xcross/src/composition/cli/flutter_run_command.dart';
 import 'package:xcross/src/composition/cli/runner.dart';
 import 'package:xcross/src/shared/cli/basic/auth_command.dart';
@@ -433,6 +435,179 @@ void main() {
       ]);
       expect(results.option('target'), 'lib/other.dart');
       expect(results.option('flavor'), 'dev');
+    });
+  });
+
+  group('FlutterInstallCommand', () {
+    late List<FlutterBuildOptions> packed;
+    late List<
+      ({
+        String appPath,
+        String bundleId,
+        String? projectRoot,
+        String? selector,
+        DeviceSearchMode mode,
+      })
+    >
+    installed;
+
+    Future<void> run(List<String> args) {
+      final application = testApplication();
+      final runner = CommandRunner<void>('xcross', 'test')
+        ..addCommand(
+          FlutterInstallCommand.withSeams(
+            application.runtime,
+            application.pymd,
+            pack: (options) async {
+              packed.add(options);
+              return const PackResult(
+                outputPath: 'build/Runner.app',
+                bundleId: 'dev.example.app',
+              );
+            },
+            installDevice:
+                ({
+                  required appPath,
+                  required bundleId,
+                  required projectRoot,
+                  required selector,
+                  required mode,
+                }) async {
+                  installed.add((
+                    appPath: appPath,
+                    bundleId: bundleId,
+                    projectRoot: projectRoot,
+                    selector: selector,
+                    mode: mode,
+                  ));
+                  return (bundleId: bundleId, deviceName: 'Test iPhone');
+                },
+          ),
+        );
+      return runner.run(['install', ...args]);
+    }
+
+    setUp(() {
+      packed = [];
+      installed = [];
+    });
+
+    test('defaults to release AOT build and installs on device', () async {
+      await run([]);
+
+      expect(packed.single.buildMode, FlutterBuildMode.release);
+      expect(installed.single.appPath, 'build/Runner.app');
+      expect(installed.single.bundleId, 'dev.example.app');
+      expect(installed.single.selector, isNull);
+      expect(installed.single.mode, DeviceSearchMode.all);
+    });
+
+    test('supports --profile, --udid, and --usb', () async {
+      await run(['--profile', '-u', 'ABCD1234', '--usb']);
+
+      expect(packed.single.buildMode, FlutterBuildMode.profile);
+      expect(installed.single.selector, 'ABCD1234');
+      expect(installed.single.mode, DeviceSearchMode.usb);
+    });
+
+    test('--udid wins over --device-id and --wifi selects wireless', () async {
+      await run(['-d', 'iPhone', '-u', 'UDID1234', '--wifi']);
+
+      expect(installed.single.selector, 'UDID1234');
+      expect(installed.single.mode, DeviceSearchMode.wifi);
+    });
+
+    test('rejects multiple build mode flags', () async {
+      await expectLater(
+        run(['--release', '--profile']),
+        throwsA(
+          isA<UsageException>().having(
+            (e) => e.message,
+            'message',
+            'Choose only one of --debug, --profile or --release.',
+          ),
+        ),
+      );
+    });
+
+    test('rejects --app combined with a build mode flag', () async {
+      await expectLater(
+        run(['--app', 'build/Runner.app', '--release']),
+        throwsA(
+          isA<UsageException>().having(
+            (e) => e.message,
+            'message',
+            '--debug, --profile, and --release cannot be used with --app.',
+          ),
+        ),
+      );
+    });
+
+    test('--app installs a prebuilt bundle without rebuilding', () async {
+      final application = testApplication();
+      const appDir = '/tmp/xcross-test/Runner.app';
+      application.runtime.host.fileSystem
+          .directory(appDir)
+          .createSync(recursive: true);
+      application.runtime.host.fileSystem
+          .file('$appDir/Info.plist')
+          .writeAsStringSync('''
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>dev.example.prebuilt</string>
+</dict>
+</plist>
+''');
+      final runner = CommandRunner<void>('xcross', 'test')
+        ..addCommand(
+          FlutterInstallCommand.withSeams(
+            application.runtime,
+            application.pymd,
+            pack: (options) async {
+              packed.add(options);
+              return const PackResult(outputPath: 'unused', bundleId: 'unused');
+            },
+            installDevice:
+                ({
+                  required appPath,
+                  required bundleId,
+                  required projectRoot,
+                  required selector,
+                  required mode,
+                }) async {
+                  installed.add((
+                    appPath: appPath,
+                    bundleId: bundleId,
+                    projectRoot: projectRoot,
+                    selector: selector,
+                    mode: mode,
+                  ));
+                  return (bundleId: bundleId, deviceName: 'Test iPhone');
+                },
+          ),
+        );
+
+      await runner.run(['install', '--app', appDir]);
+
+      expect(packed, isEmpty);
+      expect(installed.single.appPath, appDir);
+      expect(installed.single.bundleId, 'dev.example.prebuilt');
+    });
+
+    test('--app rejects a missing bundle directory', () async {
+      await expectLater(
+        run(['--app', '/nonexistent/Runner.app']),
+        throwsA(
+          isA<XcrossError>().having(
+            (e) => e.message,
+            'message',
+            contains('--app must point to an existing .app directory'),
+          ),
+        ),
+      );
     });
   });
 

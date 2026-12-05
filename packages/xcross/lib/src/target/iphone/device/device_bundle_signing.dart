@@ -73,3 +73,39 @@ Future<String> signBundleForDevice<T extends PlatformHostInterface>(
   );
   return signed;
 }
+
+/// Provisions, signs, and installs a built `.app` on a connected device
+/// without launching a CoreDevice/debugger session (`flutter install`).
+///
+/// Over USB this installs directly through usbmuxd/lockdown, so neither
+/// `xcross tunnel` nor elevated privileges are required.
+@internal
+Future<({String bundleId, String deviceName})>
+installBundleOnDevice<T extends PlatformHostInterface>(
+  XcrossRuntime<T> runtime,
+  Pymd pymd, {
+  required String appPath,
+  required String bundleId,
+  required String? projectRoot,
+  required String? selector,
+  required DeviceSearchMode mode,
+}) async {
+  final backend = await DeviceBackend.resolve(
+    pymd,
+    hostServices: runtime.appleHostServices,
+    httpClients: runtime.signingHttpClients,
+    prompt: runtime.commandPrompt,
+  );
+  final device = await backend.resolveDevice(selector: selector, mode: mode);
+  runtime.log.logInfo(
+    'Device',
+    '${device.name} ${runtime.log.dim(device.udid)}',
+  );
+  final installed = await backend.install(
+    appPath,
+    device: device,
+    bundleId: bundleId,
+    projectRoot: projectRoot,
+  );
+  return (bundleId: installed, deviceName: device.name);
+}
