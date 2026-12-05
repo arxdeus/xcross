@@ -221,10 +221,7 @@ final class MacOSXcrossHostContext
     String resolvedExecutable,
   ) {
     return Pymd(
-      installHint:
-          'pymobiledevice3 is not installed. Run `xcross setup` to install '
-          'it, or point `tools: pymobiledevice3:` in the xcross config at an '
-          'existing binary.',
+      installHint: pymobiledevice3InstallHint,
       localHttp: localHttp,
       console: deviceConsole,
       runner,

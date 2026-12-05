@@ -36,6 +36,12 @@ import 'package:xcross/src/shared/xcrun/xcrun_operation.dart';
 import 'package:xcross/src/target/shared/runtime/build_features.dart';
 
 @internal
+const pymobiledevice3InstallHint =
+    'pymobiledevice3 is not installed. Run `xcross setup` to install it, or '
+    'point `tools: pymobiledevice3:` in the xcross config at an existing '
+    'binary.';
+
+@internal
 abstract class XcrossHostContext<T extends PlatformHostInterface>
     implements XcrunRuntimeLoader, SwiftPmGateRuntimeLoader {
   T get host;
