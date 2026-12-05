@@ -321,32 +321,23 @@ void main() {
       );
     });
 
-    test(
-      testOn: '!windows',
-      'keeps Linux versioned LLVM discovery separate from Homebrew',
-      () {
-        for (final version in ['18', '22', '19.1']) {
-          Directory(p.join(tmp.path, 'llvm-$version')).createSync();
-        }
-        Directory(p.join(tmp.path, 'unrelated')).createSync();
-        final linux = LinuxHost(fileSystem: FixtureFileSystem(tmp.path));
-        expect(LinuxDarwinToolchainLocations(linux).llvmToolDirectories(), [
-          '/usr/lib/llvm-22/bin',
-          '/usr/lib/llvm-19.1/bin',
-          '/usr/lib/llvm-18/bin',
-        ]);
-      },
-    );
+    test(testOn: '!windows', 'discovers Linux versioned LLVM directories', () {
+      for (final version in ['18', '22', '19.1']) {
+        Directory(p.join(tmp.path, 'llvm-$version')).createSync();
+      }
+      Directory(p.join(tmp.path, 'unrelated')).createSync();
+      final linux = LinuxHost(fileSystem: FixtureFileSystem(tmp.path));
+      expect(LinuxDarwinToolchainLocations(linux).llvmToolDirectories(), [
+        '/usr/lib/llvm-22/bin',
+        '/usr/lib/llvm-19.1/bin',
+        '/usr/lib/llvm-18/bin',
+      ]);
+    });
 
-    test('covers Homebrew lld and llvm prefixes', () {
+    test('adds no package-manager directories on macOS', () {
       expect(
         MacOSDarwinToolchainLocations(host).llvmToolDirectories(),
-        containsAll([
-          '/opt/homebrew/opt/lld/bin',
-          '/opt/homebrew/opt/llvm/bin',
-          '/usr/local/opt/lld/bin',
-          '/usr/local/opt/llvm/bin',
-        ]),
+        isEmpty,
       );
     });
   });

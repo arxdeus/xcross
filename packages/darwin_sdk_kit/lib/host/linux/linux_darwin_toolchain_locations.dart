@@ -27,8 +27,8 @@ final class LinuxDarwinToolchainLocations
 
   @override
   String get linkerInstallationHint =>
-      'Install LLVM lld 19 or newer with `xcross setup`, or your LLVM package manager, and put ld64.lld on PATH.';
+      'Install LLVM lld 19 or newer with `xcross setup`, then put ld64.lld on PATH or add its directory to `toolchains.llvm` in the xcross config.';
   @override
   String get clangInstallationHint =>
-      'Install LLVM with `xcross setup`, or `sudo apt install clang`, and put clang on PATH.';
+      'Install LLVM with `xcross setup`, then put clang on PATH or add its directory to `toolchains.llvm` in the xcross config.';
 }

@@ -25,8 +25,8 @@ final class WindowsDarwinToolchainLocations
 
   @override
   String get linkerInstallationHint =>
-      "The Swift toolchain's own ld64.lld cannot link Mach-O for iOS. Install stock LLVM with `winget install --id LLVM.LLVM --exact` and add its bin directory to PATH.";
+      "The Swift toolchain's own ld64.lld cannot link Mach-O for iOS. Install stock LLVM lld 19 or newer with `xcross setup`, then put ld64.lld on PATH or add its directory to `toolchains.llvm` in the xcross config.";
   @override
   String get clangInstallationHint =>
-      'Install stock LLVM with `winget install --id LLVM.LLVM --exact` and add its bin directory to PATH.';
+      'Install LLVM with `xcross setup`, then put clang on PATH or add its directory to `toolchains.llvm` in the xcross config.';
 }
