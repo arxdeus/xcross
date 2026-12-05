@@ -394,18 +394,11 @@ $Hint = @{
   Python = 'https://www.python.org/downloads/windows/'
 }
 
-# Partial runs (XCROSS_SETUP_ONLY) stop here: the summary below checks the
-# whole host, including parts this run was told to skip.
-if ($Only.Count -gt 0) {
-  Write-Info "Installed requested components: $($Only -join ', ')"
-  exit 0
-}
-
 # ---------------------------------------------------------------------------
 # pymobiledevice3 and summary
 # ---------------------------------------------------------------------------
 
-if ($python) {
+if ($python -and $Only.Count -eq 0) {
   Write-Info 'Installing pymobiledevice3 with pip (user site-packages)'
   $pipCode = Invoke-Native $python.Path ($python.Args + @('-m', 'pip', 'install', '--user', '--upgrade', '--prefer-binary', 'pymobiledevice3'))
   $ErrorActionPreference = 'Stop'
@@ -431,6 +424,13 @@ if ($env:XCROSS_SETUP_RESULT) {
   if ($resultLines) {
     [IO.File]::AppendAllText($env:XCROSS_SETUP_RESULT, (($resultLines -join "`n") + "`n"), (New-Object Text.UTF8Encoding $false))
   }
+}
+
+# Partial runs (XCROSS_SETUP_ONLY) stop here: the summary below checks the
+# whole host, including parts this run was told to skip.
+if ($Only.Count -gt 0) {
+  Write-Info "Installed requested components: $($Only -join ', ')"
+  exit 0
 }
 
 $problems = @()
