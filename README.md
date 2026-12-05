@@ -43,7 +43,7 @@ Both platforms need the same five ingredients:
 | [Flutter](https://flutter.dev) | Your app's SDK; xcross reuses its engine artifacts |
 | [Swift toolchain](https://www.swift.org/install/) 6.4 or newer (on macOS, the Swift paired with your Xcode) | Compiles SwiftPM plugins and runner glue code |
 | [LLVM](https://releases.llvm.org/) (`clang`, `clang++`, `llvm-ar`, `ld64.lld` on `PATH`) | Compiles and links the iOS Mach-O binaries |
-| Python 3 + [`pymobiledevice3`](https://github.com/doronz88/pymobiledevice3) | Device communication and the iOS 17+ RSD tunnel |
+| Python 3 + [`pymobiledevice3`](https://github.com/doronz88/pymobiledevice3) (installed by `xcross setup`, or set `tools: pymobiledevice3:` in the config) | Device communication and the iOS 17+ RSD tunnel |
 | A complete `Xcode.xip` ([xcodereleases.com](https://xcodereleases.com/)) | Processed **once** by `xcross sdk install` into a private Darwin Swift SDK |
 
 > [!IMPORTANT]
@@ -125,11 +125,11 @@ Both installers download the latest release, install it, **add xcross to your `P
 
 ### macOS
 
-Install [Homebrew](https://brew.sh) and Xcode or the Command Line Tools (`xcode-select --install`), then run `xcross setup`. It runs [`brew.sh`](setup/brew.sh): `brew install lld llvm`, Swift through swiftly if no toolchain is found, and `pymobiledevice3` via `pipx`. The `lld` and `llvm` formulae are keg-only, so the script reports their `bin` directories back and xcross records them under `toolchains.llvm` in your config.
+Install [Homebrew](https://brew.sh) and Xcode or the Command Line Tools (`xcode-select --install`), then run `xcross setup`. It runs [`brew.sh`](setup/brew.sh): `brew install lld llvm`, Swift through swiftly if no toolchain is found, and `pymobiledevice3` via `pipx`. The `lld` and `llvm` formulae are keg-only, so the script reports their `bin` directories back and xcross records them under `toolchains.llvm` in your config. xcross does not search Homebrew paths itself: if you install LLVM another way, put its `bin` on `PATH` or add it to `toolchains.llvm`.
 
 ### Host setup scripts
 
-`xcross setup` contains no package-manager logic. It reads a manifest, [`setup/managers.yaml`](setup/managers.yaml), picks a script for the current host, shows its name, source, and SHA-256, asks for `y`, and runs it.
+`xcross setup` contains no package-manager logic. It downloads a manifest (network required; the binary does not embed it), [`setup/managers.yaml`](setup/managers.yaml), picks a script for the current host, shows its name, source, and SHA-256, asks for `y`, and runs it.
 
 ```yaml
 managers:
@@ -141,11 +141,16 @@ managers:
     hosts: [windows]
     fallback: true      # offered only when no other entry of this host is available
     script: direct.ps1
+  - name: nix           # example of a custom entry
+    hosts: [linux, macos]
+    detect: [nix]
+    script: nix.py
+    interpreter: [python3, -u]
 ```
 
 Entries are tried in order. One available entry runs directly, several make xcross ask (or pass `--manager <name>`), and fallbacks are used only when nothing else matches. `--yes` skips xcross's prompt and sets `XCROSS_SETUP_ASSUME_YES=1`, which the scripts honour for their own prompts. By default `.sh` scripts run with `/bin/sh` and `.ps1` with `powershell -NoProfile -ExecutionPolicy Bypass -File`. For any other script type, set `interpreter` on the entry (see below).
 
-To use your own manifest, set `setup_managers:` in your config to its absolute path or HTTP(S) URL (see [Configuration](#configuration)). In a remote manifest, `script` must be a URL or a path relative to the manifest. Remote manifests and scripts are cached by content hash, and `xcross update` refreshes them.
+To use your own manifest, set `setup_managers:` in your config to its absolute path or HTTP(S) URL (see [Configuration](#configuration)). In a remote manifest, `script` must be a URL or a path relative to the manifest. Remote manifests and scripts are cached by content hash. `xcross update` and `xcross setup --refresh-script` refresh them without running anything.
 
 **Reporting tool locations.** xcross sets `XCROSS_SETUP_RESULT` to a file path. A script may append `key=value` lines, which xcross merges into the `toolchains` section of your config:
 
@@ -392,7 +397,14 @@ setup_managers: /absolute/path/to/managers.yaml
 
 Edit it with `xcross config`, inspect it with `xcross config show`, prove it with `xcross config validate`.
 
-`setup_managers` replaces the bundled [setup manifest](#host-setup-scripts) (an absolute path or an HTTP(S) URL). `setup` (a single script path or URL) still works and wins over the manifest. Before running anything, xcross prints the script's name, source, and SHA-256 and asks for confirmation. Pass `--yes` to skip the prompt, which is required when there is no terminal. Remote scripts are cached by content hash, and `xcross update` refreshes them.
+`setup_managers` (an absolute path or HTTP(S) URL) replaces the default [setup manifest](#host-setup-scripts), which is fetched from this repository at the release's tag. `setup` (a single script path or URL) still works and wins over the manifest. Before running anything, xcross prints the script's name, source, and SHA-256 and asks for confirmation. Pass `--yes` to skip the prompt, which is required when there is no terminal. Remote scripts are cached by content hash, and `xcross update` refreshes them.
+
+**Per-project Flutter SDK.** xcross does not detect FVM or puro. Pin the SDK in `xcross_project.yaml` (or under `xcross:` in `pubspec.yaml`); relative paths resolve against the project and symlinks are followed:
+
+```yaml
+roots:
+  flutterSdk: .fvm/flutter_sdk   # puro: an absolute path such as /home/me/.puro/envs/stable/flutter
+```
 
 **Full reference: [xcross.sh/docs/configuration](https://xcross.sh/docs/configuration)** - every key, discovery order, variable expansion, and the runtime overlay.
 
