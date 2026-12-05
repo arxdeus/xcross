@@ -172,4 +172,15 @@ final class FakeDeviceBackend implements DeviceBackend {
     events.add('install:$appOrIpaPath:${device.udid}:$bundleId');
     return 'XCR-TEST.$bundleId';
   }
+
+  @override
+  Future<String> sign(
+    String appPath, {
+    required Device device,
+    required String bundleId,
+    String? projectRoot,
+  }) async {
+    events.add('sign:$appPath:${device.udid}:$bundleId');
+    return 'XCR-TEST.$bundleId';
+  }
 }

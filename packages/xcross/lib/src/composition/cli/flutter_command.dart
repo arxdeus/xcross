@@ -26,7 +26,7 @@ final class FlutterCommand<T extends PlatformHostInterface>
     DeviceSockets sockets, {
     Command<void>? doctorCommand,
   }) {
-    addSubcommand(FlutterBuildCommand(runtime));
+    addSubcommand(FlutterBuildCommand(runtime, pymd));
     addSubcommand(FlutterRunCommand(runtime, pymd, sockets: sockets));
     if (doctorCommand != null) addSubcommand(doctorCommand);
     addSubcommand(_precache(runtime));
