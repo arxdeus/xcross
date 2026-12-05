@@ -374,8 +374,9 @@ void main() {
         File(p.join(framework.path, 'Flutter')).writeAsStringSync('binary');
         File(p.join(framework.path, '.DS_Store')).writeAsStringSync('junk');
         final output = Directory(p.join(tmp.path, 'out'))..createSync();
-        File(p.join(output.path, 'Flutter.framework', 'stale'))
-            .createSync(recursive: true);
+        File(
+          p.join(output.path, 'Flutter.framework', 'stale'),
+        ).createSync(recursive: true);
 
         final result = await Process.run(
           'rsync',
@@ -796,8 +797,9 @@ void declarativeXcrunTests<T extends PlatformHostInterface>(
         files.write(path);
       }
       expect(
-        await resolver(launcher: constructorLauncher)
-            .resolveXcrun(launcher: callLauncher),
+        await resolver(
+          launcher: constructorLauncher,
+        ).resolveXcrun(launcher: callLauncher),
         constructorSibling,
       );
       expect(files.lookups, [constructorSibling]);
@@ -817,8 +819,9 @@ void declarativeXcrunTests<T extends PlatformHostInterface>(
       files.write(currentSibling);
       files.write(callSibling);
       expect(
-        await resolver(launcher: constructorLauncher)
-            .resolveXcrun(launcher: callLauncher),
+        await resolver(
+          launcher: constructorLauncher,
+        ).resolveXcrun(launcher: callLauncher),
         currentSibling,
       );
       expect(files.lookups, [constructorSibling, currentSibling]);
