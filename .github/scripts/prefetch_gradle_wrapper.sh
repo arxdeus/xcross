@@ -7,7 +7,7 @@ set -uo pipefail
 attempts=3
 delay=10
 for ((i = 1; i <= attempts; i++)); do
-  if ./gradlew --version --no-daemon; then
+  if sh ./gradlew --version --no-daemon; then
     exit 0
   fi
   if ((i < attempts)); then

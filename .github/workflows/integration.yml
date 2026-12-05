@@ -1535,7 +1535,7 @@ jobs:
           retention-days: 7
 
   compose-build:
-    name: Compose build (${{ matrix.os }})
+    name: Compose build (${{ matrix.os }}, ${{ matrix.example }})
     needs: gate
     if: needs.gate.outputs.run == 'true'
     permissions:
@@ -1544,6 +1544,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, windows-2022]
+        example: [compose_app, kmp_swiftui_xcodeproj_example]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
 
@@ -1858,14 +1859,14 @@ jobs:
           path: |
             ${{ runner.temp }}/gradle/wrapper/dists
             ${{ runner.temp }}/gradle/caches/modules-2
-          key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('examples/compose_app/gradle/wrapper/gradle-wrapper.properties', 'examples/compose_app/**/*.gradle.kts', 'examples/compose_app/gradle.properties') }}
+          key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ matrix.example }}-${{ hashFiles(format('examples/{0}/gradle/wrapper/gradle-wrapper.properties', matrix.example), format('examples/{0}/**/*.gradle.kts', matrix.example), format('examples/{0}/gradle.properties', matrix.example)) }}
           restore-keys: |
-            gradle-${{ runner.os }}-${{ runner.arch }}-
+            gradle-${{ runner.os }}-${{ runner.arch }}-${{ matrix.example }}-
 
       - name: Pre-download Gradle wrapper with retry
         if: steps.darwin.outputs.available == 'true'
         shell: bash
-        working-directory: examples/compose_app
+        working-directory: examples/${{ matrix.example }}
         run: bash "$GITHUB_WORKSPACE/.github/scripts/prefetch_gradle_wrapper.sh"
 
       - name: Cache Kotlin/Native prebuilt distribution
@@ -1879,7 +1880,7 @@ jobs:
       - name: Set up Compose toolchain
         if: steps.darwin.outputs.available == 'true'
         shell: bash
-        working-directory: examples/compose_app
+        working-directory: examples/${{ matrix.example }}
         run: |
           set -euo pipefail
           # Maven Central rate-limits hosted runners (HTTP 429); back off
@@ -1893,19 +1894,19 @@ jobs:
       - name: Build Compose example
         if: steps.darwin.outputs.available == 'true'
         shell: bash
-        working-directory: examples/compose_app
+        working-directory: examples/${{ matrix.example }}
         run: xcross compose build --verbose
 
       - name: Rebuild Compose example (up-to-date check)
         if: steps.darwin.outputs.available == 'true'
         shell: bash
-        working-directory: examples/compose_app
+        working-directory: examples/${{ matrix.example }}
         run: xcross compose build --verbose
 
       - name: Inspect Compose example artifact
         if: steps.darwin.outputs.available == 'true'
         shell: bash
-        working-directory: examples/compose_app
+        working-directory: examples/${{ matrix.example }}
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -1934,6 +1935,42 @@ jobs:
             test -d "$app/compose-resources/composeResources"
           fi
           ls -la "$app"
+
+      - name: Inspect SwiftUI host artifact
+        if: steps.darwin.outputs.available == 'true' && matrix.example == 'kmp_swiftui_xcodeproj_example'
+        shell: bash
+        working-directory: examples/${{ matrix.example }}
+        run: |
+          set -euo pipefail
+          app="$(ls -d build/xcross-ios/*.app)"
+          test ! -e "$app/Frameworks/shared.framework"
+          llvm-nm --defined-only "$app/Runner" > runner-symbols.txt
+          grep -Eq 'kfun:|_Kotlin_' runner-symbols.txt
+          py="$(command -v python3 || command -v python)"
+          "$py" - "$app/Info.plist" <<'PY'
+          import plistlib, sys
+          with open(sys.argv[1], 'rb') as f:
+              info = plistlib.load(f)
+          bundle_id = info.get('CFBundleIdentifier', '')
+          assert bundle_id, 'CFBundleIdentifier is empty'
+          for key, value in info.items():
+              if isinstance(value, str) and ('$(' in value or '${' in value):
+                  raise SystemExit(f'Unexpanded build setting in {key}: {value}')
+          print('CFBundleIdentifier:', bundle_id)
+          PY
+
+      - name: Package SwiftUI host as an IPA
+        if: steps.darwin.outputs.available == 'true' && matrix.example == 'kmp_swiftui_xcodeproj_example'
+        shell: bash
+        working-directory: examples/${{ matrix.example }}
+        run: |
+          set -euo pipefail
+          xcross compose build --ipa --verbose
+          shopt -s nullglob
+          ipas=(build/xcross-ios/*.ipa)
+          test "${#ipas[@]}" -eq 1
+          py="$(command -v python3 || command -v python)"
+          "$py" -c 'import sys, zipfile; names = zipfile.ZipFile(sys.argv[1]).namelist(); assert any(n.startswith("Payload/") and n.endswith(".app/Runner") for n in names), names' "${ipas[0]}"
 
   simulator-report:
     name: Simulator report
