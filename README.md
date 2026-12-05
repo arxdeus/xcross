@@ -143,9 +143,9 @@ managers:
     script: direct.ps1
 ```
 
-Entries are tried in order. One available entry runs directly, several make xcross ask (or pass `--manager <name>`), and fallbacks are used only when nothing else matches. `--yes` skips xcross's prompt and sets `XCROSS_SETUP_ASSUME_YES=1`, which the scripts honour for their own prompts. `.sh` scripts run with `sh`, `.ps1` with PowerShell.
+Entries are tried in order. One available entry runs directly, several make xcross ask (or pass `--manager <name>`), and fallbacks are used only when nothing else matches. `--yes` skips xcross's prompt and sets `XCROSS_SETUP_ASSUME_YES=1`, which the scripts honour for their own prompts. By default `.sh` scripts run with `/bin/sh` and `.ps1` with `powershell -NoProfile -ExecutionPolicy Bypass -File`. For any other script type, set `interpreter` on the entry (see below).
 
-To use your own manifest, set `setup_managers:` in your config to its absolute path or HTTP(S) URL (see [Configuration](#configuration)). Remote manifests and scripts are cached by content hash, and `xcross update` refreshes them.
+To use your own manifest, set `setup_managers:` in your config to its absolute path or HTTP(S) URL (see [Configuration](#configuration)). In a remote manifest, `script` must be a URL or a path relative to the manifest. Remote manifests and scripts are cached by content hash, and `xcross update` refreshes them.
 
 **Reporting tool locations.** xcross sets `XCROSS_SETUP_RESULT` to a file path. A script may append `key=value` lines, which xcross merges into the `toolchains` section of your config:
 
@@ -156,7 +156,7 @@ To use your own manifest, set `setup_managers:` in your config to its absolute p
 
 Write these only when `XCROSS_SETUP_RESULT` is set and non-empty, and only for tools that may not be on `PATH` (keg-only Homebrew formulae, a fresh swiftly install, a custom LLVM install root).
 
-**Adding a package manager** takes no Dart changes: write `setup/<name>.sh` (or `.ps1`) following an existing script (`-y`/`--yes`, `XCROSS_SETUP_ASSUME_YES`, confirm before any remote code, refuse to run under `sudo` when it installs into your home directory, a non-zero exit with a summary when something is missing, `XCROSS_SETUP_RESULT` lines for off-`PATH` tools), then add an entry to `setup/managers.yaml`. A script must install clang/clang++ 20+, `llvm-ar`, `ld64.lld` 19+ and `pymobiledevice3` (users with their own install can set `tools: pymobiledevice3:` in the config instead), and should offer Swift when it is missing.
+**Adding a package manager** takes no Dart changes: write `setup/<name>.sh` (or `.ps1`) following an existing script (`-y`/`--yes`, `XCROSS_SETUP_ASSUME_YES`, confirm before any remote code, refuse to run under `sudo` when it installs into your home directory, a non-zero exit with a summary when something is missing, `XCROSS_SETUP_RESULT` lines for off-`PATH` tools), then add an entry to `setup/managers.yaml`. A script in another language needs an `interpreter` on its entry: a non-empty YAML list whose first item is the command (looked up on `PATH` unless absolute) and the rest its arguments. xcross appends the script path last, so `interpreter: [python3, -u]` runs `python3 -u <script>`. Without it, only `.sh` and `.ps1` scripts run; any other extension fails before the prompt. A single script set with `setup:` in the config always uses the extension default. A script must install clang/clang++ 20+, `llvm-ar`, `ld64.lld` 19+ and `pymobiledevice3` (users with their own install can set `tools: pymobiledevice3:` in the config instead), and should offer Swift when it is missing.
 
 ### Verifying a release
 
