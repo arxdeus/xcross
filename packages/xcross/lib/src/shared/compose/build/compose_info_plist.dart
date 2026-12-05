@@ -34,6 +34,49 @@ Map<String, Object?> composePlatformKeys(IosBuildPlatformInterface target) => {
   'DTPlatformVersion': composePlistSdkVersion,
 };
 
+/// Scene delegate class the generated ObjC runner defines.
+@internal
+const composeSceneDelegateClassName = 'XcrossSceneDelegate';
+
+/// Scene configuration name the generated runner declares.
+@internal
+const composeSceneConfigurationName = 'Default Configuration';
+
+/// `UIApplicationSceneManifest` for a generated ObjC runner bundle, merged
+/// over the [existing] value from the user's partial plist.
+///
+/// iOS 27 traps apps that do not adopt the UIKit scene lifecycle (TN3187),
+/// and scenes only activate when Info.plist declares this manifest. Scenes
+/// exist since iOS 13, so iOS 15..26 behave the same with it.
+///
+/// The application role is always replaced: a partial plist written for a
+/// Swift host may point at `$(PRODUCT_MODULE_NAME).SceneDelegate` or a
+/// storyboard, neither of which exists in the runner binary. Other roles
+/// and a boolean `UIApplicationSupportsMultipleScenes` are kept. A
+/// malformed (non-dict) manifest is replaced.
+@internal
+Map<String, Object?> composeSceneManifest(Object? existing) {
+  final manifest = existing is Map
+      ? existing.cast<String, Object?>()
+      : const <String, Object?>{};
+  final configs = manifest['UISceneConfigurations'];
+  final multiple = manifest['UIApplicationSupportsMultipleScenes'];
+  return {
+    ...manifest,
+    'UIApplicationSupportsMultipleScenes': multiple is bool && multiple,
+    'UISceneConfigurations': <String, Object?>{
+      if (configs is Map) ...configs.cast<String, Object?>(),
+      'UIWindowSceneSessionRoleApplication': [
+        <String, Object?>{
+          'UISceneClassName': 'UIWindowScene',
+          'UISceneConfigurationName': composeSceneConfigurationName,
+          'UISceneDelegateClassName': composeSceneDelegateClassName,
+        },
+      ],
+    },
+  };
+}
+
 @internal
 final class ComposeInfoPlist {
   const ComposeInfoPlist(this.files, this.log);
@@ -53,6 +96,11 @@ final class ComposeInfoPlist {
       );
     }
     merged.addAll(_safeMap(extras, 'extras'));
+    if (project.entryKind == KmpEntryKind.runnableApp) {
+      merged['UIApplicationSceneManifest'] = composeSceneManifest(
+        merged['UIApplicationSceneManifest'],
+      );
+    }
     merged.addAll(_required(project, target, minimumOsVersion));
     return PropertyListSerialization.stringWithPropertyList(merged);
   }

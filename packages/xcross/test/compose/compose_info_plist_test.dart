@@ -178,6 +178,83 @@ void main() {
     },
   );
 
+  group('scene manifest (#184)', () {
+    Map<Object?, Object?> build(KmpProject project) =>
+        PropertyListSerialization.propertyListWithString(
+              ComposeInfoPlist(
+                session.fixtureRunner.host.fileSystem,
+                session.fixtureLog,
+              ).build(project: project, target: const IPhoneBuildPlatform()),
+            )
+            as Map;
+
+    const ourRole = [
+      {
+        'UISceneClassName': 'UIWindowScene',
+        'UISceneConfigurationName': composeSceneConfigurationName,
+        'UISceneDelegateClassName': composeSceneDelegateClassName,
+      },
+    ];
+
+    test('runnableApp without partial plist declares the runner scene', () {
+      final fixture = ComposeFixture.create();
+      addTearDown(fixture.dispose);
+      final plist = build(fixture.projectOf(KmpEntryKind.runnableApp));
+      expect(plist['UIApplicationSceneManifest'], {
+        'UIApplicationSupportsMultipleScenes': false,
+        'UISceneConfigurations': {
+          'UIWindowSceneSessionRoleApplication': ourRole,
+        },
+      });
+    });
+
+    test('runnableApp replaces a Swift host application role', () {
+      final fixture = ComposeFixture.create()..writeSceneManifestPlist();
+      addTearDown(fixture.dispose);
+      final manifest =
+          build(
+                fixture.projectOf(KmpEntryKind.runnableApp),
+              )['UIApplicationSceneManifest']!
+              as Map;
+      expect(manifest['UIApplicationSupportsMultipleScenes'], isTrue);
+      expect(manifest['CustomManifestKey'], 'kept');
+      final configs = manifest['UISceneConfigurations']! as Map;
+      expect(configs['UIWindowSceneSessionRoleApplication'], ourRole);
+      expect(configs['CPTemplateApplicationSceneSessionRoleApplication'], [
+        {'UISceneConfigurationName': 'CarPlay'},
+      ]);
+    });
+
+    test('malformed manifest is replaced', () {
+      expect(composeSceneManifest('junk')['UISceneConfigurations'], {
+        'UIWindowSceneSessionRoleApplication': ourRole,
+      });
+    });
+
+    test('swiftApp gets no injected manifest and keeps the user one', () {
+      final bare = ComposeFixture.create();
+      addTearDown(bare.dispose);
+      expect(
+        build(bare.projectOf(KmpEntryKind.swiftApp)),
+        isNot(contains('UIApplicationSceneManifest')),
+      );
+
+      final fixture = ComposeFixture.create()..writeSceneManifestPlist();
+      addTearDown(fixture.dispose);
+      final configs =
+          (build(
+                    fixture.projectOf(KmpEntryKind.swiftApp),
+                  )['UIApplicationSceneManifest']!
+                  as Map)['UISceneConfigurations']!
+              as Map;
+      final role =
+          (configs['UIWindowSceneSessionRoleApplication']! as List).single
+              as Map;
+      expect(role['UISceneStoryboardFile'], 'Main');
+      expect(role['UISceneDelegateClassName'], isNot(contains('Xcross')));
+    });
+  });
+
   test('rejects unsafe extra and partial plist values', () {
     final fixture = ComposeFixture.create();
     addTearDown(fixture.dispose);
@@ -227,12 +304,14 @@ final class ComposeFixture {
   final Directory temp;
   final String root;
 
-  KmpProject get project => KmpProject(
+  KmpProject get project => projectOf(KmpEntryKind.swiftApp);
+
+  KmpProject projectOf(KmpEntryKind kind) => KmpProject(
     root: root,
     modulePath: p.join(root, 'shared'),
     moduleName: 'shared',
     baseName: 'Shared',
-    entryKind: KmpEntryKind.swiftApp,
+    entryKind: kind,
     bundleId: 'dev.example.shared',
     appName: 'Example',
     iosConfig: const IosAppConfig(
@@ -242,6 +321,31 @@ final class ComposeFixture {
       currentProjectVersion: '8',
     ),
   );
+
+  void writeSceneManifestPlist() {
+    File(p.join(root, 'iosApp', 'Info.plist'))
+      ..createSync(recursive: true)
+      ..writeAsStringSync(r'''
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>UIApplicationSceneManifest</key><dict>
+  <key>UIApplicationSupportsMultipleScenes</key><true/>
+  <key>CustomManifestKey</key><string>kept</string>
+  <key>UISceneConfigurations</key><dict>
+    <key>UIWindowSceneSessionRoleApplication</key><array><dict>
+      <key>UISceneConfigurationName</key><string>Swift</string>
+      <key>UISceneDelegateClassName</key><string>$(PRODUCT_MODULE_NAME).SceneDelegate</string>
+      <key>UISceneStoryboardFile</key><string>Main</string>
+    </dict></array>
+    <key>CPTemplateApplicationSceneSessionRoleApplication</key><array><dict>
+      <key>UISceneConfigurationName</key><string>CarPlay</string>
+    </dict></array>
+  </dict>
+</dict>
+</dict></plist>
+''');
+  }
 
   void writePartialPlist() {
     File(p.join(root, 'iosApp', 'Info.plist'))
