@@ -317,13 +317,14 @@ jobs:
           chmod +x "$RUNNER_TEMP/xcross-bundle/bin/xcross"
           chmod +x "$RUNNER_TEMP/xcross-bundle/bin/xcrun"
           # Run this checkout's setup manifest and scripts, not the copies on
-          # main. The config is scoped to the setup call: any config file
-          # makes later xcross runs declarative. --yes: no terminal in CI.
-          xcross_config="$RUNNER_TEMP/xcross-setup-config.yaml"
-          printf "setup_managers: '%s'\n" "$GITHUB_WORKSPACE/setup/managers.yaml" > "$xcross_config"
-          XCROSS_CONFIG="$xcross_config" \
+          # main. The config is scoped to `xcross setup` only: any config
+          # switches xcross to declarative mode, which later steps must not
+          # inherit. --yes: CI has no terminal to confirm.
+          setup_config="$RUNNER_TEMP/xcross-setup-config.yaml"
+          printf "setup_managers: '%s'\n" "$GITHUB_WORKSPACE/setup/managers.yaml" > "$setup_config"
+          XCROSS_CONFIG="$setup_config" \
             "$RUNNER_TEMP/xcross-bundle/bin/xcross" setup --yes --manager apt
-          cat "$xcross_config"
+          cat "$setup_config"
           clang --version
           tools=(
             swift clang clang++ llvm-ar ld64.lld
@@ -1132,18 +1133,15 @@ jobs:
           echo "$RUNNER_TEMP/xcross-bundle/bin" >> "$GITHUB_PATH"
           swift --version
           # Run this checkout's setup manifest and scripts, not the copies on
-          # main. The config is scoped to the setup call: any config file
-          # makes later xcross runs declarative. --yes: no terminal in CI.
-          xcross_config="$RUNNER_TEMP/xcross-setup-config.yaml"
-          printf "setup_managers: '%s'\n" "$GITHUB_WORKSPACE/setup/managers.yaml" > "$xcross_config"
-          XCROSS_CONFIG="$xcross_config" \
+          # main. The config is scoped to `xcross setup` only: any config
+          # switches xcross to declarative mode, which later steps must not
+          # inherit. --yes: CI has no terminal to confirm.
+          setup_config="$RUNNER_TEMP/xcross-setup-config.yaml"
+          printf "setup_managers: '%s'\n" "$GITHUB_WORKSPACE/setup/managers.yaml" > "$setup_config"
+          XCROSS_CONFIG="$setup_config" \
             "$RUNNER_TEMP/xcross-bundle/bin/xcross" setup --yes --manager brew
-          cat "$xcross_config"
-          # brew.sh records the keg-only LLVM dirs in the setup config only.
-          {
-            echo "$(brew --prefix llvm)/bin"
-            echo "$(brew --prefix lld)/bin"
-          } >> "$GITHUB_PATH"
+          cat "$setup_config"
+          python3 .github/scripts/setup_llvm_dirs.py "$setup_config" >> "$GITHUB_PATH"
 
       - name: Install selected native Xcode SDK through xcross
         shell: bash
@@ -1437,18 +1435,15 @@ jobs:
           echo "$RUNNER_TEMP/xcross-bundle/bin" >> "$GITHUB_PATH"
           swift --version
           # Run this checkout's setup manifest and scripts, not the copies on
-          # main. The config is scoped to the setup call: any config file
-          # makes later xcross runs declarative. --yes: no terminal in CI.
-          xcross_config="$RUNNER_TEMP/xcross-setup-config.yaml"
-          printf "setup_managers: '%s'\n" "$GITHUB_WORKSPACE/setup/managers.yaml" > "$xcross_config"
-          XCROSS_CONFIG="$xcross_config" \
+          # main. The config is scoped to `xcross setup` only: any config
+          # switches xcross to declarative mode, which later steps must not
+          # inherit. --yes: CI has no terminal to confirm.
+          setup_config="$RUNNER_TEMP/xcross-setup-config.yaml"
+          printf "setup_managers: '%s'\n" "$GITHUB_WORKSPACE/setup/managers.yaml" > "$setup_config"
+          XCROSS_CONFIG="$setup_config" \
             "$RUNNER_TEMP/xcross-bundle/bin/xcross" setup --yes --manager brew
-          cat "$xcross_config"
-          # brew.sh records the keg-only LLVM dirs in the setup config only.
-          {
-            echo "$(brew --prefix llvm)/bin"
-            echo "$(brew --prefix lld)/bin"
-          } >> "$GITHUB_PATH"
+          cat "$setup_config"
+          python3 .github/scripts/setup_llvm_dirs.py "$setup_config" >> "$GITHUB_PATH"
 
       - name: Install selected native Xcode SDK through xcross
         shell: bash
@@ -1677,17 +1672,24 @@ jobs:
           chmod +x "$RUNNER_TEMP/xcross-bundle/bin/xcrun"
           echo "$RUNNER_TEMP/xcross-bundle/bin" >> "$GITHUB_PATH"
           # Run this checkout's setup manifest and scripts, not the copies on
-          # main. The config is scoped to the setup call: any config file
-          # makes later xcross runs declarative. --yes: no terminal in CI.
-          xcross_config="$RUNNER_TEMP/xcross-setup-config.yaml"
-          printf "setup_managers: '%s'\n" "$GITHUB_WORKSPACE/setup/managers.yaml" > "$xcross_config"
-          XCROSS_CONFIG="$xcross_config" \
+          # main. The config is scoped to `xcross setup` only: any config
+          # switches xcross to declarative mode, which later steps must not
+          # inherit. --yes: CI has no terminal to confirm.
+          setup_config="$RUNNER_TEMP/xcross-setup-config.yaml"
+          printf "setup_managers: '%s'\n" "$GITHUB_WORKSPACE/setup/managers.yaml" > "$setup_config"
+          XCROSS_CONFIG="$setup_config" \
             "$RUNNER_TEMP/xcross-bundle/bin/xcross" setup --yes --manager apt
-          cat "$xcross_config"
+          cat "$setup_config"
           # Kotlin/Native needs llvm-libtool-darwin for compiler caches and
           # static frameworks; apt.sh installs clang-N but not llvm-N.
-          sudo apt-get install -y llvm-20
-          echo "/usr/lib/llvm-20/bin" >> "$GITHUB_PATH"
+          # Use the clang-N apt.sh installed (clang on PATH may be Swift's);
+          # llvm-N comes from the same apt source.
+          clang_major="$(find /usr/bin -maxdepth 1 -name 'clang-[0-9]*' -printf '%f\n' |
+            sed -n 's/^clang-\([0-9][0-9]*\)$/\1/p' | sort -n | tail -n 1)"
+          test -n "$clang_major"
+          sudo apt-get install -y "llvm-$clang_major"
+          "/usr/lib/llvm-$clang_major/bin/llvm-libtool-darwin" --version
+          echo "/usr/lib/llvm-$clang_major/bin" >> "$GITHUB_PATH"
 
       - name: Install official Swift and LLVM on Windows
         if: runner.os == 'Windows'
