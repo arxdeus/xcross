@@ -317,13 +317,12 @@ jobs:
           chmod +x "$RUNNER_TEMP/xcross-bundle/bin/xcross"
           chmod +x "$RUNNER_TEMP/xcross-bundle/bin/xcrun"
           # Run this checkout's setup manifest and scripts, not the copies on
-          # main. XCROSS_CONFIG stays set so later steps use the toolchains
-          # xcross setup records. --yes: CI has no terminal to confirm.
-          xcross_config="$RUNNER_TEMP/xcross-config.yaml"
+          # main. The config is scoped to the setup call: any config file
+          # makes later xcross runs declarative. --yes: no terminal in CI.
+          xcross_config="$RUNNER_TEMP/xcross-setup-config.yaml"
           printf "setup_managers: '%s'\n" "$GITHUB_WORKSPACE/setup/managers.yaml" > "$xcross_config"
-          export XCROSS_CONFIG="$xcross_config"
-          echo "XCROSS_CONFIG=$xcross_config" >> "$GITHUB_ENV"
-          "$RUNNER_TEMP/xcross-bundle/bin/xcross" setup --yes --manager apt
+          XCROSS_CONFIG="$xcross_config" \
+            "$RUNNER_TEMP/xcross-bundle/bin/xcross" setup --yes --manager apt
           cat "$xcross_config"
           clang --version
           tools=(
@@ -1133,14 +1132,18 @@ jobs:
           echo "$RUNNER_TEMP/xcross-bundle/bin" >> "$GITHUB_PATH"
           swift --version
           # Run this checkout's setup manifest and scripts, not the copies on
-          # main. XCROSS_CONFIG stays set so later steps use the toolchains
-          # xcross setup records. --yes: CI has no terminal to confirm.
-          xcross_config="$RUNNER_TEMP/xcross-config.yaml"
+          # main. The config is scoped to the setup call: any config file
+          # makes later xcross runs declarative. --yes: no terminal in CI.
+          xcross_config="$RUNNER_TEMP/xcross-setup-config.yaml"
           printf "setup_managers: '%s'\n" "$GITHUB_WORKSPACE/setup/managers.yaml" > "$xcross_config"
-          export XCROSS_CONFIG="$xcross_config"
-          echo "XCROSS_CONFIG=$xcross_config" >> "$GITHUB_ENV"
-          "$RUNNER_TEMP/xcross-bundle/bin/xcross" setup --yes --manager brew
+          XCROSS_CONFIG="$xcross_config" \
+            "$RUNNER_TEMP/xcross-bundle/bin/xcross" setup --yes --manager brew
           cat "$xcross_config"
+          # brew.sh records the keg-only LLVM dirs in the setup config only.
+          {
+            echo "$(brew --prefix llvm)/bin"
+            echo "$(brew --prefix lld)/bin"
+          } >> "$GITHUB_PATH"
 
       - name: Install selected native Xcode SDK through xcross
         shell: bash
@@ -1434,14 +1437,18 @@ jobs:
           echo "$RUNNER_TEMP/xcross-bundle/bin" >> "$GITHUB_PATH"
           swift --version
           # Run this checkout's setup manifest and scripts, not the copies on
-          # main. XCROSS_CONFIG stays set so later steps use the toolchains
-          # xcross setup records. --yes: CI has no terminal to confirm.
-          xcross_config="$RUNNER_TEMP/xcross-config.yaml"
+          # main. The config is scoped to the setup call: any config file
+          # makes later xcross runs declarative. --yes: no terminal in CI.
+          xcross_config="$RUNNER_TEMP/xcross-setup-config.yaml"
           printf "setup_managers: '%s'\n" "$GITHUB_WORKSPACE/setup/managers.yaml" > "$xcross_config"
-          export XCROSS_CONFIG="$xcross_config"
-          echo "XCROSS_CONFIG=$xcross_config" >> "$GITHUB_ENV"
-          "$RUNNER_TEMP/xcross-bundle/bin/xcross" setup --yes --manager brew
+          XCROSS_CONFIG="$xcross_config" \
+            "$RUNNER_TEMP/xcross-bundle/bin/xcross" setup --yes --manager brew
           cat "$xcross_config"
+          # brew.sh records the keg-only LLVM dirs in the setup config only.
+          {
+            echo "$(brew --prefix llvm)/bin"
+            echo "$(brew --prefix lld)/bin"
+          } >> "$GITHUB_PATH"
 
       - name: Install selected native Xcode SDK through xcross
         shell: bash
@@ -1670,19 +1677,17 @@ jobs:
           chmod +x "$RUNNER_TEMP/xcross-bundle/bin/xcrun"
           echo "$RUNNER_TEMP/xcross-bundle/bin" >> "$GITHUB_PATH"
           # Run this checkout's setup manifest and scripts, not the copies on
-          # main. XCROSS_CONFIG stays set so later steps use the toolchains
-          # xcross setup records. --yes: CI has no terminal to confirm.
-          xcross_config="$RUNNER_TEMP/xcross-config.yaml"
+          # main. The config is scoped to the setup call: any config file
+          # makes later xcross runs declarative. --yes: no terminal in CI.
+          xcross_config="$RUNNER_TEMP/xcross-setup-config.yaml"
           printf "setup_managers: '%s'\n" "$GITHUB_WORKSPACE/setup/managers.yaml" > "$xcross_config"
-          export XCROSS_CONFIG="$xcross_config"
-          echo "XCROSS_CONFIG=$xcross_config" >> "$GITHUB_ENV"
-          "$RUNNER_TEMP/xcross-bundle/bin/xcross" setup --yes --manager apt
+          XCROSS_CONFIG="$xcross_config" \
+            "$RUNNER_TEMP/xcross-bundle/bin/xcross" setup --yes --manager apt
           cat "$xcross_config"
           # Kotlin/Native needs llvm-libtool-darwin for compiler caches and
           # static frameworks; apt.sh installs clang-N but not llvm-N.
-          clang_major="$(clang --version | sed -n '1s/.*version \([0-9][0-9]*\).*/\1/p')"
-          sudo apt-get install -y "llvm-$clang_major"
-          echo "/usr/lib/llvm-$clang_major/bin" >> "$GITHUB_PATH"
+          sudo apt-get install -y llvm-20
+          echo "/usr/lib/llvm-20/bin" >> "$GITHUB_PATH"
 
       - name: Install official Swift and LLVM on Windows
         if: runner.os == 'Windows'
