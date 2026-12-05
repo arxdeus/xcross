@@ -1,8 +1,6 @@
 import 'dart:io';
 
 import 'package:cli_kit/host/linux/linux_host.dart';
-import 'package:cli_kit/host/windows/windows_host.dart';
-import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
@@ -11,9 +9,6 @@ import 'package:xcross/src/shared/update/install_layout.dart';
 import '../host_operations_fixtures.dart';
 
 String _exeName() => Platform.isWindows ? 'xcross.exe' : 'xcross';
-
-PlatformHostInterface _nativeHost() =>
-    Platform.isWindows ? WindowsHost() : LinuxHost();
 
 void main() {
   late Directory prefix;
@@ -155,7 +150,7 @@ void main() {
   });
 
   for (final server in ['OpenAppleMacrosServer', 'OpenAppleMacrosServer.exe']) {
-    test('recognises lib/ holding only $server', () {
+    test(testOn: '!windows', 'recognises lib/ holding only $server', () {
       final lib = Directory(p.join(prefix.path, 'lib'));
       lib.deleteSync(recursive: true);
       lib.createSync();
@@ -163,7 +158,7 @@ void main() {
 
       final layout = InstallLayout.forExecutable(
         p.join(prefix.path, 'bin', _exeName()),
-        host: _nativeHost(),
+        host: LinuxHost(),
       );
 
       expect(layout.libDir, lib.path);

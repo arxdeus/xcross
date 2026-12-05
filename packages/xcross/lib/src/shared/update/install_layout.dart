@@ -118,23 +118,13 @@ final class InstallLayout {
     r'(?:\.(?:so|dll|dylib)(?:\.[0-9.]+)?|^OpenAppleMacrosServer(?:\.exe)?)$',
   );
 
-  /// Windows file resolution returns extended-length paths (`\\?\C:\...`).
-  /// Strip the prefix so layout paths match the ones users and callers see.
-  static String _stripExtendedLengthPrefix(String path) {
-    if (path.startsWith(r'\\?\UNC\')) return r'\\' + path.substring(8);
-    if (path.startsWith(r'\\?\')) return path.substring(4);
-    return path;
-  }
-
   /// A symlinked `xcross` on PATH must update the real file, not the link.
   static String _resolveSymlinks(
     String executable,
     PlatformHostInterface host,
   ) {
     try {
-      return _stripExtendedLengthPrefix(
-        host.fileSystem.file(executable).resolveSymbolicLinksSync(),
-      );
+      return host.fileSystem.file(executable).resolveSymbolicLinksSync();
     } on FileSystemException {
       return host.paths.context.absolute(executable);
     }
