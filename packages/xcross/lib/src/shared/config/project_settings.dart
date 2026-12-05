@@ -37,7 +37,9 @@ final class ProjectSettings {
   /// Display path of the file settings are read from and written to.
   String get path => _location.$1;
 
-  String? read(String key) {
+  String? read(String key) => readPath([key]);
+
+  String? readPath(List<String> keys) {
     final (path, section) = _location;
     final file = fileSystem.file(path);
     if (!file.existsSync()) return null;
@@ -47,14 +49,14 @@ final class ProjectSettings {
     } on YamlException catch (error) {
       throw XcrossError('$path: invalid YAML: ${error.message}');
     }
-    for (final segment in [...section, key]) {
+    for (final segment in [...section, ...keys]) {
       if (node is! Map) return null;
       node = node[segment];
     }
     if (node == null) return null;
     if (node is! String) {
       throw XcrossError(
-        '$path: ${[...section, key].join('.')} must be a string.',
+        '$path: ${[...section, ...keys].join('.')} must be a string.',
       );
     }
     return node;

@@ -630,7 +630,7 @@ final class DoctorServiceLookup
   String? environmentValue(Map<String, String> environment, String name) =>
       host.environment.lookup(environment, name);
   @override
-  bool isSwiftlyProxy(String path) => false;
+  String? resolvedExecutableName(String path) => null;
   @override
   Future<String?> which(
     String name, {

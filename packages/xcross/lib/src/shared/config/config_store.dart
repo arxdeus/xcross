@@ -66,7 +66,11 @@ final class XcrossConfigStore<T extends PlatformHostInterface> {
     }
   }
 
-  Future<File> save(XcrossConfig config, {String? path}) async {
+  Future<File> save(XcrossConfig config, {String? path}) =>
+      saveSource(config.toYaml(), path: path);
+
+  /// Writes [source] verbatim to the selected configuration.
+  Future<File> saveSource(String source, {String? path}) async {
     final selected = host.environment
         .lookup(environment, selectorVariable)
         ?.trim();
@@ -82,7 +86,7 @@ final class XcrossConfigStore<T extends PlatformHostInterface> {
       '${target.path}.tmp-$pid-${DateTime.now().microsecondsSinceEpoch}',
     );
     try {
-      await temporary.writeAsString(config.toYaml(), flush: true);
+      await temporary.writeAsString(source, flush: true);
       await policy.replace(temporary, target);
     } finally {
       if (temporary.existsSync()) await temporary.delete();

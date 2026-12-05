@@ -180,7 +180,8 @@ final class ResidualLookup
   String? environmentValue(Map<String, String> environment, String name) =>
       base.environmentValue(environment, name);
   @override
-  bool isSwiftlyProxy(String path) => base.isSwiftlyProxy(path);
+  String? resolvedExecutableName(String path) =>
+      base.resolvedExecutableName(path);
   @override
   Future<String?> which(
     String name, {

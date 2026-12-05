@@ -5,7 +5,9 @@ import 'dart:typed_data';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:dds/dap.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/config/project_settings.dart';
 import 'package:xcross/src/shared/dap/dap_router.dart';
+import 'package:xcross/src/shared/flutter/project_flutter_sdk.dart';
 
 /// Stubs the pre-launch DAP handshake, then replays the raw frames into the
 /// chosen adapter (xcross or Flutter's own `debug-adapter`) and drops its
@@ -35,6 +37,21 @@ final class DapRouter {
   final bool testAdapter;
   final List<String> flutterAdapterArguments;
 
+  String _nearestProjectRoot(String start) {
+    final p = runner.host.paths.context;
+    final fs = runner.host.fileSystem;
+    var dir = p.normalize(p.absolute(start));
+    while (true) {
+      if (fs.file(p.join(dir, ProjectSettings.projectFileName)).existsSync() ||
+          fs.file(p.join(dir, ProjectSettings.pubspecFileName)).existsSync()) {
+        return dir;
+      }
+      final parent = p.dirname(dir);
+      if (parent == dir) return start;
+      dir = parent;
+    }
+  }
+
   String? resolveFlutterExecutable({String? projectRoot}) {
     var flutterRoot =
         this.flutterRoot ??
@@ -45,19 +62,10 @@ final class DapRouter {
                 runner.effectiveEnvironment,
                 'FLUTTER_ROOT',
               ));
-    if (flutterRoot == null) {
-      final fvm = runner.host.paths.context.join(
-        projectRoot ?? runner.host.paths.context.current,
-        '.fvm',
-        'flutter_sdk',
-      );
-      if (runner.host.fileSystem.directory(fvm).existsSync() ||
-          runner.host.fileSystem.link(fvm).existsSync()) {
-        flutterRoot = runner.host.fileSystem
-            .link(fvm)
-            .resolveSymbolicLinksSync();
-      }
-    }
+    flutterRoot ??= projectFlutterSdk(
+      runner.host.fileSystem,
+      projectRoot ?? _nearestProjectRoot(runner.host.paths.context.current),
+    );
     return flutterRoot == null
         ? flutterTool
         : runner.host.paths.context.join(

@@ -25,6 +25,7 @@ final class XcrossConfigDecoder {
     'environment',
     'excluded_commands',
     'setup',
+    'setup_managers',
     'ios_gen_snapshot',
   };
   static const _rootsKeys = {
@@ -52,6 +53,10 @@ final class XcrossConfigDecoder {
       tools: _decodeTools(root['tools']),
       environment: _decodeEnvironment(root['environment']),
       setup: _optionalString(root['setup'], r'$.setup'),
+      setupManagers: _optionalString(
+        root['setup_managers'],
+        r'$.setup_managers',
+      ),
       excludedCommands: _optionalStringList(
         root['excluded_commands'],
         r'$.excluded_commands',
@@ -339,6 +344,9 @@ final class XcrossConfigValidator {
     _validateToolchains(config.toolchains);
     _validateTools(config.tools);
     if (config.setup case final value?) _validateSetupScript(value);
+    if (config.setupManagers case final value?) {
+      _validateSetupScript(value, label: 'Setup manager manifest');
+    }
     _validateExcludedCommands(config.excludedCommands);
     _validateEnvironment(config.environment);
     _validateIosGenSnapshot(config.iosGenSnapshot);
@@ -438,12 +446,12 @@ final class XcrossConfigValidator {
     }
   }
 
-  void _validateSetupScript(String value) {
-    rejectUnsafeConfigString(value, 'Setup script');
+  void _validateSetupScript(String value, {String label = 'Setup script'}) {
+    rejectUnsafeConfigString(value, label);
     if (XcrossConfig.remoteSetupScriptUri(value) == null &&
         !pathContext.isAbsolute(value)) {
       throw XcrossConfigException(
-        'Setup script must be an absolute local path or HTTP(S) URL: $value',
+        '$label must be an absolute local path or HTTP(S) URL: $value',
       );
     }
   }

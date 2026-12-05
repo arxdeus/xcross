@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:cli_kit/host/linux/linux_host.dart';
+import 'package:cli_kit/host/windows/windows_host.dart';
+import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
@@ -33,7 +35,7 @@ void main() {
 
   test(
     testOn: '!windows',
-    'Windows invokes PowerShell with exact script flags',
+    'Windows locates bare interpreters on PATH',
     () async {
       final powershell = File(p.join(temporary.path, 'powershell'))
         ..createSync();
@@ -41,20 +43,67 @@ void main() {
         LinuxHost(environment: {'PATH': temporary.path}),
         log: fixtureLog(),
       );
-      final invocation = await WindowsSetupScript(
-        host,
-        windowsRunner,
-      ).invocation('chosen script.ps1');
-      expect(invocation.executable, powershell.path);
-      expect(invocation.arguments, [
+      final scriptHost = WindowsSetupScript(host, windowsRunner);
+      expect(await scriptHost.locate('powershell'), powershell.path);
+      expect(await scriptHost.locate('/opt/pwsh'), '/opt/pwsh');
+    },
+  );
+
+  group('interpreter', () {
+    late PlatformHostInterface nativeHost;
+
+    setUp(() {
+      nativeHost = Platform.isWindows
+          ? WindowsHost(temporaryDirectory: temporary.path)
+          : LinuxHost(temporaryDirectory: temporary.path);
+    });
+
+    Future<List<String>> invoked(
+      String name, {
+      List<String>? interpreter,
+    }) async {
+      final script = File(p.join(temporary.path, name))..writeAsStringSync('x');
+      late List<String> command;
+      await SetupScriptManager(
+        host: nativeHost,
+        createHttpClient: () => throw StateError('unexpected HTTP'),
+        runner: fixtureRunner(nativeHost, log: fixtureLog()),
+        policy: PosixSetupScript(nativeHost),
+        source: script.path,
+        interpreter: interpreter,
+        execute: (executable, arguments, _) async =>
+            command = [executable, ...arguments],
+      ).run(approve: (_) => true);
+      return command;
+    }
+
+    test('defaults by extension', () async {
+      expect(await invoked('a.sh'), [
+        '/bin/sh',
+        nativeHost.fileSystem.file(p.join(temporary.path, 'a.sh')).path,
+      ]);
+      expect(await invoked('a.PS1'), [
+        'powershell',
         '-NoProfile',
         '-ExecutionPolicy',
         'Bypass',
         '-File',
-        'chosen script.ps1',
+        nativeHost.fileSystem.file(p.join(temporary.path, 'a.PS1')).path,
       ]);
-    },
-  );
+    });
+
+    test('appends the script to an explicit interpreter', () async {
+      expect(await invoked('a.py', interpreter: ['python3', '-u']), [
+        'python3',
+        '-u',
+        nativeHost.fileSystem.file(p.join(temporary.path, 'a.py')).path,
+      ]);
+    });
+
+    test('unknown extensions need an interpreter, before approval', () {
+      expect(invoked('a.py'), throwsA(isA<XcrossError>()));
+    });
+  });
 
   test(
     testOn: '!windows',
@@ -127,10 +176,10 @@ void main() {
         },
       );
 
-      expect(ran, isTrue);
+      expect(ran, isNotNull);
       expect(executable, '/bin/sh');
       expect(arguments, [script.path]);
-      expect(environment, isEmpty);
+      expect(environment!.keys, ['XCROSS_SETUP_RESULT']);
       expect(shown!.name, 'setup.sh');
       expect(shown!.source, script.path);
       expect(
@@ -157,7 +206,7 @@ void main() {
         execute: (_, _, _) async => executions++,
       );
 
-      expect(await manager.run(approve: (_) => false), isFalse);
+      expect(await manager.run(approve: (_) => false), isNull);
       expect(executions, 0);
     },
   );
@@ -190,7 +239,7 @@ void main() {
       expect(shown!.name, 'apt.sh');
       expect(shown!.source, 'https://example.com/setup/apt.sh');
       expect(shown!.path, isNot(shown!.source));
-      expect(environment, {'XCROSS_SETUP_ASSUME_YES': '1'});
+      expect(environment, containsPair('XCROSS_SETUP_ASSUME_YES', '1'));
     },
   );
 
@@ -225,51 +274,6 @@ void main() {
       );
 
       expect(sha, sha256.convert(utf8.encode('cached')).toString());
-    },
-  );
-
-  test(
-    testOn: '!windows',
-    'Windows offers installed managers, else the direct script',
-    () async {
-      File(p.join(temporary.path, 'scoop')).createSync();
-      final withScoop = WindowsSetupScript(
-        host,
-        fixtureRunner(
-          LinuxHost(environment: {'PATH': temporary.path}),
-          log: fixtureLog(),
-        ),
-      );
-      final scripts = await withScoop.defaultSources();
-      expect(scripts.map((script) => script.manager), ['scoop']);
-      expect(scripts.single.source, endsWith('/setup/scoop.ps1'));
-      expect(await withScoop.sourceFor('winget'), isNull);
-      expect(
-        (await withScoop.sourceFor('direct'))!.source,
-        endsWith('/setup/direct.ps1'),
-      );
-
-      final bare = WindowsSetupScript(
-        host,
-        fixtureRunner(
-          LinuxHost(environment: {'PATH': p.join(temporary.path, 'none')}),
-          log: fixtureLog(),
-        ),
-      );
-      expect((await bare.defaultSources()).map((script) => script.manager), [
-        'direct',
-      ]);
-      expect(withScoop.supportedManagers, [
-        'winget',
-        'scoop',
-        'choco',
-        'direct',
-      ]);
-      expect(
-        WindowsSetupScript.scriptUrl('v1.2.3', 'winget'),
-        'https://raw.githubusercontent.com/arxdeus/xcross/v1.2.3/setup/winget.ps1',
-      );
-      expect(await PosixSetupScript(host).defaultSources(), isEmpty);
     },
   );
 
@@ -386,7 +390,7 @@ void main() {
           isA<XcrossError>().having(
             (error) => error.message,
             'message',
-            contains('Failed to download configured setup script from'),
+            contains('Failed to download setup script from'),
           ),
         ),
       );

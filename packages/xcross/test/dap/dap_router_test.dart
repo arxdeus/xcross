@@ -44,6 +44,40 @@ void main() {
   );
 
   test(
+    testOn: '!windows',
+    'roots.flutterSdk is found from a subdirectory of the project',
+    () {
+      final temp = Directory.systemTemp.createTempSync('xcross_dap_root_');
+      addTearDown(() => temp.deleteSync(recursive: true));
+      final root = temp.resolveSymbolicLinksSync();
+      Directory(p.join(root, 'pinned', 'bin')).createSync(recursive: true);
+      File(
+        p.join(root, 'xcross_project.yaml'),
+      ).writeAsStringSync('roots:\n  flutterSdk: pinned\n');
+      final sub = Directory(p.join(root, 'lib', 'src'))
+        ..createSync(recursive: true);
+      final router = DapRouter(
+        const Stream<List<int>>.empty(),
+        StreamController<List<int>>().sink,
+        (_) {},
+        runner: ProcessRunner(
+          stdinStream: const Stream.empty(),
+          stdoutSink: testSink(),
+          stderrSink: testSink(),
+          MacOSHost(currentDirectory: sub.path),
+          log: testLog(),
+        ),
+        errors: testSink(),
+        declarative: true,
+      );
+      expect(
+        router.resolveFlutterExecutable(),
+        p.join(root, 'pinned', 'bin', 'flutter'),
+      );
+    },
+  );
+
+  test(
     'host paths and immutable resolution stay isolated between sessions',
     () {
       final output = StreamController<List<int>>.broadcast();

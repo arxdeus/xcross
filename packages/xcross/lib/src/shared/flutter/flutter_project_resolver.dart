@@ -4,6 +4,7 @@ import 'package:xcross/src/shared/errors/build_error.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
+import 'package:xcross/src/shared/flutter/project_flutter_sdk.dart';
 
 @internal
 final class FlutterProjectResolver<T extends PlatformHostInterface>
@@ -15,7 +16,6 @@ final class FlutterProjectResolver<T extends PlatformHostInterface>
     String? root,
   }) async {
     final configuration = runtime.resolution;
-    final paths = runtime.host.paths.context;
     final fileSystem = runtime.host.fileSystem;
     final selectedRoot = root ?? configuration.root;
     if (selectedRoot != null && selectedRoot.isNotEmpty) return selectedRoot;
@@ -30,17 +30,12 @@ final class FlutterProjectResolver<T extends PlatformHostInterface>
       );
       if (inherited != null && inherited.isNotEmpty) return inherited;
     }
-    final fvm = paths.join(projectRoot, '.fvm', 'flutter_sdk');
-    final hasFvmSdk =
-        fileSystem.directory(fvm).existsSync() ||
-        fileSystem.link(fvm).existsSync();
-    if (hasFvmSdk) {
-      return fileSystem.link(fvm).resolveSymbolicLinksSync();
-    }
+    final pinned = projectFlutterSdk(fileSystem, projectRoot);
+    if (pinned != null) return pinned;
     final flutter = configuration.tool;
     if (configuration.declarative && (flutter == null || flutter.isEmpty)) {
       throw FlutterBuildError(
-        'Flutter SDK not configured. Set roots.flutterSdk, environment FLUTTER_ROOT, tools.flutter, or add .fvm/flutter_sdk to the project.',
+        'Flutter SDK not configured. Set roots.flutterSdk (project settings xcross_project.yaml, the pubspec xcross: section, or the user config), environment FLUTTER_ROOT, or tools.flutter.',
       );
     }
     final located = flutter ?? await runtime.runner.locateTool('flutter');
