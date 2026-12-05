@@ -250,7 +250,7 @@ if (($env:Path -split ';' | Where-Object { $_ }) -notcontains $binDir) {
 # Step 7 — report missing prerequisites
 # ---------------------------------------------------------------------------
 #
-# xcross drives external toolchains; it cannot install them for you. These are
+# xcross drives external toolchains; `xcross setup` installs them. These are
 # hints only — a missing tool is not an installation failure, because you may
 # only need the subset relevant to your workflow.
 

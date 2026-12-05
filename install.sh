@@ -314,10 +314,10 @@ if ! path_contains "$INSTALL_DIR"; then
 fi
 
 # ---------------------------------------------------------------------------
-# Step 8 — report missing prerequisites
+# Step 7 — report missing prerequisites
 # ---------------------------------------------------------------------------
 #
-# xcross drives external toolchains; it cannot install them for you.  These are
+# xcross drives external toolchains; `xcross setup` installs them.  These are
 # hints only — a missing tool is not an installation failure, because you may
 # only need the subset relevant to your workflow.
 
@@ -341,7 +341,7 @@ fi
 
 # Needed for `xcross flutter ...`.
 command -v flutter >/dev/null 2>&1 ||
-	missing_tools="$missing_tools  Flutter:  https://flutter.dev/docs/get-started/install/linux\n"
+	missing_tools="$missing_tools  Flutter:  https://docs.flutter.dev/get-started/install/$([ "$os_name" = Darwin ] && echo macos || echo linux)\n"
 
 # Hosts pymobiledevice3, which talks to physical iOS devices.
 command -v python3 >/dev/null 2>&1 ||
