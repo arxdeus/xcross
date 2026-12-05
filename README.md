@@ -125,7 +125,7 @@ Both installers download the latest release, install it, **add xcross to your `P
 
 ### macOS
 
-Install [Homebrew](https://brew.sh) and Xcode or the Command Line Tools (`xcode-select --install`), then run `xcross setup`. It runs [`brew.sh`](setup/brew.sh): `brew install lld llvm`, Swift through swiftly if no toolchain is found, and `pymobiledevice3` via `pipx`. The `lld` and `llvm` formulae are keg-only, so the script reports their `bin` directories back and xcross records them under `toolchains.llvm` in your config. xcross does not search Homebrew paths itself: if you install LLVM another way, put its `bin` on `PATH` or add it to `toolchains.llvm`.
+Install [Homebrew](https://brew.sh) and Xcode or the Command Line Tools (`xcode-select --install`), then run `xcross setup`. It runs [`brew.sh`](setup/brew.sh): `brew install lld llvm`, Swift through swiftly if no toolchain is found, and `pymobiledevice3` via `pipx`. The `lld` and `llvm` formulae are keg-only, so the script reports their `bin` directories back. xcross records them under `toolchains.llvm` if you have a config, and otherwise prints them for you to put on `PATH`. xcross does not search Homebrew paths itself: if you install LLVM another way, put its `bin` on `PATH` or add it to `toolchains.llvm`.
 
 ### Host setup scripts
 
@@ -152,7 +152,7 @@ Entries are tried in order. One available entry runs directly, several make xcro
 
 To use your own manifest, set `setup_managers:` in your config to its absolute path or HTTP(S) URL (see [Configuration](#configuration)). In a remote manifest, `script` must be a URL or a path relative to the manifest. Remote manifests and scripts are cached by content hash. `xcross update` and `xcross setup --refresh-script` refresh them without running anything.
 
-**Reporting tool locations.** xcross sets `XCROSS_SETUP_RESULT` to a file path. A script may append `key=value` lines, which xcross merges into the `toolchains` section of your config:
+**Reporting tool locations.** xcross sets `XCROSS_SETUP_RESULT` to a file path. A script may append `key=value` lines, which xcross merges into the `toolchains` section of your existing config. xcross never creates a config for them, because a config makes it resolve Flutter only from `roots.flutterSdk`, `FLUTTER_ROOT` or `tools.flutter`. Without one, it prints the directories so you can put them on `PATH`:
 
 | Line | Meaning |
 |---|---|

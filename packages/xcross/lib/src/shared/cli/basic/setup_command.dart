@@ -5,7 +5,6 @@ import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/cli/command_prompt.dart';
-import 'package:xcross/src/shared/config/config.dart';
 import 'package:xcross/src/shared/config/config_store.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/setup/setup_manifest.dart';
@@ -242,24 +241,32 @@ final class SetupCommand extends Command<void> {
 
   Future<void> _persist(SetupResult result) async {
     if (result.isEmpty) return;
-    final config = await configStore.load() ?? XcrossConfig();
-    final applied = result.applyTo(config.toolchains);
     final log = processRunner.log;
-    if (applied.changes.isEmpty) {
-      log.logTrace('Setup result matches the configured toolchains');
-      return;
-    }
     final selected = configStore.selectedFile();
     final source = selected != null && selected.existsSync()
         ? selected.readAsStringSync()
         : '';
-    final file = source.trim().isEmpty
-        ? await configStore.save(
-            config.copyWith(toolchains: applied.toolchains),
-          )
-        : await configStore.saveSource(
-            result.editYaml(source, config.toolchains),
-          );
+    final config = source.trim().isEmpty ? null : await configStore.load();
+    if (config == null) {
+      for (final directory in [...result.llvm, ?result.swift]) {
+        log.logInfo('Tool directory', directory);
+      }
+      log.logWarn(
+        'No xcross config exists, so these directories were not saved. '
+        'Put them on PATH, or add them under `toolchains:` in a config '
+        '(`xcross config`); with a config, xcross resolves Flutter only '
+        'from roots.flutterSdk, FLUTTER_ROOT or tools.flutter.',
+      );
+      return;
+    }
+    final applied = result.applyTo(config.toolchains);
+    if (applied.changes.isEmpty) {
+      log.logTrace('Setup result matches the configured toolchains');
+      return;
+    }
+    final file = await configStore.saveSource(
+      result.editYaml(source, config.toolchains),
+    );
     for (final change in applied.changes) {
       log.logInfo('Config', change);
     }
