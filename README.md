@@ -257,7 +257,7 @@ If any of those is missing, xcross says which and asks you to reconnect once.
 xcross auth clean
 ```
 
-Deletes the saved App Store Connect key, the Apple ID session and its machine attestation state, and every certificate, private key, and provisioning profile xcross minted. The downloaded ADI libraries stay - they are architecture-specific binaries that identify no account.
+Deletes the saved App Store Connect key, the Apple ID session and its machine attestation state, and every certificate, private key, and provisioning profile xcross minted. It also removes ADI libraries left over from older xcross versions.
 
 ## Quick start
 
@@ -720,7 +720,7 @@ Because a debug app is pure JIT, no `gen_snapshot` is needed. Profile and releas
 
 ### 4. Signing and device install, natively
 
-`apple_developer_kit` implements Apple's **GrandSlam** login (with ADI machine attestation via the Android libraries), Developer Services provisioning (certificates, device registration, provisioning profiles), and **in-process Mach-O code signing** - no `codesign`, no `ldid`. Installation goes over the standard device protocols via `pymobiledevice3`.
+`apple_developer_kit` implements Apple's **GrandSlam** login (with anisette machine attestation from a remote Omnisette server), Developer Services provisioning (certificates, device registration, provisioning profiles), and **in-process Mach-O code signing** - no `codesign`, no `ldid`. Installation goes over the standard device protocols via `pymobiledevice3`.
 
 ### 5. iOS 17+ CoreDevice launch
 
