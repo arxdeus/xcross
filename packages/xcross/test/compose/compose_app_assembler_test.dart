@@ -807,9 +807,50 @@ Future<void> main() async {
       );
     },
   );
+
+  test(
+    testOn: '!windows',
+    'relocates resources outside hidden dirs and drops a skipped launch storyboard',
+    () async {
+      final fixture = ComposeFixture.create()..createInputs();
+      addTearDown(fixture.dispose);
+      final iosApp = p.join(fixture.root, 'iosApp');
+      _writeSwiftUiProject(iosApp, extras: true);
+      final app =
+          await ComposeAppAssembler.withSeams(
+            session.fixtureSimulatorTarget,
+            ProcessRunner(
+              log: session.fixtureLog,
+              session.fixtureSimulatorTarget.host,
+              stdinStream: const Stream<List<int>>.empty(),
+              stdoutSink: session.stdoutSink,
+              stderrSink: session.stderrSink,
+            ),
+            log: session.fixtureLog,
+            finishBundle: (_) async {},
+          ).assemble(
+            project: KmpProject(
+              root: fixture.root,
+              modulePath: p.join(fixture.root, 'shared'),
+              moduleName: 'shared',
+              baseName: 'Shared',
+              entryKind: KmpEntryKind.swiftApp,
+              bundleId: 'dev.example.shared',
+              appName: 'Example',
+              iosAppDir: iosApp,
+            ),
+            runnerPath: fixture.runnerPath,
+            frameworkPath: fixture.frameworkPath,
+          );
+      expect(File(p.join(app, 'moved.json')).readAsStringSync(), 'moved');
+      final plist = File(p.join(app, 'Info.plist')).readAsStringSync();
+      expect(plist, isNot(contains('UILaunchStoryboardName')));
+      expect(plist, contains('UILaunchScreen'));
+    },
+  );
 }
 
-void _writeSwiftUiProject(String iosApp) {
+void _writeSwiftUiProject(String iosApp, {bool extras = false}) {
   void file(String path, String contents) => File(p.join(iosApp, path))
     ..createSync(recursive: true)
     ..writeAsStringSync(contents);
@@ -821,8 +862,15 @@ void _writeSwiftUiProject(String iosApp) {
     '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
         '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
-        '<plist version="1.0"><dict/></plist>',
+        '<plist version="1.0"><dict>'
+        '${extras ? '<key>UILaunchStoryboardName</key><string>LaunchScreen</string>' : ''}'
+        '</dict></plist>',
   );
+  if (extras) {
+    file('iosApp/Sub/moved.json', 'moved');
+    file('.build/stale/moved.json', 'stale');
+    file('iosApp/LaunchScreen.storyboard', '<document/>');
+  }
   file('iosApp/Preview Content/Preview.json', 'preview');
   file('iosApp.xcodeproj/project.pbxproj', r'''
 // !$*UTF8*$!
@@ -835,6 +883,10 @@ void _writeSwiftUiProject(String iosApp) {
     F3 = {isa = PBXFileReference; path = Missing.wav; sourceTree = "<group>"; };
     F4 = {isa = PBXFileReference; path = Info.plist; sourceTree = "<group>"; };
     F5 = {isa = PBXFileReference; path = Preview.json; sourceTree = "<group>"; };
+    F7 = {isa = PBXFileReference; path = moved.json; sourceTree = "<group>"; };
+    F8 = {isa = PBXFileReference; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
+    B7 = {isa = PBXBuildFile; fileRef = F7; };
+    B8 = {isa = PBXBuildFile; fileRef = F8; };
     F6 = {isa = PBXFileReference; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
     V1 = {isa = PBXVariantGroup; children = (F6); name = Localizable.strings; sourceTree = "<group>"; };
     B1 = {isa = PBXBuildFile; fileRef = F1; };
@@ -845,9 +897,9 @@ void _writeSwiftUiProject(String iosApp) {
     B6 = {isa = PBXBuildFile; fileRef = V1; };
     GF = {isa = PBXGroup; children = (F1); path = Fonts; sourceTree = "<group>"; };
     GP = {isa = PBXGroup; children = (F5); path = "Preview Content"; sourceTree = "<group>"; };
-    GA = {isa = PBXGroup; children = (GF, F2, F3, F4, GP, V1); path = iosApp; sourceTree = "<group>"; };
+    GA = {isa = PBXGroup; children = (GF, F2, F3, F4, GP, V1, F7, F8); path = iosApp; sourceTree = "<group>"; };
     G0 = {isa = PBXGroup; children = (GA); sourceTree = "<group>"; };
-    R1 = {isa = PBXResourcesBuildPhase; files = (B1, B2, B3, B4, B5, B6); };
+    R1 = {isa = PBXResourcesBuildPhase; files = (B1, B2, B3, B4, B5, B6, B7, B8); };
     C1 = {isa = XCBuildConfiguration; buildSettings = {INFOPLIST_FILE = iosApp/Info.plist; DEVELOPMENT_ASSET_PATHS = "\"iosApp/Preview Content\""; }; name = Debug; };
     L1 = {isa = XCConfigurationList; buildConfigurations = (C1); };
     T1 = {isa = PBXNativeTarget; buildConfigurationList = L1; buildPhases = (R1); name = iosApp; productType = "com.apple.product-type.application"; };
