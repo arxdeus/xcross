@@ -78,7 +78,6 @@ $PayloadDirs = @('bin', 'lib', 'THIRD_PARTY_LICENSES')
 #
 #   $InstallDir\
 #     bin\xcross.exe            the AOT-compiled executable
-#     lib\sysv_abi_bridge.dll   native library loaded at startup
 #     lib\OpenAppleMacrosServer.exe
 #                               Swift macro plugin server, with the Swift
 #                               runtime DLLs it loads from lib\
@@ -187,9 +186,6 @@ try {
   }
   if (-not (Test-Path (Join-Path $staged 'bin\xcrun.exe'))) {
     Fail 'archive missing bin\xcrun.exe'
-  }
-  if (-not (Test-Path (Join-Path $staged 'lib\sysv_abi_bridge.dll'))) {
-    Fail 'archive missing lib\sysv_abi_bridge.dll'
   }
 
   Info "Installing to $InstallDir"

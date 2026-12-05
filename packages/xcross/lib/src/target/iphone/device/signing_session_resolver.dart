@@ -1,13 +1,9 @@
 import 'dart:async';
-import 'dart:ffi';
 
-import 'package:apple_developer_kit/host/shared/adi/loader/loader.dart';
 import 'package:apple_developer_kit/host/shared/apple_host_services.dart';
-import 'package:apple_developer_kit/shared/adi/apk_fetch.dart';
 import 'package:apple_developer_kit/shared/appstoreconnect/asc_client.dart';
 import 'package:apple_developer_kit/shared/appstoreconnect/asc_config.dart';
 import 'package:apple_developer_kit/shared/appstoreconnect/developer_services_client.dart';
-import 'package:apple_developer_kit/shared/grandslam/anisette/anisette_data_provider.dart';
 import 'package:apple_developer_kit/shared/grandslam/anisette/anisette_provider.dart';
 import 'package:apple_developer_kit/shared/grandslam/anisette/omnisette_provider.dart';
 import 'package:apple_developer_kit/shared/grandslam/grandslam_session_store.dart';
@@ -34,11 +30,9 @@ final class SigningSessionResolver implements SigningSessionProvider {
   const SigningSessionResolver({
     required this.hostServices,
     required this.httpClients,
-    required this.createNativeLibraryLoader,
   });
   final AppleHostServices hostServices;
   final SigningHttpClientFactory httpClients;
-  final NativeLibraryLoader Function() createNativeLibraryLoader;
 
   /// Set to any value to skip Apple entirely and sign with the certificate
   /// and profiles an earlier online run cached.
@@ -195,14 +189,7 @@ final class SigningSessionResolver implements SigningSessionProvider {
   ) async {
     final anisette = anisetteForSession(
       session,
-      hostAbi: hostServices.abi,
       anisetteUrlOverride: _anisetteUrlEnvironmentOverride(),
-      createAndroidProvider: (directory) => AnisetteDataProvider(
-        directory,
-        hostServices: hostServices,
-        loader: createNativeLibraryLoader(),
-        httpClient: httpClients.create(),
-      ),
       createOmnisetteProvider: (baseUrl) => OmnisetteAnisetteProvider(
         baseUrl: baseUrl,
         hostServices: hostServices,
@@ -237,52 +224,33 @@ final class SigningSessionResolver implements SigningSessionProvider {
     return value.trim();
   }
 
-  /// Rebuilds the anisette provider the session was signed in with:
-  /// local Android ADI libraries (the default) or the recorded remote
-  /// Omnisette server, with [anisetteUrlOverride] (XCROSS_ANISETTE_URL)
-  /// able to redirect an Omnisette session to a new server URL.
+  /// Rebuilds the Omnisette provider the session was signed in with, with
+  /// [anisetteUrlOverride] (XCROSS_ANISETTE_URL) able to redirect it to a
+  /// new server URL. Sessions saved with local Android ADI anisette are no
+  /// longer supported and must sign in again.
   @visibleForTesting
   static AnisetteProvider anisetteForSession(
     GrandSlamSession session, {
-    required Abi hostAbi,
-    required AnisetteProvider Function(String directory) createAndroidProvider,
     required AnisetteProvider Function(String baseUrl) createOmnisetteProvider,
     String? anisetteUrlOverride,
   }) {
     final providerId = session.anisetteProvider;
-    final recordedDirectory = session.adiLibraryDirectory;
-    // Sessions saved by the Omnisette-only builds named neither a provider
-    // nor an ADI directory; every earlier session carries a directory.
-    final omnisette =
-        providerId == kOmnisetteProviderId ||
-        (providerId == null &&
-            (recordedDirectory == null || recordedDirectory.isEmpty));
-    if (omnisette) {
-      final override = anisetteUrlOverride?.trim();
-      final url =
-          (override == null || override.isEmpty)
-          ? session.anisetteUrl ?? kDefaultOmnisetteUrl
-          : override;
-      return createOmnisetteProvider(url);
+    if (providerId == kLegacyAdiProviderId) {
+      throw XcrossError(
+        'Saved Apple ID session uses local Android ADI anisette, which is '
+        'no longer supported. Run xcross auth --apple-id <email> again.',
+      );
     }
-    if (providerId != null && providerId != kAdiProviderId) {
+    if (providerId != null && providerId != kOmnisetteProviderId) {
       throw XcrossError(
         'Saved Apple ID session uses unknown anisette provider "$providerId". '
         'Run xcross auth --apple-id <email> again.',
       );
     }
-    if (!AdiLibraryFetcher.supportsAbi(hostAbi)) {
-      throw XcrossError(
-        'Saved native Apple ID sessions support Linux and macOS x64/ARM64 '
-        'and Windows x64/ARM64 (got $hostAbi).',
-      );
-    }
-    if (recordedDirectory == null || recordedDirectory.isEmpty) {
-      throw XcrossError(
-        'Saved Apple ID session is missing adiLibraryDirectory. '
-        'Run xcross auth --apple-id <email> again.',
-      );
-    }
-    return createAndroidProvider(recordedDirectory);
+    final override = anisetteUrlOverride?.trim();
+    final url = (override == null || override.isEmpty)
+        ? session.anisetteUrl ?? kDefaultOmnisetteUrl
+        : override;
+    return createOmnisetteProvider(url);
   }
 }

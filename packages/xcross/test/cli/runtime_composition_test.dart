@@ -235,10 +235,6 @@ void main() {
         commandPrompt: prompt,
         hostServices: runtime.appleHostServices,
         createHttpClient: () => throw StateError('No Apple HTTP call expected'),
-        createAdiHttpClient: () =>
-            throw StateError('No ADI HTTP call expected'),
-        createNativeLibraryLoader: () =>
-            throw StateError('No native load expected'),
       );
       final runner = CommandRunner<void>('xcross', 'test')..addCommand(command);
       await expectLater(
@@ -698,7 +694,6 @@ XcrossRuntime<LinuxHostInterface> copyRuntime(
   appleHostServices: runtime.appleHostServices,
   sdkInstall: runtime.sdkInstall,
   configPolicy: runtime.configPolicy,
-  createNativeLibraryLoader: runtime.createNativeLibraryLoader,
   createAppleHttpClient: runtime.createAppleHttpClient,
   vmConnector: runtime.vmConnector,
   vmOutput: runtime.vmOutput,

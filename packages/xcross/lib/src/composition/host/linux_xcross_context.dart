@@ -2,7 +2,6 @@ import 'dart:ffi';
 import 'dart:io';
 
 import 'package:apple_developer_kit/composition/apple_host.dart';
-import 'package:apple_developer_kit/composition/native_library_loader.dart';
 import 'package:cli_kit/host/shared/posix_privileges.dart';
 import 'package:cli_kit/shared/download/download.dart';
 import 'package:cli_kit/shared/http/local_http.dart';
@@ -422,7 +421,6 @@ final class LinuxXcrossHostContext
       appleHostServices: createLinuxAppleHostServices(
         host,
         localeName: localeName,
-        abi: abi,
       ),
       localHttp: localHttp,
       downloader: downloader,
@@ -432,7 +430,6 @@ final class LinuxXcrossHostContext
       vmOutput: vmOutput,
       sdkInstall: installer,
       configPolicy: configPolicy,
-      createNativeLibraryLoader: createLinuxNativeLibraryLoader,
     );
   }
 }

@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:apple_developer_kit/host/shared/apple_host_services.dart';
+import 'package:apple_developer_kit/shared/grandslam/app_token_exchange.dart';
+import 'package:apple_developer_kit/shared/grandslam/grandslam_session_store.dart';
 import 'package:cli_kit/host/linux/linux_host.dart';
+import 'package:cli_kit/host/windows/windows_host.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:cli_kit/shared/process/process_models.dart';
@@ -199,6 +201,51 @@ void main() {
     },
   );
 
+  test('doctor refuses saved local ADI Apple ID sessions', () async {
+    final fixture = DoctorServiceFixture(
+      baseHost: LinuxHost(
+        currentDirectory: '/fixture',
+        environment: const {'HOME': '/fixture'},
+      ),
+    );
+    addTearDown(fixture.dispose);
+    await GrandSlamSessionStore(
+      hostServices: AppleHostServices(
+        // The session is written straight to the fixture's backing directory,
+        // so it needs a host whose path style matches the real filesystem.
+        host: Platform.isWindows
+            ? WindowsHost(
+                currentDirectory: fixture.root.path,
+                environment: {'USERPROFILE': fixture.root.path},
+              )
+            : LinuxHost(
+                currentDirectory: fixture.root.path,
+                environment: {'HOME': fixture.root.path},
+              ),
+        machineIdentity: const AuthNamespaceIdentity(),
+        permissions: AuthNamespacePermissions(),
+      ),
+    ).save(
+      GrandSlamSession(
+        username: 'dev@example.com',
+        teamId: 'TEAM',
+        anisetteProvider: kLegacyAdiProviderId,
+        token: DeveloperServicesLoginToken(
+          adsid: 'adsid',
+          token: 'token',
+          expiry: DateTime.now().add(const Duration(days: 1)),
+        ),
+      ),
+    );
+    final checks = await fixture.checks.deployment();
+    final authentication = checks.singleWhere(
+      (check) => check.name == 'Authentication',
+    );
+    expect(authentication.status, DoctorStatus.failure);
+    expect(authentication.message, contains('no longer supported'));
+    expect(authentication.message, contains('xcross auth --apple-id <email>'));
+  });
+
   test('doctor preserves unknown, old and supported device messages', () async {
     final fixture = DoctorServiceFixture(
       baseHost: LinuxHost(
@@ -235,7 +282,6 @@ void main() {
 final class DoctorServiceFixture {
   DoctorServiceFixture({
     required PlatformHostInterface baseHost,
-    Abi abi = Abi.linuxX64,
     Map<String, String>? tools,
     bool sdkInstalled = true,
     Future<List<DoctorCheck>> Function()? swiftEnvironmentChecks,
@@ -299,7 +345,6 @@ final class DoctorServiceFixture {
       deviceDiagnostics: devices,
       appleHostServices: AppleHostServices(
         host: host,
-        abi: abi,
         machineIdentity: const AuthNamespaceIdentity(),
         permissions: AuthNamespacePermissions(),
       ),

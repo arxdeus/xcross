@@ -1,4 +1,3 @@
-import 'dart:ffi';
 import 'dart:io';
 
 import 'package:apple_developer_kit/shared/appstoreconnect/asc_config.dart';
@@ -609,7 +608,6 @@ let package = Package(
         currentDirectory: r'C:\',
         environment: const {'USERPROFILE': r'C:\Users\Fixture'},
       ),
-      abi: Abi.windowsX64,
     );
     addTearDown(fixture.dispose);
     fixture.lookup.tools.addAll({
@@ -643,7 +641,6 @@ let package = Package(
         currentDirectory: r'C:\',
         environment: const {'USERPROFILE': r'C:\Users\Fixture'},
       ),
-      abi: Abi.windowsX64,
     );
     addTearDown(fixture.dispose);
     fixture.processes.clangFailure = 'No clang that can target iOS.';

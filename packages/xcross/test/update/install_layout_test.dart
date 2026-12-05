@@ -23,7 +23,7 @@ void main() {
     Directory(p.join(prefix.path, 'lib')).createSync();
     File(p.join(prefix.path, 'bin', _exeName())).writeAsStringSync('binary');
     File(
-      p.join(prefix.path, 'lib', 'libsysv_abi_bridge.so'),
+      p.join(prefix.path, 'lib', 'OpenAppleMacrosServer'),
     ).writeAsStringSync('lib');
   });
 
@@ -149,7 +149,24 @@ void main() {
     expect(layout.hasNativeLibraries, isFalse);
   });
 
-  test(testOn: '!windows', 'reports installed native libraries', () {
+  for (final server in ['OpenAppleMacrosServer', 'OpenAppleMacrosServer.exe']) {
+    test(testOn: '!windows', 'recognises lib/ holding only $server', () {
+      final lib = Directory(p.join(prefix.path, 'lib'));
+      lib.deleteSync(recursive: true);
+      lib.createSync();
+      File(p.join(lib.path, server)).writeAsStringSync('server');
+
+      final layout = InstallLayout.forExecutable(
+        p.join(prefix.path, 'bin', _exeName()),
+        host: LinuxHost(),
+      );
+
+      expect(layout.libDir, lib.path);
+      expect(layout.hasNativeLibraries, isTrue);
+    });
+  }
+
+  test(testOn: '!windows', 'reports installed bundled payload', () {
     final layout = InstallLayout.forExecutable(
       p.join(prefix.path, 'bin', _exeName()),
       host: LinuxHost(),

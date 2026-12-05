@@ -211,8 +211,7 @@ jobs:
           "$env:RUNNER_TEMP\flutter\bin" |
             Out-File $env:GITHUB_PATH -Encoding utf8 -Append
 
-      # The Windows ADI bridge is compiled by a Dart build hook through
-      # native_toolchain_c, which resolves MSVC with `vswhere -requires
+      # Native Windows builds link with MSVC, resolved with `vswhere -requires
       # Microsoft.VisualStudio.Component.VC.Tools.<arch>`. Verify that query
       # succeeds and add the component when the runner image lacks it.
       - name: Ensure MSVC tools on Windows
@@ -1974,15 +1973,11 @@ jobs:
       - name: Resolve dependencies
         run: dart pub get
 
-      - name: Build and test native ADI bridge
-        working-directory: packages/apple_developer_kit
-        run: dart run test/adi/posix_bridge_test.dart
-
       - name: Test xcross host workflows
         working-directory: packages/xcross
         run: dart test
 
-      - name: Test Apple developer kit and native ADI bridge
+      - name: Test Apple developer kit
         working-directory: packages/apple_developer_kit
         run: dart test
 
@@ -1994,12 +1989,6 @@ jobs:
           dart test packages/darwin_sdk_kit
           dart test packages/dart_mobile_device
           dart test packages/frontend_server_kit
-
-      - name: Smoke-test isolated real ARM64 ADI libraries
-        working-directory: packages/apple_developer_kit
-        env:
-          ADI_NATIVE_SMOKE: '1'
-        run: dart test --compiler cli test/adi/adi_client_test.dart test/adi/posix_bridge_test.dart
 
       - name: Build native CLI bundle
         working-directory: packages/xcross

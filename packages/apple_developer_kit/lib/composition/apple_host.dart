@@ -1,5 +1,3 @@
-import 'dart:ffi';
-
 import 'package:apple_developer_kit/host/shared/apple_host_services.dart';
 import 'package:apple_developer_kit/src/host/linux/linux_machine_identity.dart';
 import 'package:apple_developer_kit/src/host/macos/macos_machine_identity.dart';
@@ -12,10 +10,8 @@ import 'package:cli_kit/shared/process/process.dart';
 AppleHostServices createLinuxAppleHostServices(
   LinuxHostInterface host, {
   required String localeName,
-  required Abi abi,
 }) => AppleHostServices(
   host: host,
-  abi: abi,
   localeName: localeName,
   machineIdentity: LinuxMachineIdentity(host.fileSystem),
   permissions: FileSystemAppleFilePermissions(host.fileSystem),
@@ -25,10 +21,8 @@ AppleHostServices createMacOSAppleHostServices(
   MacOSHostInterface host, {
   required ProcessRunner<MacOSHostInterface> runner,
   required String localeName,
-  required Abi abi,
 }) => AppleHostServices(
   host: host,
-  abi: abi,
   localeName: localeName,
   machineIdentity: MacOSMachineIdentity(runner.run),
   permissions: FileSystemAppleFilePermissions(host.fileSystem),
@@ -38,10 +32,8 @@ AppleHostServices createWindowsAppleHostServices(
   WindowsHostInterface host, {
   required ProcessRunner<WindowsHostInterface> runner,
   required String localeName,
-  required Abi abi,
 }) => AppleHostServices(
   host: host,
-  abi: abi,
   localeName: localeName,
   machineIdentity: WindowsMachineIdentity(runner.run, runner.locateTool),
   permissions: const WindowsAppleFilePermissions(),

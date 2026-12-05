@@ -1,4 +1,3 @@
-import 'package:apple_developer_kit/host/shared/adi/loader/loader.dart';
 import 'package:apple_developer_kit/host/shared/apple_host_services.dart';
 import 'package:apple_developer_kit/shared/appstoreconnect/appstoreconnect.dart';
 import 'package:apple_developer_kit/shared/appstoreconnect/provisioning_identifiers.dart';
@@ -60,13 +59,11 @@ abstract interface class DeviceBackend {
   static Future<DeviceBackend> resolve(
     Pymd pymd, {
     required AppleHostServices hostServices,
-    required NativeLibraryLoader Function() createNativeLibraryLoader,
     required SigningHttpClientFactory httpClients,
     CommandPrompt? prompt,
   }) async => NativeBackend(
     pymd,
     hostServices: hostServices,
-    createNativeLibraryLoader: createNativeLibraryLoader,
     httpClients: httpClients,
     prompt: prompt,
   );
@@ -79,7 +76,6 @@ final class NativeBackend implements DeviceBackend {
   NativeBackend(
     this.pymd, {
     required this.hostServices,
-    required this.createNativeLibraryLoader,
     required this.httpClients,
     this.prompt,
     PymdDeviceResolver? resolver,
@@ -88,7 +84,6 @@ final class NativeBackend implements DeviceBackend {
            signingSessions ??
            SigningSessionResolver(
              hostServices: hostServices,
-             createNativeLibraryLoader: createNativeLibraryLoader,
              httpClients: httpClients,
            ),
        _resolver = resolver ?? PymdDeviceResolver(pymd) {
@@ -117,7 +112,6 @@ final class NativeBackend implements DeviceBackend {
   );
   final AppleHostServices hostServices;
   final SigningHttpClientFactory httpClients;
-  final NativeLibraryLoader Function() createNativeLibraryLoader;
 
   final PymdDeviceResolver _resolver;
   final SigningSessionProvider _signingSessions;

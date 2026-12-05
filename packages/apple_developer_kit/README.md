@@ -1,7 +1,7 @@
 # apple_developer_kit
 
 Apple Developer tooling for Dart: GrandSlam / Anisette login, App Store Connect
-provisioning, in-process codesigning, and the ADI (Provision) client.
+provisioning, and in-process codesigning.
 
 Used by [xcross](https://github.com/arxdeus/xcross) to authenticate, provision
 development identities, and sign iOS `.app` bundles on Linux and Windows
@@ -15,7 +15,7 @@ dart pub add apple_developer_kit
 
 ## Features
 
-- **ADI + Anisette** — load Apple Music ADI native libs, provision the machine,
+- **Anisette** — provision the machine against a remote Omnisette server and
   emit `X-Apple-I-MD*` headers
 - **GrandSlam** — Apple ID SRP login (with optional 2FA) and Developer Services
   app-token exchange
@@ -26,38 +26,24 @@ dart pub add apple_developer_kit
 
 ## Usage
 
-These illustrative functions take caller-selected host services and native loader.
+These illustrative functions take caller-selected host services.
 Choose the explicit Linux, macOS, or Windows composition functions in
-`composition/apple_host.dart` and `composition/native_library_loader.dart`
-for the intended host. Client factories must return fresh HTTP clients, which
+`composition/apple_host.dart` for the intended host. Client factories must return fresh HTTP clients, which
 these functions close. A supplied `AnisetteProvider` remains caller-owned.
 
-### Fetch ADI libraries and produce Anisette headers
+### Produce Anisette headers
 
 ```dart
-import 'package:apple_developer_kit/host/shared/adi/loader/loader.dart';
 import 'package:apple_developer_kit/host/shared/apple_host_services.dart';
-import 'package:apple_developer_kit/shared/adi/apk_fetch.dart';
-import 'package:apple_developer_kit/shared/grandslam/anisette/anisette_data_provider.dart';
+import 'package:apple_developer_kit/shared/grandslam/anisette/omnisette_provider.dart';
 import 'package:http/http.dart' as http;
 
 Future<Map<String, String>> anisetteHeaders({
   required AppleHostServices hostServices,
-  required NativeLibraryLoader loader,
-  required String cacheDir,
   required http.Client Function() createClient,
 }) async {
-  final libs = AdiLibraryFetcher(
-    cacheDir: cacheDir,
+  final anisette = OmnisetteAnisetteProvider(
     hostServices: hostServices,
-    abi: hostServices.abi,
-    createClient: createClient,
-  );
-  await libs.ensureLibraries();
-  final anisette = AnisetteDataProvider(
-    cacheDir,
-    hostServices: hostServices,
-    loader: loader,
     httpClient: createClient(),
   );
   try {
@@ -110,8 +96,8 @@ cancel. Keep credentials and returned login data out of logs.
   `X-MMe-Client-Info` containing `com.apple.dt.Xcode` (HTTP 503), as documented in
   [anisette-v3-server #59](https://github.com/Dadoum/anisette-v3-server/issues/59).
   Since 2026-10-12 it also refuses (-80045) a sign-in whose claimed platform
-  does not match the anisette (local ADI is Android). The built-in provider and
-  GSA requests use `com.apple.android.music/4.9.6`. Custom providers must supply
+  does not match the anisette. The Omnisette provider uses the Mac client-info
+  and user agent returned by its server. Custom providers must supply
   compatible client-info too. The Developer Services app identifier
   `com.apple.gs.xcode.auth` is a separate value and must not be replaced.
 - **HTTP 429 at `o=complete` after switching to `akd`:** this can be a
@@ -130,7 +116,7 @@ cancel. Keep credentials and returned login data out of logs.
   Requests are not automatically replayed. Wait at least the stated duration.
   If Apple provides no usable duration, stop repeated attempts and try later.
   Changing client-info does not remove an existing server-side cooldown.
-- Do not run `xcross auth clean`, delete ADI/Anisette state, or reset your password
+- Do not run `xcross auth clean`, delete Anisette state, or reset your password
   to address a 429. Keep the existing machine identity and saved session. If it
   persists, report the failing operation and HTTP status, not passwords, tokens,
   Anisette headers, or session files.
@@ -139,7 +125,7 @@ The connection policy has an opt-in live transport check. From this package
 directory, set `XCROSS_LIVE_GSA_TRANSPORT=1` and run
 `dart test test/grandslam/anisette/grandslam_transport_live_test.dart`.
 It sends two endpoint-lookup GETs to Apple using the production client and
-checks that they open two connections. It does not load credentials, ADI, or
+checks that they open two connections. It does not load credentials, anisette, or
 saved state, and does not prove that a particular account can sign in.
 
 ### App Store Connect development provisioning
@@ -205,8 +191,8 @@ Future<void> signApp(
 
 ## Scope / limits
 
-- ADI libraries are downloaded on demand from the Apple Music APK; they are
-  **not** redistributed with this package.
+- Anisette data comes only from a remote Omnisette server
+  (`kDefaultOmnisetteUrl` by default); no local ADI libraries are loaded.
 - `BundleSigner` targets the constrained `.app` layout xcross produces
   (nested `.framework` / dylibs). Watch / PlugIns / Extensions are rejected.
 - Prefer App Store Connect API keys for CI; GrandSlam is for interactive
@@ -214,9 +200,7 @@ Future<void> signApp(
 
 ## License / attribution
 
-ADI-related code is derived from
-[Dadoum/Provision](https://github.com/Dadoum/Provision) (LGPLv2). See
-`NOTICE.md` and `ADI_LICENSE`. See `LICENSE` for the package license text.
+See `LICENSE` for the package license text.
 
 ## Related
 
