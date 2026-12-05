@@ -12,12 +12,11 @@ import 'package:xcross/src/shared/compose/toolchain/compose_toolchain.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 
 @internal
-typedef ComposeRunChecked =
-    Future<void> Function(
-      String executable,
-      List<String> arguments, {
-      String? workingDirectory,
-    });
+typedef ComposeRunChecked = Future<void> Function(
+  String executable,
+  List<String> arguments, {
+  String? workingDirectory,
+});
 
 const _iosMinimumVersion = composeMinimumIosVersion;
 
@@ -158,26 +157,60 @@ final class ObjcRunnerBuilder<T extends PlatformHostInterface> {
     return runnerPath;
   }
 
+  /// The generated `main.m` for [project]. Exposed for tests.
+  @visibleForTesting
+  static String source(KmpProject project) => _source(project);
+
   static String _source(KmpProject project) {
     final objcClass =
         '${project.baseName}${project.entryClass ?? 'MainViewControllerKt'}';
     final selector = project.entrySelector ?? 'MainViewController';
+    // iOS 27 traps (SIGTRAP in
+    // _UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption) for
+    // apps that do not adopt the UIScene lifecycle (TN3187, #184). The
+    // runner therefore drives its window from XcrossSceneDelegate. When the
+    // bundle's Info.plist has no UIApplicationSceneManifest, UIKit on iOS 26
+    // and older uses the legacy app-delegate lifecycle, so the app delegate
+    // keeps creating the window itself in that case.
     return '#import <UIKit/UIKit.h>\n'
         '#import <${project.baseName}/${project.baseName}.h>\n'
+        // Compose only paints the pixels its content draws: a composable
+        // tree without a Surface/Box background leaves the Skiko layer
+        // transparent, and an uncoloured UIWindow shows through as pure
+        // black, which reads as "the app launched to a black screen".
+        // Both lifecycles call this, so the window is coloured either way.
+        'static void XcrossInstallRoot(UIWindow *window) {\n'
+        '    window.backgroundColor = [UIColor systemBackgroundColor];\n'
+        '    window.rootViewController = [$objcClass $selector];\n'
+        '    [window makeKeyAndVisible];\n'
+        '}\n'
+        '@interface XcrossSceneDelegate : UIResponder <UIWindowSceneDelegate>\n'
+        '@property (strong, nonatomic) UIWindow *window;\n'
+        '@end\n'
+        '@implementation XcrossSceneDelegate\n'
+        '- (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)connectionOptions {\n'
+        '    if (![scene isKindOfClass:[UIWindowScene class]]) { return; }\n'
+        '    self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];\n'
+        '    XcrossInstallRoot(self.window);\n'
+        '}\n'
+        '@end\n'
         '@interface AppDelegate : UIResponder <UIApplicationDelegate>\n'
         '@property (strong, nonatomic) UIWindow *window;\n'
         '@end\n'
         '@implementation AppDelegate\n'
         '- (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {\n'
+        '    if ([[NSBundle mainBundle] objectForInfoDictionaryKey:@"UIApplicationSceneManifest"] != nil) { return YES; }\n'
         '    self.window = [[UIWindow alloc] initWithFrame:[[UIScreen mainScreen] bounds]];\n'
-        // Compose only paints the pixels its content draws: a composable
-        // tree without a Surface/Box background leaves the Skiko layer
-        // transparent, and an uncoloured UIWindow shows through as pure
-        // black, which reads as "the app launched to a black screen".
-        '    self.window.backgroundColor = [UIColor systemBackgroundColor];\n'
-        '    self.window.rootViewController = [$objcClass $selector];\n'
-        '    [self.window makeKeyAndVisible];\n'
+        '    XcrossInstallRoot(self.window);\n'
         '    return YES;\n'
+        '}\n'
+        // Pins the scene delegate to the class in this binary, even when a
+        // user Info.plist names a delegate class that does not exist here.
+        '- (UISceneConfiguration *)application:(UIApplication *)application configurationForConnectingSceneSession:(UISceneSession *)connectingSceneSession options:(UISceneConnectionOptions *)options {\n'
+        '    UISceneConfiguration *config = [[UISceneConfiguration alloc] initWithName:@"Default Configuration" sessionRole:connectingSceneSession.role];\n'
+        '    config.sceneClass = [UIWindowScene class];\n'
+        '    config.delegateClass = [XcrossSceneDelegate class];\n'
+        '    return config;\n'
         '}\n'
         '@end\n'
         'int main(int argc, char *argv[]) {\n'
