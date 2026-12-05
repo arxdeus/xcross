@@ -144,7 +144,7 @@ final class DarwinToolchainResolver<T extends PlatformHostInterface> {
   }
 
   /// `LLD 18.1.3`, `Ubuntu LLD 18.1.3 (compatible with Apple linkers)`,
-  /// `Homebrew LLD 22.1.8`, `LLD 21.0.0 (https://github.com/swiftlang/...)`.
+  /// `Vendor LLD 22.1.8`, `LLD 21.0.0 (https://github.com/swiftlang/...)`.
   final RegExp _lldVersion = RegExp(r'\bLLD (\d+)\.(\d+)');
 
   /// `--version` results by linker path; a null value is a remembered miss.
