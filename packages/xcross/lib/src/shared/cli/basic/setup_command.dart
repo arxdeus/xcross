@@ -186,8 +186,16 @@ final class SetupCommand extends Command<void> {
         'manifest, or `setup:` at a setup script.',
       );
     }
-    if (available.length == 1 || !commandPrompt.isInteractive) {
-      return available.first;
+    if (available.length == 1) return available.first;
+    if (!commandPrompt.isInteractive) {
+      final chosen = available.first;
+      processRunner.log.logInfo(
+        'Setup manager',
+        '${chosen.name} (available: '
+            '${available.map((manager) => manager.name).join(', ')}; '
+            'choose another with --manager)',
+      );
+      return chosen;
     }
     commandPrompt.write('Several setup managers can set up this host:\n');
     for (var i = 0; i < available.length; i++) {
@@ -236,9 +244,17 @@ final class SetupCommand extends Command<void> {
       log.logTrace('Setup result matches the configured toolchains');
       return;
     }
-    final file = await configStore.save(
-      config.copyWith(toolchains: applied.toolchains),
-    );
+    final selected = configStore.selectedFile();
+    final source = selected != null && selected.existsSync()
+        ? selected.readAsStringSync()
+        : '';
+    final file = source.trim().isEmpty
+        ? await configStore.save(
+            config.copyWith(toolchains: applied.toolchains),
+          )
+        : await configStore.saveSource(
+            result.editYaml(source, config.toolchains),
+          );
     for (final change in applied.changes) {
       log.logInfo('Config', change);
     }

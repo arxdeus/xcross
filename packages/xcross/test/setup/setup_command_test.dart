@@ -347,6 +347,45 @@ managers:
 
     test(
       testOn: '!windows',
+      'without a terminal picks the first available and says how to choose',
+      () async {
+        install('apt-get');
+        install('dnf');
+        final output = CapturedLogOutput();
+        runner = fixtureRunner(host, log: Log(output: output));
+        final prompt = FixturePrompt(interactive: false);
+        await setup(prompt, ['--yes']);
+        expect(output.text, contains('apt'));
+        expect(output.text, contains('dnf'));
+        expect(output.text, contains('--manager'));
+        expect(prompt.asked, isEmpty);
+      },
+    );
+
+    test(
+      testOn: '!windows',
+      'edits toolchains in place, keeping comments and other keys',
+      () async {
+        install('dnf');
+        await store.save(XcrossConfig());
+        final file = store.selectedFile()!;
+        file.writeAsStringSync(
+          '# keep me\n${file.readAsStringSync()}'
+          '\n# trailing note\n',
+        );
+        reported = 'llvm=/opt/b/bin\nswift=/opt/s/bin\n';
+        await setup(FixturePrompt(answer: 'y'));
+        final text = file.readAsStringSync();
+        expect(text, startsWith('# keep me\n'));
+        expect(text, contains('# trailing note'));
+        final config = (await store.load())!;
+        expect(config.toolchains.llvm, ['/opt/b/bin']);
+        expect(config.toolchains.swift, '/opt/s/bin');
+      },
+    );
+
+    test(
+      testOn: '!windows',
       'leaves the config alone when nothing is reported',
       () async {
         install('dnf');

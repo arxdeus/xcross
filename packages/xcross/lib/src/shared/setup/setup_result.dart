@@ -1,5 +1,7 @@
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/config/config.dart';
+import 'package:yaml/yaml.dart';
+import 'package:yaml_edit/yaml_edit.dart';
 
 /// Toolchain directories a setup script reported through the file named by
 /// `XCROSS_SETUP_RESULT`, one `key=value` per line.
@@ -58,5 +60,48 @@ final class SetupResult {
       toolchains: XcrossConfigToolchains(swift: newSwift, llvm: merged),
       changes: changes,
     );
+  }
+
+  /// [source] (a config whose parsed toolchains are [current]) with only
+  /// `toolchains` edited, keeping the rest of the document as written.
+  String editYaml(String source, XcrossConfigToolchains current) {
+    final applied = applyTo(current).toolchains;
+    final added = [
+      for (final directory in llvm)
+        if (!current.llvm.contains(directory)) directory,
+    ];
+    final editor = YamlEditor(source);
+    final toolchains = editor.parseAt(const [
+      'toolchains',
+    ], orElse: () => wrapAsYamlNode(null));
+    if (toolchains is! YamlMap) {
+      editor.update(
+        const ['toolchains'],
+        {
+          'swift': ?applied.swift,
+          if (applied.llvm.isNotEmpty) 'llvm': applied.llvm,
+        },
+      );
+      return editor.toString();
+    }
+    if (applied.swift case final swift? when swift != current.swift) {
+      editor.update(const ['toolchains', 'swift'], swift);
+    }
+    if (added.isEmpty) return editor.toString();
+    final existing = editor.parseAt(const [
+      'toolchains',
+      'llvm',
+    ], orElse: () => wrapAsYamlNode(null));
+    if (existing is YamlList) {
+      for (final directory in added) {
+        editor.appendToList(const ['toolchains', 'llvm'], directory);
+      }
+    } else {
+      editor.update(
+        const ['toolchains', 'llvm'],
+        [if (existing.value case final Object value) value, ...added],
+      );
+    }
+    return editor.toString();
   }
 }

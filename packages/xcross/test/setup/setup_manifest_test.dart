@@ -134,6 +134,15 @@ managers:
       );
     });
 
+    test('allows one name on different hosts', () {
+      final parsed = SetupManifest.parse(
+        'managers:\n  - {name: a, hosts: [linux], script: a.sh}\n'
+        '  - {name: a, hosts: [macos], script: b.sh}\n',
+        source: '/m.yaml',
+      );
+      expect(parsed.managers, hasLength(2));
+    });
+
     test('parses interpreter', () {
       final parsed = SetupManifest.parse(
         'managers:\n  - name: a\n    hosts: [linux]\n    script: a.py\n'
@@ -153,6 +162,9 @@ managers:
         'managers:\n  - name: a\n    script: a.sh\n    detect: a\n',
         'managers:\n  - name: a\n    script: a.sh\n    interpreter: bash\n',
         'managers:\n  - name: a\n    script: a.sh\n    interpreter: []\n',
+        'managers: [{name: a, hosts: [linux], script: a.sh}, '
+                '{name: a, hosts: [macos, linux], script: b.sh}]'
+            .trim(),
       ]) {
         expect(
           () => SetupManifest.parse(bad, source: 'm.yaml'),

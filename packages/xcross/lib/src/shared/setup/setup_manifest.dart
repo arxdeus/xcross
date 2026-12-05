@@ -55,6 +55,7 @@ final class SetupManifest {
     }
 
     final managers = <SetupManager>[];
+    final seen = <(String, String)>{};
     final entries = document['managers'] as YamlList;
     for (var i = 0; i < entries.length; i++) {
       final entry = entries[i];
@@ -76,10 +77,16 @@ final class SetupManifest {
           (interpreter.isEmpty || interpreter.first.trim().isEmpty)) {
         invalid('managers[$i].interpreter must name a command');
       }
+      final hosts = strings(entry['hosts'], 'hosts', i);
+      for (final os in hosts) {
+        if (!seen.add((os, name))) {
+          invalid('managers[$i].name "$name" is listed twice for $os');
+        }
+      }
       managers.add(
         SetupManager(
           name: name,
-          hosts: strings(entry['hosts'], 'hosts', i),
+          hosts: hosts,
           detect: strings(entry['detect'], 'detect', i),
           fallback: fallback,
           script: script,
