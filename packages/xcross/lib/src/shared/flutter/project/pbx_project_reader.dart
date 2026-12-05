@@ -18,8 +18,10 @@ final class PbxProjectReader {
   /// application target. Otherwise another valid application project is used.
   /// Non-application consumers receive the first parseable project in stable
   /// path order (or the first candidate if every project is malformed).
-  String? findPbxproj(String projectRoot) {
-    final iosPath = paths.join(projectRoot, 'ios');
+  String? findPbxproj(String projectRoot) =>
+      findPbxprojIn(paths.join(projectRoot, 'ios'));
+
+  String? findPbxprojIn(String iosPath) {
     final iosDir = fileSystem.directory(iosPath);
     if (!iosDir.existsSync()) return null;
 
