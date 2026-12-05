@@ -117,7 +117,7 @@ final class Pymd {
 
   /// One-line probe: succeeds (printing the real interpreter path) only on
   /// a python that is both >= 3.13 and has pymobiledevice3 installed.
-  /// `sys.executable` unwraps version-manager shims (mise, pyenv), whose
+  /// `sys.executable` unwraps version-manager shims, whose
   /// shim scripts need the user's environment and would break under sudo.
   static const _modernPythonProbe =
       'import sys; '

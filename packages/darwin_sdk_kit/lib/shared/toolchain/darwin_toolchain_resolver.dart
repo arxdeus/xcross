@@ -260,7 +260,7 @@ final class DarwinToolchainResolver<T extends PlatformHostInterface> {
     Future<CapturedProcess> Function(String, List<String>)? runProcess,
   }) async {
     // An explicit CC/CXX override takes precedence over the PATH search
-    // below — this matters on systems (e.g. Nix) where a stray system
+    // below — this matters on systems (e.g. hermetic package environments) where a stray system
     // compiler sits ahead of the intended one on PATH.
     final overridden = await _overriddenDarwinClang(
       sysroot,
@@ -524,7 +524,19 @@ final class DarwinToolchainResolver<T extends PlatformHostInterface> {
   );
 
   /// PATH filter for [resolveLd64Lld] and the `xcross setup` requirement check.
-  bool usableLd64Lld(String path) => !runner.isSwiftlyProxy(path);
+  /// Rejects version-manager shims: a real linker resolves to an lld flavor.
+  bool usableLd64Lld(String path) {
+    final name = runner.resolvedExecutableName(path);
+    return name == null || _lldFlavors.contains(name);
+  }
+
+  static const _lldFlavors = {
+    'lld',
+    'ld64.lld',
+    'ld.lld',
+    'lld-link',
+    'wasm-ld',
+  };
 
   bool _besideSwift(String path) {
     final dir = host.paths.context.dirname(path);

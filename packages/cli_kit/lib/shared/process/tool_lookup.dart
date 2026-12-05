@@ -15,7 +15,7 @@ abstract interface class ProcessToolLookupInterface<
   String resolveExecutable(String executable);
   String hostExecutableName(String name, {String extension = '.exe'});
   String? environmentValue(Map<String, String> environment, String name);
-  bool isSwiftlyProxy(String path);
+  String? resolvedExecutableName(String path);
   Future<String?> which(
     String name, {
     Map<String, String>? environment,
@@ -83,14 +83,7 @@ final class ProcessToolLookup<T extends PlatformHostInterface>
       host.paths.executableName(name, extension: extension);
 
   @override
-  bool isSwiftlyProxy(String path) {
-    try {
-      final target = host.fileSystem.file(path).resolveSymbolicLinksSync();
-      return host.paths.context.basenameWithoutExtension(target) == 'swiftly';
-    } on FileSystemException {
-      return false;
-    }
-  }
+  String? resolvedExecutableName(String path) => _resolvedName(path);
 
   @override
   Future<String?> which(
@@ -157,9 +150,9 @@ final class ProcessToolLookup<T extends PlatformHostInterface>
           continue;
         }
 
-        final resolved = swiftTool && isSwiftlyProxy(candidate)
-            ? await _swiftlyToolchainTool(
-                    host.fileSystem.file(candidate).resolveSymbolicLinksSync(),
+        final resolved = swiftTool && _isSwiftProxy(candidate)
+            ? await _swiftToolchainTool(
+                    _driverBeside(candidate) ?? candidate,
                     candidateName,
                     env,
                   ) ??
@@ -173,10 +166,21 @@ final class ProcessToolLookup<T extends PlatformHostInterface>
         }
       }
     }
-    if (found.isEmpty && swiftTool) {
-      for (final swiftly in _swiftlyInstallations(env)) {
+    if (found.isEmpty && swiftTool && host.paths.toolNameKey(name) != 'swift') {
+      final swifts = <String>[];
+      for (final dir in directories) {
+        if (dir.isEmpty) continue;
+        for (final swiftName in host.environment.executableCandidates(
+          'swift',
+          env,
+        )) {
+          final swift = host.paths.context.join(dir, swiftName);
+          if (host.fileSystem.file(swift).existsSync()) swifts.add(swift);
+        }
+      }
+      for (final swift in swifts) {
         for (final candidateName in names) {
-          final tool = await _swiftlyToolchainTool(swiftly, candidateName, env);
+          final tool = await _swiftToolchainTool(swift, candidateName, env);
           if (tool != null && _isAcceptedTool(tool, accept)) {
             return [tool];
           }
@@ -186,28 +190,28 @@ final class ProcessToolLookup<T extends PlatformHostInterface>
     return found;
   }
 
-  final Map<String, Future<String?>> _swiftlyToolchains = {};
+  final Map<String, Future<String?>> _swiftToolchains = {};
 
-  Future<String?> _swiftlyToolchainTool(
-    String swiftly,
+  Future<String?> _swiftToolchainTool(
+    String swift,
     String name,
     Map<String, String> environment,
   ) async {
-    final toolchain = await (_swiftlyToolchains[host.paths.pathKey(swiftly)] ??=
-        _swiftlyToolchainLocation(swiftly, environment));
+    final toolchain = await (_swiftToolchains[host.paths.pathKey(swift)] ??=
+        _swiftToolchainLocation(swift, environment));
     if (toolchain == null) return null;
     final tool = host.paths.context.join(toolchain, 'usr', 'bin', name);
     return host.fileSystem.file(tool).existsSync() ? tool : null;
   }
 
-  Future<String?> _swiftlyToolchainLocation(
-    String swiftly,
+  Future<String?> _swiftToolchainLocation(
+    String swift,
     Map<String, String> environment,
   ) async {
     try {
       final process = await host.processes.start(
-        swiftly,
-        const ['use', '--print-location'],
+        swift,
+        const ['-print-target-info'],
         environment: environment,
         includeParentEnvironment: false,
       );
@@ -218,52 +222,57 @@ final class ProcessToolLookup<T extends PlatformHostInterface>
       final errors = process.stderr.drain<void>();
       final int code;
       try {
-        code = await process.exitCode.timeout(_swiftlyTimeout);
+        code = await process.exitCode.timeout(_swiftDriverTimeout);
       } on TimeoutException {
         process.kill();
         return null;
       }
       await errors;
       if (code != 0) return null;
-      final location = const LineSplitter()
-          .convert(await output)
-          .map((line) => line.trim())
-          .where(host.paths.context.isAbsolute)
-          .lastOrNull;
-      if (location == null) return null;
-      return host.fileSystem.directory(location).existsSync() ? location : null;
+      final text = await output;
+      final start = text.indexOf('{');
+      if (start < 0) return null;
+      final info = jsonDecode(text.substring(start));
+      if (info case {'paths': {'runtimeResourcePath': final String resource}}) {
+        final paths = host.paths.context;
+        if (!paths.isAbsolute(resource)) return null;
+        final toolchain = paths.dirname(
+          paths.dirname(paths.dirname(paths.normalize(resource))),
+        );
+        return host.fileSystem.directory(toolchain).existsSync()
+            ? toolchain
+            : null;
+      }
+      return null;
     } on Object {
       return null;
     }
   }
 
-  static const _swiftlyTimeout = Duration(seconds: 30);
+  static const _swiftDriverTimeout = Duration(seconds: 30);
 
-  Iterable<String> _swiftlyInstallations(Map<String, String> env) sync* {
-    final paths = host.paths.context;
-    String? value(String name) {
-      final found = environmentValue(env, name);
-      return found == null || found.isEmpty ? null : found;
+  String? _resolvedName(String path) {
+    try {
+      final target = host.fileSystem.file(path).resolveSymbolicLinksSync();
+      return host.paths.toolNameKey(host.paths.context.basename(target));
+    } on FileSystemException {
+      return null;
     }
+  }
 
-    final home = value('HOME');
-    final dataHome = value('XDG_DATA_HOME');
-    final directories = <String>[
-      ?value('SWIFTLY_BIN_DIR'),
-      if (value('SWIFTLY_HOME_DIR') case final swiftlyHome?)
-        paths.join(swiftlyHome, 'bin'),
-      if (dataHome != null) paths.join(dataHome, 'swiftly', 'bin'),
-      if (home != null) ...[
-        paths.join(home, '.local', 'share', 'swiftly', 'bin'),
-        paths.join(home, '.swiftly', 'bin'),
-      ],
-    ];
-    final seen = <String>{};
-    for (final directory in directories) {
-      final swiftly = paths.join(directory, hostExecutableName('swiftly'));
-      if (!seen.add(host.paths.pathKey(swiftly))) continue;
-      if (host.fileSystem.file(swiftly).existsSync()) yield swiftly;
-    }
+  bool _isSwiftProxy(String path) {
+    final resolved = _resolvedName(path);
+    return resolved != null &&
+        !_swiftExecutables.contains(resolved) &&
+        resolved != 'swift-driver';
+  }
+
+  String? _driverBeside(String path) {
+    final swift = host.paths.context.join(
+      host.paths.context.dirname(path),
+      hostExecutableName('swift'),
+    );
+    return host.fileSystem.file(swift).existsSync() ? swift : null;
   }
 
   static const _swiftExecutables = {
