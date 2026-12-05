@@ -1,4 +1,3 @@
-import 'dart:ffi';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 
 abstract interface class MachineIdentityProvider {
@@ -13,13 +12,11 @@ abstract interface class AppleFilePermissions {
 final class AppleHostServices {
   const AppleHostServices({
     required this.host,
-    required this.abi,
     required this.machineIdentity,
     required this.permissions,
     this.localeName = 'en_US',
   });
 
-  final Abi abi;
   final String localeName;
   final PlatformHostInterface host;
   final MachineIdentityProvider machineIdentity;

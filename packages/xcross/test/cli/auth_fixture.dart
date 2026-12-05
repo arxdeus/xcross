@@ -1,4 +1,3 @@
-import 'dart:ffi';
 import 'dart:io';
 
 import 'package:apple_developer_kit/host/shared/apple_host_services.dart';
@@ -12,14 +11,13 @@ import '../log_fixture.dart';
 import 'runtime_fixture.dart';
 
 @internal
-AuthCommand authFixture({AppleHostServices? services, Abi abi = Abi.linuxX64}) {
+AuthCommand authFixture({AppleHostServices? services}) {
   final base = services ?? testRuntime().appleHostServices;
   return AuthCommand(
     log: testLog(),
     commandPrompt: TestCommandPrompt(),
     hostServices: AppleHostServices(
       host: base.host,
-      abi: abi,
       machineIdentity: base.machineIdentity,
       permissions: base.permissions,
     ),
@@ -45,7 +43,6 @@ final class AuthNamespaceFixture {
     );
     services = AppleHostServices(
       host: host,
-      abi: Abi.linuxX64,
       machineIdentity: const AuthNamespaceIdentity(),
       permissions: AuthNamespacePermissions(),
     );

@@ -389,7 +389,6 @@ final class MacOSXcrossHostContext
       appleHostServices: createMacOSAppleHostServices(
         host,
         localeName: localeName,
-        abi: abi,
         runner: runner,
       ),
       localHttp: localHttp,

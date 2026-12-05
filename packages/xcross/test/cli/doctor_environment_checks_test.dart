@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -215,7 +214,6 @@ void main() {
           currentDirectory: fixture.root.path,
           environment: {'HOME': fixture.root.path},
         ),
-        abi: Abi.linuxX64,
         machineIdentity: const AuthNamespaceIdentity(),
         permissions: AuthNamespacePermissions(),
       ),
@@ -276,7 +274,6 @@ void main() {
 final class DoctorServiceFixture {
   DoctorServiceFixture({
     required PlatformHostInterface baseHost,
-    Abi abi = Abi.linuxX64,
     Map<String, String>? tools,
     bool sdkInstalled = true,
     Future<List<DoctorCheck>> Function()? swiftEnvironmentChecks,
@@ -340,7 +337,6 @@ final class DoctorServiceFixture {
       deviceDiagnostics: devices,
       appleHostServices: AppleHostServices(
         host: host,
-        abi: abi,
         machineIdentity: const AuthNamespaceIdentity(),
         permissions: AuthNamespacePermissions(),
       ),

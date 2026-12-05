@@ -417,7 +417,6 @@ final class WindowsXcrossHostContext
       appleHostServices: createWindowsAppleHostServices(
         host,
         localeName: localeName,
-        abi: abi,
         runner: runner,
       ),
       localHttp: localHttp,

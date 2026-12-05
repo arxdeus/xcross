@@ -1,4 +1,3 @@
-import 'dart:ffi';
 import 'dart:io';
 
 import 'package:apple_developer_kit/composition/apple_host.dart';
@@ -17,20 +16,17 @@ AppleHostServices get testHostServices {
     return testWindowsAppleHostServices(
       WindowsHost(currentDirectory: Directory.current.path),
       localeName: 'en_US',
-      abi: Abi.current(),
     );
   }
   if (Platform.isMacOS) {
     return testMacOSAppleHostServices(
       MacOSHost(currentDirectory: Directory.current.path),
       localeName: 'en_US',
-      abi: Abi.current(),
     );
   }
   return createLinuxAppleHostServices(
     LinuxHost(currentDirectory: Directory.current.path),
     localeName: 'en_US',
-    abi: Abi.current(),
   );
 }
 
@@ -38,7 +34,6 @@ AppleHostServices get testHostServices {
 AppleHostServices testMacOSAppleHostServices(
   MacOSHostInterface host, {
   required String localeName,
-  required Abi abi,
 }) => createMacOSAppleHostServices(
   host,
   runner: ProcessRunner(
@@ -49,13 +44,11 @@ AppleHostServices testMacOSAppleHostServices(
     stderrSink: stderr,
   ),
   localeName: localeName,
-  abi: abi,
 );
 @internal
 AppleHostServices testWindowsAppleHostServices(
   WindowsHostInterface host, {
   required String localeName,
-  required Abi abi,
 }) => createWindowsAppleHostServices(
   host,
   runner: ProcessRunner(
@@ -66,7 +59,6 @@ AppleHostServices testWindowsAppleHostServices(
     stderrSink: stderr,
   ),
   localeName: localeName,
-  abi: abi,
 );
 
 @internal

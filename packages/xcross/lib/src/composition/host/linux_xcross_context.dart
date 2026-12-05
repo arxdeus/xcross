@@ -421,7 +421,6 @@ final class LinuxXcrossHostContext
       appleHostServices: createLinuxAppleHostServices(
         host,
         localeName: localeName,
-        abi: abi,
       ),
       localHttp: localHttp,
       downloader: downloader,

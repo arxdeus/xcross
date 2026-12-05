@@ -1,4 +1,3 @@
-import 'dart:ffi';
 import 'dart:io';
 
 import 'package:apple_developer_kit/composition/apple_host.dart';
@@ -33,7 +32,6 @@ void main() {
         currentDirectory: '/work',
       ),
       localeName: 'en_US',
-      abi: Abi.linuxX64,
     );
     final macos = testMacOSAppleHostServices(
       MacOSHost(
@@ -41,7 +39,6 @@ void main() {
         currentDirectory: '/work',
       ),
       localeName: 'en_US',
-      abi: Abi.macosX64,
     );
     final windows = testWindowsAppleHostServices(
       WindowsHost(
@@ -49,7 +46,6 @@ void main() {
         currentDirectory: r'C:\work',
       ),
       localeName: 'en_US',
-      abi: Abi.windowsX64,
     );
     expect(xcrossConfigDir(hostServices: linux), '/isolated/config/xcross');
     expect(xcrossConfigDir(hostServices: macos), '/Users/test/.config/xcross');
@@ -70,7 +66,6 @@ void main() {
     final services = createLinuxAppleHostServices(
       LinuxHost(),
       localeName: 'de_DE',
-      abi: Abi.linuxX64,
     );
     expect(services.localeName, 'de_DE');
   });
@@ -156,7 +151,6 @@ void main() {
         ),
         machineIdentity: Identity('machine-a'),
         permissions: permissions,
-        abi: Abi.linuxX64,
       );
       final cipher = LocalCipher(
         keyFilePath: p.join(directory.path, 'key'),
@@ -183,13 +177,12 @@ void main() {
         events.add('write');
         expect(events, ['harden', 'write']);
         expect(file.readAsBytesSync(), isEmpty);
-        if (selected.abi != Abi.windowsX64) {
+        if (!Platform.isWindows) {
           expect(file.statSync().mode & 0x1ff, 0x180);
         }
       });
       final services = AppleHostServices(
         host: LinuxHost(fileSystem: files),
-        abi: selected.abi,
         machineIdentity: Identity(''),
         permissions: SecureWritePermissions(selected.permissions, (file) {
           events.add('harden');
