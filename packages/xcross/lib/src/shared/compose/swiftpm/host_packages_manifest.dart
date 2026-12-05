@@ -1,5 +1,6 @@
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/compose/swiftpm/swift_package_model.dart';
+import 'package:xcross/src/shared/swiftpm/module_warmup.dart';
 
 /// Default product/target name of the aggregate package.
 @internal
@@ -33,6 +34,7 @@ HostPackagesManifest generateHostPackagesManifest({
   required HostSwiftPackages packages,
   required String deploymentTarget,
   String productName = defaultHostPackagesProductName,
+  bool moduleWarmup = false,
 }) {
   final name = swiftStringLiteral(productName);
   // `packages.packages` is already unique and sorted by identity.
@@ -48,6 +50,16 @@ HostPackagesManifest generateHostPackagesManifest({
       ? '[]'
       : '[\n${items.map((i) => '$indent    $i,\n').join()}$indent]';
 
+  final warmupTarget = moduleWarmup
+      ? '''
+        .target(
+            name: ${swiftStringLiteral(moduleWarmupTargetName)},
+            swiftSettings: [
+                .unsafeFlags([${SwiftPmModuleWarmup.swiftFlags.map(swiftStringLiteral).join(', ')}])
+            ]
+        ),
+'''
+      : '';
   final packageSwift =
       '''
 // swift-tools-version:5.9
@@ -67,7 +79,7 @@ let package = Package(
             dependencies: ${list(products, '            ')},
             path: ${swiftStringLiteral('Sources/$productName')}
         ),
-    ]
+$warmupTarget    ]
 )
 ''';
   return HostPackagesManifest(
