@@ -96,6 +96,12 @@ final class SetupCommand extends Command<void> {
     final refreshOnly = argResults?[_refreshScriptFlag] as bool? ?? false;
     final configured = setupSource;
     if (configured != null) {
+      if (argResults?[_managerOption] != null) {
+        throw XcrossError(
+          '--manager picks from the setup manager manifest, but the xcross '
+          'config sets `setup:` to $configured.',
+        );
+      }
       final script = _manager(configured);
       if (refreshOnly) {
         if (script.isRemote) await script.refresh();

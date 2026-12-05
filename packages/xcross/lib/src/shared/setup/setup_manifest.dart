@@ -122,8 +122,16 @@ final class SetupManifest {
     final script = manager.script;
     if (XcrossConfig.remoteSetupScriptUri(script) != null) return script;
     if (XcrossConfig.remoteSetupScriptUri(source) case final uri?) {
-      if (context.isAbsolute(script)) return script;
-      return uri.resolve(script.replaceAll(r'\', '/')).toString();
+      final resolved = Uri.tryParse(script.replaceAll(r'\', '/'));
+      final remote = resolved == null ? null : uri.resolveUri(resolved);
+      if (remote == null ||
+          XcrossConfig.remoteSetupScriptUri(remote.toString()) == null) {
+        throw XcrossError(
+          'Invalid setup manifest $source: script of ${manager.name} must be '
+          'a URL or a path relative to the manifest: $script',
+        );
+      }
+      return remote.toString();
     }
     if (context.isAbsolute(script)) return script;
     return context.normalize(context.join(context.dirname(source), script));

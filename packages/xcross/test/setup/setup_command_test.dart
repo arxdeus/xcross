@@ -136,6 +136,16 @@ void main() {
     },
   );
 
+  test('--manager conflicts with a configured setup script', () async {
+    final prompt = FixturePrompt(answer: 'y');
+    await expectLater(
+      runSetup(prompt, arguments: ['--manager', 'apt']),
+      throwsA(isA<XcrossError>()),
+    );
+    expect(prompt.asked, isEmpty);
+    expect(executions, isEmpty);
+  });
+
   test('a missing local script fails before asking', () async {
     final prompt = FixturePrompt(answer: 'y');
     await expectLater(

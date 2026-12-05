@@ -86,6 +86,35 @@ managers:
       );
     });
 
+    test('keeps scripts of a remote manifest remote', () {
+      final context = p.Context(style: p.Style.windows);
+      SetupManifest remote(String script) => SetupManifest(
+        source: 'https://example.com/x/setup/managers.yaml',
+        managers: [
+          SetupManager(name: 'a', hosts: const ['windows'], script: script),
+        ],
+      );
+      expect(
+        remote(
+          '/a.ps1',
+        ).scriptSource(remote('/a.ps1').managers.single, context),
+        'https://example.com/a.ps1',
+      );
+      expect(
+        remote(
+          r'sub\a.ps1',
+        ).scriptSource(remote(r'sub\a.ps1').managers.single, context),
+        'https://example.com/x/setup/sub/a.ps1',
+      );
+      for (final bad in [r'C:\evil.ps1', 'file:///etc/evil.sh']) {
+        final manifest = remote(bad);
+        expect(
+          () => manifest.scriptSource(manifest.managers.single, context),
+          throwsA(isA<XcrossError>()),
+        );
+      }
+    });
+
     test('resolves scripts relative to a local manifest', () {
       final context = p.Context(style: p.Style.posix);
       final local = SetupManifest.parse(yaml, source: '/etc/xc/managers.yaml');
