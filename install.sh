@@ -336,7 +336,7 @@ if command -v clang >/dev/null 2>&1; then
 fi
 if [ -z "$clang_major" ] || [ "$clang_major" -lt 20 ] ||
 	! command -v ld64.lld >/dev/null 2>&1; then
-	missing_tools="$missing_tools  LLVM (Clang 20+, ld64.lld):  https://apt.llvm.org/\n"
+	missing_tools="$missing_tools  LLVM (Clang 20+, ld64.lld):  xcross setup\n"
 fi
 
 # Needed for `xcross flutter ...`.
@@ -345,7 +345,7 @@ command -v flutter >/dev/null 2>&1 ||
 
 # Hosts pymobiledevice3, which talks to physical iOS devices.
 command -v python3 >/dev/null 2>&1 ||
-	missing_tools="$missing_tools  Python 3:  install via your package manager\n"
+	missing_tools="$missing_tools  Python 3:  xcross setup\n"
 
 if [ -n "$missing_tools" ]; then
 	printf '\nMissing prerequisites:\n'
@@ -358,7 +358,7 @@ fi
 # ---------------------------------------------------------------------------
 
 printf '\nNext steps:\n'
-printf '  xcross setup                             # run the host setup script (LLVM, pipx, pymobiledevice3)\n'
+printf '  xcross setup                             # run the host setup script (LLVM, Swift, pymobiledevice3)\n'
 printf '  xcross sdk install ~/Downloads/Xcode.xip # once\n'
 printf '  xcross auth --apple-id you@example.com\n'
 printf '  xcross tunnel                            # needs root, per device reconnect\n'

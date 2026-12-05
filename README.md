@@ -156,7 +156,7 @@ To use your own manifest, set `setup_managers:` in your config to its absolute p
 
 Write these only when `XCROSS_SETUP_RESULT` is set and non-empty, and only for tools that may not be on `PATH` (keg-only Homebrew formulae, a fresh swiftly install, a custom LLVM install root).
 
-**Adding a package manager** takes no Dart changes: write `setup/<name>.sh` (or `.ps1`) following an existing script (`-y`/`--yes`, `XCROSS_SETUP_ASSUME_YES`, confirm before any remote code, refuse to run under `sudo` when it installs into your home directory, a non-zero exit with a summary when something is missing, `XCROSS_SETUP_RESULT` lines for off-`PATH` tools), then add an entry to `setup/managers.yaml`. A script must install clang/clang++ 20+, `llvm-ar`, `ld64.lld` 19+, `pipx` and `pymobiledevice3`, and should offer Swift when it is missing.
+**Adding a package manager** takes no Dart changes: write `setup/<name>.sh` (or `.ps1`) following an existing script (`-y`/`--yes`, `XCROSS_SETUP_ASSUME_YES`, confirm before any remote code, refuse to run under `sudo` when it installs into your home directory, a non-zero exit with a summary when something is missing, `XCROSS_SETUP_RESULT` lines for off-`PATH` tools), then add an entry to `setup/managers.yaml`. A script must install clang/clang++ 20+, `llvm-ar`, `ld64.lld` 19+ and `pymobiledevice3` (users with their own install can set `tools: pymobiledevice3:` in the config instead), and should offer Swift when it is missing.
 
 ### Verifying a release
 
@@ -404,7 +404,7 @@ Edit it with `xcross config`, inspect it with `xcross config show`, prove it wit
 
 | Command | Description |
 |---|---|
-| `xcross setup` | Install host dependencies (LLVM, Swift, `pipx`, `pymobiledevice3`) by running the host's script from [`setup/managers.yaml`](#host-setup-scripts) after showing its name, URL, and SHA-256 and asking first. `--manager <name>` picks the script, `--yes` skips the prompts |
+| `xcross setup` | Install host dependencies (LLVM, Swift, `pymobiledevice3`) by running the host's script from [`setup/managers.yaml`](#host-setup-scripts) after showing its name, URL, and SHA-256 and asking first. `--manager <name>` picks the script, `--yes` skips the prompts |
 | `xcross config` | Interactively create or edit executable overrides, Swift/LLVM toolchain directories, roots, and child-environment paths |
 | `xcross config show` / `validate` | Print the selected YAML configuration or validate all configured paths |
 | `xcross sdk install <Xcode.xip>` | Extract a private Darwin Swift SDK from an Xcode archive, patched against the Swift toolchain currently on `PATH` |
