@@ -35,6 +35,7 @@ toolchains:
     - /opt/llvm-extra/bin
 tools: {}
 setup: https://example.com/setup.sh
+setup_managers: /opt/xcross/managers.yaml
 excluded_commands:
   - setup
   - config
@@ -66,6 +67,7 @@ environment:
     expect(config.environment['PATH'], ['/opt/bin', '/home/test/bin']);
     expect(config.environment['LIBRARY_PATH'], '/opt/lib');
     expect(config.setup, 'https://example.com/setup.sh');
+    expect(config.setupManagers, '/opt/xcross/managers.yaml');
     expect(config.excludedCommands, {'setup', 'config'});
   });
 
@@ -222,6 +224,8 @@ environment:
       'excluded_commands: setup\n',
       'excluded_commands: ["bad command"]\n',
       'setup: relative/setup.sh\n',
+      'setup_managers: relative/managers.yaml\n',
+      'setup_managers: [a]\n',
     ]) {
       expect(
         () => XcrossConfig.parse(
@@ -469,6 +473,7 @@ environment:
     expect(yaml, contains('swift: "/opt/swift/bin"'));
     expect(yaml, contains('llvm:\n    - "/opt/llvm/bin"'));
     expect(yaml, contains('setup: "https://example.com/setup.sh"'));
+    expect(yaml, contains('setup_managers: "/opt/xcross/managers.yaml"'));
     expect(yaml, contains('excluded_commands:\n  - "config"\n  - "setup"'));
     expect(yaml, contains('PATH:\n    - "/opt/bin"'));
     expect(

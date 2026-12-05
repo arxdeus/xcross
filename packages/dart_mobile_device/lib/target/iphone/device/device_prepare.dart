@@ -62,9 +62,7 @@ final class DevicePrepare implements DevicePreparation {
 
   Future<void> _prepareSteps() async {
     if (!await pymd.ensureInstalled()) {
-      throw TunnelError(
-        'pymobiledevice3 is required but could not be installed automatically.',
-      );
+      throw TunnelError('pymobiledevice3 is required but was not found.');
     }
 
     await pymd.privileges.ensureElevated(

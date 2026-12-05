@@ -69,8 +69,7 @@ final class CoreDeviceLauncher {
   }) async {
     if (!await pymd.ensureInstalled()) {
       throw XcrossError(
-        'pymobiledevice3 is required for iOS 17+ but could not be '
-        'installed automatically.',
+        'pymobiledevice3 is required for iOS 17+ but was not found.',
       );
     }
 

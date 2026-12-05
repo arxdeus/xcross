@@ -301,10 +301,10 @@ if ! path_contains "$INSTALL_DIR"; then
 fi
 
 # ---------------------------------------------------------------------------
-# Step 8 — report missing prerequisites
+# Step 7 — report missing prerequisites
 # ---------------------------------------------------------------------------
 #
-# xcross drives external toolchains; it cannot install them for you.  These are
+# xcross drives external toolchains; `xcross setup` installs them.  These are
 # hints only — a missing tool is not an installation failure, because you may
 # only need the subset relevant to your workflow.
 
@@ -323,16 +323,16 @@ if command -v clang >/dev/null 2>&1; then
 fi
 if [ -z "$clang_major" ] || [ "$clang_major" -lt 20 ] ||
 	! command -v ld64.lld >/dev/null 2>&1; then
-	missing_tools="$missing_tools  LLVM (Clang 20+, ld64.lld):  https://apt.llvm.org/\n"
+	missing_tools="$missing_tools  LLVM (Clang 20+, ld64.lld):  xcross setup\n"
 fi
 
 # Needed for `xcross flutter ...`.
 command -v flutter >/dev/null 2>&1 ||
-	missing_tools="$missing_tools  Flutter:  https://flutter.dev/docs/get-started/install/linux\n"
+	missing_tools="$missing_tools  Flutter:  https://docs.flutter.dev/get-started/install/$([ "$os_name" = Darwin ] && echo macos || echo linux)\n"
 
 # Hosts pymobiledevice3, which talks to physical iOS devices.
 command -v python3 >/dev/null 2>&1 ||
-	missing_tools="$missing_tools  Python 3:  install via your package manager\n"
+	missing_tools="$missing_tools  Python 3:  xcross setup\n"
 
 if [ -n "$missing_tools" ]; then
 	printf '\nMissing prerequisites:\n'
@@ -345,7 +345,7 @@ fi
 # ---------------------------------------------------------------------------
 
 printf '\nNext steps:\n'
-printf '  xcross setup                             # install distro deps, pipx & pymobiledevice3\n'
+printf '  xcross setup                             # run the host setup script (LLVM, Swift, pymobiledevice3)\n'
 printf '  xcross sdk install ~/Downloads/Xcode.xip # once\n'
 printf '  xcross auth --apple-id you@example.com\n'
 printf '  xcross tunnel                            # needs root, per device reconnect\n'

@@ -6,16 +6,11 @@ final class MacOSDarwinToolchainLocations
   const MacOSDarwinToolchainLocations(this.host);
   final MacOSHostInterface host;
   @override
-  List<String> llvmToolDirectories() => const [
-    '/opt/homebrew/opt/lld/bin',
-    '/opt/homebrew/opt/llvm/bin',
-    '/usr/local/opt/lld/bin',
-    '/usr/local/opt/llvm/bin',
-  ];
+  List<String> llvmToolDirectories() => const [];
   @override
   String get linkerInstallationHint =>
-      'Install LLVM with `brew install lld && brew install llvm`, or `xcross setup`, and put it on PATH.';
+      'Install LLVM lld 19 or newer with `xcross setup`, then put ld64.lld on PATH or add its directory to `toolchains.llvm` in the xcross config.';
   @override
   String get clangInstallationHint =>
-      'Install LLVM with `brew install llvm`, or `xcross setup`, and put it on PATH.';
+      'Install LLVM with `xcross setup`, then put clang on PATH or add its directory to `toolchains.llvm` in the xcross config.';
 }

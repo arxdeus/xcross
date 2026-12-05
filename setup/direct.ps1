@@ -394,18 +394,11 @@ $Hint = @{
   Python = 'https://www.python.org/downloads/windows/'
 }
 
-# Partial runs (XCROSS_SETUP_ONLY) stop here: the summary below checks the
-# whole host, including parts this run was told to skip.
-if ($Only.Count -gt 0) {
-  Write-Info "Installed requested components: $($Only -join ', ')"
-  exit 0
-}
-
 # ---------------------------------------------------------------------------
 # pymobiledevice3 and summary
 # ---------------------------------------------------------------------------
 
-if ($python) {
+if ($python -and $Only.Count -eq 0) {
   Write-Info 'Installing pymobiledevice3 with pip (user site-packages)'
   $pipCode = Invoke-Native $python.Path ($python.Args + @('-m', 'pip', 'install', '--user', '--upgrade', '--prefer-binary', 'pymobiledevice3'))
   $ErrorActionPreference = 'Stop'
@@ -414,6 +407,30 @@ if ($python) {
   $scripts = Invoke-Probe $python.Path ($python.Args + @('-c', "import sysconfig; print(sysconfig.get_path('scripts', 'nt_user'))"))
   $scriptsDir = ($scripts.Output -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 1)
   if ($scripts.Code -eq 0 -and $scriptsDir) { Add-UserPath $scriptsDir.Trim() }
+}
+
+# Tell xcross where the tools landed so it can record them in its config,
+# even when PATH changes only reach new terminals.
+if ($env:XCROSS_SETUP_RESULT) {
+  $resultLines = @()
+  $resultLlvm = Get-Variable -Name llvmBin -ValueOnly -ErrorAction SilentlyContinue
+  if (-not ($resultLlvm -and (Test-Path (Join-Path $resultLlvm 'ld64.lld.exe')))) {
+    $ld = Get-Command ld64.lld -ErrorAction SilentlyContinue
+    $resultLlvm = if ($ld) { Split-Path -Parent $ld.Source } else { $null }
+  }
+  if ($resultLlvm) { $resultLines += "llvm=$resultLlvm" }
+  $resultSwift = Get-Command swift -ErrorAction SilentlyContinue
+  if ($resultSwift) { $resultLines += "swift=$(Split-Path -Parent $resultSwift.Source)" }
+  if ($resultLines) {
+    [IO.File]::AppendAllText($env:XCROSS_SETUP_RESULT, (($resultLines -join "`n") + "`n"), (New-Object Text.UTF8Encoding $false))
+  }
+}
+
+# Partial runs (XCROSS_SETUP_ONLY) stop here: the summary below checks the
+# whole host, including parts this run was told to skip.
+if ($Only.Count -gt 0) {
+  Write-Info "Installed requested components: $($Only -join ', ')"
+  exit 0
 }
 
 $problems = @()

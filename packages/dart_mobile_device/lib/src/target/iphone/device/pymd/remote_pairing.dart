@@ -156,7 +156,7 @@ final class RemotePairing {
     if (!await _supportsPairHost()) {
       pymd.runner.log.logWarn(
         'this pymobiledevice3 has no `remote pair-host` command — update it '
-        '(e.g. `pipx upgrade pymobiledevice3`) to pair from the phone, or '
+        'to pair from the phone, or '
         'pair over USB instead.',
       );
       return null;

@@ -51,7 +51,6 @@ import 'package:xcross/src/shared/flutter/hot_reload/vm_service_output.dart';
 import 'package:xcross/src/shared/flutter/vm_service_connector.dart';
 import 'package:xcross/src/shared/runtime/xcross_runtime.dart';
 import 'package:xcross/src/shared/setup/host_operations.dart';
-import 'package:xcross/src/shared/setup/setup_requirements.dart';
 import 'package:xcross/src/shared/swiftpm/artifact_copy_policy.dart';
 import 'package:xcross/src/shared/swiftpm/artifact_publication_coordinator.dart';
 import 'package:xcross/src/shared/swiftpm/artifact_transport.dart';
@@ -72,7 +71,6 @@ final class WindowsXcrossHostContext
     extends XcrossHostContext<WindowsHostInterface> {
   WindowsXcrossHostContext(
     this.host, {
-    required this.setupConsole,
     required this.releaseLookup,
     required this.outputHasTerminal,
     required this.createHttpClient,
@@ -117,7 +115,6 @@ final class WindowsXcrossHostContext
   @override
   final SigningHttpClientFactory signingHttpClients;
   @override
-  final SetupConsole setupConsole;
   @override
   final ReleaseLookup releaseLookup;
   @override
@@ -192,10 +189,7 @@ final class WindowsXcrossHostContext
     final operations = windowsHostOperations(
       host,
       runner,
-      toolchain,
-      pymd,
       WindowsPrivileges(runner),
-      setupConsole,
     );
     final installer = _createSdkInstall(runner, repository, operations);
     final resolution = flutterResolution(config);
@@ -234,6 +228,7 @@ final class WindowsXcrossHostContext
     String resolvedExecutable,
   ) {
     return Pymd(
+      installHint: pymobiledevice3InstallHint,
       localHttp: localHttp,
       console: deviceConsole,
       runner,
@@ -395,7 +390,6 @@ final class WindowsXcrossHostContext
   }) {
     return XcrossRuntime(
       commandPrompt: commandPrompt,
-      setupConsole: setupConsole,
       releaseLookup: releaseLookup,
       outputHasTerminal: outputHasTerminal,
       createHttpClient: createHttpClient,

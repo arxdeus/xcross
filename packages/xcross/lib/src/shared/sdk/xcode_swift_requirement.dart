@@ -69,7 +69,7 @@ abstract final class XcodeSwiftRequirement {
   /// or null when the pairing is fine or cannot be judged.
   ///
   /// An unreadable Swift version is never reported as a mismatch: some
-  /// toolchain proxies (swiftly, mise) answer nothing at all, and blocking an
+  /// toolchain proxies answer nothing at all, and blocking an
   /// install over a missing string would be worse than the diagnostic it is
   /// trying to improve.
   static String? mismatch({

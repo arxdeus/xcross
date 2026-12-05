@@ -27,7 +27,7 @@ CacheCommand composeCacheCommand<T extends PlatformHostInterface>(
 
 /// Engine revisions of every Flutter SDK this machine points xcross at:
 /// `roots.flutterSdk` and `tools.flutter` from xcross config, `FLUTTER_ROOT`,
-/// and the `flutter` on `PATH`. Projects pinned through `.fvm` are not
+/// and the `flutter` on `PATH`. SDKs pinned in project settings are not
 /// visible from here, which is why prune also requires an age limit.
 @internal
 Future<Set<String>> discoverFlutterEngines<T extends PlatformHostInterface>(

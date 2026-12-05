@@ -21,7 +21,6 @@ import 'package:xcross/src/shared/config/config.dart';
 import 'package:xcross/src/shared/config/runtime_config.dart';
 import 'package:xcross/src/shared/flutter/hot_reload/vm_service_output.dart';
 import 'package:xcross/src/shared/runtime/xcross_runtime.dart';
-import 'package:xcross/src/shared/setup/setup_requirements.dart';
 import 'package:xcross/src/shared/update/release_lookup.dart';
 import 'package:xcross/src/target/iphone/device/signing_http_client_factory.dart';
 
@@ -46,11 +45,6 @@ XcrossApplication<LinuxHostInterface> testApplication({
     host,
     abi: Abi.linuxX64,
     commandPrompt: commandPrompt ?? TestCommandPrompt(),
-    setupConsole: SetupConsole(
-      hasTerminal: false,
-      readLine: () => null,
-      output: testByteSink(),
-    ),
     releaseLookup: const ReleaseLookup(createClient: HttpClient.new),
     outputHasTerminal: false,
     createHttpClient: http.Client.new,

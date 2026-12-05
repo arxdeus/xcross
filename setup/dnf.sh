@@ -70,6 +70,13 @@ else
 fi
 command -v dnf >/dev/null 2>&1 || die 'dnf not found; use the setup script for your package manager'
 
+# record <key=value>: report a tool directory to xcross (XCROSS_SETUP_RESULT),
+# which stores it in the user's config toolchains.
+record() {
+	[ -n "${XCROSS_SETUP_RESULT:-}" ] || return 0
+	printf '%s\n' "$1" >>"$XCROSS_SETUP_RESULT"
+}
+
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
 trap 'exit 130' HUP INT TERM
@@ -90,12 +97,16 @@ info 'Installing dnf packages'
 # Package sets differ across Fedora/RHEL releases (RHEL lacks usbip and z3
 # without EPEL). dnf5 spells "skip what this repo lacks" --skip-unavailable,
 # dnf4 spells it --setopt=strict=0.
+if dnf --version 2>/dev/null | grep -q '^dnf5'; then
+	tolerant=--skip-unavailable
+else
+	tolerant=--setopt=strict=0
+fi
 # Word splitting is intentional: each name is one argument.
 # shellcheck disable=SC2086
-if dnf --version 2>/dev/null | grep -q '^dnf5'; then
-	$SUDO dnf install -y --skip-unavailable $packages
-else
-	$SUDO dnf install -y --setopt=strict=0 $packages
+if ! $SUDO dnf install -y "$tolerant" $packages; then
+	warn "dnf install $tolerant failed; retrying without it"
+	$SUDO dnf install -y $packages
 fi
 hash -r 2>/dev/null || true
 
@@ -168,6 +179,9 @@ $pipx_cmd install pymobiledevice3
 $pipx_cmd upgrade pymobiledevice3 || warn 'could not upgrade pymobiledevice3'
 $pipx_cmd ensurepath || warn 'pipx ensurepath failed; add ~/.local/bin to PATH'
 PATH="$HOME/.local/bin:$PATH"
+
+swift_bin="$(command -v swift 2>/dev/null || true)"
+[ -z "$swift_bin" ] || record "swift=${swift_bin%/*}"
 
 # ---------------------------------------------------------------------------
 # Summary

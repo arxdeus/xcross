@@ -43,11 +43,11 @@ Both platforms need the same five ingredients:
 | [Flutter](https://flutter.dev) | Your app's SDK; xcross reuses its engine artifacts |
 | [Swift toolchain](https://www.swift.org/install/) 6.4 or newer (on macOS, the Swift paired with your Xcode) | Compiles SwiftPM plugins and runner glue code |
 | [LLVM](https://releases.llvm.org/) (`clang`, `clang++`, `llvm-ar`, `ld64.lld` on `PATH`) | Compiles and links the iOS Mach-O binaries |
-| Python 3 + [`pymobiledevice3`](https://github.com/doronz88/pymobiledevice3) | Device communication and the iOS 17+ RSD tunnel |
+| Python 3 + [`pymobiledevice3`](https://github.com/doronz88/pymobiledevice3) (installed by `xcross setup`, or set `tools: pymobiledevice3:` in the config) | Device communication and the iOS 17+ RSD tunnel |
 | A complete `Xcode.xip` ([xcodereleases.com](https://xcodereleases.com/)) | Processed **once** by `xcross sdk install` into a private Darwin Swift SDK |
 
 > [!IMPORTANT]
-> **Install the Swift toolchain before running `xcross setup` or `xcross sdk install`.** xcross never installs Swift for you on any host, and both commands refuse to run without it.
+> **Have a Swift toolchain before running `xcross sdk install`.** xcross itself never installs Swift. The `xcross setup` scripts may offer to install it through the host's toolchain manager (such as swiftly), but only after you confirm. Otherwise install it yourself first.
 >
 > `xcross sdk install` patches the Darwin SDK with the *selected* Swift toolchain's clang headers and records which toolchain that was. The resulting SDK is only usable by that toolchain, so changing Swift afterwards (`swiftly use`, `mise use`, a distro upgrade) means re-running `xcross sdk install`. Pick your Swift version first and stay on it.
 >
@@ -73,7 +73,7 @@ Both installers download the latest release, install it, **add xcross to your `P
    xcross setup
    ```
 
-   This runs the setup script for your package manager from the xcross release you installed: [`winget.ps1`](setup/winget.ps1), [`scoop.ps1`](setup/scoop.ps1), or [`choco.ps1`](setup/choco.ps1). If several are installed, xcross asks which one to use. If none is, it runs [`direct.ps1`](setup/direct.ps1), which downloads the vendor installers itself. Pick one explicitly with `xcross setup --manager winget|scoop|choco|direct`. xcross first prints the script's name, source URL, and SHA-256 and waits for `y`. The script then asks before each package: Visual Studio Build Tools (MSVC + Windows SDK, which Swift links against), Swift, LLVM (its `bin` goes on your `PATH`), and Python 3. Then it installs `pymobiledevice3`. Installers that need elevation raise their own UAC prompt. `xcross setup --yes` accepts every prompt.
+   This runs the setup script for your package manager (see [Host setup scripts](#host-setup-scripts)): [`winget.ps1`](setup/winget.ps1), [`scoop.ps1`](setup/scoop.ps1), or [`choco.ps1`](setup/choco.ps1). If several are installed, xcross asks which one to use. If none is, it runs the fallback [`direct.ps1`](setup/direct.ps1), which downloads the vendor installers itself. Pick one explicitly with `xcross setup --manager winget|scoop|choco|direct`. xcross first prints the script's name, source URL, and SHA-256 and waits for `y`. The script then asks before each package: Visual Studio Build Tools (MSVC + Windows SDK, which Swift links against), Swift, LLVM (its `bin` goes on your `PATH`), and Python 3. Then it installs `pymobiledevice3`. Installers that need elevation raise their own UAC prompt. `xcross setup --yes` accepts every prompt.
 
    | | `winget.ps1` | `scoop.ps1` | `choco.ps1` | `direct.ps1` |
    |---|---|---|---|---|
@@ -100,11 +100,12 @@ Both installers download the latest release, install it, **add xcross to your `P
    curl -fsSL https://raw.githubusercontent.com/arxdeus/xcross/main/install.sh | sh
    ```
 
-2. Install the Swift toolchain, which xcross does not install for you ([swiftly](https://www.swift.org/install/linux/) is the easiest route):
+2. Install the Swift toolchain ([swiftly](https://www.swift.org/install/linux/) is the easiest route; `xcross setup` in the next step also offers it, after asking):
 
    ```sh
-   curl -fsSL https://swiftlang.github.io/swiftly/swiftly-install.sh | bash
-   swiftly install latest
+   curl -O "https://download.swift.org/swiftly/linux/swiftly-$(uname -m).tar.gz"
+   tar zxf "swiftly-$(uname -m).tar.gz" && ./swiftly init --quiet-shell-followup
+   . "${SWIFTLY_HOME_DIR:-$HOME/.local/share/swiftly}/env.sh"
    swift --version   # must work before the next step
    ```
 
@@ -116,11 +117,51 @@ Both installers download the latest release, install it, **add xcross to your `P
    xcross sdk install ~/Downloads/Xcode.xip   # once, takes a while
    ```
 
-   `xcross setup` detects `apt`, `dnf`, or `pacman` (and asks which to use when the answer is ambiguous). It also installs `usbmuxd`, `usbutils`, and `libimobiledevice` for USB device access and diagnostics. `pymobiledevice3` goes into its own `pipx` venv, and `pipx ensurepath` puts `~/.local/bin` on your `PATH` - open a new shell for that to take effect.
+   `xcross setup` runs [`apt.sh`](setup/apt.sh), [`dnf.sh`](setup/dnf.sh), or [`pacman.sh`](setup/pacman.sh), whichever matches your package manager (it asks when several do; `--manager apt|dnf|pacman` picks one). Besides clang 20+, lld (`ld64.lld` 19+; apt.llvm.org on older Debian/Ubuntu, offered after asking) and llvm, it installs `usbmuxd`, `usbutils`, and `libimobiledevice` for USB device access and diagnostics. `pymobiledevice3` goes into its own `pipx` venv, and `pipx ensurepath` puts `~/.local/bin` on your `PATH` - open a new shell for that to take effect.
 
    The SDK is tied to the Swift you had active here. If you later switch Swift versions, re-run `xcross sdk install`.
 
-   Prefer a script you can read first? [`setup/apt.sh`](setup/apt.sh), [`setup/dnf.sh`](setup/dnf.sh), and [`setup/pacman.sh`](setup/pacman.sh) install the same packages, plus Swift through swiftly if it is missing. Run one directly (`sh setup/apt.sh`) or point `setup:` in your config at it (see [Configuration](#configuration)). Before any third-party installer (apt.llvm.org's `llvm.sh`, swiftly) runs, they print its name and URL and wait for `y`.
+   The scripts also offer Swift through swiftly if it is missing. You can read and run one directly (`sh setup/apt.sh`). Before any third-party installer (apt.llvm.org's `llvm.sh`, swiftly) runs, they print its name and URL and wait for `y`.
+
+### macOS
+
+Install [Homebrew](https://brew.sh) and Xcode or the Command Line Tools (`xcode-select --install`), then run `xcross setup`. It runs [`brew.sh`](setup/brew.sh): `brew install lld llvm`, Swift through swiftly if no toolchain is found, and `pymobiledevice3` via `pipx`. The `lld` and `llvm` formulae are keg-only, so the script reports their `bin` directories back and xcross records them under `toolchains.llvm` in your config. xcross does not search Homebrew paths itself: if you install LLVM another way, put its `bin` on `PATH` or add it to `toolchains.llvm`.
+
+### Host setup scripts
+
+`xcross setup` contains no package-manager logic. It downloads a manifest (network required; the binary does not embed it), [`setup/managers.yaml`](setup/managers.yaml), picks a script for the current host, shows its name, source, and SHA-256, asks for `y`, and runs it.
+
+```yaml
+managers:
+  - name: brew          # value for `xcross setup --manager`
+    hosts: [macos]      # macos, linux and/or windows
+    detect: [brew]      # all must be on PATH; omit for "always available"
+    script: brew.sh     # path or URL, relative to the manifest
+  - name: direct
+    hosts: [windows]
+    fallback: true      # offered only when no other entry of this host is available
+    script: direct.ps1
+  - name: nix           # example of a custom entry
+    hosts: [linux, macos]
+    detect: [nix]
+    script: nix.py
+    interpreter: [python3, -u]
+```
+
+Entries are tried in order. One available entry runs directly, several make xcross ask (or pass `--manager <name>`), and fallbacks are used only when nothing else matches. `--yes` skips xcross's prompt and sets `XCROSS_SETUP_ASSUME_YES=1`, which the scripts honour for their own prompts. By default `.sh` scripts run with `/bin/sh` and `.ps1` with `powershell -NoProfile -ExecutionPolicy Bypass -File`. For any other script type, set `interpreter` on the entry (see below).
+
+To use your own manifest, set `setup_managers:` in your config to its absolute path or HTTP(S) URL (see [Configuration](#configuration)). In a remote manifest, `script` must be a URL or a path relative to the manifest. Remote manifests and scripts are cached by content hash. `xcross update` and `xcross setup --refresh-script` refresh them without running anything.
+
+**Reporting tool locations.** xcross sets `XCROSS_SETUP_RESULT` to a file path. A script may append `key=value` lines, which xcross merges into the `toolchains` section of your config:
+
+| Line | Meaning |
+|---|---|
+| `llvm=<dir>` | a directory holding `clang`, `clang++`, `llvm-ar` or `ld64.lld`; repeatable |
+| `swift=<dir>` | the `bin` directory of the Swift toolchain |
+
+Write these only when `XCROSS_SETUP_RESULT` is set and non-empty, and only for tools that may not be on `PATH` (keg-only Homebrew formulae, a fresh swiftly install, a custom LLVM install root).
+
+**Adding a package manager** takes no Dart changes: write `setup/<name>.sh` (or `.ps1`) following an existing script (`-y`/`--yes`, `XCROSS_SETUP_ASSUME_YES`, confirm before any remote code, refuse to run under `sudo` when it installs into your home directory, a non-zero exit with a summary when something is missing, `XCROSS_SETUP_RESULT` lines for off-`PATH` tools), then add an entry to `setup/managers.yaml`. A script in another language needs an `interpreter` on its entry: a non-empty YAML list whose first item is the command (looked up on `PATH` unless absolute) and the rest its arguments. xcross appends the script path last, so `interpreter: [python3, -u]` runs `python3 -u <script>`. Without it, only `.sh` and `.ps1` scripts run; any other extension fails before the prompt. A single script set with `setup:` in the config always uses the extension default. A script must install clang/clang++ 20+, `llvm-ar`, `ld64.lld` 19+ and `pymobiledevice3` (users with their own install can set `tools: pymobiledevice3:` in the config instead), and should offer Swift when it is missing.
 
 ### Verifying a release
 
@@ -351,12 +392,19 @@ roots:
 environment:
   PATH:
     - /absolute/toolchain/bin
-setup: https://raw.githubusercontent.com/arxdeus/xcross/main/setup/apt.sh
+setup_managers: /absolute/path/to/managers.yaml
 ```
 
 Edit it with `xcross config`, inspect it with `xcross config show`, prove it with `xcross config validate`.
 
-`setup` makes `xcross setup` run that script (an absolute path or an HTTP(S) URL) instead of its built-in installer. Before running anything, xcross prints the script's name, source, and SHA-256 and asks for confirmation. Pass `--yes` to skip the prompt, which is required when there is no terminal. Remote scripts are cached by content hash, and `xcross update` refreshes them.
+`setup_managers` (an absolute path or HTTP(S) URL) replaces the default [setup manifest](#host-setup-scripts), which is fetched from this repository at the release's tag. `setup` (a single script path or URL) still works and wins over the manifest. Before running anything, xcross prints the script's name, source, and SHA-256 and asks for confirmation. Pass `--yes` to skip the prompt, which is required when there is no terminal. Remote scripts are cached by content hash, and `xcross update` refreshes them.
+
+**Per-project Flutter SDK.** xcross does not detect FVM or puro. Pin the SDK in `xcross_project.yaml` (or under `xcross:` in `pubspec.yaml`); relative paths resolve against the project and symlinks are followed:
+
+```yaml
+roots:
+  flutterSdk: .fvm/flutter_sdk   # puro: an absolute path such as /home/me/.puro/envs/stable/flutter
+```
 
 **Full reference: [xcross.sh/docs/configuration](https://xcross.sh/docs/configuration)** - every key, discovery order, variable expansion, and the runtime overlay.
 
@@ -364,7 +412,7 @@ Edit it with `xcross config`, inspect it with `xcross config show`, prove it wit
 
 | Command | Description |
 |---|---|
-| `xcross setup` | Install host dependencies: apt/dnf/pacman or Homebrew packages, `pipx`, and `pymobiledevice3` (Linux/macOS need Swift on `PATH` first). On Windows, or when `setup:` is configured, runs a setup script after showing its name, URL, and SHA-256 and asking first (`--yes` skips the prompt) |
+| `xcross setup` | Install host dependencies (LLVM, Swift, `pymobiledevice3`) by running the host's script from [`setup/managers.yaml`](#host-setup-scripts) after showing its name, URL, and SHA-256 and asking first. `--manager <name>` picks the script, `--yes` skips the prompts |
 | `xcross config` | Interactively create or edit executable overrides, Swift/LLVM toolchain directories, roots, and child-environment paths |
 | `xcross config show` / `validate` | Print the selected YAML configuration or validate all configured paths |
 | `xcross sdk install <Xcode.xip>` | Extract a private Darwin Swift SDK from an Xcode archive, patched against the Swift toolchain currently on `PATH` |
