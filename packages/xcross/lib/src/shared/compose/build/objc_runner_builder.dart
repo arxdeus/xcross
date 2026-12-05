@@ -3,6 +3,7 @@ import 'package:cli_kit/shared/process/process.dart';
 import 'package:darwin_sdk_kit/shared/tbd/tbd_linker_diagnostic.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/compose/build/compose_info_plist.dart';
 import 'package:xcross/src/shared/compose/build/mach_o_validator.dart';
 import 'package:xcross/src/shared/compose/build/process_invocation.dart';
 import 'package:xcross/src/shared/compose/build/swift_runner_builder.dart';
@@ -12,11 +13,12 @@ import 'package:xcross/src/shared/compose/toolchain/compose_toolchain.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 
 @internal
-typedef ComposeRunChecked = Future<void> Function(
-  String executable,
-  List<String> arguments, {
-  String? workingDirectory,
-});
+typedef ComposeRunChecked =
+    Future<void> Function(
+      String executable,
+      List<String> arguments, {
+      String? workingDirectory,
+    });
 
 const _iosMinimumVersion = composeMinimumIosVersion;
 
@@ -184,10 +186,10 @@ final class ObjcRunnerBuilder<T extends PlatformHostInterface> {
         '    window.rootViewController = [$objcClass $selector];\n'
         '    [window makeKeyAndVisible];\n'
         '}\n'
-        '@interface XcrossSceneDelegate : UIResponder <UIWindowSceneDelegate>\n'
+        '@interface $composeSceneDelegateClassName : UIResponder <UIWindowSceneDelegate>\n'
         '@property (strong, nonatomic) UIWindow *window;\n'
         '@end\n'
-        '@implementation XcrossSceneDelegate\n'
+        '@implementation $composeSceneDelegateClassName\n'
         '- (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)connectionOptions {\n'
         '    if (![scene isKindOfClass:[UIWindowScene class]]) { return; }\n'
         '    self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];\n'
@@ -207,9 +209,9 @@ final class ObjcRunnerBuilder<T extends PlatformHostInterface> {
         // Pins the scene delegate to the class in this binary, even when a
         // user Info.plist names a delegate class that does not exist here.
         '- (UISceneConfiguration *)application:(UIApplication *)application configurationForConnectingSceneSession:(UISceneSession *)connectingSceneSession options:(UISceneConnectionOptions *)options {\n'
-        '    UISceneConfiguration *config = [[UISceneConfiguration alloc] initWithName:@"Default Configuration" sessionRole:connectingSceneSession.role];\n'
+        '    UISceneConfiguration *config = [[UISceneConfiguration alloc] initWithName:@"$composeSceneConfigurationName" sessionRole:connectingSceneSession.role];\n'
         '    config.sceneClass = [UIWindowScene class];\n'
-        '    config.delegateClass = [XcrossSceneDelegate class];\n'
+        '    config.delegateClass = [$composeSceneDelegateClassName class];\n'
         '    return config;\n'
         '}\n'
         '@end\n'
