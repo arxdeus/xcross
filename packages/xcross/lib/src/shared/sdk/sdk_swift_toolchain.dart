@@ -332,7 +332,7 @@ final class SdkSwiftToolchain<T extends PlatformHostInterface> {
   static const _mismatchCause =
       'The Darwin SDK bundle carries Swift module interfaces that only the '
       'toolchain it was installed with can compile, so switching Swift '
-      'versions (swiftly, mise, or a distro upgrade) invalidates it.';
+      'versions (a toolchain manager or a distro upgrade) invalidates it.';
 
   static const _mismatchRemedy =
       'Either select the Swift toolchain the SDK was installed with, or '

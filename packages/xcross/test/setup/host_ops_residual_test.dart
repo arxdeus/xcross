@@ -23,7 +23,7 @@ import 'package:xcross/src/shared/cli/shared/ipa_packager.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/sdk/sdk_directory_copy.dart';
 import 'package:xcross/src/shared/setup/setup_script.dart';
-import 'package:xcross/src/shared/setup/setup_script_policy.dart';
+import 'package:xcross/src/shared/setup/setup_script_host.dart';
 import 'package:xcross/src/shared/update/git_ref_source_bundle_builder.dart';
 import 'package:xcross/src/shared/update/git_update_ref_resolver.dart';
 import 'package:xcross/src/shared/update/install_layout.dart';
@@ -322,7 +322,7 @@ void main() {
   test(
     'mapped setup failed promotion leaves prior cache and removes temporary',
     () async {
-      SetupScriptManager manager(SetupScriptPolicy policy, String contents) =>
+      SetupScriptManager manager(SetupScriptHost policy, String contents) =>
           SetupScriptManager(
             host: host,
             runner: residualRunner(host),
@@ -781,18 +781,12 @@ final class ResidualToolchainLocations
 }
 
 @internal
-final class ResidualFailingSetupPolicy implements SetupScriptPolicy {
+final class ResidualFailingSetupPolicy implements SetupScriptHost {
   ResidualFailingSetupPolicy(this.base);
-  final SetupScriptPolicy base;
+  final SetupScriptHost base;
   @override
-  Future<List<DefaultSetupScript>> defaultSources() => base.defaultSources();
-  @override
-  Future<DefaultSetupScript?> sourceFor(String manager) =>
-      base.sourceFor(manager);
-  @override
-  List<String> get supportedManagers => base.supportedManagers;
-  @override
-  File cachedFile(String digest) => base.cachedFile(digest);
+  File cachedFile(String digest, {String? extension}) =>
+      base.cachedFile(digest, extension: extension);
   @override
   File cachePointer(String digest) => base.cachePointer(digest);
   @override

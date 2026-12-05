@@ -127,10 +127,10 @@ void main() {
         },
       );
 
-      expect(ran, isTrue);
+      expect(ran, isNotNull);
       expect(executable, '/bin/sh');
       expect(arguments, [script.path]);
-      expect(environment, isEmpty);
+      expect(environment!.keys, ['XCROSS_SETUP_RESULT']);
       expect(shown!.name, 'setup.sh');
       expect(shown!.source, script.path);
       expect(
@@ -157,7 +157,7 @@ void main() {
         execute: (_, _, _) async => executions++,
       );
 
-      expect(await manager.run(approve: (_) => false), isFalse);
+      expect(await manager.run(approve: (_) => false), isNull);
       expect(executions, 0);
     },
   );
@@ -190,7 +190,7 @@ void main() {
       expect(shown!.name, 'apt.sh');
       expect(shown!.source, 'https://example.com/setup/apt.sh');
       expect(shown!.path, isNot(shown!.source));
-      expect(environment, {'XCROSS_SETUP_ASSUME_YES': '1'});
+      expect(environment, containsPair('XCROSS_SETUP_ASSUME_YES', '1'));
     },
   );
 
@@ -225,51 +225,6 @@ void main() {
       );
 
       expect(sha, sha256.convert(utf8.encode('cached')).toString());
-    },
-  );
-
-  test(
-    testOn: '!windows',
-    'Windows offers installed managers, else the direct script',
-    () async {
-      File(p.join(temporary.path, 'scoop')).createSync();
-      final withScoop = WindowsSetupScript(
-        host,
-        fixtureRunner(
-          LinuxHost(environment: {'PATH': temporary.path}),
-          log: fixtureLog(),
-        ),
-      );
-      final scripts = await withScoop.defaultSources();
-      expect(scripts.map((script) => script.manager), ['scoop']);
-      expect(scripts.single.source, endsWith('/setup/scoop.ps1'));
-      expect(await withScoop.sourceFor('winget'), isNull);
-      expect(
-        (await withScoop.sourceFor('direct'))!.source,
-        endsWith('/setup/direct.ps1'),
-      );
-
-      final bare = WindowsSetupScript(
-        host,
-        fixtureRunner(
-          LinuxHost(environment: {'PATH': p.join(temporary.path, 'none')}),
-          log: fixtureLog(),
-        ),
-      );
-      expect((await bare.defaultSources()).map((script) => script.manager), [
-        'direct',
-      ]);
-      expect(withScoop.supportedManagers, [
-        'winget',
-        'scoop',
-        'choco',
-        'direct',
-      ]);
-      expect(
-        WindowsSetupScript.scriptUrl('v1.2.3', 'winget'),
-        'https://raw.githubusercontent.com/arxdeus/xcross/v1.2.3/setup/winget.ps1',
-      );
-      expect(await PosixSetupScript(host).defaultSources(), isEmpty);
     },
   );
 
@@ -386,7 +341,7 @@ void main() {
           isA<XcrossError>().having(
             (error) => error.message,
             'message',
-            contains('Failed to download configured setup script from'),
+            contains('Failed to download setup script from'),
           ),
         ),
       );

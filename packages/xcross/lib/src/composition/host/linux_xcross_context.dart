@@ -52,7 +52,6 @@ import 'package:xcross/src/shared/flutter/hot_reload/vm_service_output.dart';
 import 'package:xcross/src/shared/flutter/vm_service_connector.dart';
 import 'package:xcross/src/shared/runtime/xcross_runtime.dart';
 import 'package:xcross/src/shared/setup/host_operations.dart';
-import 'package:xcross/src/shared/setup/setup_requirements.dart';
 import 'package:xcross/src/shared/swiftpm/artifact_publication_coordinator.dart';
 import 'package:xcross/src/shared/swiftpm/artifact_transport.dart';
 import 'package:xcross/src/shared/swiftpm/checkout.dart';
@@ -72,7 +71,6 @@ final class LinuxXcrossHostContext
     extends XcrossHostContext<LinuxHostInterface> {
   LinuxXcrossHostContext(
     this.host, {
-    required this.setupConsole,
     required this.releaseLookup,
     required this.outputHasTerminal,
     required this.createHttpClient,
@@ -117,7 +115,6 @@ final class LinuxXcrossHostContext
   @override
   final SigningHttpClientFactory signingHttpClients;
   @override
-  final SetupConsole setupConsole;
   @override
   final ReleaseLookup releaseLookup;
   @override
@@ -192,10 +189,7 @@ final class LinuxXcrossHostContext
     final operations = linuxHostOperations(
       host,
       runner,
-      toolchain,
-      pymd,
       PosixPrivileges(runner),
-      setupConsole,
     );
     final installer = _createSdkInstall(runner, repository, operations);
     final resolution = flutterResolution(config);
@@ -262,6 +256,10 @@ final class LinuxXcrossHostContext
     String resolvedExecutable,
   ) {
     return Pymd(
+      installHint:
+          'pymobiledevice3 is not installed. Run `xcross setup` to install '
+          'it, or point `tools: pymobiledevice3:` in the xcross config at an '
+          'existing binary.',
       localHttp: localHttp,
       console: deviceConsole,
       runner,
@@ -400,7 +398,6 @@ final class LinuxXcrossHostContext
   }) {
     return XcrossRuntime(
       commandPrompt: commandPrompt,
-      setupConsole: setupConsole,
       releaseLookup: releaseLookup,
       outputHasTerminal: outputHasTerminal,
       createHttpClient: createHttpClient,

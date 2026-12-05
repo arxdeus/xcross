@@ -15,7 +15,6 @@ import 'package:xcross/src/composition/xcross_host_context.dart';
 import 'package:xcross/src/shared/cli/command_prompt.dart';
 import 'package:xcross/src/shared/device/signing_http_client_factory.dart';
 import 'package:xcross/src/shared/flutter/hot_reload/vm_service_output.dart';
-import 'package:xcross/src/shared/setup/setup_requirements.dart';
 import 'package:xcross/src/shared/update/release_lookup.dart';
 
 @internal
@@ -23,7 +22,6 @@ XcrossHostContext<PlatformHostInterface> composeXcrossHost(
   PlatformHostInterface host, {
   required Abi abi,
   required CommandPrompt commandPrompt,
-  required SetupConsole setupConsole,
   required ReleaseLookup releaseLookup,
   required bool outputHasTerminal,
   required http.Client Function() createHttpClient,
@@ -47,7 +45,6 @@ XcrossHostContext<PlatformHostInterface> composeXcrossHost(
     host,
     abi: abi,
     commandPrompt: commandPrompt,
-    setupConsole: setupConsole,
     releaseLookup: releaseLookup,
     outputHasTerminal: outputHasTerminal,
     createHttpClient: createHttpClient,
@@ -72,7 +69,6 @@ XcrossHostContext<PlatformHostInterface> composeXcrossHost(
     host,
     abi: abi,
     commandPrompt: commandPrompt,
-    setupConsole: setupConsole,
     releaseLookup: releaseLookup,
     outputHasTerminal: outputHasTerminal,
     createHttpClient: createHttpClient,
@@ -97,7 +93,6 @@ XcrossHostContext<PlatformHostInterface> composeXcrossHost(
     host,
     abi: abi,
     commandPrompt: commandPrompt,
-    setupConsole: setupConsole,
     releaseLookup: releaseLookup,
     outputHasTerminal: outputHasTerminal,
     createHttpClient: createHttpClient,

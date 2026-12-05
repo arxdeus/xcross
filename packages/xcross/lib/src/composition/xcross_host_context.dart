@@ -26,7 +26,6 @@ import 'package:xcross/src/shared/config/runtime_config.dart';
 import 'package:xcross/src/shared/device/signing_http_client_factory.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/hot_reload/vm_service_output.dart';
-import 'package:xcross/src/shared/setup/setup_requirements.dart';
 import 'package:xcross/src/shared/swiftpm/gate_evidence.dart';
 import 'package:xcross/src/shared/swiftpm/manifest_compiler.dart';
 import 'package:xcross/src/shared/swiftpm/runtime.dart';
@@ -41,7 +40,6 @@ abstract class XcrossHostContext<T extends PlatformHostInterface>
     implements XcrunRuntimeLoader, SwiftPmGateRuntimeLoader {
   T get host;
   CommandPrompt get commandPrompt;
-  SetupConsole get setupConsole;
   ReleaseLookup get releaseLookup;
   bool get outputHasTerminal;
   http.Client Function() get createHttpClient;

@@ -111,13 +111,15 @@ abstract final class XcrossCli {
       SetupCommand(
         host: runtime.host,
         runner: runtime.runner,
-        requirements: runtime.operations.setupRequirements,
-        scriptPolicy: runtime.operations.setupScript,
+        scriptHost: runtime.operations.setupScript,
         createHttpClient: runtime.createHttpClient,
-        swiftInstallGuidance: runtime.operations.swiftInstallGuidance,
         commandPrompt: runtime.commandPrompt,
-        minimumSwift: runtime.operations.minimumSwift,
+        configStore: XcrossConfigStore(
+          runtime.host,
+          policy: runtime.configPolicy,
+        ),
         setupSource: runtime.config.config?.setup,
+        manifestSource: runtime.config.config?.setupManagers,
       ),
       AuthCommand(
         commandPrompt: runtime.commandPrompt,

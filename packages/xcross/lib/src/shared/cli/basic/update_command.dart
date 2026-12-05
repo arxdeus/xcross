@@ -315,7 +315,11 @@ final class UpdateCommand extends ParsedCommand<UpdateArgs, void> {
       host: runtime.host,
       runner: runtime.runner,
       policy: runtime.operations.setupScript,
-      source: runtime.config.config?.setup,
+      source:
+          runtime.config.config?.setup ?? runtime.config.config?.setupManagers,
+      kind: runtime.config.config?.setup == null
+          ? 'setup manager manifest'
+          : 'setup script',
     );
     if (manager.isRemote) await manager.refresh();
   }

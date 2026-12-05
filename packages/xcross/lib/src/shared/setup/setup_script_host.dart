@@ -1,31 +1,13 @@
 import 'dart:io';
 import 'package:meta/meta.dart';
 
-/// A built-in setup script for one package manager.
+/// Per-OS concerns of running setup scripts: cache layout, interpreter and
+/// atomic replacement.
 @internal
-typedef DefaultSetupScript = ({
-  /// Package manager name, as accepted by `xcross setup --manager`.
-  String manager,
-
-  /// HTTP(S) URL or absolute path of the script.
-  String source,
-});
-
-@internal
-abstract interface class SetupScriptPolicy {
-  /// Built-in scripts `xcross setup` can run when the config names none, in
-  /// preference order, limited to package managers present on this host.
-  /// Empty means the host uses its in-process requirement installer.
-  Future<List<DefaultSetupScript>> defaultSources();
-
-  /// The built-in script for [manager] (one of [supportedManagers]), or null
-  /// when that package manager is not installed.
-  Future<DefaultSetupScript?> sourceFor(String manager);
-
-  /// Every package manager this host has a built-in script for.
-  List<String> get supportedManagers;
-
-  File cachedFile(String digest);
+abstract interface class SetupScriptHost {
+  /// Cache file for content [digest]; [extension] (without dot) defaults to
+  /// the host's script extension.
+  File cachedFile(String digest, {String? extension});
   File cachePointer(String digest);
   Future<({String executable, List<String> arguments})> invocation(String path);
   void replace(File temporary, File destination);

@@ -10,8 +10,8 @@ final class LinuxSwiftToolchainHost implements SwiftToolchainHostInterface {
 
   @override
   String get installGuidance =>
-      'Install Swift from https://www.swift.org/install/linux/ (swiftly is the\n'
-      'easiest route), then open a new terminal so its bin directory is on '
+      'Install Swift from https://www.swift.org/install/linux/ (or run\n'
+      '`xcross setup`), then open a new terminal so its bin directory is on '
       'PATH.';
 
   @override

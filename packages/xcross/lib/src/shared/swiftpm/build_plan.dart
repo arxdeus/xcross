@@ -190,7 +190,7 @@ final class SwiftPmBuildPlan<T extends PlatformHostInterface> {
     ...objectiveCLinkerSwiftDriverArguments,
     ...hostPolicy.linkerArguments,
     // The link runs through the toolchain's own clang, which resolves
-    // `-use-ld=lld` to the `ld64.lld` sitting next to itself — swiftly's, the
+    // `-use-ld=lld` to the `ld64.lld` sitting next to itself, the toolchain's
     // one that refuses iOS (see [resolveLd64Lld]). `--ld-path` overrides that
     // choice with the stock LLVM linker.
     if (linkerPath != null) ...hostPolicy.linkerPathArguments(linkerPath),

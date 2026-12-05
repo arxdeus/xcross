@@ -9,12 +9,13 @@ import 'package:crypto/crypto.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:xcross/src/host/shared/config/posix_config_host.dart';
 import 'package:xcross/src/host/shared/setup/posix_setup_script.dart';
-import 'package:xcross/src/host/windows/setup/windows_setup_requirements.dart';
 import 'package:xcross/src/shared/cli/basic/setup_command.dart';
 import 'package:xcross/src/shared/cli/command_prompt.dart';
+import 'package:xcross/src/shared/config/config.dart';
+import 'package:xcross/src/shared/config/config_store.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
-import 'package:xcross/src/shared/setup/setup_script_policy.dart';
 
 import '../host_operations_fixtures.dart';
 
@@ -24,12 +25,27 @@ void main() {
   late ProcessRunner runner;
   late File script;
   late List<Map<String, String>> executions;
+  late Directory bin;
+  late XcrossConfigStore store;
+  String? reported;
 
   setUp(() {
     temporary = Directory.systemTemp.createTempSync('xcross-setup-command-');
+    bin = Directory(p.join(temporary.path, 'bin'))..createSync();
     host = LinuxHost(
-      environment: {'XDG_CACHE_HOME': temporary.path, 'HOME': temporary.path},
+      environment: {
+        'XDG_CACHE_HOME': temporary.path,
+        'HOME': temporary.path,
+        'PATH': bin.path,
+      },
     );
+    store = XcrossConfigStore(
+      host,
+      policy: const PosixConfigHost(),
+      directory: p.join(temporary.path, 'config'),
+      environment: const {},
+    );
+    reported = null;
     runner = fixtureRunner(host, log: fixtureLog());
     script = File(p.join(temporary.path, 'apt.sh'))
       ..writeAsStringSync('echo setup');
@@ -41,19 +57,24 @@ void main() {
     FixturePrompt prompt, {
     List<String> arguments = const [],
     String? source,
-    SetupScriptPolicy? policy,
+    String? manifest,
     bool configured = true,
   }) {
     final command = SetupCommand(
       host: host,
       createHttpClient: () => throw StateError('unexpected HTTP'),
       runner: runner,
-      requirements: const WindowsSetupRequirements(),
-      scriptPolicy: policy ?? PosixSetupScript(host),
-      swiftInstallGuidance: 'fixture',
+      scriptHost: PosixSetupScript(host),
       commandPrompt: prompt,
+      configStore: store,
       setupSource: configured ? source ?? script.path : null,
-      executeScript: (_, _, environment) async => executions.add(environment),
+      manifestSource: manifest,
+      executeScript: (_, _, environment) async {
+        executions.add(Map.of(environment)..remove('XCROSS_SETUP_RESULT'));
+        if (reported case final lines?) {
+          File(environment['XCROSS_SETUP_RESULT']!).writeAsStringSync(lines);
+        }
+      },
     );
     return (CommandRunner<void>(
       'xcross',
@@ -138,97 +159,189 @@ void main() {
     },
   );
 
-  group('built-in per-manager scripts', () {
-    late FixtureManagerPolicy policy;
-    late Map<String, File> scripts;
+  group('manager manifest', () {
+    late String manifest;
 
     setUp(() {
-      scripts = {
-        for (final manager in ['winget', 'scoop', 'choco', 'direct'])
-          manager: File(p.join(temporary.path, '$manager.ps1'))
-            ..writeAsStringSync('# $manager'),
-      };
-      policy = FixtureManagerPolicy(PosixSetupScript(host), scripts);
+      final directory = Directory(p.join(temporary.path, 'setup'))
+        ..createSync();
+      for (final name in ['apt', 'dnf', 'direct', 'other']) {
+        File(p.join(directory.path, '$name.sh')).writeAsStringSync('# $name');
+      }
+      manifest = p.join(directory.path, 'managers.yaml');
+      File(manifest).writeAsStringSync('''
+managers:
+  - name: brew
+    hosts: [macos]
+    detect: [brew]
+    script: brew.sh
+  - name: apt
+    hosts: [linux]
+    detect: [apt-get]
+    script: apt.sh
+  - name: dnf
+    hosts: [linux]
+    detect: [dnf]
+    script: dnf.sh
+  - name: direct
+    hosts: [linux]
+    fallback: true
+    script: direct.sh
+''');
     });
+
+    void install(String executable) {
+      final file = File(p.join(bin.path, executable))..writeAsStringSync('');
+      Process.runSync('chmod', ['+x', file.path]);
+    }
 
     String ran(FixturePrompt prompt) =>
         prompt.asked.lastWhere((line) => line.startsWith('Run ')).split(' ')[1];
 
-    test(
-      testOn: '!windows',
-      'runs the only installed manager without asking which',
-      () async {
-        policy.installed = ['scoop'];
-        final prompt = FixturePrompt(answer: 'y');
-        await runSetup(prompt, policy: policy, configured: false);
-        expect(prompt.asked, hasLength(1));
-        expect(ran(prompt), 'scoop.ps1');
-      },
-    );
-
-    test(
-      testOn: '!windows',
-      'falls back to direct.ps1 without any package manager',
-      () async {
-        policy.installed = [];
-        final prompt = FixturePrompt(answer: 'y');
-        await runSetup(prompt, policy: policy, configured: false);
-        expect(ran(prompt), 'direct.ps1');
-      },
-    );
-
-    test(
-      testOn: '!windows',
-      'asks which manager when several are installed',
-      () async {
-        policy.installed = ['winget', 'choco'];
-        final prompt = FixturePrompt(answers: ['7', '2', 'y']);
-        await runSetup(prompt, policy: policy, configured: false);
-        expect(prompt.asked.first, startsWith('Which one'));
-        expect(prompt.written.join(), contains('[2] choco'));
-        expect(prompt.written.join(), contains('Invalid choice "7"'));
-        expect(ran(prompt), 'choco.ps1');
-      },
-    );
-
-    test(
-      testOn: '!windows',
-      '--manager picks one explicitly, including direct',
-      () async {
-        policy.installed = ['winget', 'scoop'];
-        final prompt = FixturePrompt(answer: 'y');
-        await runSetup(
-          prompt,
-          policy: policy,
-          configured: false,
-          arguments: ['--manager', 'direct'],
-        );
-        expect(ran(prompt), 'direct.ps1');
-      },
-    );
-
-    test('--manager rejects a manager that is not installed', () async {
-      policy.installed = ['winget'];
-      await expectLater(
+    Future<void> setup(FixturePrompt prompt, [List<String> args = const []]) =>
         runSetup(
-          FixturePrompt(answer: 'y'),
-          policy: policy,
+          prompt,
           configured: false,
-          arguments: ['--manager', 'choco'],
+          manifest: manifest,
+          arguments: args,
+        );
+
+    test(
+      testOn: '!windows',
+      'runs the only available manager, resolved next to the manifest',
+      () async {
+        install('dnf');
+        final prompt = FixturePrompt(answer: 'y');
+        await setup(prompt);
+        expect(prompt.asked, hasLength(1));
+        expect(ran(prompt), 'dnf.sh');
+        expect(prompt.asked.single, contains(p.join(temporary.path, 'setup')));
+      },
+    );
+
+    test(
+      testOn: '!windows',
+      'offers the fallback only when nothing else is available',
+      () async {
+        final prompt = FixturePrompt(answer: 'y');
+        await setup(prompt);
+        expect(ran(prompt), 'direct.sh');
+      },
+    );
+
+    test(
+      testOn: '!windows',
+      'asks which manager when several are available',
+      () async {
+        install('apt-get');
+        install('dnf');
+        final prompt = FixturePrompt(answers: ['7', '2', 'y']);
+        await setup(prompt);
+        expect(prompt.written.join(), contains('[2] dnf'));
+        expect(prompt.written.join(), isNot(contains('direct')));
+        expect(prompt.written.join(), contains('Invalid choice "7"'));
+        expect(ran(prompt), 'dnf.sh');
+      },
+    );
+
+    test(
+      testOn: '!windows',
+      '--manager picks an entry by name, including a fallback',
+      () async {
+        install('apt-get');
+        final prompt = FixturePrompt(answer: 'y');
+        await setup(prompt, ['--manager', 'direct']);
+        expect(ran(prompt), 'direct.sh');
+      },
+    );
+
+    test(testOn: '!windows', '--manager rejects unknown names', () async {
+      await expectLater(
+        setup(FixturePrompt(answer: 'y'), ['--manager', 'brew']),
+        throwsA(
+          isA<XcrossError>().having(
+            (error) => error.message,
+            'message',
+            allOf(contains('apt, dnf, direct'), isNot(contains('brew,'))),
+          ),
         ),
-        throwsA(isA<XcrossError>()),
       );
       expect(executions, isEmpty);
     });
 
     test(
       testOn: '!windows',
-      'a configured setup: script wins over the built-in ones',
+      '--manager rejects a manager that is not installed',
       () async {
-        policy.installed = ['winget'];
+        await expectLater(
+          setup(FixturePrompt(answer: 'y'), ['--manager', 'apt']),
+          throwsA(isA<XcrossError>()),
+        );
+        expect(executions, isEmpty);
+      },
+    );
+
+    test(
+      testOn: '!windows',
+      'fails naming the manifest managers when none is available',
+      () async {
+        File(manifest).writeAsStringSync('''
+managers:
+  - name: apt
+    hosts: [linux]
+    detect: [apt-get]
+    script: apt.sh
+''');
+        await expectLater(
+          setup(FixturePrompt(answer: 'y')),
+          throwsA(
+            isA<XcrossError>().having(
+              (error) => error.message,
+              'message',
+              allOf(contains('apt'), contains('setup_managers:')),
+            ),
+          ),
+        );
+      },
+    );
+
+    test(
+      testOn: '!windows',
+      'a configured setup: script wins over the manifest',
+      () async {
+        install('apt-get');
         final prompt = FixturePrompt(answer: 'y');
-        await runSetup(prompt, policy: policy);
+        await runSetup(prompt, manifest: manifest);
         expect(ran(prompt), 'apt.sh');
+        expect(prompt.asked.single, contains(script.path));
+      },
+    );
+
+    test(
+      testOn: '!windows',
+      'saves reported toolchains into the config',
+      () async {
+        install('dnf');
+        await store.save(
+          XcrossConfig(
+            toolchains: const XcrossConfigToolchains(llvm: ['/opt/a/bin']),
+          ),
+        );
+        reported = 'llvm=/opt/a/bin\nllvm=/opt/b/bin\nswift=/opt/s/bin\nx=1\n';
+        await setup(FixturePrompt(answer: 'y'));
+        final config = (await store.load())!;
+        expect(config.toolchains.llvm, ['/opt/a/bin', '/opt/b/bin']);
+        expect(config.toolchains.swift, '/opt/s/bin');
+      },
+    );
+
+    test(
+      testOn: '!windows',
+      'leaves the config alone when nothing is reported',
+      () async {
+        install('dnf');
+        await setup(FixturePrompt(answer: 'y'));
+        expect(store.selectedFile(), isNull);
       },
     );
   });
@@ -274,38 +387,4 @@ final class FixturePrompt implements CommandPrompt {
   @override
   String? readSecret(String prompt, {required String valueName}) =>
       throw StateError('unexpected secret prompt');
-}
-
-@internal
-final class FixtureManagerPolicy implements SetupScriptPolicy {
-  FixtureManagerPolicy(this.base, this.scripts);
-  final SetupScriptPolicy base;
-  final Map<String, File> scripts;
-  List<String> installed = const [];
-
-  DefaultSetupScript _script(String manager) =>
-      (manager: manager, source: scripts[manager]!.path);
-
-  @override
-  Future<List<DefaultSetupScript>> defaultSources() async => installed.isEmpty
-      ? [_script('direct')]
-      : [for (final manager in installed) _script(manager)];
-  @override
-  Future<DefaultSetupScript?> sourceFor(String manager) async =>
-      manager == 'direct' || installed.contains(manager)
-      ? _script(manager)
-      : null;
-  @override
-  List<String> get supportedManagers => ['winget', 'scoop', 'choco', 'direct'];
-  @override
-  File cachedFile(String digest) => base.cachedFile(digest);
-  @override
-  File cachePointer(String digest) => base.cachePointer(digest);
-  @override
-  Future<({String executable, List<String> arguments})> invocation(
-    String path,
-  ) => base.invocation(path);
-  @override
-  void replace(File temporary, File destination) =>
-      base.replace(temporary, destination);
 }
