@@ -109,10 +109,6 @@ let
         name = "LICENSE";
         file = ../../LICENSE;
       }
-      {
-        name = "ADI_LICENSE";
-        file = ../../packages/apple_developer_kit/ADI_LICENSE;
-      }
     ];
   };
 
