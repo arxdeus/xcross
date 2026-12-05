@@ -76,14 +76,20 @@ final class IosBundleResources {
     required String projectRoot,
     required String bundleDir,
     String configuration = 'Debug',
+    String? iosDirectory,
+    bool skipDevelopmentAssets = false,
+    void Function(String message)? warn,
   }) async {
-    final pbxprojPath = projects.findPbxproj(projectRoot);
+    final iosDir = iosDirectory ?? paths.join(projectRoot, 'ios');
+    final pbxprojPath = projects.findPbxprojIn(iosDir);
     final project = pbxprojPath == null
         ? null
         : projects.parseFile(pbxprojPath);
     final target = project?.applicationTarget;
     if (project == null || target == null) {
-      return _conventionalResources(projectRoot);
+      return iosDirectory == null
+          ? _conventionalResources(projectRoot)
+          : const StagedIosResources();
     }
     final catalogs = <String>[];
     final storyboards = <String>[];
@@ -98,9 +104,17 @@ final class IosBundleResources {
           .synchronizedFiles(target, fileSystem: fileSystem)
           .where(PbxProject.isTargetResource),
     };
+    final developmentAssets = skipDevelopmentAssets
+        ? _developmentAssetPaths(project, target, configuration)
+        : const <String>[];
     for (var source in resources) {
+      if (developmentAssets.any(
+        (dir) => paths.equals(dir, source) || paths.isWithin(dir, source),
+      )) {
+        continue;
+      }
       if (paths.extension(source) == '.xcassets') {
-        final catalog = _existingOrRelocated(projectRoot, source);
+        final catalog = _existingOrRelocated(iosDir, source);
         if (catalog != null) catalogs.add(catalog);
         continue;
       }
@@ -109,8 +123,8 @@ final class IosBundleResources {
       if (paths.extension(source) == '.storyboard') {
         final compiled = paths.setExtension(source, '.storyboardc');
         if (_sourceType(compiled) == FileSystemEntityType.notFound &&
-            _findRelocatedResource(projectRoot, compiled) == null) {
-          final storyboard = _existingOrRelocated(projectRoot, source);
+            _findRelocatedResource(iosDir, compiled) == null) {
+          final storyboard = _existingOrRelocated(iosDir, source);
           if (storyboard != null) storyboards.add(storyboard);
           continue;
         }
@@ -119,8 +133,11 @@ final class IosBundleResources {
 
       var sourceType = _sourceType(source);
       if (sourceType == FileSystemEntityType.notFound) {
-        final relocated = _findRelocatedResource(projectRoot, source);
-        if (relocated == null) continue;
+        final relocated = _findRelocatedResource(iosDir, source);
+        if (relocated == null) {
+          warn?.call('Skipping missing bundle resource: $source');
+          continue;
+        }
         source = relocated;
         sourceType = _sourceType(source);
       }
@@ -215,10 +232,31 @@ final class IosBundleResources {
     );
   }
 
-  String? _existingOrRelocated(String projectRoot, String source) =>
+  List<String> _developmentAssetPaths(
+    PbxProject project,
+    PbxObject target,
+    String configuration,
+  ) {
+    final value = project.buildSettings(
+      target,
+      preferredConfiguration: configuration,
+    )['DEVELOPMENT_ASSET_PATHS'];
+    final entries = switch (value) {
+      final String s => RegExp(
+        r'"([^"]*)"|(\S+)',
+      ).allMatches(s).map((m) => m.group(1) ?? m.group(2)!).toList(),
+      final List<Object?> list => list.whereType<String>().toList(),
+      _ => const <String>[],
+    };
+    return [
+      for (final entry in entries) ?_resolveBuildSettingPath(project, entry),
+    ];
+  }
+
+  String? _existingOrRelocated(String iosDir, String source) =>
       _sourceType(source) != FileSystemEntityType.notFound
       ? source
-      : _findRelocatedResource(projectRoot, source);
+      : _findRelocatedResource(iosDir, source);
 
   FileSystemEntityType _sourceType(String source) {
     if (fileSystem.link(source).existsSync()) return FileSystemEntityType.link;
@@ -229,19 +267,16 @@ final class IosBundleResources {
     return FileSystemEntityType.notFound;
   }
 
-  String? _findRelocatedResource(String projectRoot, String unresolved) {
-    final ios = fileSystem.directory(paths.join(projectRoot, 'ios'));
+  String? _findRelocatedResource(String iosDir, String unresolved) {
+    final ios = fileSystem.directory(iosDir);
     if (!ios.existsSync()) return null;
     final name = paths.basename(unresolved);
     final matches = ios
         .listSync(recursive: true, followLinks: false)
         .where((entity) => paths.basename(entity.path) == name)
         .map(
-          (entity) => paths.join(
-            projectRoot,
-            'ios',
-            paths.relative(entity.path, from: ios.path),
-          ),
+          (entity) =>
+              paths.join(iosDir, paths.relative(entity.path, from: ios.path)),
         )
         .toList();
     return matches.length == 1 ? matches.single : null;
