@@ -568,7 +568,7 @@ APP[sdk=iphoneos*] = $(inherited).device
       },
     );
 
-    test('leaves a malformed manifest untouched', () {
+    test('replaces a non-dict manifest with the scene manifest', () {
       const xml =
           '<?xml version="1.0"?>\n'
           '<plist version="1.0">\n'
@@ -580,7 +580,65 @@ APP[sdk=iphoneos*] = $(inherited).device
           '</dict>\n'
           '</plist>\n';
 
-      expect(InfoPlist.applySceneLifecycle(xml), xml);
+      final result = InfoPlist.applySceneLifecycle(xml);
+
+      expect(result, isNot(contains('<string>invalid</string>')));
+      expect(result, contains('UIWindowSceneSessionRoleApplication'));
+      expect(result, contains('<string>SceneDelegate</string>'));
+      expect(result, contains('<key>UILaunchScreen</key>'));
+      expect('UIApplicationSceneManifest'.allMatches(result), hasLength(1));
+    });
+
+    test('replaces a non-array application role without duplicating', () {
+      const xml =
+          '<?xml version="1.0"?>\n'
+          '<plist version="1.0">\n'
+          '<dict>\n'
+          '\t<key>UIApplicationSceneManifest</key>\n'
+          '\t<dict>\n'
+          '\t\t<key>UISceneConfigurations</key>\n'
+          '\t\t<dict>\n'
+          '\t\t\t<key>UIWindowSceneSessionRoleApplication</key>\n'
+          '\t\t\t<string>bogus</string>\n'
+          '\t\t\t<key>CPTemplateApplicationSceneSessionRoleApplication</key>\n'
+          '\t\t\t<array/>\n'
+          '\t\t</dict>\n'
+          '\t</dict>\n'
+          '</dict>\n'
+          '</plist>\n';
+
+      final result = InfoPlist.applySceneLifecycle(xml);
+
+      expect(result, isNot(contains('bogus')));
+      expect(
+        'UIWindowSceneSessionRoleApplication'.allMatches(result),
+        hasLength(1),
+      );
+      expect(result, contains('<string>SceneDelegate</string>'));
+      expect(
+        result,
+        contains('CPTemplateApplicationSceneSessionRoleApplication'),
+      );
+    });
+
+    test('replaces non-dict scene configurations', () {
+      const xml =
+          '<?xml version="1.0"?>\n'
+          '<plist version="1.0">\n'
+          '<dict>\n'
+          '\t<key>UIApplicationSceneManifest</key>\n'
+          '\t<dict>\n'
+          '\t\t<key>UISceneConfigurations</key>\n'
+          '\t\t<array/>\n'
+          '\t</dict>\n'
+          '</dict>\n'
+          '</plist>\n';
+
+      final result = InfoPlist.applySceneLifecycle(xml);
+
+      expect(result, isNot(contains('<array/>')));
+      expect('UISceneConfigurations'.allMatches(result), hasLength(1));
+      expect(result, contains('<string>SceneDelegate</string>'));
     });
 
     test('adds the application role to a partial manifest', () {

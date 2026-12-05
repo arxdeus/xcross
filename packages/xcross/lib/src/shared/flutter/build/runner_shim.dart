@@ -286,9 +286,28 @@ final class RunnerShim<T extends PlatformHostInterface> {
 #import <Flutter/Flutter.h>
 
 ${hasPlugins ? _pluginsExternDeclaration : _emptyPluginRegistrantStub}
+@interface SceneDelegate : FlutterSceneDelegate
+@end
+
 @interface AppDelegate : FlutterAppDelegate <FlutterImplicitEngineDelegate>
 @end
 @implementation AppDelegate
+// iOS 27 traps apps that don't adopt the scene lifecycle (TN3187). The
+// Info.plist manifest already names SceneDelegate; vending it here too keeps
+// the application role ours even if the plist manifest is unusable. Other
+// roles (e.g. a plugin's CarPlay scene) keep their manifest configuration.
+- (UISceneConfiguration*)application:(UIApplication*)application configurationForConnectingSceneSession:(UISceneSession*)connectingSceneSession options:(UISceneConnectionOptions*)options API_AVAILABLE(ios(13.0)) {
+  if ([connectingSceneSession.role isEqualToString:UIWindowSceneSessionRoleApplication]) {
+    UISceneConfiguration* configuration = [[UISceneConfiguration alloc] initWithName:@"flutter" sessionRole:connectingSceneSession.role];
+    configuration.sceneClass = [UIWindowScene class];
+    configuration.delegateClass = [SceneDelegate class];
+    return configuration;
+  }
+  if ([FlutterAppDelegate instancesRespondToSelector:_cmd]) {
+    return [super application:application configurationForConnectingSceneSession:connectingSceneSession options:options];
+  }
+  return connectingSceneSession.configuration;
+}
 - (BOOL)application:(UIApplication*)application didFinishLaunchingWithOptions:(NSDictionary*)launchOptions {
   ${verbose ? 'NSLog(@"[xcross] application launch started");' : ''}
   BOOL launched = [super application:application didFinishLaunchingWithOptions:launchOptions];
@@ -303,8 +322,6 @@ ${hasPlugins ? _pluginsExternDeclaration : _emptyPluginRegistrantStub}
 }
 @end
 
-@interface SceneDelegate : FlutterSceneDelegate
-@end
 @implementation SceneDelegate
 - (void)scene:(UIScene*)scene willConnectToSession:(UISceneSession*)session options:(UISceneConnectionOptions*)connectionOptions {
   if (![scene isKindOfClass:[UIWindowScene class]]) return;
