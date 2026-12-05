@@ -154,11 +154,9 @@ explicit configuration or environment still wins.
 
 ## How the package works on NixOS
 
-- **xcross and xcrun** are Dart AOT executables: an ELF runtime followed by the
-  compiled snapshot. Plain `patchelf` moves data the trailing snapshot offset
-  points to, and the binary then prints the `dartvm` usage text instead of
-  running. `setup/nix/patch-dart-aot.py` patches only the runtime and
-  re-appends the snapshot.
+- **xcross and xcrun** are Dart CLI executables: plain ELF launchers that load
+  the AOT runtime from `lib/libdartaot*.so`. `patchelf` sets the store loader
+  and an `$ORIGIN/../lib` rpath, and `autoPatchelf` handles `lib/`.
 - **Swift** is the upstream Ubuntu 24.04 build, patched with
   `autoPatchelfHook`. A clang config file for the Linux triple
   (`bin/<triple>.cfg`) points host compiles and links (SwiftPM manifests and
