@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Add `xcross flutter install` to build (default: `--release` AOT), sign, and install a persistent Flutter iOS app onto a connected device without launching a CoreDevice debugger session or requiring `xcross tunnel` over USB. Accepts `--profile`, `--debug`, or `--app <path.app>` to install a prebuilt bundle.
 - **Breaking:** Apple ID sign-in always uses Omnisette remote anisette (`--anisette-url`, `XCROSS_ANISETTE_URL`, or the default server). The `--adi-library-dir` option of `xcross auth` and local Android ADI anisette are removed. Apple ID sessions saved with local ADI stop working: run `xcross auth --apple-id <email>` again. `xcross auth clean` still removes leftover ADI libraries from the config directory.
 - **Breaking:** xcross no longer has package managers built in.
   - `xcross setup` reads [`setup/managers.yaml`](setup/managers.yaml) (fetched from the release tag, so the first run needs network) and runs the host's script after showing its source and SHA-256 and asking. macOS now uses `brew.sh`. `--manager <name>` picks an entry, `setup_managers:` in the config points at your own manifest, and an entry's optional `interpreter` runs scripts of any language. Scripts report off-`PATH` tool directories (`llvm=<dir>`, `swift=<dir>`) through `XCROSS_SETUP_RESULT`, which xcross records under `toolchains`.

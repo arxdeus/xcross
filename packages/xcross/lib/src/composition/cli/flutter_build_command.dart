@@ -63,6 +63,7 @@ FlutterBuildMode flutterBuildModeOf({
   required bool profile,
   required bool release,
   required Never Function(String message) usageException,
+  FlutterBuildMode defaultMode = FlutterBuildMode.debug,
 }) {
   final selected = [
     if (debug) FlutterBuildMode.debug,
@@ -72,7 +73,7 @@ FlutterBuildMode flutterBuildModeOf({
   if (selected.length > 1) {
     usageException('Choose only one of --debug, --profile or --release.');
   }
-  return selected.singleOrNull ?? FlutterBuildMode.debug;
+  return selected.singleOrNull ?? defaultMode;
 }
 
 /// Options for `xcross flutter build`.

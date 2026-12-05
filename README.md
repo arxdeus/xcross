@@ -424,6 +424,7 @@ roots:
 | `xcross tunnel` | Mount the Developer Disk Image + start the iOS 17+ RSD tunnel over USB |
 | `xcross tunnel --wifi` | Prepare wireless pairing, reconnect or advertise pair-host, mount DDI, and open the Wi-Fi RSD tunnel |
 | `xcross flutter run` | Build → sign → install → launch → hot reload |
+| `xcross flutter install` | Build (default: `--release` AOT), sign, and install a standalone app on a connected device without launching a debugger or requiring `xcross tunnel` over USB. Pass `--app <path.app>` to sign and install an existing bundle |
 | `xcross flutter build --release` | Build an ahead-of-time compiled `.app` or `.ipa` (also `--profile`). Unsigned by default; `--sign -d <device>` or `--sign -u <udid>` signs it with your `xcross auth` account and a development profile for that device |
 | `xcross flutter doctor` | Read-only check of the Flutter project, Swift/LLVM iOS toolchain, Darwin SDK, authentication, and devices |
 | `xcross compose setup` | Install Kotlin/Compose iOS cross-build helpers |
@@ -473,6 +474,34 @@ roots:
 ```
 
 Without `-d` or `-u`, `--sign` uses the connected device. The signed bundle installs only on that device.
+</details>
+
+<details>
+<summary><b><code>xcross flutter install</code> options</b></summary>
+
+```text
+    --release                ahead-of-time release build (default)
+    --profile                ahead-of-time profile build
+    --debug                  JIT debug build (requires a debugger to launch)
+    --app <path>             sign and install an existing .app bundle without rebuilding
+-d, --device-id              connected device id or name
+-u, --udid                   target device UDID; wins if both selectors are set
+    --usb / --wifi           search USB-attached or wireless devices only
+    --device-connection      attached | wireless | both
+-t, --target <path>          entrypoint (default: lib/main.dart)
+-D, --dart-define k=v        repeatable
+    --dart-define-from-file  .json / .env, repeatable
+    --[no-]pub               run flutter pub get first (default: on)
+    --build-name             CFBundleShortVersionString
+    --build-number           CFBundleVersion
+    --flavor                 flavor entrypoint selection
+    --[no-]tree-shake-icons  tree shake icon fonts (default: on)
+    --split-debug-info       write Dart debug symbols to a directory
+    --obfuscate              obfuscate Dart symbol names
+-v, --verbose
+```
+
+Over USB, `xcross flutter install` installs directly through `usbmuxd` and does not require `xcross tunnel`.
 </details>
 
 ## Compose Multiplatform
