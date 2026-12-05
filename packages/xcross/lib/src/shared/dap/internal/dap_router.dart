@@ -6,6 +6,7 @@ import 'package:cli_kit/shared/process/process.dart';
 import 'package:dds/dap.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/dap/dap_router.dart';
+import 'package:xcross/src/shared/flutter/project_flutter_sdk.dart';
 
 /// Stubs the pre-launch DAP handshake, then replays the raw frames into the
 /// chosen adapter (xcross or Flutter's own `debug-adapter`) and drops its
@@ -45,19 +46,10 @@ final class DapRouter {
                 runner.effectiveEnvironment,
                 'FLUTTER_ROOT',
               ));
-    if (flutterRoot == null) {
-      final fvm = runner.host.paths.context.join(
-        projectRoot ?? runner.host.paths.context.current,
-        '.fvm',
-        'flutter_sdk',
-      );
-      if (runner.host.fileSystem.directory(fvm).existsSync() ||
-          runner.host.fileSystem.link(fvm).existsSync()) {
-        flutterRoot = runner.host.fileSystem
-            .link(fvm)
-            .resolveSymbolicLinksSync();
-      }
-    }
+    flutterRoot ??= projectFlutterSdk(
+      runner.host.fileSystem,
+      projectRoot ?? runner.host.paths.context.current,
+    );
     return flutterRoot == null
         ? flutterTool
         : runner.host.paths.context.join(
