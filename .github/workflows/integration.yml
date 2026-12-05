@@ -1868,11 +1868,27 @@ jobs:
         working-directory: examples/compose_app
         run: bash "$GITHUB_WORKSPACE/.github/scripts/prefetch_gradle_wrapper.sh"
 
+      - name: Cache Kotlin/Native prebuilt distribution
+        if: steps.darwin.outputs.available == 'true'
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/konan/kotlin-native-prebuilt-*
+          key: konan-prebuilt-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('examples/compose_app/gradle/libs.versions.toml', 'examples/compose_app/gradle.properties') }}
+
       - name: Set up Compose toolchain
         if: steps.darwin.outputs.available == 'true'
         shell: bash
         working-directory: examples/compose_app
-        run: xcross compose setup --verbose
+        run: |
+          set -euo pipefail
+          # Maven Central rate-limits hosted runners (HTTP 429); back off
+          # longer than xcross's own short retries before giving up.
+          for attempt in 1 2 3 4 5; do
+            if xcross compose setup --verbose; then exit 0; fi
+            test "$attempt" -lt 5 || exit 1
+            sleep $((attempt * 60))
+          done
 
       - name: Build Compose example
         if: steps.darwin.outputs.available == 'true'

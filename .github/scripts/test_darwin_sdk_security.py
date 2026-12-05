@@ -94,6 +94,10 @@ class WorkflowSecurityTests(unittest.TestCase):
                                 self.assertRegex(path, r"^\$\{\{ runner\.temp \}\}/gradle/(wrapper/dists|caches/modules-2)$")
                                 self.assertNotRegex(path.lower(), r"darwin|sdk|xcross")
                             continue
+                        if "key: konan-prebuilt-" in body:
+                            paths = re.findall(r"(?m)^ {12}(\S.*)$", body.split("path: |\n", 1)[1].split("key:", 1)[0])
+                            self.assertEqual(paths, ["${{ runner.temp }}/konan/kotlin-native-prebuilt-*"])
+                            continue
                         for path in paths:
                             self.assertRegex(path, r"/xcross(-cache)?/open-apple-macros/\*/(identity\.json|OpenAppleMacrosServer\*?)$")
                         self.assertIn("key: open-apple-macros-", body)
