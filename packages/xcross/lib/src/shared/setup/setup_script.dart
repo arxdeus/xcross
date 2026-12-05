@@ -63,6 +63,8 @@ final class SetupScriptManager {
            ));
   static const _downloadTimeout = Duration(seconds: 30);
   static const _maxDownloadBytes = 4 << 20;
+  static const _maxRedirects = 5;
+  static const _redirectStatuses = {301, 302, 303, 307, 308};
   static const _maxResultBytes = 64 << 10;
   static final _contentHashPattern = RegExp(r'^[0-9a-f]{64}$');
 
@@ -299,8 +301,28 @@ final class SetupScriptManager {
     http.Client? client;
     try {
       client = createClient();
-      final request = http.Request('GET', uri)..followRedirects = false;
-      final response = await client.send(request).timeout(_downloadTimeout);
+      var current = uri;
+      var response = await _sendWithoutRedirect(client, current);
+      for (
+        var hops = 0;
+        _redirectStatuses.contains(response.statusCode);
+        hops++
+      ) {
+        final location = response.headers['location'];
+        final next = location == null
+            ? null
+            : _remoteUri(current.resolve(location).toString());
+        if (next == null || hops >= _maxRedirects) {
+          throw XcrossError(
+            'Failed to download $kind: refusing redirect from '
+            '${_displayUri(current)}'
+            '${location == null ? '' : ' to $location'}',
+          );
+        }
+        await response.stream.drain<void>();
+        current = next;
+        response = await _sendWithoutRedirect(client, current);
+      }
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw XcrossError(
           'Failed to download $kind: '
@@ -335,6 +357,13 @@ final class SetupScriptManager {
       client?.close();
     }
   }
+
+  static Future<http.StreamedResponse> _sendWithoutRedirect(
+    http.Client client,
+    Uri uri,
+  ) => client
+      .send(http.Request('GET', uri)..followRedirects = false)
+      .timeout(_downloadTimeout);
 
   static String _displayUri(Uri uri) {
     final sanitized = Uri(
