@@ -47,7 +47,6 @@ Future<String> signBundleForDevice<T extends PlatformHostInterface>(
   final backend = await DeviceBackend.resolve(
     pymd,
     hostServices: runtime.appleHostServices,
-    createNativeLibraryLoader: runtime.createNativeLibraryLoader,
     httpClients: runtime.signingHttpClients,
     prompt: runtime.commandPrompt,
   );
