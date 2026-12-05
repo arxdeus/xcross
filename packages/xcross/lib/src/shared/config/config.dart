@@ -225,7 +225,7 @@ final class XcrossConfig {
     final uri = Uri.tryParse(value);
     if (uri == null || uri.host.isEmpty) return null;
     if (uri.scheme == 'https') return uri;
-    final loopback = const {'localhost', '127.0.0.1', '::1', '[::1]'};
+    const loopback = {'localhost', '127.0.0.1', '::1', '[::1]'};
     return uri.scheme == 'http' && loopback.contains(uri.host) ? uri : null;
   }
 

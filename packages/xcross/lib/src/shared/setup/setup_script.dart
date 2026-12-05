@@ -89,7 +89,6 @@ final class SetupScriptManager {
   final SetupScriptDownload _download;
   final SetupScriptExecute _execute;
 
-  bool get isConfigured => source != null;
   bool get isRemote => source != null && _remoteUri(source!) != null;
 
   Future<File?> resolve() async {
