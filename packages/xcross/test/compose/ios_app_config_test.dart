@@ -114,5 +114,97 @@ PRODUCT_BUNDLE_IDENTIFIER = org.example.file
         expect(config.bundleId, 'org.example.file');
       },
     );
+
+    test(r'expands ${VAR} and modifiers, and empty values count as unset', () {
+      final config = IosAppConfig.parse(r'''
+NAME = My App
+PRODUCT_NAME = ${APP_NAME}
+PRODUCT_BUNDLE_IDENTIFIER = org.$(NAME:rfc1034identifier)${TEAM_ID}
+MARKETING_VERSION = $(UNSET)
+''');
+
+      expect(config.productName, '');
+      expect(config.bundleId, 'org.My-App');
+      expect(config.marketingVersion, '1.0');
+      expect(config.undefinedBundleIdSettings, ['TEAM_ID']);
+    });
+
+    test(
+      testOn: '!windows',
+      'loadFrom layers the xcconfig under the app target settings',
+      () {
+        final root = Directory.systemTemp.createTempSync('xcross_ios_config_');
+        addTearDown(() => root.deleteSync(recursive: true));
+        final app = p.join(root.path, 'iosApp');
+        Directory(p.join(app, 'Configuration')).createSync(recursive: true);
+        File(
+          p.join(app, 'Configuration', 'Config.xcconfig'),
+        ).writeAsStringSync('BUNDLE_ID = org.example\nMARKETING_VERSION = 2\n');
+        Directory(p.join(app, 'iosApp.xcodeproj')).createSync();
+        File(
+          p.join(app, 'iosApp.xcodeproj', 'project.pbxproj'),
+        ).writeAsStringSync(_pbxproj);
+        final loader = IosAppConfigLoader(
+          session.fixtureRunner.host.fileSystem,
+        );
+
+        final debug = loader.loadFrom(app)!;
+        final release = loader.loadFrom(app, configuration: 'Release')!;
+
+        expect(debug.productName, 'iosApp');
+        expect(debug.bundleId, 'org.example.debug');
+        expect(release.bundleId, 'org.example');
+        expect(debug.marketingVersion, '2');
+        expect(debug.buildSettings['TARGETED_DEVICE_FAMILY'], '1,2');
+        expect(debug.infoPlistPath, p.join(app, 'iosApp', 'Info.plist'));
+      },
+    );
+
+    test(
+      testOn: '!windows',
+      'reads the SwiftUI example app project',
+      () {
+        final app = p.join(
+          '..',
+          '..',
+          'examples',
+          'kmp_swiftui_xcodeproj_example',
+          'iosApp',
+        );
+        final config = IosAppConfigLoader(
+          session.fixtureRunner.host.fileSystem,
+        ).loadFrom(app)!;
+
+        expect(config.bundleId, isEmpty);
+        expect(config.productName, isEmpty);
+        expect(config.undefinedBundleIdSettings, contains('BUNDLE_ID'));
+        expect(config.infoPlistPath, endsWith('iosApp/iosApp/Info.plist'));
+      },
+      skip:
+          Directory(
+            '../../examples/kmp_swiftui_xcodeproj_example/iosApp',
+          ).existsSync()
+          ? false
+          : 'example not checked out',
+    );
   });
 }
+
+const _pbxproj = r'''
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	objectVersion = 56;
+	objects = {
+		P1 = {isa = PBXProject; buildConfigurationList = PL; targets = (T1);};
+		PL = {isa = XCConfigurationList; buildConfigurations = (PD, PR);};
+		PD = {isa = XCBuildConfiguration; name = Debug; buildSettings = {TARGETED_DEVICE_FAMILY = "1,2";};};
+		PR = {isa = XCBuildConfiguration; name = Release; buildSettings = {TARGETED_DEVICE_FAMILY = "1,2";};};
+		T1 = {isa = PBXNativeTarget; name = iosApp; productType = "com.apple.product-type.application"; buildConfigurationList = TL;};
+		TL = {isa = XCConfigurationList; buildConfigurations = (TD, TR);};
+		TD = {isa = XCBuildConfiguration; name = Debug; buildSettings = {INFOPLIST_FILE = iosApp/Info.plist; PRODUCT_BUNDLE_IDENTIFIER = "${BUNDLE_ID}.debug";};};
+		TR = {isa = XCBuildConfiguration; name = Release; buildSettings = {INFOPLIST_FILE = iosApp/Info.plist; PRODUCT_BUNDLE_IDENTIFIER = "$(BUNDLE_ID)";};};
+	};
+	rootObject = P1;
+}
+''';

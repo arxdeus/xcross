@@ -172,6 +172,7 @@ final class ComposeInfoPlist {
     final appDir =
         project.iosAppDir ?? IosAppConfigLoader(files).directory(root);
     final candidates = [
+      ?project.iosConfig?.infoPlistPath,
       if (appDir != null) ...[
         p.join(appDir, 'iosApp', 'Info.plist'),
         p.join(appDir, 'Info.plist'),

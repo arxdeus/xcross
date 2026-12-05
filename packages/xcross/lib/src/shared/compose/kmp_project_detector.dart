@@ -15,17 +15,20 @@ import 'package:xcross/src/shared/errors/errors.dart';
 final class KmpProjectDetector {
   KmpProjectDetector({
     required this.files,
-    required Log log,
+    required this.log,
     required this.root,
     this.bundleIdOverride,
     this.appNameOverride,
     this.gradleTarget = 'iosArm64',
     this.entry = ComposeEntryPreference.auto,
     this.iosAppDirOverride,
+    this.configuration = ComposeConfiguration.debug,
   }) : metadata = GradleKmpMetadataParser(log),
        entries = KmpEntryDiscovery(files);
 
   final HostFileSystemInterface files;
+  final Log log;
+  final ComposeConfiguration configuration;
   final GradleKmpMetadataParser metadata;
   final KmpEntryDiscovery entries;
   final String root;
@@ -55,7 +58,21 @@ final class KmpProjectDetector {
       iosAppDir: iosAppDir,
       entry: entry,
     );
-    final iosConfig = iosAppDir == null ? null : iosApp.loadFrom(iosAppDir);
+    final iosConfig = iosAppDir == null
+        ? null
+        : iosApp.loadFrom(
+            iosAppDir,
+            configuration: configuration == ComposeConfiguration.release
+                ? 'Release'
+                : 'Debug',
+          );
+    final undefined = iosConfig?.undefinedBundleIdSettings ?? const [];
+    if (bundleIdOverride == null && undefined.isNotEmpty) {
+      log.logWarn(
+        'PRODUCT_BUNDLE_IDENTIFIER of the iOS app references undefined '
+        'settings: ${undefined.join(', ')}. Pass --bundle-id or define them.',
+      );
+    }
     final defaults = _defaultIdentity(root);
     return KmpProject(
       root: root,
