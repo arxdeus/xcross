@@ -36,6 +36,21 @@ final class DapRouter {
   final bool testAdapter;
   final List<String> flutterAdapterArguments;
 
+  String _nearestProjectRoot(String start) {
+    final p = runner.host.paths.context;
+    final fs = runner.host.fileSystem;
+    var dir = p.normalize(p.absolute(start));
+    while (true) {
+      if (fs.file(p.join(dir, 'xcross_project.yaml')).existsSync() ||
+          fs.file(p.join(dir, 'pubspec.yaml')).existsSync()) {
+        return dir;
+      }
+      final parent = p.dirname(dir);
+      if (parent == dir) return start;
+      dir = parent;
+    }
+  }
+
   String? resolveFlutterExecutable({String? projectRoot}) {
     var flutterRoot =
         this.flutterRoot ??
@@ -48,7 +63,7 @@ final class DapRouter {
               ));
     flutterRoot ??= projectFlutterSdk(
       runner.host.fileSystem,
-      projectRoot ?? runner.host.paths.context.current,
+      projectRoot ?? _nearestProjectRoot(runner.host.paths.context.current),
     );
     return flutterRoot == null
         ? flutterTool
