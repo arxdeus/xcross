@@ -138,6 +138,40 @@ void main() {
     expect(loaded?.anisetteProvider, kLegacyAdiProviderId);
   });
 
+  test('keeps a stored legacy android-adi provider id', () async {
+    await File(sessionPath).writeAsString(
+      jsonEncode({
+        'username': 'legacy@example.com',
+        'adsid': '1',
+        'token': 'token',
+        'expiryMs': DateTime.now()
+            .toUtc()
+            .add(const Duration(days: 1))
+            .millisecondsSinceEpoch,
+        'teamId': 'TEAM123',
+        'anisetteProvider': 'android-adi',
+      }),
+    );
+
+    final loaded = await store().load();
+    expect(loaded?.anisetteProvider, kLegacyAdiProviderId);
+  });
+
+  test('ignores an empty legacy ADI directory marker', () {
+    final session = GrandSlamSession.fromJson({
+      'username': 'omni@example.com',
+      'adsid': '1',
+      'token': 'token',
+      'expiryMs': DateTime.now()
+          .toUtc()
+          .add(const Duration(days: 1))
+          .millisecondsSinceEpoch,
+      'teamId': 'TEAM123',
+      'adiLibraryDirectory': '',
+    });
+    expect(session.anisetteProvider, isNull);
+  });
+
   test('round-trips the anisette backend for both providers', () async {
     await store().save(
       GrandSlamSession(

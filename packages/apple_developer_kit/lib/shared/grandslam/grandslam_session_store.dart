@@ -14,6 +14,9 @@ import 'package:meta/meta.dart';
 
 /// Provider ID recorded for sessions signed in with the removed local
 /// Android ADI backend. Such sessions must be signed in again.
+///
+/// This is the value older releases persisted in session files. Never
+/// change it, or legacy sessions stop being recognised.
 const String kLegacyAdiProviderId = 'android-adi';
 
 @immutable

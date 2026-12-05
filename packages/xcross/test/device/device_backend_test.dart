@@ -1,4 +1,3 @@
-import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
 
@@ -94,6 +93,30 @@ void main() {
       );
     });
 
+    test('sessions saved with an ADI directory must sign in again', () {
+      final session = GrandSlamSession.fromJson({
+        'username': 'legacy@example.com',
+        'adsid': '1',
+        'token': 'token',
+        'expiryMs': DateTime.now()
+            .toUtc()
+            .add(const Duration(days: 1))
+            .millisecondsSinceEpoch,
+        'teamId': 'TEAM123',
+        'adiLibraryDirectory': '/legacy/adi',
+      });
+      expect(
+        () => resolve(session),
+        throwsA(
+          isA<XcrossError>().having(
+            (error) => error.message,
+            'message',
+            contains('no longer supported'),
+          ),
+        ),
+      );
+    });
+
     test('unknown recorded providers are refused', () {
       expect(
         () => resolve(_session(anisetteProvider: 'future-thing')),
@@ -122,7 +145,6 @@ void main() {
           runner.host as MacOSHostInterface,
           runner: runner,
           localeName: 'en_US',
-          abi: Abi.macosArm64,
         ),
         httpClients: const HttpSigningClientFactory(),
       ),
