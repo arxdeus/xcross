@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:cli_kit/host/linux/linux_host.dart';
+import 'package:cli_kit/host/windows/windows_host.dart';
+import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:test/test.dart';
@@ -45,9 +47,14 @@ void main() {
     tearDown(() => temporary.deleteSync(recursive: true));
 
     SetupScriptManager manager(MockClientHandler handler) {
-      final host = LinuxHost(
-        environment: {'XDG_CACHE_HOME': temporary.path, 'HOME': temporary.path},
-      );
+      final PlatformHostInterface host = Platform.isWindows
+          ? WindowsHost(environment: {'LOCALAPPDATA': temporary.path})
+          : LinuxHost(
+              environment: {
+                'XDG_CACHE_HOME': temporary.path,
+                'HOME': temporary.path,
+              },
+            );
       return SetupScriptManager(
         host: host,
         createHttpClient: () => MockClient(handler),

@@ -80,7 +80,7 @@ void main() {
     test('defaults by extension', () async {
       expect(await invoked('a.sh'), [
         '/bin/sh',
-        p.join(temporary.path, 'a.sh'),
+        nativeHost.fileSystem.file(p.join(temporary.path, 'a.sh')).path,
       ]);
       expect(await invoked('a.PS1'), [
         'powershell',
@@ -88,7 +88,7 @@ void main() {
         '-ExecutionPolicy',
         'Bypass',
         '-File',
-        p.join(temporary.path, 'a.PS1'),
+        nativeHost.fileSystem.file(p.join(temporary.path, 'a.PS1')).path,
       ]);
     });
 
@@ -96,7 +96,7 @@ void main() {
       expect(await invoked('a.py', interpreter: ['python3', '-u']), [
         'python3',
         '-u',
-        p.join(temporary.path, 'a.py'),
+        nativeHost.fileSystem.file(p.join(temporary.path, 'a.py')).path,
       ]);
     });
 
