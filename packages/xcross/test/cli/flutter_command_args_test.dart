@@ -3,6 +3,7 @@
 // someone typo'd a flag or changed a default. Only exercises the public
 // `Command.argParser` seam from package:args — no private state.
 import 'package:args/command_runner.dart';
+import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/composition/cli/flutter_build_command.dart';
 import 'package:xcross/src/composition/cli/flutter_run_command.dart';
@@ -248,7 +249,7 @@ void main() {
 
   group('FlutterBuildCommand', () {
     test('accepts explicit simulator debug and preserves device default', () {
-      final command = FlutterBuildCommand(testRuntime());
+      final command = _buildCommand();
       expect(command.argParser.parse([]).option('target-platform'), 'iphone');
       final results = command.argParser.parse([
         '--target-platform',
@@ -269,7 +270,7 @@ void main() {
         'rejects unsupported combination $flags before accessing a project',
         () async {
           final runner = CommandRunner<void>('test', 'test')
-            ..addCommand(FlutterBuildCommand(testRuntime()));
+            ..addCommand(_buildCommand());
           await expectLater(
             runner.run(['build', ...flags]),
             throwsA(switch (flags) {
@@ -292,10 +293,95 @@ void main() {
 
     late Command<void> command;
 
-    setUp(() => command = FlutterBuildCommand(testRuntime()));
+    setUp(() => command = _buildCommand());
+
+    for (final flags in [
+      ['-d', 'phone'],
+      ['--udid', '0000'],
+      ['--sign', '--target-platform', 'simulator'],
+    ]) {
+      test('rejects misused signing flags $flags', () async {
+        final runner = CommandRunner<void>('test', 'test')
+          ..addCommand(_buildCommand());
+        await expectLater(
+          runner.run(['build', ...flags]),
+          throwsA(isA<UsageException>()),
+        );
+      });
+    }
+
+    group('signing', () {
+      late List<String> events;
+
+      Future<void> build(List<String> args) {
+        final application = testApplication();
+        final runner = CommandRunner<void>('xcross', 'test')
+          ..addCommand(
+            FlutterBuildCommand.withSeams(
+              application.runtime,
+              application.pymd,
+              pack: (options) async => const PackResult(
+                outputPath: 'build/Runner.app',
+                bundleId: 'dev.example.app',
+              ),
+              sign:
+                  ({
+                    required appPath,
+                    required bundleId,
+                    required projectRoot,
+                  }) async {
+                    events.add('sign:$appPath:$bundleId');
+                    return 'XCR-T.$bundleId';
+                  },
+              packageIpa: (appPath) async {
+                events.add('ipa:$appPath');
+                return 'build/Runner.ipa';
+              },
+            ),
+          );
+        return runner.run(['build', ...args]);
+      }
+
+      setUp(() => events = []);
+
+      test('--sign signs the app before packaging the ipa', () async {
+        await build(['--ipa', '--sign', '-u', '00008030-001A2B3C4D5E6F70']);
+        expect(events, [
+          'sign:build/Runner.app:dev.example.app',
+          'ipa:build/Runner.app',
+        ]);
+      });
+
+      test('without --sign the bundle is not signed', () async {
+        await build(['--ipa']);
+        expect(events, ['ipa:build/Runner.app']);
+      });
+
+      test('rejects a malformed UDID before building', () async {
+        await expectLater(
+          build(['--sign', '-u', 'not-a-udid']),
+          throwsA(isA<XcrossError>()),
+        );
+        expect(events, isEmpty);
+      });
+    });
+
+    test('--sign with device selectors parses', () {
+      final results = command.argParser.parse([
+        '--sign',
+        '-d',
+        'phone',
+        '-u',
+        '0000',
+      ]);
+      expect(results.flag('sign'), isTrue);
+      expect(results.option('device-id'), 'phone');
+      expect(results.option('udid'), '0000');
+    });
 
     test('defaults: target/pub inherited, ipa off', () {
       final results = command.argParser.parse([]);
+      expect(results.flag('sign'), isFalse);
       expect(results.option('target'), 'lib/main.dart');
       expect(results.flag('pub'), isTrue);
       expect(results.flag('ipa'), isFalse);
@@ -406,3 +492,6 @@ void main() {
     });
   });
 }
+
+FlutterBuildCommand<LinuxHostInterface> _buildCommand() =>
+    FlutterBuildCommand(testRuntime(), testApplication().pymd);

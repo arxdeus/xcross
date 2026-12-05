@@ -22,7 +22,10 @@ FlutterBuildArgs _$parseFlutterBuildArgsResult(ArgResults result) =>
       ..treeShakeIcons = result['tree-shake-icons'] as bool
       ..splitDebugInfo = result['split-debug-info'] as String?
       ..obfuscate = result['obfuscate'] as bool
-      ..ipa = result['ipa'] as bool;
+      ..ipa = result['ipa'] as bool
+      ..sign = result['sign'] as bool
+      ..deviceId = result['device-id'] as String?
+      ..udid = result['udid'] as String?;
 
 ArgParser _$populateFlutterBuildArgsParser(ArgParser parser) => parser
   ..addOption(
@@ -93,6 +96,23 @@ ArgParser _$populateFlutterBuildArgsParser(ArgParser parser) => parser
     abbr: 'i',
     help: 'Output a .ipa file instead of a .app.',
     negatable: false,
+  )
+  ..addFlag(
+    'sign',
+    help:
+        'Sign the app with the account saved by "xcross auth" and a development profile for one device: --udid, else --device-id, else the connected device.',
+    negatable: false,
+  )
+  ..addOption(
+    'device-id',
+    abbr: 'd',
+    help: 'Connected device id or name to sign for (with --sign).',
+  )
+  ..addOption(
+    'udid',
+    abbr: 'u',
+    help:
+        'Device UDID to sign for (with --sign); the device need not be connected. Wins if both selectors are set.',
   );
 
 final _$parserForFlutterBuildArgs = _$populateFlutterBuildArgsParser(

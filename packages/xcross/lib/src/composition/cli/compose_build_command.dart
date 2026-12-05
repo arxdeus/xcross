@@ -4,13 +4,16 @@ library;
 import 'package:build_cli_annotations/build_cli_annotations.dart';
 import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
+import 'package:dart_mobile_device/target/iphone/device/pymd/pymd.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/composition/ios_target.dart';
 import 'package:xcross/src/shared/cli/internal/parsed_command.dart';
 import 'package:xcross/src/shared/cli/shared/ipa_packager.dart';
 import 'package:xcross/src/shared/compose/models/compose_build_options.dart';
+import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/models/pack_result.dart';
 import 'package:xcross/src/shared/runtime/xcross_runtime.dart';
+import 'package:xcross/src/target/iphone/device/device_bundle_signing.dart';
 
 part 'compose_build_command.g.dart';
 
@@ -23,6 +26,15 @@ typedef ComposeCliPackOperation =
     });
 @internal
 typedef ComposeIpaPackage = Future<String> Function(String appPath);
+@internal
+typedef ComposeSign =
+    Future<String> Function({
+      required String appPath,
+      required String bundleId,
+      required String? projectRoot,
+      required String? udid,
+      required String? deviceSelector,
+    });
 @internal
 typedef ComposeLogDone = void Function(String message);
 
@@ -54,6 +66,29 @@ final class ComposeBuildArgs {
         'Build only the Kotlin/Native framework, even when the project has a Swift app or a Kotlin entry point.',
   )
   late bool framework;
+
+  @CliOption(
+    negatable: false,
+    help:
+        'Sign the app with the account saved by "xcross auth" and a '
+        'development profile for one device: --udid, else --device-id, else '
+        'the connected device.',
+  )
+  late bool sign;
+
+  @CliOption(
+    abbr: 'd',
+    help: 'Connected device id or name to sign for (with --sign).',
+  )
+  late String? deviceId;
+
+  @CliOption(
+    abbr: 'u',
+    help:
+        'Device UDID to sign for (with --sign); the device need not be '
+        'connected. Wins if both selectors are set.',
+  )
+  late String? udid;
 
   @CliOption(
     defaultsTo: ComposeEntryPreference.auto,
@@ -90,8 +125,24 @@ final class ComposeBuildArgs {
 @internal
 final class ComposeBuildCommand<T extends PlatformHostInterface>
     extends ParsedCommand<ComposeBuildArgs, void> {
-  ComposeBuildCommand(XcrossRuntime<T> runtime)
+  ComposeBuildCommand(XcrossRuntime<T> runtime, Pymd pymd)
     : this.withSeams(
+        sign:
+            ({
+              required appPath,
+              required bundleId,
+              required projectRoot,
+              required udid,
+              required deviceSelector,
+            }) => signBundleForDevice(
+              runtime,
+              pymd,
+              appPath: appPath,
+              bundleId: bundleId,
+              projectRoot: projectRoot,
+              udid: udid,
+              deviceSelector: deviceSelector,
+            ),
         packOperation:
             ({
               required options,
@@ -116,7 +167,9 @@ final class ComposeBuildCommand<T extends PlatformHostInterface>
     required ComposeCliPackOperation packOperation,
     required ComposeIpaPackage packageIpa,
     required ComposeLogDone logDone,
-  }) : _packOperation = packOperation,
+    required ComposeSign sign,
+  }) : _sign = sign,
+       _packOperation = packOperation,
        _packageIpa = packageIpa,
        _logDone = logDone;
   @override
@@ -130,6 +183,7 @@ final class ComposeBuildCommand<T extends PlatformHostInterface>
   final ComposeCliPackOperation _packOperation;
   final ComposeIpaPackage _packageIpa;
   final ComposeLogDone _logDone;
+  final ComposeSign _sign;
 
   @override
   String get name => 'build';
@@ -141,6 +195,18 @@ final class ComposeBuildCommand<T extends PlatformHostInterface>
   @override
   Future<void> run() async {
     if (options.verbose) log.setVerbose();
+    validateBuildSigningArgs(
+      sign: options.sign,
+      udid: options.udid,
+      deviceSelector: options.deviceId,
+      usageException: usageException,
+    );
+    if (options.sign && options.targetPlatform != 'iphone') {
+      usageException('--sign applies to iphone builds only.');
+    }
+    if (options.sign && options.framework) {
+      usageException('--sign cannot be combined with --framework.');
+    }
     final buildOptions = ComposeBuildOptions(
       configuration: options.configuration,
       bundleId: options.bundleId,
@@ -155,9 +221,30 @@ final class ComposeBuildCommand<T extends PlatformHostInterface>
       requireRunnableApp: false,
       targetPlatform: options.targetPlatform,
     );
-    final finalPath = options.ipa && result.kind == PackOutputKind.app
+    final isApp = result.kind == PackOutputKind.app;
+    if (options.sign && !isApp) {
+      throw XcrossError(
+        '--sign needs an app, but this project built a framework.',
+      );
+    }
+    final signed = options.sign
+        ? await _sign(
+            appPath: result.appPath,
+            bundleId: result.bundleId,
+            projectRoot: result.projectRoot,
+            udid: options.udid,
+            deviceSelector: options.deviceId,
+          )
+        : null;
+    final finalPath = options.ipa && isApp
         ? await _packageIpa(result.appPath)
         : result.outputPath;
-    _logDone('Wrote $finalPath');
+    _logDone(switch (signed) {
+      final id? => 'Wrote $finalPath (signed as $id)',
+      null when isApp =>
+        'Wrote unsigned $finalPath (use --sign, xcross compose run, or an '
+            'external re-signer)',
+      null => 'Wrote $finalPath',
+    });
   }
 }
