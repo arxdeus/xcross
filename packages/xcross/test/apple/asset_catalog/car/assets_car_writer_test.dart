@@ -44,36 +44,80 @@ final class BomTestReader {
 
   Uint8List variable(String name) => block(variables[name]!);
 
-  List<(Uint8List, Uint8List)> tree(String name) {
+  List<(Uint8List, Uint8List)> tree(String name) => [
+    for (final (key, value) in _treeEntries(name, inline: false))
+      (block(key), block(value)),
+  ];
+
+  /// Entries of the inline-key tree [name] (`BITMAPKEYS`).
+  List<(int, Uint8List)> inlineTree(String name) => [
+    for (final (key, value) in _treeEntries(name, inline: true))
+      (key, block(value)),
+  ];
+
+  /// `(key, value block)` of every leaf entry, walking branch pages and
+  /// checking the leaf chain.
+  List<(int, int)> _treeEntries(String name, {required bool inline}) {
     final tree = ByteData.sublistView(variable(name));
     expect(tree.getUint32(0), 0x74726565);
-    final paths = ByteData.sublistView(block(tree.getUint32(8)));
-    expect(paths.getUint16(0), 1, reason: 'single leaf');
-    return [
-      for (var i = 0; i < paths.getUint16(2); i++)
-        (
-          block(paths.getUint32(16 + i * 8)),
-          block(paths.getUint32(12 + i * 8)),
-        ),
-    ];
+    expect(tree.getUint8(20), inline ? 1 : 0);
+    final out = <(int, int)>[];
+    final leaves = <int>[];
+    void walk(int page) {
+      final paths = ByteData.sublistView(block(page));
+      final count = paths.getUint16(2);
+      if (paths.getUint16(0) == 0) {
+        for (var i = 0; i <= count; i++) {
+          walk(paths.getUint32(12 + i * 8));
+        }
+        return;
+      }
+      expect(paths.getUint32(8), leaves.lastOrNull ?? 0, reason: 'backward');
+      leaves.add(page);
+      for (var i = 0; i < count; i++) {
+        out.add((paths.getUint32(16 + i * 8), paths.getUint32(12 + i * 8)));
+      }
+    }
+
+    walk(tree.getUint32(8));
+    for (final (i, leaf) in leaves.indexed) {
+      final forward = ByteData.sublistView(block(leaf)).getUint32(4);
+      expect(forward, i + 1 < leaves.length ? leaves[i + 1] : 0);
+    }
+    expect(tree.getUint32(16), out.length);
+    final format = variables.containsKey('KEYFORMAT')
+        ? variable('KEYFORMAT')
+        : null;
+    if (format != null) {
+      _keyFormat = [
+        for (var i = 0; i < _u32(format, 8); i++) _u32(format, 12 + i * 4),
+      ];
+    }
+    return out;
   }
 }
+
+/// Key format of the last car whose tree was read.
+List<int> _keyFormat = const [];
 
 int _u16(Uint8List b, int o) =>
     ByteData.sublistView(b).getUint16(o, Endian.little);
 int _u32(Uint8List b, int o) =>
     ByteData.sublistView(b).getUint32(o, Endian.little);
 
-/// Key token value for kCRThemeXxx in the writer's key format.
-int _token(Uint8List key, int position) => _u16(key, position * 2);
+/// Value of rendition key [attribute] (0 when the key format omits it).
+int _token(Uint8List key, int attribute) {
+  final position = _keyFormat.indexOf(attribute);
+  return position < 0 ? 0 : _u16(key, position * 2);
+}
 
-const _scalePos = 2;
-const _idiomPos = 3;
-const _appearancePos = 0;
-const _dimension2Pos = 5;
-const _identifierPos = 6;
-const _subtypePos = 4;
-const _partPos = 8;
+const _scalePos = 12;
+const _idiomPos = 15;
+const _appearancePos = 7;
+const _dimension2Pos = 9;
+const _identifierPos = 17;
+const _subtypePos = 16;
+const _partPos = 2;
 
 /// `(point size, icon index)` pairs of a multi-sized image rendition.
 List<(int, int)> _sizes(Uint8List csi) {
@@ -176,6 +220,7 @@ void main() {
       'APPEARANCEKEYS',
       'KEYFORMAT',
       'EXTENDED_METADATA',
+      'BITMAPKEYS',
     ]);
     final header = bom.variable('CARHEADER');
     expect(String.fromCharCodes(header, 0, 4), 'RATC');
@@ -183,10 +228,146 @@ void main() {
     expect(_u32(header, 16), bom.tree('RENDITIONS').length);
     final keyFormat = bom.variable('KEYFORMAT');
     expect(String.fromCharCodes(keyFormat, 0, 4), 'tmfk');
-    expect(_u32(keyFormat, 8), 9);
+    expect(_keyFormat, [7, 13, 12, 15, 16, 9, 17, 1, 2]);
     final meta = bom.variable('EXTENDED_METADATA');
     expect(String.fromCharCodes(meta, 260, 264), '15.0');
     expect(String.fromCharCodes(meta, 516, 519), 'ios');
+    expect(
+      String.fromCharCodes(meta, 772, 772 + 82),
+      '@(#)PROGRAM:CoreThemeDefinition  PROJECT:CoreThemeDefinition-653.4  '
+      '[IIO-2784.5.4]',
+    );
+  });
+
+  test('omits key format attributes no rendition uses', () {
+    final bom = BomTestReader(write(appIconName: null));
+    for (final (key, _) in bom.tree('RENDITIONS')) {
+      expect(key.length, 16);
+    }
+    expect(_keyFormat, [7, 13, 12, 15, 16, 17, 1, 2]);
+  });
+
+  test('uses actool facet identifiers and writes BITMAPKEYS per facet', () {
+    final bom = BomTestReader(write());
+    final renditions = bom.tree('RENDITIONS');
+    final facets = {
+      for (final (key, value) in bom.tree('FACETKEYS'))
+        String.fromCharCodes(key): _u16(value, 16),
+    };
+    // AppIcon's id from actool (Xcode 26.6) for the same name.
+    expect(facets['AppIcon'], 6849);
+    expect({
+      for (final (k, _) in renditions) _token(k, _identifierPos),
+    }, facets.values.toSet());
+    final bitmaps = bom.inlineTree('BITMAPKEYS');
+    expect([for (final (id, _) in bitmaps) id], facets.values.toList()..sort());
+    final launch = bitmaps.firstWhere((b) => b.$1 == facets['Launch']).$2;
+    // [1, 0, 4 + 4n, n] then per attribute masks in KEYFORMAT order.
+    expect(
+      [for (var i = 0; i < launch.length ~/ 4; i++) _u32(launch, i * 4)],
+      [
+        1,
+        0,
+        40,
+        9,
+        0xFFFFFFFF,
+        1,
+        6,
+        1,
+        1,
+        1,
+        0xFFFFFFFF,
+        0xFFFFFFFF,
+        0xFFFFFFFF,
+      ],
+    );
+  });
+
+  test('skips empty sets like actool', () {
+    // actool (Xcode 26.6) compiles no facet for a set without images.
+    final bom = BomTestReader(
+      const AssetsCarWriter().write(
+        AssetCatalog(
+          path: '/c',
+          imageSets: [
+            ...catalog.imageSets,
+            const ImageSetAsset(name: 'Empty', images: []),
+          ],
+          colorSets: [
+            ...catalog.colorSets,
+            const ColorSetAsset(name: 'NoColor', colors: []),
+          ],
+          appIconSets: [
+            ...catalog.appIconSets,
+            const AppIconSetAsset(name: 'EmptyIcon', images: []),
+          ],
+        ),
+        readFile: read,
+        deploymentTarget: '15.0',
+        appIconName: 'AppIcon',
+        alternateAppIconNames: const ['EmptyIcon'],
+      ),
+    );
+    expect(
+      [for (final (k, _) in bom.tree('FACETKEYS')) String.fromCharCodes(k)],
+      ['AppIcon', 'Background', 'Launch'],
+    );
+    expect(bom.inlineTree('BITMAPKEYS'), hasLength(3));
+  });
+
+  test('merges an image set and a color set of the same name like actool', () {
+    // actool keeps both renditions under one image facet, without a notice.
+    final bom = BomTestReader(
+      const AssetsCarWriter().write(
+        AssetCatalog(
+          path: '/c',
+          imageSets: catalog.imageSets,
+          colorSets: [
+            ColorSetAsset(name: 'Launch', colors: catalog.colorSets[0].colors),
+          ],
+        ),
+        readFile: read,
+        deploymentTarget: '15.0',
+      ),
+    );
+    final facets = bom.tree('FACETKEYS');
+    expect(facets, hasLength(1));
+    expect(_u16(facets.single.$2, 12), 181);
+    expect(bom.tree('RENDITIONS'), hasLength(4));
+  });
+
+  test('writes 29-byte tree headers', () {
+    final bom = BomTestReader(write());
+    List<int> tail(String name) => bom.variable(name).sublist(20);
+    for (final name in ['RENDITIONS', 'FACETKEYS', 'APPEARANCEKEYS']) {
+      expect(tail(name), List.filled(9, 0), reason: name);
+    }
+    expect(tail('BITMAPKEYS'), [1, 0, 0, 0, 0, 0, 0, 0, 0]);
+  });
+
+  test('keeps large catalogs readable through branch pages', () {
+    final images = [
+      for (var i = 0; i < 200; i++)
+        ImageSetAsset(
+          name: 'img$i',
+          images: [
+            for (final scale in [1, 2, 3])
+              ImageSetEntry(filePath: '/c/Launch.imageset/a.png', scale: scale),
+          ],
+        ),
+    ];
+    final bom = BomTestReader(
+      const AssetsCarWriter().write(
+        AssetCatalog(path: '/c', imageSets: images),
+        readFile: read,
+        deploymentTarget: '15.0',
+      ),
+    );
+    expect(bom.tree('RENDITIONS'), hasLength(600));
+    expect(bom.tree('FACETKEYS'), hasLength(200));
+    final ids = [for (final (id, _) in bom.inlineTree('BITMAPKEYS')) id];
+    expect(ids, hasLength(200));
+    expect(ids, [...ids]..sort());
   });
 
   test('is deterministic', () {

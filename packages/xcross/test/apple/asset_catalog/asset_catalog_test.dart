@@ -104,7 +104,9 @@ void main() {
     expect(b.colors.first.color.red, closeTo(0.2, 1e-9));
     expect(b.colors.first.color.green, closeTo(0.2, 1e-9));
     expect(b.colors.first.color.blue, 0.2);
-    expect(b.colors.last.color, const AssetColor.gray(0.5));
+    // actool reads alpha "1" as the integer byte 1 (1/255), like any
+    // other component (checked against actool's Assets.car).
+    expect(b.colors.last.color, const AssetColor.gray(0.5, alpha: 1 / 255));
     expect(r.catalog.colorSet('c'), isNotNull);
   });
 }

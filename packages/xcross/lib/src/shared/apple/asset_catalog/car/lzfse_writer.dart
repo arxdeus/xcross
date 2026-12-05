@@ -16,8 +16,22 @@ abstract final class LzfseWriter {
   static const _maxDistance = 0xFFFF;
   static const _hashBits = 14;
 
+  /// Largest input [compress] accepts. libcompression's streaming decoder
+  /// (`compression_stream_process`, which CoreUI uses for `KCBC` chunks)
+  /// fails with an error once more than 0xC0000 bytes come out of an
+  /// LZVN-only stream, although `compression_decode_buffer` decodes the
+  /// same stream fine. Callers split larger data into separate streams.
+  static const maxInputBytes = 0xC0000;
+
   /// [data] as an LZFSE stream: one `bvxn` block followed by `bvx$`.
   static Uint8List compress(Uint8List data) {
+    if (data.length > maxInputBytes) {
+      throw ArgumentError.value(
+        data.length,
+        'data.length',
+        'exceeds LzfseWriter.maxInputBytes ($maxInputBytes)',
+      );
+    }
     final payload = lzvn(data);
     final out = BytesBuilder(copy: false)
       ..add('bvxn'.codeUnits)
