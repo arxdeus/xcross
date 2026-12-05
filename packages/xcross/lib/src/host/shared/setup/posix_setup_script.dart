@@ -15,7 +15,10 @@ final class PosixSetupScript implements SetupScriptHost {
 
   @override
   File cachedFile(String digest, {String? extension}) => host.fileSystem.file(
-    host.paths.context.join(_directory, '$digest.${extension ?? 'sh'}'),
+    host.paths.context.join(
+      _directory,
+      extension == null ? digest : '$digest.$extension',
+    ),
   );
 
   @override
@@ -24,9 +27,7 @@ final class PosixSetupScript implements SetupScriptHost {
   );
 
   @override
-  Future<({String executable, List<String> arguments})> invocation(
-    String path,
-  ) async => (executable: '/bin/sh', arguments: [path]);
+  Future<String> locate(String command) async => command;
 
   @override
   void replace(File temporary, File destination) =>

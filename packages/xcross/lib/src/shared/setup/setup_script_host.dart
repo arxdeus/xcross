@@ -5,10 +5,12 @@ import 'package:meta/meta.dart';
 /// atomic replacement.
 @internal
 abstract interface class SetupScriptHost {
-  /// Cache file for content [digest]; [extension] (without dot) defaults to
-  /// the host's script extension.
+  /// Cache file for content [digest], keeping the script's [extension]
+  /// (without dot) when it has one.
   File cachedFile(String digest, {String? extension});
   File cachePointer(String digest);
-  Future<({String executable, List<String> arguments})> invocation(String path);
+
+  /// The executable to start for interpreter [command].
+  Future<String> locate(String command);
   void replace(File temporary, File destination);
 }

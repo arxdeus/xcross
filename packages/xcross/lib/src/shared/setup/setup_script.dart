@@ -41,6 +41,7 @@ final class SetupScriptManager {
     required ProcessRunner runner,
     required SetupScriptHost policy,
     this.source,
+    this.interpreter,
     this.kind = 'setup script',
     SetupScriptDownload? download,
     SetupScriptExecute? execute,
@@ -65,6 +66,18 @@ final class SetupScriptManager {
   final PlatformHostInterface host;
   final http.Client Function() createHttpClient;
   final String? source;
+
+  /// Command and arguments the script path is appended to; derived from the
+  /// script's extension when null.
+  final List<String>? interpreter;
+
+  /// Default interpreters by script extension.
+  static const defaultInterpreters = {
+    '.sh': ['/bin/sh'],
+    // Client Windows defaults to the Restricted execution policy, which
+    // refuses every -File script; the user has already approved this one.
+    '.ps1': ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File'],
+  };
 
   /// What [source] is, for messages (`setup script`, `setup manifest`).
   final String kind;
@@ -135,6 +148,7 @@ final class SetupScriptManager {
 
     final source = this.source!;
     final uri = _remoteUri(source);
+    _command(uri?.path ?? source);
     final approved = approve((
       name: host.paths.context.basename(uri?.path ?? source),
       source: uri == null ? source : _displayUri(uri),
@@ -143,7 +157,8 @@ final class SetupScriptManager {
     ));
     if (!approved) return null;
 
-    final invocation = await _policy.invocation(script.path);
+    final command = _command(uri?.path ?? source);
+    final executable = await _policy.locate(command.first);
     final resultDirectory = host.fileSystem
         .directory(host.paths.temporaryRoot)
         .createTempSync('xcross-setup-');
@@ -151,10 +166,14 @@ final class SetupScriptManager {
       final resultFile = host.fileSystem.file(
         host.paths.context.join(resultDirectory.path, 'result'),
       )..writeAsStringSync('');
-      await _execute(invocation.executable, invocation.arguments, {
-        if (assumeYes) 'XCROSS_SETUP_ASSUME_YES': '1',
-        SetupResult.environmentVariable: resultFile.path,
-      });
+      await _execute(
+        executable,
+        [...command.skip(1), script.path],
+        {
+          if (assumeYes) 'XCROSS_SETUP_ASSUME_YES': '1',
+          SetupResult.environmentVariable: resultFile.path,
+        },
+      );
       return SetupResult.parse(
         resultFile.existsSync() ? resultFile.readAsStringSync() : '',
         onUnknown: (line) => _log.logTrace('Ignoring setup result line: $line'),
@@ -166,6 +185,18 @@ final class SetupScriptManager {
         _log.logTrace('Could not remove ${resultDirectory.path}');
       }
     }
+  }
+
+  List<String> _command(String path) {
+    if (interpreter case final command? when command.isNotEmpty) {
+      return command;
+    }
+    final extension = p.extension(path.replaceAll(r'\', '/')).toLowerCase();
+    return defaultInterpreters[extension] ??
+        (throw XcrossError(
+          'No default interpreter for ${_capitalized(kind)} $path; '
+          'set `interpreter` in the setup manager manifest.',
+        ));
   }
 
   /// Fresh content when the network allows, else the last cached copy.

@@ -5,6 +5,10 @@
 #   detect    executables that must all be on PATH; omit for "always available"
 #   fallback  offered only when no non-fallback entry of this host is available
 #   script    path or URL, relative to this file
+#   interpreter  optional command + args the script path is appended to,
+#             e.g. [bash] or [pwsh, -NoProfile, -File]; bare names are looked
+#             up on PATH. Default by extension: .sh -> [/bin/sh],
+#             .ps1 -> [powershell, -NoProfile, -ExecutionPolicy, Bypass, -File]
 #
 # Adding a package manager means adding a script and an entry here.
 managers:

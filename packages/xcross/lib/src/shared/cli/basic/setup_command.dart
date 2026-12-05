@@ -79,17 +79,21 @@ final class SetupCommand extends Command<void> {
   @override
   String get description => 'Install or verify host requirements';
 
-  SetupScriptManager _manager(String? source, {String? kind}) =>
-      SetupScriptManager(
-        host: host,
-        createHttpClient: createHttpClient,
-        runner: processRunner,
-        source: source,
-        policy: scriptHost,
-        kind: kind ?? 'setup script',
-        execute: _executeScript,
-        download: _download,
-      );
+  SetupScriptManager _manager(
+    String? source, {
+    String? kind,
+    List<String>? interpreter,
+  }) => SetupScriptManager(
+    interpreter: interpreter,
+    host: host,
+    createHttpClient: createHttpClient,
+    runner: processRunner,
+    source: source,
+    policy: scriptHost,
+    kind: kind ?? 'setup script',
+    execute: _executeScript,
+    download: _download,
+  );
 
   @override
   Future<void> run() async {
@@ -121,7 +125,10 @@ final class SetupCommand extends Command<void> {
     }
     final manager = await _select(manifest);
     await _run(
-      _manager(manifest.scriptSource(manager, _context)),
+      _manager(
+        manifest.scriptSource(manager, _context),
+        interpreter: manager.interpreter,
+      ),
       refreshFirst: true,
     );
   }

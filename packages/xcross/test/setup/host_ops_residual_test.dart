@@ -790,9 +790,7 @@ final class ResidualFailingSetupPolicy implements SetupScriptHost {
   @override
   File cachePointer(String digest) => base.cachePointer(digest);
   @override
-  Future<({String executable, List<String> arguments})> invocation(
-    String path,
-  ) => base.invocation(path);
+  Future<String> locate(String command) => base.locate(command);
   @override
   void replace(File temporary, File destination) =>
       throw FileSystemException('fixture promotion failure', destination.path);

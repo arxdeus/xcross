@@ -33,7 +33,7 @@ void main() {
 
   test(
     testOn: '!windows',
-    'Windows invokes PowerShell with exact script flags',
+    'Windows locates bare interpreters on PATH',
     () async {
       final powershell = File(p.join(temporary.path, 'powershell'))
         ..createSync();
@@ -41,20 +41,59 @@ void main() {
         LinuxHost(environment: {'PATH': temporary.path}),
         log: fixtureLog(),
       );
-      final invocation = await WindowsSetupScript(
-        host,
-        windowsRunner,
-      ).invocation('chosen script.ps1');
-      expect(invocation.executable, powershell.path);
-      expect(invocation.arguments, [
+      final scriptHost = WindowsSetupScript(host, windowsRunner);
+      expect(await scriptHost.locate('powershell'), powershell.path);
+      expect(await scriptHost.locate('/opt/pwsh'), '/opt/pwsh');
+    },
+  );
+
+  group('interpreter', () {
+    Future<List<String>> invoked(
+      String name, {
+      List<String>? interpreter,
+    }) async {
+      final script = File(p.join(temporary.path, name))..writeAsStringSync('x');
+      late List<String> command;
+      await SetupScriptManager(
+        host: host,
+        createHttpClient: () => throw StateError('unexpected HTTP'),
+        runner: runner,
+        policy: PosixSetupScript(host),
+        source: script.path,
+        interpreter: interpreter,
+        execute: (executable, arguments, _) async =>
+            command = [executable, ...arguments],
+      ).run(approve: (_) => true);
+      return command;
+    }
+
+    test('defaults by extension', () async {
+      expect(await invoked('a.sh'), [
+        '/bin/sh',
+        p.join(temporary.path, 'a.sh'),
+      ]);
+      expect(await invoked('a.PS1'), [
+        'powershell',
         '-NoProfile',
         '-ExecutionPolicy',
         'Bypass',
         '-File',
-        'chosen script.ps1',
+        p.join(temporary.path, 'a.PS1'),
       ]);
-    },
-  );
+    });
+
+    test('appends the script to an explicit interpreter', () async {
+      expect(await invoked('a.py', interpreter: ['python3', '-u']), [
+        'python3',
+        '-u',
+        p.join(temporary.path, 'a.py'),
+      ]);
+    });
+
+    test('unknown extensions need an interpreter, before approval', () {
+      expect(invoked('a.py'), throwsA(isA<XcrossError>()));
+    });
+  });
 
   test(
     testOn: '!windows',

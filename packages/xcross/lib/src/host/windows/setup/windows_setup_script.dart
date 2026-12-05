@@ -17,7 +17,10 @@ final class WindowsSetupScript implements SetupScriptHost {
 
   @override
   File cachedFile(String digest, {String? extension}) => host.fileSystem.file(
-    host.paths.context.join(_directory, '$digest.${extension ?? 'ps1'}'),
+    host.paths.context.join(
+      _directory,
+      extension == null ? digest : '$digest.$extension',
+    ),
   );
 
   @override
@@ -26,14 +29,10 @@ final class WindowsSetupScript implements SetupScriptHost {
   );
 
   @override
-  Future<({String executable, List<String> arguments})> invocation(
-    String path,
-  ) async => (
-    executable: await runner.locateTool('powershell'),
-    // Client Windows defaults to the Restricted execution policy, which
-    // refuses every -File script; the user has already approved this one.
-    arguments: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path],
-  );
+  Future<String> locate(String command) async =>
+      host.paths.context.isAbsolute(command)
+      ? command
+      : await runner.locateTool(command);
 
   @override
   void replace(File temporary, File destination) {

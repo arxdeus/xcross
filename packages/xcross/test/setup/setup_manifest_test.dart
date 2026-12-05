@@ -134,6 +134,16 @@ managers:
       );
     });
 
+    test('parses interpreter', () {
+      final parsed = SetupManifest.parse(
+        'managers:\n  - name: a\n    hosts: [linux]\n    script: a.py\n'
+        '    interpreter: [python3, -u]\n',
+        source: '/m.yaml',
+      );
+      expect(parsed.managers.single.interpreter, ['python3', '-u']);
+      expect(manifest.managers.first.interpreter, isNull);
+    });
+
     test('rejects malformed manifests', () {
       for (final bad in [
         'nope: 1',
@@ -141,6 +151,8 @@ managers:
         'managers:\n  - name: a\n',
         'managers:\n  - name: a\n    script: a.sh\n    fallback: yes-ish\n',
         'managers:\n  - name: a\n    script: a.sh\n    detect: a\n',
+        'managers:\n  - name: a\n    script: a.sh\n    interpreter: bash\n',
+        'managers:\n  - name: a\n    script: a.sh\n    interpreter: []\n',
       ]) {
         expect(
           () => SetupManifest.parse(bad, source: 'm.yaml'),

@@ -14,6 +14,7 @@ final class SetupManager {
     required this.script,
     this.detect = const [],
     this.fallback = false,
+    this.interpreter,
   });
 
   final String name;
@@ -21,6 +22,10 @@ final class SetupManager {
   final List<String> detect;
   final bool fallback;
   final String script;
+
+  /// Command and arguments the script path is appended to; null derives it
+  /// from the script's extension.
+  final List<String>? interpreter;
 }
 
 /// The list of setup scripts `xcross setup` chooses from (see
@@ -64,6 +69,13 @@ final class SetupManifest {
         invalid('managers[$i].script must be a non-empty string');
       }
       if (fallback is! bool) invalid('managers[$i].fallback must be a bool');
+      final interpreter = entry['interpreter'] == null
+          ? null
+          : strings(entry['interpreter'], 'interpreter', i);
+      if (interpreter != null &&
+          (interpreter.isEmpty || interpreter.first.trim().isEmpty)) {
+        invalid('managers[$i].interpreter must name a command');
+      }
       managers.add(
         SetupManager(
           name: name,
@@ -71,6 +83,7 @@ final class SetupManifest {
           detect: strings(entry['detect'], 'detect', i),
           fallback: fallback,
           script: script,
+          interpreter: interpreter,
         ),
       );
     }
