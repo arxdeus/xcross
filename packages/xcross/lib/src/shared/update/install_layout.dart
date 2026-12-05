@@ -54,9 +54,9 @@ final class InstallLayout {
     // Merely existing is not enough: `dart compile exe -o packages/xcross/bin/`
     // in a source checkout also produces a sibling `lib/`, and that one holds
     // the package's Dart sources.
-    if (!_isNativeLibraryDirectory(libDir, host)) {
+    if (!_isPayloadDirectory(libDir, host)) {
       throw XcrossError(
-        'unrecognised xcross installation: expected a native library directory '
+        'unrecognised xcross installation: expected a bundled payload directory '
         'at $libDir (next to $binDir).\n'
         'Reinstall with install.sh or install.ps1, then retry.',
       );
@@ -77,26 +77,25 @@ final class InstallLayout {
   /// Directory holding [binaryPath].
   final String binDir;
 
-  /// Sibling directory holding the native libraries.
+  /// Sibling directory holding the bundled payload: native libraries and
+  /// OpenAppleMacrosServer.
   final String libDir;
 
-  static bool _isNativeLibraryDirectory(
-    String libDir,
-    PlatformHostInterface host,
-  ) {
+  static bool _isPayloadDirectory(String libDir, PlatformHostInterface host) {
     try {
       final files = host.fileSystem
           .directory(libDir)
           .listSync()
           .whereType<File>()
           .toList();
-      return files.isEmpty || files.any(_isNativeLibrary);
+      return files.isEmpty || files.any(_isPayloadFile);
     } on FileSystemException {
       return false;
     }
   }
 
-  /// Whether at least one native asset remains installed.
+  /// Whether at least one bundled payload file (a native library or
+  /// OpenAppleMacrosServer) remains installed.
   ///
   /// An empty library directory is still a recognised installation so
   /// `xcross update` can repair it by downloading the release again.
@@ -106,16 +105,16 @@ final class InstallLayout {
           .directory(libDir)
           .listSync()
           .whereType<File>()
-          .any(_isNativeLibrary);
+          .any(_isPayloadFile);
     } on FileSystemException {
       return false;
     }
   }
 
-  static bool _isNativeLibrary(File file) =>
-      _nativeLibrary.hasMatch(p.basename(file.path));
+  static bool _isPayloadFile(File file) =>
+      _payloadFile.hasMatch(p.basename(file.path));
 
-  static final _nativeLibrary = RegExp(
+  static final _payloadFile = RegExp(
     r'(?:\.(?:so|dll|dylib)(?:\.[0-9.]+)?|^OpenAppleMacrosServer(?:\.exe)?)$',
   );
 

@@ -111,8 +111,7 @@ jobs:
       - name: Compile binary
         run: |
           mkdir -p dist
-          # Bundle layout is bin/ + lib/ (native assets and the macro
-          # server) plus third-party notices. Ship as tar.gz.
+          # Bundle layout is bin/ + lib/ (the macro server) plus third-party notices. Ship as tar.gz.
           bundle=$(echo packages/xcross/build/cli/*/bundle)
           mkdir -p "$bundle/THIRD_PARTY_LICENSES"
           cp third_party/OpenAppleMacros/LICENSE.md \
