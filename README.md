@@ -380,11 +380,11 @@ Edit it with `xcross config`, inspect it with `xcross config show`, prove it wit
 | `xcross tunnel` | Mount the Developer Disk Image + start the iOS 17+ RSD tunnel over USB |
 | `xcross tunnel --wifi` | Prepare wireless pairing, reconnect or advertise pair-host, mount DDI, and open the Wi-Fi RSD tunnel |
 | `xcross flutter run` | Build → sign → install → launch → hot reload |
-| `xcross flutter build --release` | Build an ahead-of-time compiled `.app` or `.ipa` (also `--profile`) |
+| `xcross flutter build --release` | Build an ahead-of-time compiled `.app` or `.ipa` (also `--profile`). Unsigned by default; `--sign -d <device>` or `--sign -u <udid>` signs it with your `xcross auth` account and a development profile for that device |
 | `xcross flutter doctor` | Read-only check of the Flutter project, Swift/LLVM iOS toolchain, Darwin SDK, authentication, and devices |
 | `xcross compose setup` | Install Kotlin/Compose iOS cross-build helpers |
 | `xcross compose doctor` | Read-only check of the Gradle project, Kotlin/Native, JDK 21+, Gradle, swiftc, clang, Darwin SDK, `ld64.lld`, authentication, and devices |
-| `xcross compose build` | Build a KMP iOS framework or `.app` from the current Gradle project |
+| `xcross compose build` | Build a KMP iOS framework or `.app` from the current Gradle project. Apps are unsigned unless `--sign -d <device>` or `--sign -u <udid>` is given |
 | `xcross compose run -d <device>` | Build, sign, install, and launch a runnable KMP iOS app |
 | `xcross compose run --watch` | Same, plus `r` to rebuild + reinstall + relaunch (Compose has no in-place reload) |
 | `xcross flutter clean` | Clear this Flutter project's xcross native asset and SwiftPM build caches (device and simulator) |
@@ -415,6 +415,20 @@ Edit it with `xcross config`, inspect it with `xcross config show`, prove it wit
 -a, --dart-entrypoint-args   repeatable
 -v, --verbose
 ```
+</details>
+
+<details>
+<summary><b><code>xcross flutter build</code> signing options</b></summary>
+
+```text
+    --sign                   sign with the xcross auth account and a development
+                             profile for one device (default: unsigned)
+-d, --device-id              connected device id or name to sign for
+-u, --udid                   device UDID to sign for, need not be connected;
+                             wins if both selectors are set
+```
+
+Without `-d` or `-u`, `--sign` uses the connected device. The signed bundle installs only on that device.
 </details>
 
 ## Compose Multiplatform
@@ -484,6 +498,9 @@ xcross compose build --ios-app-dir mobile/ios
     --entry              auto | swift | kotlin (default: auto)
     --ios-app-dir        iOS app folder (default: ios_app_dir setting, then iosApp)
     --target-platform    iphone | simulator (default: iphone)
+    --sign               sign the app for one device (default: unsigned)
+-d, --device-id          connected device id or name to sign for
+-u, --udid               device UDID to sign for; wins if both selectors are set
 -v, --verbose            full Gradle, Kotlin/Native, and linker output
 ```
 </details>
@@ -542,7 +559,7 @@ xcross reproduces Xcode's `actool` and `ibtool` steps in pure Dart, so a bundle 
 - **Asset catalogs**: the app target's `.xcassets` are compiled into `Assets.car` like `actool` does (LZFSE-compressed image renditions), so `UIImage(named:)`, `UIColor(named:)`, the app icon and the launch screen resolve exactly as on a Mac. Image, color and app icon sets are supported, including dark, tinted and light variants. Symbol, data, sprite atlas, `.launchimage`, AR, texture and sticker sets are skipped with a warning.
 - **App icon**: the icon set named by `ASSETCATALOG_COMPILER_APPICON_NAME` (default `AppIcon`) goes into `Assets.car` together with the loose `AppIcon60x60@2x.png` / `AppIcon76x76@2x~ipad.png` and the `CFBundleIcons` / `CFBundleIcons~ipad` keys `actool` writes (every slot for deployment targets below iOS 11). Both the classic per-size sets and Xcode 14+ single 1024 px icons work, as do alternate icons (`ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES`, `ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS`) and `NSAccentColorName` (`ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME`). `UIDeviceFamily` follows `TARGETED_DEVICE_FAMILY`, as in Xcode.
 - **Launch screen**: `LaunchScreen.storyboard` is compiled into `Base.lproj/LaunchScreen.storyboardc` and `UILaunchStoryboardName` is kept, as `ibtool` leaves it. That covers Flutter's default template and similar storyboards (a solid background and at most one image view). A storyboard with more (labels, several images, custom classes) falls back to the iOS 14+ `UILaunchScreen` key with a build warning, so keep it simple or use a Flutter-side splash. A precompiled `.storyboardc` next to the storyboard is used as-is.
-- **Entitlements**: the `CODE_SIGN_ENTITLEMENTS` file of the build configuration (such as `ios/Runner/Runner.entitlements`) is embedded in the ad-hoc signature of `Runner` on device builds, and extensions' own entitlements in theirs, so `xcross flutter build --ipa` keeps push and associated domains when re-signed with tools that preserve binary entitlements (Sideloadly, AltStore, zsign, fastlane `resign`). `xcross flutter run` enables the matching App ID capabilities (Push Notifications, Associated Domains, Sign in with Apple, ...) before provisioning and signs with the declared values. Simulator builds leave them out, as the simulator refuses ad-hoc binaries with restricted entitlements.
+- **Entitlements**: the `CODE_SIGN_ENTITLEMENTS` file of the build configuration (such as `ios/Runner/Runner.entitlements`) is embedded in the ad-hoc signature of `Runner` on device builds, and extensions' own entitlements in theirs, so `xcross flutter build --ipa` keeps push and associated domains when re-signed with tools that preserve binary entitlements (Sideloadly, AltStore, zsign, fastlane `resign`). `xcross flutter run` and `xcross flutter build --sign` enable the matching App ID capabilities (Push Notifications, Associated Domains, Sign in with Apple, ...) before provisioning and signs with the declared values. Simulator builds leave them out, as the simulator refuses ad-hoc binaries with restricted entitlements.
 - **Bundle metadata**: `PkgInfo`, the `DTXcode` / `DTXcodeBuild` / `DTSDKBuild` / `DTPlatformBuild` / `DTCompiler` keys (read from the installed SDK; re-run `xcross sdk install` once if your SDK predates this release so `DTXcode` can be filled in) and SwiftPM plugin resource bundles such as privacy manifests are written as Xcode does: each declared resource is copied from its source (a linked top-level resource such as SDWebImage's `PrivacyInfo.xcprivacy` becomes a real file, links nested in a copied directory stay links), only the bundles of targets linked into the app are embedded, and every bundle gets Xcode's `Info.plist` (`BNDL`, `<package identity>.<target>.resources`, the package's own `MinimumOSVersion`). Processed `.xib` resources are compiled to the same `.nib` `ibtool` writes (byte for byte for views, labels, buttons, image and stack views, constraints and the common fonts and color spaces, such as `google_mobile_ads`' native ad templates); a `.xib` using anything else is shipped as-is with a build warning. Package checkouts keep the repository's line endings even where Git's `core.autocrlf` is on, as on a Mac.
 
 Free Apple ID accounts cannot use Push Notifications or Associated Domains (an Apple limitation), and a development profile carries `aps-environment=development`.

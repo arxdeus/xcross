@@ -21,7 +21,7 @@ final class ComposeCommand<T extends PlatformHostInterface>
     ComposeSetupCommand? setupCommand,
     Command<void>? doctorCommand,
   }) {
-    addSubcommand(buildCommand ?? ComposeBuildCommand(runtime));
+    addSubcommand(buildCommand ?? ComposeBuildCommand(runtime, pymd));
     addSubcommand(
       runCommand ?? ComposeRunCommand(runtime, pymd, sockets: sockets),
     );
