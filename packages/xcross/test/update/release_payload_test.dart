@@ -17,7 +17,7 @@ Archive _bundle({
 }) {
   final archive = Archive()
     ..add(_entry(binary, 'binary'))
-    ..add(_entry('lib/libsysv.so', 'library'));
+    ..add(_entry('lib/libswiftCore.so', 'library'));
   extra.forEach((name, contents) => archive.add(_entry(name, contents)));
   return archive;
 }
@@ -71,7 +71,7 @@ void main() {
     );
 
     expect(read(p.join('bin', 'xcross')), 'binary');
-    expect(read(p.join('lib', 'libsysv.so')), 'library');
+    expect(read(p.join('lib', 'libswiftCore.so')), 'library');
   });
 
   for (final asset in ['xcross-windows-x64.zip', 'xcross-windows-arm64.zip']) {
@@ -137,7 +137,7 @@ void main() {
   test('refuses a link entry masquerading as the binary', () async {
     final archive = Archive()
       ..add(ArchiveFile.symlink('bin/xcross', '/etc/passwd'))
-      ..add(_entry('lib/libsysv.so', 'library'));
+      ..add(_entry('lib/libswiftCore.so', 'library'));
     await expectLater(
       ReleasePayload(LinuxHost()).extract(
         bytes: _tarGz(archive),
@@ -158,7 +158,7 @@ void main() {
   test('rejects a bundle whose executable is empty', () async {
     final archive = Archive()
       ..add(_entry('bin/xcross', ''))
-      ..add(_entry('lib/libsysv.so', 'library'));
+      ..add(_entry('lib/libswiftCore.so', 'library'));
     await expectLater(
       ReleasePayload(LinuxHost()).extract(
         bytes: _tarGz(archive),
@@ -171,7 +171,7 @@ void main() {
   });
 
   test('rejects a bundle with no executable', () async {
-    final archive = Archive()..add(_entry('lib/libsysv.so', 'library'));
+    final archive = Archive()..add(_entry('lib/libswiftCore.so', 'library'));
     await expectLater(
       ReleasePayload(LinuxHost()).extract(
         bytes: _tarGz(archive),

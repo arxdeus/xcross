@@ -9,6 +9,8 @@ import 'package:xcross/src/shared/cli/internal/parsed_command.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/runtime/version.dart';
 import 'package:xcross/src/shared/runtime/xcross_runtime.dart';
+import 'package:xcross/src/shared/setup/setup_manifest.dart';
+import 'package:xcross/src/shared/setup/setup_refresh.dart';
 import 'package:xcross/src/shared/setup/setup_script.dart';
 import 'package:xcross/src/shared/update/git_ref_source_bundle_builder.dart';
 import 'package:xcross/src/shared/update/git_update_ref_resolver.dart';
@@ -310,14 +312,28 @@ final class UpdateCommand extends ParsedCommand<UpdateArgs, void> {
   static bool _defaultCurrentIsReleased() => XcrossVersion.isReleased;
 
   static Future<void> _defaultRefreshSetupScript(XcrossRuntime runtime) async {
-    final manager = SetupScriptManager(
-      createHttpClient: runtime.createHttpClient,
-      host: runtime.host,
-      runner: runtime.runner,
-      policy: runtime.operations.setupScript,
-      source: runtime.config.config?.setup,
-    );
-    if (manager.isRemote) await manager.refresh();
+    final config = runtime.config.config;
+    try {
+      await refreshSetupScripts(
+        setupScript: config?.setup,
+        manifestSource: config?.setupManagers ?? SetupManifest.defaultSource,
+        hostName: runtime.host.name,
+        context: runtime.host.paths.context,
+        scripts: (source, {kind = 'setup script'}) => SetupScriptManager(
+          createHttpClient: runtime.createHttpClient,
+          host: runtime.host,
+          runner: runtime.runner,
+          policy: runtime.operations.setupScript,
+          source: source,
+          kind: kind,
+        ),
+        log: runtime.runner.log,
+      );
+    } on XcrossError catch (error) {
+      runtime.runner.log.logWarn(
+        'Could not refresh setup scripts: ${error.message}',
+      );
+    }
   }
 
   static Future<void> _defaultInstallSourceRef(

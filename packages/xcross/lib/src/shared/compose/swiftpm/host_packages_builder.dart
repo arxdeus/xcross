@@ -10,6 +10,7 @@ import 'package:xcross/src/shared/compose/swiftpm/host_package_link.dart';
 import 'package:xcross/src/shared/compose/swiftpm/host_packages_manifest.dart';
 import 'package:xcross/src/shared/compose/swiftpm/swift_package_model.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
+import 'package:xcross/src/shared/swiftpm/module_warmup.dart';
 import 'package:xcross/src/shared/swiftpm/package_builder.dart';
 import 'package:xcross/src/shared/swiftpm/swiftpm_workspace.dart';
 
@@ -29,12 +30,14 @@ final class HostPackagesBuilder<T extends PlatformHostInterface> {
     required this.files,
     required this.log,
     this.productName = defaultHostPackagesProductName,
+    this.moduleWarmup = false,
   });
 
   final SwiftPmPackageBuilder<T> builder;
   final HostFileSystemInterface files;
   final Log log;
   final String productName;
+  final bool moduleWarmup;
 
   /// Stages the aggregate package for [packages], builds it, and returns how
   /// the host links it. `swift build` is incremental, and the staged files
@@ -102,12 +105,20 @@ final class HostPackagesBuilder<T extends PlatformHostInterface> {
       packages: packages,
       deploymentTarget: hostPackagesDeploymentTarget(packages),
       productName: productName,
+      moduleWarmup: moduleWarmup,
     );
     for (final MapEntry(key: relative, value: content)
         in manifest.allFiles.entries) {
       await _writeIfChanged(
         p.joinAll([packageDir, ...p.posix.split(relative)]),
         content,
+      );
+    }
+    final warmupSeed = SwiftPmModuleWarmup.sourceFile(packageDir);
+    if (moduleWarmup && !files.file(warmupSeed).existsSync()) {
+      await _writeIfChanged(
+        warmupSeed,
+        SwiftPmModuleWarmup.source(const ['Foundation', 'UIKit']),
       );
     }
     final resolved = packages.packageResolvedPath;

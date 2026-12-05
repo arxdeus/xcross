@@ -2,14 +2,17 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
+import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/config/config.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
-import 'package:xcross/src/shared/setup/setup_script_policy.dart';
+import 'package:xcross/src/shared/setup/setup_result.dart';
+import 'package:xcross/src/shared/setup/setup_script_host.dart';
 
 @internal
 typedef SetupScriptDownload = Future<List<int>> Function(Uri uri);
@@ -28,6 +31,7 @@ typedef SetupScriptApproval = ({
   String source,
   String path,
   String sha256,
+  List<String> command,
 });
 
 @internal
@@ -36,12 +40,16 @@ final class SetupScriptManager {
     required this.host,
     required this.createHttpClient,
     required ProcessRunner runner,
-    required SetupScriptPolicy policy,
+    required SetupScriptHost policy,
     this.source,
+    this.interpreter,
+    this.kind = 'setup script',
     SetupScriptDownload? download,
     SetupScriptExecute? execute,
   }) : _policy = policy,
-       _download = download ?? ((uri) => _downloadBytes(uri, createHttpClient)),
+       _log = runner.log,
+       _download =
+           download ?? ((uri) => _downloadBytes(uri, createHttpClient, kind)),
        _execute =
            execute ??
            ((executable, arguments, environment) => runner.runChecked(
@@ -54,16 +62,35 @@ final class SetupScriptManager {
              label: 'setup script',
            ));
   static const _downloadTimeout = Duration(seconds: 30);
+  static const _maxDownloadBytes = 4 << 20;
+  static const _maxRedirects = 5;
+  static const _redirectStatuses = {301, 302, 303, 307, 308};
+  static const _maxResultBytes = 64 << 10;
   static final _contentHashPattern = RegExp(r'^[0-9a-f]{64}$');
 
   final PlatformHostInterface host;
   final http.Client Function() createHttpClient;
   final String? source;
-  final SetupScriptPolicy _policy;
+
+  /// Command and arguments the script path is appended to; derived from the
+  /// script's extension when null.
+  final List<String>? interpreter;
+
+  /// Default interpreters by script extension.
+  static const defaultInterpreters = {
+    '.sh': ['/bin/sh'],
+    // Client Windows defaults to the Restricted execution policy, which
+    // refuses every -File script; the user has already approved this one.
+    '.ps1': ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File'],
+  };
+
+  /// What [source] is, for messages (`setup script`, `setup manifest`).
+  final String kind;
+  final SetupScriptHost _policy;
+  final Log _log;
   final SetupScriptDownload _download;
   final SetupScriptExecute _execute;
 
-  bool get isConfigured => source != null;
   bool get isRemote => source != null && _remoteUri(source!) != null;
 
   Future<File?> resolve() async {
@@ -79,6 +106,11 @@ final class SetupScriptManager {
     return refreshed;
   }
 
+  /// The local file for [source]; with [refreshFirst], fresh content when
+  /// the network allows, else the last cached copy.
+  Future<File?> fetch({bool refreshFirst = false}) =>
+      refreshFirst ? _refreshOrCached() : resolve();
+
   Future<File?> refresh() async {
     final configuredSource = source;
     if (configuredSource == null) return null;
@@ -88,11 +120,11 @@ final class SetupScriptManager {
 
     final contents = await _download(uri);
     if (contents.isEmpty) {
-      throw XcrossError('Configured setup script is empty: $uri');
+      throw XcrossError('${_capitalized(kind)} is empty: $uri');
     }
 
     final contentHash = sha256.convert(contents).toString();
-    final cachedScript = _cachedFile(contentHash);
+    final cachedScript = _cachedFile(contentHash, uri);
     cachedScript.parent.createSync(recursive: true);
     if (!_hasDigest(cachedScript, contentHash)) {
       _writeBytesAtomically(cachedScript, contents);
@@ -101,39 +133,78 @@ final class SetupScriptManager {
     return cachedScript;
   }
 
-  /// Runs the script after [approve] accepts it. Returns false, without
-  /// running anything, when no script is configured or [approve] declines.
+  /// Runs the script after [approve] accepts it. Returns null, without
+  /// running anything, when no script is configured or [approve] declines;
+  /// otherwise what the script reported through `XCROSS_SETUP_RESULT`.
   ///
   /// [assumeYes] is forwarded as `XCROSS_SETUP_ASSUME_YES=1` so the script
   /// can skip its own per-installer prompts too.
-  Future<bool> run({
+  Future<SetupResult?> run({
     required bool Function(SetupScriptApproval script) approve,
     bool assumeYes = false,
     bool refreshFirst = false,
   }) async {
-    final script = refreshFirst ? await _refreshOrCached() : await resolve();
-    if (script == null) return false;
+    final script = await fetch(refreshFirst: refreshFirst);
+    if (script == null) return null;
     if (!script.existsSync()) {
-      throw XcrossError(
-        'Configured setup script does not exist: ${script.path}',
-      );
+      throw XcrossError('${_capitalized(kind)} does not exist: ${script.path}');
     }
 
     final source = this.source!;
     final uri = _remoteUri(source);
+    final command = _command(uri?.path ?? source);
     final approved = approve((
       name: host.paths.context.basename(uri?.path ?? source),
       source: uri == null ? source : _displayUri(uri),
       path: script.path,
       sha256: sha256.convert(script.readAsBytesSync()).toString(),
+      command: [...command, script.path],
     ));
-    if (!approved) return false;
+    if (!approved) return null;
 
-    final invocation = await _policy.invocation(script.path);
-    await _execute(invocation.executable, invocation.arguments, {
-      if (assumeYes) 'XCROSS_SETUP_ASSUME_YES': '1',
-    });
-    return true;
+    final executable = await _policy.locate(command.first);
+    final resultDirectory = host.fileSystem
+        .directory(host.paths.temporaryRoot)
+        .createTempSync('xcross-setup-');
+    try {
+      final resultFile = host.fileSystem.file(
+        host.paths.context.join(resultDirectory.path, 'result'),
+      )..writeAsStringSync('');
+      await _execute(
+        executable,
+        [...command.skip(1), script.path],
+        {
+          if (assumeYes) 'XCROSS_SETUP_ASSUME_YES': '1',
+          SetupResult.environmentVariable: resultFile.path,
+        },
+      );
+      if (resultFile.existsSync() &&
+          resultFile.lengthSync() > _maxResultBytes) {
+        throw XcrossError('Setup result file is too large; ignoring it.');
+      }
+      return SetupResult.parse(
+        resultFile.existsSync() ? resultFile.readAsStringSync() : '',
+        onUnknown: (line) => _log.logTrace('Ignoring setup result line: $line'),
+      );
+    } finally {
+      try {
+        resultDirectory.deleteSync(recursive: true);
+      } on FileSystemException {
+        _log.logTrace('Could not remove ${resultDirectory.path}');
+      }
+    }
+  }
+
+  List<String> _command(String path) {
+    if (interpreter case final command? when command.isNotEmpty) {
+      return command;
+    }
+    final extension = p.extension(path.replaceAll(r'\', '/')).toLowerCase();
+    return defaultInterpreters[extension] ??
+        (throw XcrossError(
+          'No default interpreter for ${_capitalized(kind)} $path; '
+          'set `interpreter` in the setup manager manifest.',
+        ));
   }
 
   /// Fresh content when the network allows, else the last cached copy.
@@ -156,14 +227,23 @@ final class SetupScriptManager {
       final contentHash = pointer.readAsStringSync().trim();
       if (!_contentHashPattern.hasMatch(contentHash)) return null;
 
-      final script = _cachedFile(contentHash);
+      final script = _cachedFile(contentHash, uri);
       return _hasDigest(script, contentHash) ? script : null;
     } on FileSystemException {
       return null;
     }
   }
 
-  File _cachedFile(String contentHash) => _policy.cachedFile(contentHash);
+  File _cachedFile(String contentHash, Uri uri) {
+    final extension = p.url.extension(uri.path);
+    return _policy.cachedFile(
+      contentHash,
+      extension: extension.length > 1 ? extension.substring(1) : null,
+    );
+  }
+
+  static String _capitalized(String value) =>
+      value.isEmpty ? value : value[0].toUpperCase() + value.substring(1);
 
   bool _hasDigest(File file, String expected) {
     if (!file.existsSync()) return false;
@@ -216,35 +296,74 @@ final class SetupScriptManager {
   static Future<List<int>> _downloadBytes(
     Uri uri,
     http.Client Function() createClient,
+    String kind,
   ) async {
     http.Client? client;
     try {
       client = createClient();
-      final response = await client.get(uri).timeout(_downloadTimeout);
+      var current = uri;
+      var response = await _sendWithoutRedirect(client, current);
+      for (
+        var hops = 0;
+        _redirectStatuses.contains(response.statusCode);
+        hops++
+      ) {
+        final location = response.headers['location'];
+        final next = location == null
+            ? null
+            : _remoteUri(current.resolve(location).toString());
+        if (next == null || hops >= _maxRedirects) {
+          throw XcrossError(
+            'Failed to download $kind: refusing redirect from '
+            '${_displayUri(current)}'
+            '${location == null ? '' : ' to $location'}',
+          );
+        }
+        await response.stream.drain<void>();
+        current = next;
+        response = await _sendWithoutRedirect(client, current);
+      }
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw XcrossError(
-          'Failed to download configured setup script: '
+          'Failed to download $kind: '
           'HTTP ${response.statusCode}',
         );
       }
-      return response.bodyBytes;
+      final bytes = <int>[];
+      await for (final chunk in response.stream.timeout(_downloadTimeout)) {
+        bytes.addAll(chunk);
+        if (bytes.length > _maxDownloadBytes) {
+          throw XcrossError(
+            'Failed to download $kind: larger than '
+            '${_maxDownloadBytes >> 20} MiB (${_displayUri(uri)})',
+          );
+        }
+      }
+      return bytes;
     } on XcrossError {
       rethrow;
     } on TimeoutException {
       throw XcrossError(
-        'Failed to download configured setup script: '
+        'Failed to download $kind: '
         'request timed out after ${_downloadTimeout.inSeconds} seconds '
         '(${_displayUri(uri)})',
       );
     } on Exception catch (error) {
       throw XcrossError(
-        'Failed to download configured setup script from '
+        'Failed to download $kind from '
         '${_displayUri(uri)}: $error',
       );
     } finally {
       client?.close();
     }
   }
+
+  static Future<http.StreamedResponse> _sendWithoutRedirect(
+    http.Client client,
+    Uri uri,
+  ) => client
+      .send(http.Request('GET', uri)..followRedirects = false)
+      .timeout(_downloadTimeout);
 
   static String _displayUri(Uri uri) {
     final sanitized = Uri(

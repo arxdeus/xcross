@@ -340,7 +340,7 @@ void main() {
         await runner.which(
           'ld64.lld',
           environment: env,
-          accept: (path) => !runner.isSwiftlyProxy(path),
+          accept: (path) => runner.resolvedExecutableName(path) == 'ld64.lld',
         ),
         real.path,
       );
@@ -357,7 +357,8 @@ void main() {
             '#!/bin/sh\n'
             'echo "\$@" >> "${p.join(tmp.path, 'calls')}"\n'
             'echo "A new release of swiftly is available." >&2\n'
-            'echo "$toolchain"\n'
+            'echo \'{"paths": {"runtimeResourcePath": '
+            '"$toolchain/usr/lib/swift"}}\'\n'
             'exit $exitCode\n',
           );
         Process.runSync('chmod', ['+x', swiftly.path]);
@@ -401,33 +402,19 @@ void main() {
           await lookup.which('ld64.lld', environment: env),
           p.join(bin, 'ld64.lld'),
         );
-        expect(calls(), ['use --print-location']);
+        expect(calls(), ['-print-target-info']);
       });
 
-      test('finds the swiftly toolchain when swift is not on PATH', () async {
-        final home = p.join(tmp.path, 'home');
-        installSwiftly(p.join(home, '.local', 'share', 'swiftly', 'bin'));
+      test('asks swift for tools missing beside it on PATH', () async {
+        final bin = p.join(tmp.path, 'swiftly-bin');
+        installSwiftly(bin);
+        File(
+          p.join(toolchain, 'usr', 'bin', 'swift-build'),
+        ).writeAsStringSync('');
 
         expect(
-          await posixRunner().which(
-            'swift',
-            environment: {'PATH': p.join(tmp.path, 'empty'), 'HOME': home},
-          ),
-          p.join(toolchain, 'usr', 'bin', 'swift'),
-        );
-      });
-
-      test('honors SWIFTLY_BIN_DIR', () async {
-        final home = p.join(tmp.path, 'home');
-        final custom = p.join(tmp.path, 'custom-bin');
-        installSwiftly(custom);
-
-        expect(
-          await posixRunner().which(
-            'swift',
-            environment: {'PATH': '', 'HOME': home, 'SWIFTLY_BIN_DIR': custom},
-          ),
-          p.join(toolchain, 'usr', 'bin', 'swift'),
+          await posixRunner().which('swift-build', environment: {'PATH': bin}),
+          p.join(toolchain, 'usr', 'bin', 'swift-build'),
         );
       });
 

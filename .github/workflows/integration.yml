@@ -211,8 +211,7 @@ jobs:
           "$env:RUNNER_TEMP\flutter\bin" |
             Out-File $env:GITHUB_PATH -Encoding utf8 -Append
 
-      # The Windows ADI bridge is compiled by a Dart build hook through
-      # native_toolchain_c, which resolves MSVC with `vswhere -requires
+      # Native Windows builds link with MSVC, resolved with `vswhere -requires
       # Microsoft.VisualStudio.Component.VC.Tools.<arch>`. Verify that query
       # succeeds and add the component when the runner image lacks it.
       - name: Ensure MSVC tools on Windows
@@ -317,13 +316,16 @@ jobs:
           cp -r packages/xcross/build/cli/*/bundle "$RUNNER_TEMP/xcross-bundle"
           chmod +x "$RUNNER_TEMP/xcross-bundle/bin/xcross"
           chmod +x "$RUNNER_TEMP/xcross-bundle/bin/xcrun"
-          "$RUNNER_TEMP/xcross-bundle/bin/xcross" setup
-          # Ubuntu's default clang 18 cannot compile the Xcode 26.5 SDK's
-          # libc++ 21 headers (notably __builtin_clzg). Match the lld-20
-          # installed by xcross setup with a recent Clang, and let
-          # resolveDarwinClang find it under /usr/lib/llvm-20/bin.
-          sudo apt-get install -y clang-20 llvm
-          clang-20 --version
+          # Run this checkout's setup manifest and scripts, not the copies on
+          # main. The config is scoped to `xcross setup` only: any config
+          # switches xcross to declarative mode, which later steps must not
+          # inherit. --yes: CI has no terminal to confirm.
+          setup_config="$RUNNER_TEMP/xcross-setup-config.yaml"
+          printf "setup_managers: '%s'\n" "$GITHUB_WORKSPACE/setup/managers.yaml" > "$setup_config"
+          XCROSS_CONFIG="$setup_config" \
+            "$RUNNER_TEMP/xcross-bundle/bin/xcross" setup --yes --manager apt
+          cat "$setup_config"
+          clang --version
           tools=(
             swift clang clang++ llvm-ar ld64.lld
             llvm-readobj llvm-nm llvm-objdump
@@ -498,15 +500,15 @@ jobs:
           Copy-Item -Recurse `
             "packages/xcross/build/cli/$cliDir/bundle" `
             "$env:RUNNER_TEMP\xcross-bundle"
-          # Exercise this checkout's direct.ps1 instead of the copy on main:
+          # Exercise this checkout's manifest and direct.ps1, not main's copies:
           # the runners ship no winget, and direct.ps1 needs no package manager.
           # Swift and LLVM are already pinned above, so it only verifies them
           # and installs pymobiledevice3. --yes: CI has no terminal to confirm.
           $xcrossConfig = "$env:RUNNER_TEMP\xcross-config.yaml"
-          $setupScript = (Resolve-Path 'setup\direct.ps1').Path
-          Set-Content $xcrossConfig "setup: '$setupScript'" -Encoding utf8
+          $manifest = (Resolve-Path 'setup\managers.yaml').Path
+          Set-Content $xcrossConfig "setup_managers: '$manifest'" -Encoding utf8
           $env:XCROSS_CONFIG = $xcrossConfig
-          & "$env:RUNNER_TEMP\xcross-bundle\bin\xcross.exe" setup --yes
+          & "$env:RUNNER_TEMP\xcross-bundle\bin\xcross.exe" setup --yes --manager direct
           if ($LASTEXITCODE -ne 0) { throw "xcross setup failed: $LASTEXITCODE" }
           Remove-Item Env:XCROSS_CONFIG
 
@@ -1110,10 +1112,7 @@ jobs:
           test "$(/usr/bin/uname -m)" = arm64
           git clone --depth 1 --branch "$FLUTTER_VERSION" \
             https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
-          brew install llvm lld
           {
-            echo "$(brew --prefix llvm)/bin"
-            echo "$(brew --prefix lld)/bin"
             echo "$DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/bin"
             echo "$RUNNER_TEMP/flutter/bin"
           } >> "$GITHUB_PATH"
@@ -1133,6 +1132,16 @@ jobs:
           /usr/bin/xcrun lipo "$RUNNER_TEMP/xcross-bundle/bin/xcross" -verify_arch arm64
           echo "$RUNNER_TEMP/xcross-bundle/bin" >> "$GITHUB_PATH"
           swift --version
+          # Run this checkout's setup manifest and scripts, not the copies on
+          # main. The config is scoped to `xcross setup` only: any config
+          # switches xcross to declarative mode, which later steps must not
+          # inherit. --yes: CI has no terminal to confirm.
+          setup_config="$RUNNER_TEMP/xcross-setup-config.yaml"
+          printf "setup_managers: '%s'\n" "$GITHUB_WORKSPACE/setup/managers.yaml" > "$setup_config"
+          XCROSS_CONFIG="$setup_config" \
+            "$RUNNER_TEMP/xcross-bundle/bin/xcross" setup --yes --manager brew
+          cat "$setup_config"
+          python3 .github/scripts/setup_llvm_dirs.py "$setup_config" >> "$GITHUB_PATH"
 
       - name: Install selected native Xcode SDK through xcross
         shell: bash
@@ -1407,11 +1416,8 @@ jobs:
           grep -Eq 'java.specification.version = 21$' \
             "$RUNNER_TEMP/ios-simulator-smoke/java-properties.log"
           echo "JAVA_HOME=$jdk" >> "$GITHUB_ENV"
-          brew install llvm lld
           {
             echo "$jdk/bin"
-            echo "$(brew --prefix llvm)/bin"
-            echo "$(brew --prefix lld)/bin"
             echo "$DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/bin"
           } >> "$GITHUB_PATH"
 
@@ -1428,6 +1434,16 @@ jobs:
           /usr/bin/xcrun lipo "$RUNNER_TEMP/xcross-bundle/bin/xcross" -verify_arch arm64
           echo "$RUNNER_TEMP/xcross-bundle/bin" >> "$GITHUB_PATH"
           swift --version
+          # Run this checkout's setup manifest and scripts, not the copies on
+          # main. The config is scoped to `xcross setup` only: any config
+          # switches xcross to declarative mode, which later steps must not
+          # inherit. --yes: CI has no terminal to confirm.
+          setup_config="$RUNNER_TEMP/xcross-setup-config.yaml"
+          printf "setup_managers: '%s'\n" "$GITHUB_WORKSPACE/setup/managers.yaml" > "$setup_config"
+          XCROSS_CONFIG="$setup_config" \
+            "$RUNNER_TEMP/xcross-bundle/bin/xcross" setup --yes --manager brew
+          cat "$setup_config"
+          python3 .github/scripts/setup_llvm_dirs.py "$setup_config" >> "$GITHUB_PATH"
 
       - name: Install selected native Xcode SDK through xcross
         shell: bash
@@ -1519,7 +1535,7 @@ jobs:
           retention-days: 7
 
   compose-build:
-    name: Compose build (${{ matrix.os }})
+    name: Compose build (${{ matrix.os }}, ${{ matrix.example }})
     needs: gate
     if: needs.gate.outputs.run == 'true'
     permissions:
@@ -1528,6 +1544,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, windows-2022]
+        example: [compose_app, kmp_swiftui_xcodeproj_example]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
 
@@ -1655,12 +1672,25 @@ jobs:
           chmod +x "$RUNNER_TEMP/xcross-bundle/bin/xcross"
           chmod +x "$RUNNER_TEMP/xcross-bundle/bin/xcrun"
           echo "$RUNNER_TEMP/xcross-bundle/bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/xcross-bundle/bin/xcross" setup
-          # Ubuntu's default clang 18 cannot compile the Xcode 26.5 SDK's
-          # libc++ 21 headers; Kotlin/Native also needs llvm-libtool-darwin
-          # for compiler caches and static frameworks.
-          sudo apt-get install -y clang-20 llvm-20
-          echo "/usr/lib/llvm-20/bin" >> "$GITHUB_PATH"
+          # Run this checkout's setup manifest and scripts, not the copies on
+          # main. The config is scoped to `xcross setup` only: any config
+          # switches xcross to declarative mode, which later steps must not
+          # inherit. --yes: CI has no terminal to confirm.
+          setup_config="$RUNNER_TEMP/xcross-setup-config.yaml"
+          printf "setup_managers: '%s'\n" "$GITHUB_WORKSPACE/setup/managers.yaml" > "$setup_config"
+          XCROSS_CONFIG="$setup_config" \
+            "$RUNNER_TEMP/xcross-bundle/bin/xcross" setup --yes --manager apt
+          cat "$setup_config"
+          # Kotlin/Native needs llvm-libtool-darwin for compiler caches and
+          # static frameworks; apt.sh installs clang-N but not llvm-N.
+          # Use the clang-N apt.sh installed (clang on PATH may be Swift's);
+          # llvm-N comes from the same apt source.
+          clang_major="$(find /usr/bin -maxdepth 1 -name 'clang-[0-9]*' -printf '%f\n' |
+            sed -n 's/^clang-\([0-9][0-9]*\)$/\1/p' | sort -n | tail -n 1)"
+          test -n "$clang_major"
+          sudo apt-get install -y "llvm-$clang_major"
+          "/usr/lib/llvm-$clang_major/bin/llvm-libtool-darwin" --version
+          echo "/usr/lib/llvm-$clang_major/bin" >> "$GITHUB_PATH"
 
       - name: Install official Swift and LLVM on Windows
         if: runner.os == 'Windows'
@@ -1829,38 +1859,66 @@ jobs:
           path: |
             ${{ runner.temp }}/gradle/wrapper/dists
             ${{ runner.temp }}/gradle/caches/modules-2
-          key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('examples/compose_app/gradle/wrapper/gradle-wrapper.properties', 'examples/compose_app/**/*.gradle.kts', 'examples/compose_app/gradle.properties') }}
+          key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ matrix.example }}-${{ hashFiles(format('examples/{0}/gradle/wrapper/gradle-wrapper.properties', matrix.example), format('examples/{0}/**/*.gradle.kts', matrix.example), format('examples/{0}/gradle.properties', matrix.example)) }}
           restore-keys: |
-            gradle-${{ runner.os }}-${{ runner.arch }}-
+            gradle-${{ runner.os }}-${{ runner.arch }}-${{ matrix.example }}-
+
+      - name: Check Android SDK for the KMP example
+        if: steps.darwin.outputs.available == 'true' && matrix.example == 'kmp_swiftui_xcodeproj_example'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ -z "$sdk" || ! -d "$sdk" ]]; then
+            echo "::error::ANDROID_HOME is not set to an Android SDK on this runner"
+            exit 1
+          fi
+          echo "Android SDK: $sdk"
 
       - name: Pre-download Gradle wrapper with retry
         if: steps.darwin.outputs.available == 'true'
         shell: bash
-        working-directory: examples/compose_app
+        working-directory: examples/${{ matrix.example }}
         run: bash "$GITHUB_WORKSPACE/.github/scripts/prefetch_gradle_wrapper.sh"
+
+      - name: Cache Kotlin/Native prebuilt distribution
+        if: steps.darwin.outputs.available == 'true'
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/konan/kotlin-native-prebuilt-*
+          key: konan-prebuilt-${{ runner.os }}-${{ runner.arch }}-${{ matrix.example }}-${{ hashFiles(format('examples/{0}/gradle/libs.versions.toml', matrix.example), format('examples/{0}/gradle.properties', matrix.example)) }}
 
       - name: Set up Compose toolchain
         if: steps.darwin.outputs.available == 'true'
         shell: bash
-        working-directory: examples/compose_app
-        run: xcross compose setup --verbose
+        working-directory: examples/${{ matrix.example }}
+        run: |
+          set -euo pipefail
+          # Maven Central rate-limits hosted runners (HTTP 429); back off
+          # longer than xcross's own short retries before giving up.
+          for attempt in 1 2 3 4 5; do
+            if xcross compose setup --verbose; then exit 0; fi
+            test "$attempt" -lt 5 || exit 1
+            sleep $((attempt * 60))
+          done
 
       - name: Build Compose example
         if: steps.darwin.outputs.available == 'true'
         shell: bash
-        working-directory: examples/compose_app
+        working-directory: examples/${{ matrix.example }}
         run: xcross compose build --verbose
 
       - name: Rebuild Compose example (up-to-date check)
         if: steps.darwin.outputs.available == 'true'
         shell: bash
-        working-directory: examples/compose_app
+        working-directory: examples/${{ matrix.example }}
         run: xcross compose build --verbose
 
       - name: Inspect Compose example artifact
         if: steps.darwin.outputs.available == 'true'
         shell: bash
-        working-directory: examples/compose_app
+        working-directory: examples/${{ matrix.example }}
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -1873,8 +1931,8 @@ jobs:
           test -f "$app/Info.plist"
           runner="$app/Runner"
           test -f "$runner"
-          llvm-readobj --file-headers "$runner" | tee runner-headers.txt
-          grep -Eq 'Format: Mach-O arm64|Arch: aarch64' runner-headers.txt
+          llvm-readobj --file-headers "$runner" | tee "$RUNNER_TEMP/runner-headers.txt"
+          grep -Eq 'Format: Mach-O arm64|Arch: aarch64' "$RUNNER_TEMP/runner-headers.txt"
           if [[ -d "$app/Frameworks" ]]; then
             for framework in "$app"/Frameworks/*.framework; do
               name="$(basename "$framework" .framework)"
@@ -1889,6 +1947,50 @@ jobs:
             test -d "$app/compose-resources/composeResources"
           fi
           ls -la "$app"
+
+      - name: Inspect SwiftUI host artifact
+        if: steps.darwin.outputs.available == 'true' && matrix.example == 'kmp_swiftui_xcodeproj_example'
+        shell: bash
+        working-directory: examples/${{ matrix.example }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          apps=(build/xcross-ios/*.app)
+          if [[ ${#apps[@]} -ne 1 ]]; then
+            printf 'Expected one .app, found %s\n' "${#apps[@]}"
+            exit 1
+          fi
+          app="${apps[0]}"
+          test ! -e "$app/Frameworks/shared.framework"
+          test -f "$app/fire.json"
+          symbols="$RUNNER_TEMP/runner-symbols.txt"
+          llvm-nm --defined-only "$app/Runner" > "$symbols"
+          grep -q 'kfun:' "$symbols"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then py=python; else py=python3; fi
+          "$py" - "$app/Info.plist" <<'PY'
+          import plistlib, sys
+          with open(sys.argv[1], 'rb') as f:
+              info = plistlib.load(f)
+          bundle_id = info.get('CFBundleIdentifier', '')
+          assert bundle_id, 'CFBundleIdentifier is empty'
+          for key, value in info.items():
+              if isinstance(value, str) and ('$(' in value or '${' in value):
+                  raise SystemExit(f'Unexpanded build setting in {key}: {value}')
+          print('CFBundleIdentifier:', bundle_id)
+          PY
+
+      - name: Package SwiftUI host as an IPA
+        if: steps.darwin.outputs.available == 'true' && matrix.example == 'kmp_swiftui_xcodeproj_example'
+        shell: bash
+        working-directory: examples/${{ matrix.example }}
+        run: |
+          set -euo pipefail
+          xcross compose build --ipa --verbose
+          shopt -s nullglob
+          ipas=(build/xcross-ios/*.ipa)
+          test "${#ipas[@]}" -eq 1
+          if [[ "$RUNNER_OS" == "Windows" ]]; then py=python; else py=python3; fi
+          "$py" -c 'import sys, zipfile; names = zipfile.ZipFile(sys.argv[1]).namelist(); assert any(n.startswith("Payload/") and n.endswith(".app/Runner") for n in names), names' "${ipas[0]}"
 
   simulator-report:
     name: Simulator report
@@ -1974,15 +2076,11 @@ jobs:
       - name: Resolve dependencies
         run: dart pub get
 
-      - name: Build and test native ADI bridge
-        working-directory: packages/apple_developer_kit
-        run: dart run test/adi/posix_bridge_test.dart
-
       - name: Test xcross host workflows
         working-directory: packages/xcross
         run: dart test
 
-      - name: Test Apple developer kit and native ADI bridge
+      - name: Test Apple developer kit
         working-directory: packages/apple_developer_kit
         run: dart test
 
@@ -1994,12 +2092,6 @@ jobs:
           dart test packages/darwin_sdk_kit
           dart test packages/dart_mobile_device
           dart test packages/frontend_server_kit
-
-      - name: Smoke-test isolated real ARM64 ADI libraries
-        working-directory: packages/apple_developer_kit
-        env:
-          ADI_NATIVE_SMOKE: '1'
-        run: dart test --compiler cli test/adi/adi_client_test.dart test/adi/posix_bridge_test.dart
 
       - name: Build native CLI bundle
         working-directory: packages/xcross

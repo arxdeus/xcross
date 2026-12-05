@@ -67,10 +67,6 @@ REPO="arxdeus/xcross"
 # Name of the executable inside the release archive and after installation.
 BINARY_NAME="xcross"
 
-# Standalone release asset: the license notice for the bundled provision-dart
-# code.  It is published next to the archives rather than inside them.
-LICENSE_ASSET="ADI_LICENSE"
-
 # Where the binary goes.  `/usr/local/bin` is the conventional location for
 # software installed outside the distro package manager.
 INSTALL_DIR="${INSTALL_DIR:-/usr/local/bin}"
@@ -80,7 +76,7 @@ INSTALL_DIR="${INSTALL_DIR:-/usr/local/bin}"
 # runtime library lookup described in `Install layout` below working.
 INSTALL_PREFIX="$(dirname "$INSTALL_DIR")"
 
-# Native libraries (*.so) that the binary loads at runtime.
+# Runtime payload (the bundled OpenAppleMacrosServer) the binary resolves from ../lib.
 NATIVE_LIB_DIR="$INSTALL_PREFIX/lib"
 
 # Third-party license notices.
@@ -97,13 +93,13 @@ VERSION="${XCROSS_VERSION:-latest}"
 #
 #   bundle/
 #     bin/xcross          the AOT-compiled executable
-#     lib/*.so            native assets it dlopen()s at startup
+#     lib/                runtime payload such as OpenAppleMacrosServer
 #
-# At runtime the binary resolves those libraries relative to itself, as
-# `../lib/*.so`.  So the two directories must stay siblings under one prefix:
+# At runtime the binary resolves that payload relative to itself, as `../lib`.
+# So the two directories must stay siblings under one prefix:
 #
-#   $INSTALL_PREFIX/bin/xcross   ->  looks for  ../lib/*.so
-#   $INSTALL_PREFIX/lib/*.so     <-  found here
+#   $INSTALL_PREFIX/bin/xcross   ->  looks for  ../lib
+#   $INSTALL_PREFIX/lib/         <-  found here
 #
 # With the default INSTALL_DIR=/usr/local/bin that means /usr/local/lib.
 # If you override INSTALL_DIR, keep it named `bin` (e.g. ~/.local/bin) so the
@@ -165,10 +161,8 @@ if [ "$local_install" = true ]; then
 	command -v dart >/dev/null 2>&1 || err "need Dart to build with --local"
 	script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 	package_dir="$script_dir/packages/xcross"
-	license_source="$script_dir/packages/apple_developer_kit/$LICENSE_ASSET"
 	[ -f "$package_dir/tool/build_xcross.dart" ] ||
 		err "--local must be run from an xcross repository checkout"
-	[ -f "$license_source" ] || err "local checkout missing $LICENSE_ASSET"
 
 	info "Building xcross from $script_dir..."
 	(cd "$script_dir" && dart pub get) || err "dart pub get failed"
@@ -182,7 +176,6 @@ if [ "$local_install" = true ]; then
 	mkdir -p "$staging_dir/bin" "$staging_dir/lib"
 	cp -a "$bundle_dir/bin/." "$staging_dir/bin/"
 	cp -a "$bundle_dir/lib/." "$staging_dir/lib/"
-	cp "$license_source" "$staging_dir/$LICENSE_ASSET"
 else
 	# GitHub exposes the newest release under a stable `/latest/download/` path,
 	# while pinned versions live under `/download/<tag>/`.
@@ -206,10 +199,6 @@ else
 		err "download failed: $base_url/$archive_name"
 	[ -s "$staging_dir/$archive_name" ] ||
 		err "downloaded file is empty: $base_url/$archive_name"
-	download "$base_url/$LICENSE_ASSET" "$staging_dir/$LICENSE_ASSET" ||
-		err "download failed: $base_url/$LICENSE_ASSET"
-	[ -s "$staging_dir/$LICENSE_ASSET" ] ||
-		err "downloaded file is empty: $base_url/$LICENSE_ASSET"
 	tar -C "$staging_dir" -xzf "$staging_dir/$archive_name" ||
 		err "failed to extract $archive_name"
 fi
@@ -229,7 +218,6 @@ fi
 # ---------------------------------------------------------------------------
 
 installed_binary="$INSTALL_DIR/$BINARY_NAME"
-installed_license="$LICENSE_DIR/provision-dart.txt"
 
 # Try to create the target directories as the current user.  If that works and
 # all of them are writable we install directly; otherwise we retry every step
@@ -257,7 +245,6 @@ run_privileged install -m 0755 "$staging_dir/bin/xcrun" "$INSTALL_DIR/xcrun"
 run_privileged cp -a "$staging_dir/lib/." "$NATIVE_LIB_DIR/"
 
 # 0644: world-readable, non-executable — the right mode for a text notice.
-run_privileged install -m 0644 "$staging_dir/$LICENSE_ASSET" "$installed_license"
 # Release archives also carry notices for the bundled OpenAppleMacrosServer
 # (OpenAppleMacros, swift-syntax and the Swift runtime).
 if [ -d "$staging_dir/THIRD_PARTY_LICENSES" ]; then
@@ -275,7 +262,7 @@ fi
 # If the lib/ layout were wrong, this is where it would surface.
 "$installed_binary" --help >/dev/null 2>&1 ||
 	err "installed xcross failed verification"
-info "Installed and verified: $installed_binary (license: $installed_license)"
+info "Installed and verified: $installed_binary (licenses: $LICENSE_DIR)"
 
 # ---------------------------------------------------------------------------
 # Step 6 — make sure INSTALL_DIR is on PATH
@@ -314,10 +301,10 @@ if ! path_contains "$INSTALL_DIR"; then
 fi
 
 # ---------------------------------------------------------------------------
-# Step 8 — report missing prerequisites
+# Step 7 — report missing prerequisites
 # ---------------------------------------------------------------------------
 #
-# xcross drives external toolchains; it cannot install them for you.  These are
+# xcross drives external toolchains; `xcross setup` installs them.  These are
 # hints only — a missing tool is not an installation failure, because you may
 # only need the subset relevant to your workflow.
 
@@ -336,16 +323,16 @@ if command -v clang >/dev/null 2>&1; then
 fi
 if [ -z "$clang_major" ] || [ "$clang_major" -lt 20 ] ||
 	! command -v ld64.lld >/dev/null 2>&1; then
-	missing_tools="$missing_tools  LLVM (Clang 20+, ld64.lld):  https://apt.llvm.org/\n"
+	missing_tools="$missing_tools  LLVM (Clang 20+, ld64.lld):  xcross setup\n"
 fi
 
 # Needed for `xcross flutter ...`.
 command -v flutter >/dev/null 2>&1 ||
-	missing_tools="$missing_tools  Flutter:  https://flutter.dev/docs/get-started/install/linux\n"
+	missing_tools="$missing_tools  Flutter:  https://docs.flutter.dev/get-started/install/$([ "$os_name" = Darwin ] && echo macos || echo linux)\n"
 
 # Hosts pymobiledevice3, which talks to physical iOS devices.
 command -v python3 >/dev/null 2>&1 ||
-	missing_tools="$missing_tools  Python 3:  install via your package manager\n"
+	missing_tools="$missing_tools  Python 3:  xcross setup\n"
 
 if [ -n "$missing_tools" ]; then
 	printf '\nMissing prerequisites:\n'
@@ -358,7 +345,7 @@ fi
 # ---------------------------------------------------------------------------
 
 printf '\nNext steps:\n'
-printf '  xcross setup                             # install distro deps, pipx & pymobiledevice3\n'
+printf '  xcross setup                             # run the host setup script (LLVM, Swift, pymobiledevice3)\n'
 printf '  xcross sdk install ~/Downloads/Xcode.xip # once\n'
 printf '  xcross auth --apple-id you@example.com\n'
 printf '  xcross tunnel                            # needs root, per device reconnect\n'

@@ -94,7 +94,8 @@ final class ProcessRunner<T extends PlatformHostInterface> {
       toolLookup.hostExecutableName(name, extension: extension);
   String? environmentValue(Map<String, String> environment, String name) =>
       toolLookup.environmentValue(environment, name);
-  bool isSwiftlyProxy(String path) => toolLookup.isSwiftlyProxy(path);
+  String? resolvedExecutableName(String path) =>
+      toolLookup.resolvedExecutableName(path);
   Future<String?> which(
     String name, {
     Map<String, String>? environment,

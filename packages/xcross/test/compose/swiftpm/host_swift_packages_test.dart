@@ -491,6 +491,30 @@ void main() {
     expect(manifest.allFiles.keys.first, 'Package.swift');
   });
 
+  test('declares the module warm-up target when asked', () {
+    standardProject();
+    final plain = generateHostPackagesManifest(
+      packages: read(),
+      deploymentTarget: '15.0',
+    );
+    final warmed = generateHostPackagesManifest(
+      packages: read(),
+      deploymentTarget: '15.0',
+      moduleWarmup: true,
+    );
+    expect(plain.packageSwift, isNot(contains('XcrossModuleWarmup')));
+    expect(
+      warmed.packageSwift,
+      contains(
+        '        .target(\n'
+        '            name: "XcrossModuleWarmup",\n'
+        '            swiftSettings: [\n'
+        '                .unsafeFlags(["-wmo", "-no-emit-module-separately-wmo"])\n',
+      ),
+    );
+    expect(warmed.sources.keys, plain.sources.keys);
+  });
+
   test('custom product name and quote escaping', () {
     final manifest = generateHostPackagesManifest(
       packages: const HostSwiftPackages(

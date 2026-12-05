@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:apple_developer_kit/host/shared/adi/loader/loader.dart';
 import 'package:apple_developer_kit/host/shared/apple_host_services.dart';
 import 'package:cli_kit/shared/download/download.dart';
 import 'package:cli_kit/shared/http/local_http.dart';
@@ -22,14 +21,12 @@ import 'package:xcross/src/shared/runtime/compose_host_provider.dart';
 import 'package:xcross/src/shared/runtime/compose_simulator_capability.dart';
 import 'package:xcross/src/shared/runtime/flutter_feature_services.dart';
 import 'package:xcross/src/shared/setup/host_operations.dart';
-import 'package:xcross/src/shared/setup/setup_requirements.dart';
 import 'package:xcross/src/shared/swiftpm/swiftpm_services.dart';
 import 'package:xcross/src/shared/update/release_lookup.dart';
 
 @internal
 final class XcrossRuntime<T extends PlatformHostInterface> {
   XcrossRuntime({
-    required this.setupConsole,
     required this.releaseLookup,
     required this.outputHasTerminal,
     required this.createHttpClient,
@@ -51,7 +48,6 @@ final class XcrossRuntime<T extends PlatformHostInterface> {
     required this.appleHostServices,
     required this.sdkInstall,
     required this.configPolicy,
-    required this.createNativeLibraryLoader,
     required this.createAppleHttpClient,
     required this.vmConnector,
     required this.vmOutput,
@@ -84,7 +80,6 @@ final class XcrossRuntime<T extends PlatformHostInterface> {
   final Stream<List<int>> input;
   final IOSink output;
   final IOSink errors;
-  final SetupConsole setupConsole;
   final ReleaseLookup releaseLookup;
   final bool outputHasTerminal;
   final http.Client Function() createHttpClient;
@@ -115,5 +110,4 @@ final class XcrossRuntime<T extends PlatformHostInterface> {
   final AppleHostServices appleHostServices;
   final SdkInstall<T> sdkInstall;
   final ConfigHostInterface configPolicy;
-  final NativeLibraryLoader Function() createNativeLibraryLoader;
 }

@@ -27,6 +27,9 @@ ComposeBuildArgs _$parseComposeBuildArgsResult(ArgResults result) =>
       ..appName = result['app-name'] as String?
       ..ipa = result['ipa'] as bool
       ..framework = result['framework'] as bool
+      ..sign = result['sign'] as bool
+      ..deviceId = result['device-id'] as String?
+      ..udid = result['udid'] as String?
       ..entry = _$enumValueHelper(
         _$ComposeEntryPreferenceEnumMapBuildCli,
         result['entry'] as String,
@@ -67,6 +70,23 @@ ArgParser _$populateComposeBuildArgsParser(ArgParser parser) => parser
     help:
         'Build only the Kotlin/Native framework, even when the project has a Swift app or a Kotlin entry point.',
     negatable: false,
+  )
+  ..addFlag(
+    'sign',
+    help:
+        'Sign the app with the account saved by "xcross auth" and a development profile for one device: --udid, else --device-id, else the connected device.',
+    negatable: false,
+  )
+  ..addOption(
+    'device-id',
+    abbr: 'd',
+    help: 'Connected device id or name to sign for (with --sign).',
+  )
+  ..addOption(
+    'udid',
+    abbr: 'u',
+    help:
+        'Device UDID to sign for (with --sign); the device need not be connected. Wins if both selectors are set.',
   )
   ..addOption(
     'entry',

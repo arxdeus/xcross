@@ -104,7 +104,7 @@ void main() {
   );
   test(
     testOn: '!windows',
-    'ensureInstalled prefers binary wheels for every pip attempt',
+    'ensureInstalled only probes and never installs',
     () async {
       final bin = Directory.systemTemp.createTempSync('pymd_install');
       addTearDown(() => bin.deleteSync(recursive: true));
@@ -129,13 +129,12 @@ void main() {
         localHttp: testLocalHttp(),
         privileges: PosixPrivileges(runner),
         hostPolicy: MacOSDeviceHost(runner),
+        installHint: 'custom hint',
       );
-      expect(await pymd.ensureInstalled(), isTrue);
-      expect(processes.installs, isNotEmpty);
-      for (final install in processes.installs) {
-        expect(install.take(4), ['-m', 'pip', 'install', '--prefer-binary']);
-        expect(install, contains('pymobiledevice3'));
-      }
+      expect(await pymd.ensureInstalled(), isFalse);
+      expect(processes.calls, [
+        ['-c', 'import pymobiledevice3'],
+      ]);
     },
   );
 
@@ -170,12 +169,12 @@ void main() {
       );
     }
 
-    test('finds the python of a pipx venv behind the CLI symlink', () async {
+    test('finds the python of a venv behind the CLI symlink', () async {
       final system = touch('usr/bin/python3');
-      final venvBin = '${root.path}/home/.local/share/pipx/venvs/pmd3/bin';
-      final venvPython = touch('home/.local/share/pipx/venvs/pmd3/bin/python');
+      final venvBin = '${root.path}/home/.local/share/tools/venvs/pmd3/bin';
+      final venvPython = touch('home/.local/share/tools/venvs/pmd3/bin/python');
       final cli = touch(
-        'home/.local/share/pipx/venvs/pmd3/bin/pymobiledevice3',
+        'home/.local/share/tools/venvs/pmd3/bin/pymobiledevice3',
         '#!$venvBin/python\n',
       );
       Directory('${root.path}/home/.local/bin').createSync(recursive: true);
@@ -302,7 +301,7 @@ void main() {
 final class PymdInstallProcesses implements HostProcessInterface {
   PymdInstallProcesses(this.python);
   final String python;
-  final installs = <List<String>>[];
+  final calls = <List<String>>[];
 
   @override
   Future<Process> start(
@@ -316,12 +315,8 @@ final class PymdInstallProcesses implements HostProcessInterface {
   }) async {
     expect(executable, python);
     final process = WirelessChild();
-    if (arguments.take(3).join(' ') == '-m pip install') {
-      installs.add(List.of(arguments));
-      process.exited.complete(0);
-    } else {
-      process.exited.complete(installs.isEmpty ? 1 : 0);
-    }
+    calls.add(List.of(arguments));
+    process.exited.complete(1);
     return process;
   }
 

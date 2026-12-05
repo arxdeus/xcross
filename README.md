@@ -43,11 +43,11 @@ Both platforms need the same five ingredients:
 | [Flutter](https://flutter.dev) | Your app's SDK; xcross reuses its engine artifacts |
 | [Swift toolchain](https://www.swift.org/install/) 6.4 or newer (on macOS, the Swift paired with your Xcode) | Compiles SwiftPM plugins and runner glue code |
 | [LLVM](https://releases.llvm.org/) (`clang`, `clang++`, `llvm-ar`, `ld64.lld` on `PATH`) | Compiles and links the iOS Mach-O binaries |
-| Python 3 + [`pymobiledevice3`](https://github.com/doronz88/pymobiledevice3) | Device communication and the iOS 17+ RSD tunnel |
+| Python 3 + [`pymobiledevice3`](https://github.com/doronz88/pymobiledevice3) (installed by `xcross setup`, or set `tools: pymobiledevice3:` in the config) | Device communication and the iOS 17+ RSD tunnel |
 | A complete `Xcode.xip` ([xcodereleases.com](https://xcodereleases.com/)) | Processed **once** by `xcross sdk install` into a private Darwin Swift SDK |
 
 > [!IMPORTANT]
-> **Install the Swift toolchain before running `xcross setup` or `xcross sdk install`.** xcross never installs Swift for you on any host, and both commands refuse to run without it.
+> **Have a Swift toolchain before running `xcross sdk install`.** xcross itself never installs Swift. The `xcross setup` scripts may offer to install it through the host's toolchain manager (such as swiftly), but only after you confirm. Otherwise install it yourself first.
 >
 > `xcross sdk install` patches the Darwin SDK with the *selected* Swift toolchain's clang headers and records which toolchain that was. The resulting SDK is only usable by that toolchain, so changing Swift afterwards (`swiftly use`, `mise use`, a distro upgrade) means re-running `xcross sdk install`. Pick your Swift version first and stay on it.
 >
@@ -73,7 +73,7 @@ Both installers download the latest release, install it, **add xcross to your `P
    xcross setup
    ```
 
-   This runs the setup script for your package manager from the xcross release you installed: [`winget.ps1`](setup/winget.ps1), [`scoop.ps1`](setup/scoop.ps1), or [`choco.ps1`](setup/choco.ps1). If several are installed, xcross asks which one to use. If none is, it runs [`direct.ps1`](setup/direct.ps1), which downloads the vendor installers itself. Pick one explicitly with `xcross setup --manager winget|scoop|choco|direct`. xcross first prints the script's name, source URL, and SHA-256 and waits for `y`. The script then asks before each package: Visual Studio Build Tools (MSVC + Windows SDK, which Swift links against), Swift, LLVM (its `bin` goes on your `PATH`), and Python 3. Then it installs `pymobiledevice3`. Installers that need elevation raise their own UAC prompt. `xcross setup --yes` accepts every prompt.
+   This runs the setup script for your package manager (see [Host setup scripts](#host-setup-scripts)): [`winget.ps1`](setup/winget.ps1), [`scoop.ps1`](setup/scoop.ps1), or [`choco.ps1`](setup/choco.ps1). If several are installed, xcross asks which one to use. If none is, it runs the fallback [`direct.ps1`](setup/direct.ps1), which downloads the vendor installers itself. Pick one explicitly with `xcross setup --manager winget|scoop|choco|direct`. xcross first prints the script's name, source URL, and SHA-256 and waits for `y`. The script then asks before each package: Visual Studio Build Tools (MSVC + Windows SDK, which Swift links against), Swift, LLVM (its `bin` goes on your `PATH`), and Python 3. Then it installs `pymobiledevice3`. Installers that need elevation raise their own UAC prompt. `xcross setup --yes` accepts every prompt.
 
    | | `winget.ps1` | `scoop.ps1` | `choco.ps1` | `direct.ps1` |
    |---|---|---|---|---|
@@ -100,11 +100,12 @@ Both installers download the latest release, install it, **add xcross to your `P
    curl -fsSL https://raw.githubusercontent.com/arxdeus/xcross/main/install.sh | sh
    ```
 
-2. Install the Swift toolchain, which xcross does not install for you ([swiftly](https://www.swift.org/install/linux/) is the easiest route):
+2. Install the Swift toolchain ([swiftly](https://www.swift.org/install/linux/) is the easiest route; `xcross setup` in the next step also offers it, after asking):
 
    ```sh
-   curl -fsSL https://swiftlang.github.io/swiftly/swiftly-install.sh | bash
-   swiftly install latest
+   curl -O "https://download.swift.org/swiftly/linux/swiftly-$(uname -m).tar.gz"
+   tar zxf "swiftly-$(uname -m).tar.gz" && ./swiftly init --quiet-shell-followup
+   . "${SWIFTLY_HOME_DIR:-$HOME/.local/share/swiftly}/env.sh"
    swift --version   # must work before the next step
    ```
 
@@ -116,11 +117,51 @@ Both installers download the latest release, install it, **add xcross to your `P
    xcross sdk install ~/Downloads/Xcode.xip   # once, takes a while
    ```
 
-   `xcross setup` detects `apt`, `dnf`, or `pacman` (and asks which to use when the answer is ambiguous). It also installs `usbmuxd`, `usbutils`, and `libimobiledevice` for USB device access and diagnostics. `pymobiledevice3` goes into its own `pipx` venv, and `pipx ensurepath` puts `~/.local/bin` on your `PATH` - open a new shell for that to take effect.
+   `xcross setup` runs [`apt.sh`](setup/apt.sh), [`dnf.sh`](setup/dnf.sh), or [`pacman.sh`](setup/pacman.sh), whichever matches your package manager (it asks when several do; `--manager apt|dnf|pacman` picks one). Besides clang 20+, lld (`ld64.lld` 19+; apt.llvm.org on older Debian/Ubuntu, offered after asking) and llvm, it installs `usbmuxd`, `usbutils`, and `libimobiledevice` for USB device access and diagnostics. `pymobiledevice3` goes into its own `pipx` venv, and `pipx ensurepath` puts `~/.local/bin` on your `PATH` - open a new shell for that to take effect.
 
    The SDK is tied to the Swift you had active here. If you later switch Swift versions, re-run `xcross sdk install`.
 
-   Prefer a script you can read first? [`setup/apt.sh`](setup/apt.sh), [`setup/dnf.sh`](setup/dnf.sh), and [`setup/pacman.sh`](setup/pacman.sh) install the same packages, plus Swift through swiftly if it is missing. Run one directly (`sh setup/apt.sh`) or point `setup:` in your config at it (see [Configuration](#configuration)). Before any third-party installer (apt.llvm.org's `llvm.sh`, swiftly) runs, they print its name and URL and wait for `y`.
+   The scripts also offer Swift through swiftly if it is missing. You can read and run one directly (`sh setup/apt.sh`). Before any third-party installer (apt.llvm.org's `llvm.sh`, swiftly) runs, they print its name and URL and wait for `y`.
+
+### macOS
+
+Install [Homebrew](https://brew.sh) and Xcode or the Command Line Tools (`xcode-select --install`), then run `xcross setup`. It runs [`brew.sh`](setup/brew.sh): `brew install lld llvm`, Swift through swiftly if no toolchain is found, and `pymobiledevice3` via `pipx`. The `lld` and `llvm` formulae are keg-only, so the script reports their `bin` directories back. xcross records them under `toolchains.llvm` if you have a config, and otherwise prints them for you to put on `PATH`. xcross does not search Homebrew paths itself: if you install LLVM another way, put its `bin` on `PATH` or add it to `toolchains.llvm`.
+
+### Host setup scripts
+
+`xcross setup` contains no package-manager logic. It downloads a manifest (network required; the binary does not embed it), [`setup/managers.yaml`](setup/managers.yaml), picks a script for the current host, shows its name, source, and SHA-256, asks for `y`, and runs it.
+
+```yaml
+managers:
+  - name: brew          # value for `xcross setup --manager`
+    hosts: [macos]      # macos, linux and/or windows
+    detect: [brew]      # all must be on PATH; omit for "always available"
+    script: brew.sh     # path or URL, relative to the manifest
+  - name: direct
+    hosts: [windows]
+    fallback: true      # offered only when no other entry of this host is available
+    script: direct.ps1
+  - name: nix           # example of a custom entry
+    hosts: [linux, macos]
+    detect: [nix]
+    script: nix.py
+    interpreter: [python3, -u]
+```
+
+Entries are tried in order. One available entry runs directly, several make xcross ask (or pass `--manager <name>`), and fallbacks are used only when nothing else matches. `--yes` skips xcross's prompt and sets `XCROSS_SETUP_ASSUME_YES=1`, which the scripts honour for their own prompts. By default `.sh` scripts run with `/bin/sh` and `.ps1` with `powershell -NoProfile -ExecutionPolicy Bypass -File`. For any other script type, set `interpreter` on the entry (see below).
+
+To use your own manifest, set `setup_managers:` in your config to its absolute path or HTTP(S) URL (see [Configuration](#configuration)). In a remote manifest, `script` must be a URL or a path relative to the manifest. Remote manifests and scripts are cached by content hash. `xcross update` and `xcross setup --refresh-script` refresh them without running anything.
+
+**Reporting tool locations.** xcross sets `XCROSS_SETUP_RESULT` to a file path. A script may append `key=value` lines, which xcross merges into the `toolchains` section of your existing config. xcross never creates a config for them, because a config makes it resolve Flutter only from `roots.flutterSdk`, `FLUTTER_ROOT` or `tools.flutter`. Without one, it prints the directories so you can put them on `PATH`:
+
+| Line | Meaning |
+|---|---|
+| `llvm=<dir>` | a directory holding `clang`, `clang++`, `llvm-ar` or `ld64.lld`; repeatable |
+| `swift=<dir>` | the `bin` directory of the Swift toolchain |
+
+Write these only when `XCROSS_SETUP_RESULT` is set and non-empty, and only for tools that may not be on `PATH` (keg-only Homebrew formulae, a fresh swiftly install, a custom LLVM install root).
+
+**Adding a package manager** takes no Dart changes: write `setup/<name>.sh` (or `.ps1`) following an existing script (`-y`/`--yes`, `XCROSS_SETUP_ASSUME_YES`, confirm before any remote code, refuse to run under `sudo` when it installs into your home directory, a non-zero exit with a summary when something is missing, `XCROSS_SETUP_RESULT` lines for off-`PATH` tools), then add an entry to `setup/managers.yaml`. A script in another language needs an `interpreter` on its entry: a non-empty YAML list whose first item is the command (looked up on `PATH` unless absolute) and the rest its arguments. xcross appends the script path last, so `interpreter: [python3, -u]` runs `python3 -u <script>`. Without it, only `.sh` and `.ps1` scripts run; any other extension fails before the prompt. A single script set with `setup:` in the config always uses the extension default. A script must install clang/clang++ 20+, `llvm-ar`, `ld64.lld` 19+ and `pymobiledevice3` (users with their own install can set `tools: pymobiledevice3:` in the config instead), and should offer Swift when it is missing.
 
 ### NixOS / Nix
 
@@ -213,10 +254,6 @@ Pick any Mac Omnisette server from the
 with the session so later signing keeps using it; set `XCROSS_ANISETTE_URL`
 again to point at a different server.
 
-`--adi-library-dir` is a legacy opt-in to local Android ADI libraries
-(`libCoreADI.so`, `libstoreservicescore.so`). Apple currently rejects that
-identity (`-80046`); prefer the Omnisette default.
-
 > [!WARNING]
 > A public Omnisette server is a third party: the operator sees your IP and
 > login/signing traffic and holds the device identity your account is attested
@@ -265,7 +302,7 @@ If any of those is missing, xcross says which and asks you to reconnect once.
 xcross auth clean
 ```
 
-Deletes the saved App Store Connect key, the Apple ID session and its machine attestation state, and every certificate, private key, and provisioning profile xcross minted. The downloaded ADI libraries stay - they are architecture-specific binaries that identify no account.
+Deletes the saved App Store Connect key, the Apple ID session and its machine attestation state, and every certificate, private key, and provisioning profile xcross minted. It also removes ADI libraries left over from older xcross versions.
 
 ## Quick start
 
@@ -359,12 +396,19 @@ roots:
 environment:
   PATH:
     - /absolute/toolchain/bin
-setup: https://raw.githubusercontent.com/arxdeus/xcross/main/setup/apt.sh
+setup_managers: /absolute/path/to/managers.yaml
 ```
 
 Edit it with `xcross config`, inspect it with `xcross config show`, prove it with `xcross config validate`.
 
-`setup` makes `xcross setup` run that script (an absolute path or an HTTP(S) URL) instead of its built-in installer. Before running anything, xcross prints the script's name, source, and SHA-256 and asks for confirmation. Pass `--yes` to skip the prompt, which is required when there is no terminal. Remote scripts are cached by content hash, and `xcross update` refreshes them.
+`setup_managers` (an absolute path or HTTP(S) URL) replaces the default [setup manifest](#host-setup-scripts), which is fetched from this repository at the release's tag. `setup` (a single script path or URL) still works and wins over the manifest. Before running anything, xcross prints the script's name, source, and SHA-256 and asks for confirmation. Pass `--yes` to skip the prompt, which is required when there is no terminal. Remote scripts are cached by content hash, and `xcross update` refreshes them.
+
+**Per-project Flutter SDK.** xcross does not detect FVM or puro. Pin the SDK in `xcross_project.yaml` (or under `xcross:` in `pubspec.yaml`); relative paths resolve against the project and symlinks are followed:
+
+```yaml
+roots:
+  flutterSdk: .fvm/flutter_sdk   # puro: an absolute path such as /home/me/.puro/envs/stable/flutter
+```
 
 **Full reference: [xcross.sh/docs/configuration](https://xcross.sh/docs/configuration)** - every key, discovery order, variable expansion, and the runtime overlay.
 
@@ -372,7 +416,7 @@ Edit it with `xcross config`, inspect it with `xcross config show`, prove it wit
 
 | Command | Description |
 |---|---|
-| `xcross setup` | Install host dependencies: apt/dnf/pacman or Homebrew packages, `pipx`, and `pymobiledevice3` (Linux/macOS need Swift on `PATH` first). On Windows, or when `setup:` is configured, runs a setup script after showing its name, URL, and SHA-256 and asking first (`--yes` skips the prompt) |
+| `xcross setup` | Install host dependencies (LLVM, Swift, `pymobiledevice3`) by running the host's script from [`setup/managers.yaml`](#host-setup-scripts) after showing its name, URL, and SHA-256 and asking first. `--manager <name>` picks the script, `--yes` skips the prompts |
 | `xcross config` | Interactively create or edit executable overrides, Swift/LLVM toolchain directories, roots, and child-environment paths |
 | `xcross config show` / `validate` | Print the selected YAML configuration or validate all configured paths |
 | `xcross sdk install <Xcode.xip>` | Extract a private Darwin Swift SDK from an Xcode archive, patched against the Swift toolchain currently on `PATH` |
@@ -384,11 +428,12 @@ Edit it with `xcross config`, inspect it with `xcross config show`, prove it wit
 | `xcross tunnel` | Mount the Developer Disk Image + start the iOS 17+ RSD tunnel over USB |
 | `xcross tunnel --wifi` | Prepare wireless pairing, reconnect or advertise pair-host, mount DDI, and open the Wi-Fi RSD tunnel |
 | `xcross flutter run` | Build → sign → install → launch → hot reload |
-| `xcross flutter build --release` | Build an ahead-of-time compiled `.app` or `.ipa` (also `--profile`) |
+| `xcross flutter install` | Build (default: `--release` AOT), sign, and install a standalone app on a connected device without launching a debugger or requiring `xcross tunnel` over USB. Pass `--app <path.app>` to sign and install an existing bundle |
+| `xcross flutter build --release` | Build an ahead-of-time compiled `.app` or `.ipa` (also `--profile`). Unsigned by default; `--sign -d <device>` or `--sign -u <udid>` signs it with your `xcross auth` account and a development profile for that device |
 | `xcross flutter doctor` | Read-only check of the Flutter project, Swift/LLVM iOS toolchain, Darwin SDK, authentication, and devices |
 | `xcross compose setup` | Install Kotlin/Compose iOS cross-build helpers |
 | `xcross compose doctor` | Read-only check of the Gradle project, Kotlin/Native, JDK 21+, Gradle, swiftc, clang, Darwin SDK, `ld64.lld`, authentication, and devices |
-| `xcross compose build` | Build a KMP iOS framework or `.app` from the current Gradle project |
+| `xcross compose build` | Build a KMP iOS framework or `.app` from the current Gradle project. Apps are unsigned unless `--sign -d <device>` or `--sign -u <udid>` is given |
 | `xcross compose run -d <device>` | Build, sign, install, and launch a runnable KMP iOS app |
 | `xcross compose run --watch` | Same, plus `r` to rebuild + reinstall + relaunch (Compose has no in-place reload) |
 | `xcross flutter clean` | Clear this Flutter project's xcross native asset and SwiftPM build caches (device and simulator) |
@@ -419,6 +464,48 @@ Edit it with `xcross config`, inspect it with `xcross config show`, prove it wit
 -a, --dart-entrypoint-args   repeatable
 -v, --verbose
 ```
+</details>
+
+<details>
+<summary><b><code>xcross flutter build</code> signing options</b></summary>
+
+```text
+    --sign                   sign with the xcross auth account and a development
+                             profile for one device (default: unsigned)
+-d, --device-id              connected device id or name to sign for
+-u, --udid                   device UDID to sign for, need not be connected;
+                             wins if both selectors are set
+```
+
+Without `-d` or `-u`, `--sign` uses the connected device. The signed bundle installs only on that device.
+</details>
+
+<details>
+<summary><b><code>xcross flutter install</code> options</b></summary>
+
+```text
+    --release                ahead-of-time release build (default)
+    --profile                ahead-of-time profile build
+    --debug                  JIT debug build (requires a debugger to launch)
+    --app <path>             sign and install an existing .app bundle without rebuilding
+-d, --device-id              connected device id or name
+-u, --udid                   target device UDID; wins if both selectors are set
+    --usb / --wifi           search USB-attached or wireless devices only
+    --device-connection      attached | wireless | both
+-t, --target <path>          entrypoint (default: lib/main.dart)
+-D, --dart-define k=v        repeatable
+    --dart-define-from-file  .json / .env, repeatable
+    --[no-]pub               run flutter pub get first (default: on)
+    --build-name             CFBundleShortVersionString
+    --build-number           CFBundleVersion
+    --flavor                 flavor entrypoint selection
+    --[no-]tree-shake-icons  tree shake icon fonts (default: on)
+    --split-debug-info       write Dart debug symbols to a directory
+    --obfuscate              obfuscate Dart symbol names
+-v, --verbose
+```
+
+Over USB, `xcross flutter install` installs directly through `usbmuxd` and does not require `xcross tunnel`.
 </details>
 
 ## Compose Multiplatform
@@ -488,6 +575,9 @@ xcross compose build --ios-app-dir mobile/ios
     --entry              auto | swift | kotlin (default: auto)
     --ios-app-dir        iOS app folder (default: ios_app_dir setting, then iosApp)
     --target-platform    iphone | simulator (default: iphone)
+    --sign               sign the app for one device (default: unsigned)
+-d, --device-id          connected device id or name to sign for
+-u, --udid               device UDID to sign for; wins if both selectors are set
 -v, --verbose            full Gradle, Kotlin/Native, and linker output
 ```
 </details>
@@ -514,6 +604,8 @@ xcross compose build --ios-app-dir mobile/ios
 A SwiftUI host can import the KMP framework, any module of the installed Darwin SDK (`SwiftUI`, `UIKit`, `CoreMotion`, `AVFoundation`, `MapKit`, ...), and the Swift packages its app target depends on in the iOS app folder's `*.xcodeproj`. xcross builds those packages (remote, local, with C targets, resources or binary targets) with the same SwiftPM engine it uses for Flutter plugins, respecting the versions pinned in Xcode's `Package.resolved`, and embeds them as Xcode does: one `XcrossHostPackages.framework` under `Frameworks/`, binary frameworks next to it, and resource bundles in the app root. Packages used only by test or extension targets are left out, and the app is built for the app target's `IPHONEOS_DEPLOYMENT_TARGET` when that is above 15.0. Projects without packages build exactly as before. CocoaPods are not supported. An import that neither the SDK nor a declared package provides fails the build with the importing `file:line`, always before the Kotlin compile. When the modules of every package are known up front (no packages, only local ones, or remote ones an earlier build already fetched, transitive dependencies included) this happens before any download, and `xcross compose doctor` reports it as a failure. A remote package not fetched yet can bring modules beyond its product names (product `FirebaseAnalytics` makes `FirebaseCore` importable, as in Xcode), so such an import is checked right after the packages are built, and doctor shows it as a warning. Wrap optional ones in `#if canImport(Module)`, or build just the framework with `xcross compose build --framework` and link it from your own host.
 
 Two limits apply to host packages. The Xcode project is looked up only directly in the [iOS app folder](#choosing-the-ios-app-folder), so a project kept elsewhere contributes no packages unless `--ios-app-dir` or `ios_app_dir` points there. And packages are compiled in SwiftPM's debug configuration for every build configuration, as Flutter plugins are, so `--configuration release` optimizes the Kotlin code but not the packages.
+
+The app's identity and settings come from the app target of that `*.xcodeproj`, layered as Xcode does for the build configuration (`Debug`, or `Release` with `--configuration release`): the project's xcconfig, the project's build settings, the target's xcconfig, then the target's build settings, with `$(inherited)`, `$(VAR)` and `${VAR}` resolved at each step. `Configuration/Config.xcconfig` is the lowest layer when the project does not reference it. xcross reads `PRODUCT_BUNDLE_IDENTIFIER`, `PRODUCT_NAME`, `MARKETING_VERSION`, `CURRENT_PROJECT_VERSION`, `INFOPLIST_FILE`, `TARGETED_DEVICE_FAMILY` and the asset catalog settings there. A setting that expands to nothing, such as `${BUNDLE_ID}${TEAM_ID}` from an xcconfig that is not committed, counts as unset: the bundle id falls back to `com.example.<project>` with a warning, so pass `--bundle-id`. The files of the target's Copy Bundle Resources phase (fonts, JSON, sounds, `.lproj` folders, every asset catalog) are copied into the app. `Preview Content` (`DEVELOPMENT_ASSET_PATHS`) is left out, files missing on disk are skipped with one warning, and a storyboard without a compiled `.storyboardc` is skipped with a warning (a skipped launch storyboard falls back to `UILaunchScreen`). Script phases such as Gradle's `embedAndSignAppleFrameworkForXcode` are not run: xcross builds and links the KMP framework itself.
 
 ### Debugging and fast restart
 
@@ -546,7 +638,7 @@ xcross reproduces Xcode's `actool` and `ibtool` steps in pure Dart, so a bundle 
 - **Asset catalogs**: the app target's `.xcassets` are compiled into `Assets.car` like `actool` does (LZFSE-compressed image renditions), so `UIImage(named:)`, `UIColor(named:)`, the app icon and the launch screen resolve exactly as on a Mac. Image, color and app icon sets are supported, including dark, tinted and light variants. Symbol, data, sprite atlas, `.launchimage`, AR, texture and sticker sets are skipped with a warning.
 - **App icon**: the icon set named by `ASSETCATALOG_COMPILER_APPICON_NAME` (default `AppIcon`) goes into `Assets.car` together with the loose `AppIcon60x60@2x.png` / `AppIcon76x76@2x~ipad.png` and the `CFBundleIcons` / `CFBundleIcons~ipad` keys `actool` writes (every slot for deployment targets below iOS 11). Both the classic per-size sets and Xcode 14+ single 1024 px icons work, as do alternate icons (`ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES`, `ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS`) and `NSAccentColorName` (`ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME`). `UIDeviceFamily` follows `TARGETED_DEVICE_FAMILY`, as in Xcode.
 - **Launch screen**: `LaunchScreen.storyboard` is compiled into `Base.lproj/LaunchScreen.storyboardc` and `UILaunchStoryboardName` is kept, as `ibtool` leaves it. That covers Flutter's default template and similar storyboards (a solid background and at most one image view). A storyboard with more (labels, several images, custom classes) falls back to the iOS 14+ `UILaunchScreen` key with a build warning, so keep it simple or use a Flutter-side splash. A precompiled `.storyboardc` next to the storyboard is used as-is.
-- **Entitlements**: the `CODE_SIGN_ENTITLEMENTS` file of the build configuration (such as `ios/Runner/Runner.entitlements`) is embedded in the ad-hoc signature of `Runner` on device builds, and extensions' own entitlements in theirs, so `xcross flutter build --ipa` keeps push and associated domains when re-signed with tools that preserve binary entitlements (Sideloadly, AltStore, zsign, fastlane `resign`). `xcross flutter run` enables the matching App ID capabilities (Push Notifications, Associated Domains, Sign in with Apple, ...) before provisioning and signs with the declared values. Simulator builds leave them out, as the simulator refuses ad-hoc binaries with restricted entitlements.
+- **Entitlements**: the `CODE_SIGN_ENTITLEMENTS` file of the build configuration (such as `ios/Runner/Runner.entitlements`) is embedded in the ad-hoc signature of `Runner` on device builds, and extensions' own entitlements in theirs, so `xcross flutter build --ipa` keeps push and associated domains when re-signed with tools that preserve binary entitlements (Sideloadly, AltStore, zsign, fastlane `resign`). `xcross flutter run` and `xcross flutter build --sign` enable the matching App ID capabilities (Push Notifications, Associated Domains, Sign in with Apple, ...) before provisioning and signs with the declared values. Simulator builds leave them out, as the simulator refuses ad-hoc binaries with restricted entitlements.
 - **Bundle metadata**: `PkgInfo`, the `DTXcode` / `DTXcodeBuild` / `DTSDKBuild` / `DTPlatformBuild` / `DTCompiler` keys (read from the installed SDK; re-run `xcross sdk install` once if your SDK predates this release so `DTXcode` can be filled in) and SwiftPM plugin resource bundles such as privacy manifests are written as Xcode does: each declared resource is copied from its source (a linked top-level resource such as SDWebImage's `PrivacyInfo.xcprivacy` becomes a real file, links nested in a copied directory stay links), only the bundles of targets linked into the app are embedded, and every bundle gets Xcode's `Info.plist` (`BNDL`, `<package identity>.<target>.resources`, the package's own `MinimumOSVersion`). Processed `.xib` resources are compiled to the same `.nib` `ibtool` writes (byte for byte for views, labels, buttons, image and stack views, constraints and the common fonts and color spaces, such as `google_mobile_ads`' native ad templates); a `.xib` using anything else is shipped as-is with a build warning. Package checkouts keep the repository's line endings even where Git's `core.autocrlf` is on, as on a Mac.
 
 Free Apple ID accounts cannot use Push Notifications or Associated Domains (an Apple limitation), and a development profile carries `aps-environment=development`.
@@ -728,7 +820,7 @@ Because a debug app is pure JIT, no `gen_snapshot` is needed. Profile and releas
 
 ### 4. Signing and device install, natively
 
-`apple_developer_kit` implements Apple's **GrandSlam** login (with ADI machine attestation via the Android libraries), Developer Services provisioning (certificates, device registration, provisioning profiles), and **in-process Mach-O code signing** - no `codesign`, no `ldid`. Installation goes over the standard device protocols via `pymobiledevice3`.
+`apple_developer_kit` implements Apple's **GrandSlam** login (with anisette machine attestation from a remote Omnisette server), Developer Services provisioning (certificates, device registration, provisioning profiles), and **in-process Mach-O code signing** - no `codesign`, no `ldid`. Installation goes over the standard device protocols via `pymobiledevice3`.
 
 ### 5. iOS 17+ CoreDevice launch
 

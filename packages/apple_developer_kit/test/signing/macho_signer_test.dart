@@ -44,7 +44,6 @@ void main() {
       final permissions = RejectingPreservePermissions();
       final services = AppleHostServices(
         host: fixture.services.host,
-        abi: fixture.services.abi,
         machineIdentity: fixture.services.machineIdentity,
         permissions: permissions,
       );

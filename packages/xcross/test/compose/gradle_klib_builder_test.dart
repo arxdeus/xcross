@@ -53,6 +53,31 @@ void main() {
     expect(result.moduleKlibPath, contains('/iosSimulatorArm64/'));
   });
 
+  test('runs a non-executable gradle wrapper through sh', () async {
+    final fixture =
+        ComposeFixture.create(
+            session,
+            moduleName: 'shared',
+            target: fixtureIPhoneTargetFor(session.hosts.macosArm64),
+          )
+          ..createWrapper(executable: false)
+          ..createModuleKlib();
+    addTearDown(fixture.dispose);
+    var calls = 0;
+    await GradleKlibBuilder.withSeams(
+      fixture.toolchain.runner,
+      runChecked:
+          (executable, arguments, {workingDirectory, environment}) async {
+            calls++;
+            expect(executable, '/bin/sh');
+            expect(arguments.first, p.join(fixture.root, 'gradlew'));
+            expect(arguments, contains(':shared:dumpIosDeps'));
+            File(environment!['XCROSS_DEPS_OUT']!).writeAsStringSync('');
+          },
+    ).build(project: fixture.project, toolchain: fixture.toolchain);
+    expect(calls, 1);
+  });
+
   test(
     'runs native macOS ARM64 Gradle with matching Java and Konan cache',
     () async {
@@ -659,8 +684,12 @@ final class ComposeFixture {
     darwinSdkBundle: p.join(root, 'sdk-bundle'),
   );
 
-  void createWrapper() {
-    File(host.gradleWrapper(root)).writeAsStringSync('');
+  void createWrapper({bool executable = true}) {
+    final wrapper = host.gradleWrapper(root);
+    File(wrapper).writeAsStringSync('');
+    if (executable && !Platform.isWindows) {
+      Process.runSync('chmod', ['+x', wrapper]);
+    }
   }
 
   void createModuleKlib() {

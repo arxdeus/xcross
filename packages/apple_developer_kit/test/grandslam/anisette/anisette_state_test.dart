@@ -32,7 +32,6 @@ void main() {
       expect(loaded.localUserUid, fresh.localUserUid);
       expect(loaded.provisioned, isTrue);
       expect(loaded.routingInfo, int.parse('9007199254740993'));
-      expect(store.provisioningDirectory, fixture.path('config/xcross/adi'));
       expect(File(store.path).existsSync(), isFalse);
       expect(fixture.permissions.hardened, hasLength(2));
       fixture.fileSystem.file(store.path).writeAsStringSync('{broken');

@@ -34,7 +34,6 @@ import 'package:xcross/src/shared/compose/compose_simulator_signing.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/flutter/hot_reload/vm_service_output.dart';
 import 'package:xcross/src/shared/runtime/xcross_runtime.dart';
-import 'package:xcross/src/shared/setup/setup_requirements.dart';
 import 'package:xcross/src/shared/update/install_layout.dart';
 import 'package:xcross/src/shared/update/release_lookup.dart';
 import 'package:xcross/src/target/iphone/cli/basic/tunnel_command.dart';
@@ -235,10 +234,6 @@ void main() {
         commandPrompt: prompt,
         hostServices: runtime.appleHostServices,
         createHttpClient: () => throw StateError('No Apple HTTP call expected'),
-        createAdiHttpClient: () =>
-            throw StateError('No ADI HTTP call expected'),
-        createNativeLibraryLoader: () =>
-            throw StateError('No native load expected'),
       );
       final runner = CommandRunner<void>('xcross', 'test')..addCommand(command);
       await expectLater(
@@ -382,11 +377,6 @@ void main() {
             output: StringBuffer(),
             errors: StringBuffer(),
           ),
-          setupConsole: SetupConsole(
-            hasTerminal: false,
-            readLine: () => null,
-            output: testByteSink(),
-          ),
           releaseLookup: const ReleaseLookup(createClient: HttpClient.new),
           outputHasTerminal: false,
         );
@@ -454,11 +444,6 @@ void main() {
         vmOutput: VmServiceOutput(
           output: StringBuffer(),
           errors: StringBuffer(),
-        ),
-        setupConsole: SetupConsole(
-          hasTerminal: false,
-          readLine: () => null,
-          output: testByteSink(),
         ),
         releaseLookup: const ReleaseLookup(createClient: HttpClient.new),
         outputHasTerminal: false,
@@ -681,7 +666,6 @@ XcrossRuntime<LinuxHostInterface> copyRuntime(
   input: runtime.input,
   output: runtime.output,
   errors: runtime.errors,
-  setupConsole: runtime.setupConsole,
   releaseLookup: runtime.releaseLookup,
   outputHasTerminal: runtime.outputHasTerminal,
   createHttpClient: runtime.createHttpClient,
@@ -698,7 +682,6 @@ XcrossRuntime<LinuxHostInterface> copyRuntime(
   appleHostServices: runtime.appleHostServices,
   sdkInstall: runtime.sdkInstall,
   configPolicy: runtime.configPolicy,
-  createNativeLibraryLoader: runtime.createNativeLibraryLoader,
   createAppleHttpClient: runtime.createAppleHttpClient,
   vmConnector: runtime.vmConnector,
   vmOutput: runtime.vmOutput,

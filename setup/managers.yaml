@@ -1,0 +1,46 @@
+# Setup scripts `xcross setup` can run, in preference order per host.
+#
+#   name      value accepted by `xcross setup --manager`
+#   hosts     macos, linux and/or windows
+#   detect    executables that must all be on PATH; omit for "always available"
+#   fallback  offered only when no non-fallback entry of this host is available
+#   script    path or URL, relative to this file
+#   interpreter  optional command + args the script path is appended to,
+#             e.g. [bash] or [pwsh, -NoProfile, -File]; bare names are looked
+#             up on PATH. Default by extension: .sh -> [/bin/sh],
+#             .ps1 -> [powershell, -NoProfile, -ExecutionPolicy, Bypass, -File]
+#
+# Adding a package manager means adding a script and an entry here.
+managers:
+  - name: brew
+    hosts: [macos]
+    detect: [brew]
+    script: brew.sh
+  - name: apt
+    hosts: [linux]
+    detect: [apt-get]
+    script: apt.sh
+  - name: dnf
+    hosts: [linux]
+    detect: [dnf]
+    script: dnf.sh
+  - name: pacman
+    hosts: [linux]
+    detect: [pacman]
+    script: pacman.sh
+  - name: winget
+    hosts: [windows]
+    detect: [winget]
+    script: winget.ps1
+  - name: scoop
+    hosts: [windows]
+    detect: [scoop]
+    script: scoop.ps1
+  - name: choco
+    hosts: [windows]
+    detect: [choco]
+    script: choco.ps1
+  - name: direct
+    hosts: [windows]
+    fallback: true
+    script: direct.ps1

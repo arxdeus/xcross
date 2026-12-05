@@ -1,4 +1,3 @@
-import 'dart:ffi';
 import 'dart:io';
 
 import 'package:apple_developer_kit/host/shared/apple_host_services.dart';
@@ -23,7 +22,6 @@ final class MappedAppleFixture {
         fileSystem,
         MappedApplePaths(logicalRoot),
       ),
-      abi: Abi.linuxArm64,
       machineIdentity: FixedAppleMachineIdentity(),
       permissions: permissions,
     );

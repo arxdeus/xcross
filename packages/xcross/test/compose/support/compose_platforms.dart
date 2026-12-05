@@ -165,6 +165,7 @@ final class ComposeTestSession {
     String gradleTarget = 'iosArm64',
     ComposeEntryPreference entry = ComposeEntryPreference.auto,
     String? iosAppDir,
+    ComposeConfiguration configuration = ComposeConfiguration.debug,
   }) => KmpProjectDetector(
     files: fixtureRunner.host.fileSystem,
     log: fixtureLog,
@@ -174,6 +175,7 @@ final class ComposeTestSession {
     gradleTarget: gradleTarget,
     entry: entry,
     iosAppDirOverride: iosAppDir,
+    configuration: configuration,
   ).detect();
   FrameworkBuildStamp fixtureFrameworkStamp(String path) =>
       FrameworkBuildStamp.forFramework(

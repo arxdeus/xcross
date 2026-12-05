@@ -39,7 +39,7 @@ final class GrandSlamAuthError extends AppleError {
 ///
 /// [endpoints] is expected to be resolved already (see
 /// `AnisetteProvider.resolveGrandSlamEndpoints`). Anisette headers arrive
-/// through a plain callback rather than an `AnisetteDataProvider`
+/// through a plain callback rather than an `AnisetteProvider`
 /// dependency, which avoids a second endpoint lookup and keeps this class
 /// trivially fakeable in tests.
 final class GrandSlamClient {

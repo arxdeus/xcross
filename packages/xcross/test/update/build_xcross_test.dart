@@ -182,12 +182,12 @@ void main() {
             ..writeAsStringSync('$name payload');
           if (name == 'xcross') {
             File(
-              p.join(output, 'bundle', 'lib', 'libsysv_abi_bridge.so'),
-            ).writeAsStringSync('xcross bridge');
+              p.join(output, 'bundle', 'lib', 'OpenAppleMacrosServer'),
+            ).writeAsStringSync('macro server');
           } else {
             File(
-              p.join(output, 'bundle', 'lib', 'libsysv_abi_bridge.so'),
-            ).writeAsStringSync('xcrun bridge');
+              p.join(output, 'bundle', 'lib', 'OpenAppleMacrosServer'),
+            ).writeAsStringSync('xcrun macro server');
           }
           return 0;
         },
@@ -197,7 +197,7 @@ void main() {
           File(p.join(bundle, 'lib', name)).readAsStringSync();
       expect(read('libdartaotxcrun.so'), 'xcrun payload');
       expect(read('libdartaotxcross.so'), 'xcross payload');
-      expect(read('libsysv_abi_bridge.so'), 'xcross bridge');
+      expect(read('OpenAppleMacrosServer'), 'macro server');
     },
   );
 

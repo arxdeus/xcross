@@ -982,6 +982,40 @@ kotlin {
       expect(project.appName, 'Config App');
     });
 
+    test('reads the app target settings of the build configuration', () {
+      final root = _fixture();
+      _settings(root, 'include(":shared")');
+      _framework(root, 'shared');
+      final xcodeproj = Directory(
+        p.join(root.path, 'iosApp', 'iosApp.xcodeproj'),
+      )..createSync(recursive: true);
+      File(p.join(xcodeproj.path, 'project.pbxproj')).writeAsStringSync(r'''
+{
+	objects = {
+		P1 = {isa = PBXProject; buildConfigurationList = PL; targets = (T1);};
+		PL = {isa = XCConfigurationList; buildConfigurations = (PD, PR);};
+		PD = {isa = XCBuildConfiguration; name = Debug; buildSettings = {ORG = org.example;};};
+		PR = {isa = XCBuildConfiguration; name = Release; buildSettings = {ORG = org.example;};};
+		T1 = {isa = PBXNativeTarget; name = iosApp; productType = "com.apple.product-type.application"; buildConfigurationList = TL;};
+		TL = {isa = XCConfigurationList; buildConfigurations = (TD, TR);};
+		TD = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = "${ORG}.debug";};};
+		TR = {isa = XCBuildConfiguration; name = Release; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = "$(ORG).app";};};
+	};
+	rootObject = P1;
+}
+''');
+
+      final debug = session.detectKmpProject(root.path);
+      final release = session.detectKmpProject(
+        root.path,
+        configuration: ComposeConfiguration.release,
+      );
+
+      expect(debug.bundleId, 'org.example.debug');
+      expect(release.bundleId, 'org.example.app');
+      expect(release.appName, 'iosApp');
+    });
+
     test('resolves identity from sanitized root directory defaults', () {
       final root = _fixture(name: 'My Root App!');
       _settings(root, 'include(":shared")');

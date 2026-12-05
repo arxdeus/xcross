@@ -39,9 +39,7 @@ final class WirelessDevicePreparation {
   /// Finally, mounts the DDI through the resulting RSD tunnel.
   Future<void> prepare() async {
     if (!await pymd.ensureInstalled()) {
-      throw TunnelError(
-        'pymobiledevice3 is required but could not be installed automatically.',
-      );
+      throw TunnelError('pymobiledevice3 is required but was not found.');
     }
 
     final usbDevice = await _firstUsbDevice();

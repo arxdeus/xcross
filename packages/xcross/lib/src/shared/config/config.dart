@@ -109,6 +109,7 @@ final class XcrossConfig {
     Map<String, String> tools = const {},
     Map<String, Object> environment = const {},
     this.setup,
+    this.setupManagers,
     Iterable<String> excludedCommands = const [],
     Map<String, XcrossIosGenSnapshotPin> iosGenSnapshot = const {},
   }) : iosGenSnapshot = Map.unmodifiable(_validatePins(iosGenSnapshot)),
@@ -187,6 +188,10 @@ final class XcrossConfig {
   /// Allowlisted environment values. `PATH` is a list; all others are strings.
   final Map<String, Object> environment;
   final String? setup;
+
+  /// Setup manager manifest (absolute path or HTTP(S) URL) replacing the
+  /// built-in one.
+  final String? setupManagers;
   final Set<String> excludedCommands;
 
   /// Pinned iOS AOT compilers keyed by Flutter version or engine revision.
@@ -198,6 +203,7 @@ final class XcrossConfig {
     Map<String, String>? tools,
     Map<String, Object>? environment,
     Object? setup = _notProvided,
+    Object? setupManagers = _notProvided,
     Iterable<String>? excludedCommands,
     Map<String, XcrossIosGenSnapshotPin>? iosGenSnapshot,
   }) => XcrossConfig(
@@ -206,6 +212,9 @@ final class XcrossConfig {
     tools: tools ?? this.tools,
     environment: environment ?? this.environment,
     setup: setup == _notProvided ? this.setup : setup as String?,
+    setupManagers: setupManagers == _notProvided
+        ? this.setupManagers
+        : setupManagers as String?,
     excludedCommands: excludedCommands ?? this.excludedCommands,
     iosGenSnapshot: iosGenSnapshot ?? this.iosGenSnapshot,
   );
@@ -215,7 +224,9 @@ final class XcrossConfig {
   static Uri? remoteSetupScriptUri(String value) {
     final uri = Uri.tryParse(value);
     if (uri == null || uri.host.isEmpty) return null;
-    return uri.scheme == 'https' || uri.scheme == 'http' ? uri : null;
+    if (uri.scheme == 'https') return uri;
+    const loopback = {'localhost', '127.0.0.1', '::1', '[::1]'};
+    return uri.scheme == 'http' && loopback.contains(uri.host) ? uri : null;
   }
 
   static String _normalizeCommandName(String name) => name.trim().toLowerCase();
@@ -246,6 +257,9 @@ final class XcrossConfig {
     }
     if (setup case final value?) {
       buffer.writeln('setup: ${_yamlString(value)}');
+    }
+    if (setupManagers case final value?) {
+      buffer.writeln('setup_managers: ${_yamlString(value)}');
     }
     buffer.writeln('excluded_commands:');
     for (final command in excludedCommands.toList()..sort()) {

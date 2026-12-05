@@ -70,6 +70,13 @@ else
 fi
 command -v apt-get >/dev/null 2>&1 || die 'apt-get not found; use the setup script for your package manager'
 
+# record <key=value>: report a tool directory to xcross (XCROSS_SETUP_RESULT),
+# which stores it in the user's config toolchains.
+record() {
+	[ -n "${XCROSS_SETUP_RESULT:-}" ] || return 0
+	printf '%s\n' "$1" >>"$XCROSS_SETUP_RESULT"
+}
+
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
 trap 'exit 130' HUP INT TERM
@@ -102,7 +109,7 @@ known="$(apt-cache pkgnames 2>/dev/null | sort -u)"
 packages=""
 skipped=""
 for name in $wanted; do
-	if [ -z "$known" ] || printf '%s\n' "$known" | grep -Fqx "$name"; then
+	if [ -z "$known" ] || printf '%s\n' "$known" | grep -Fx "$name" >/dev/null; then
 		packages="$packages $name"
 	else
 		skipped="$skipped $name"
@@ -113,7 +120,14 @@ done
 info 'Installing apt packages'
 # Word splitting is intentional: each name is one argument.
 # shellcheck disable=SC2086
-apt_install $packages
+if ! apt_install $packages; then
+	# A mirror that rotated to a newer point release 404s on stale index
+	# entries; refreshing the index again is the documented fix.
+	warn 'apt-get install failed; refreshing the index and retrying'
+	$SUDO apt-get update
+	# shellcheck disable=SC2086
+	apt_install $packages
+fi
 
 # Xcode 26 libc++ headers need Clang 20 builtins (notably __builtin_clzg).
 min_clang=20
@@ -273,6 +287,14 @@ $pipx_cmd install pymobiledevice3
 $pipx_cmd upgrade pymobiledevice3 || warn 'could not upgrade pymobiledevice3'
 $pipx_cmd ensurepath || warn 'pipx ensurepath failed; add ~/.local/bin to PATH'
 PATH="$HOME/.local/bin:$PATH"
+
+for version in "$best_lld" "$best_clang"; do
+	if [ "$version" -gt 0 ] && [ -d "/usr/lib/llvm-$version/bin" ]; then
+		record "llvm=/usr/lib/llvm-$version/bin"
+	fi
+done
+swift_bin="$(command -v swift 2>/dev/null || true)"
+[ -z "$swift_bin" ] || record "swift=${swift_bin%/*}"
 
 # ---------------------------------------------------------------------------
 # Summary

@@ -758,6 +758,156 @@ Future<void> main() async {
       );
     },
   );
+
+  test(
+    testOn: '!windows',
+    'copies the swiftui app target bundle resources',
+    () async {
+      final fixture = ComposeFixture.create()..createInputs();
+      addTearDown(fixture.dispose);
+      final iosApp = p.join(fixture.root, 'iosApp');
+      _writeSwiftUiProject(iosApp);
+      final app =
+          await ComposeAppAssembler.withSeams(
+            session.fixtureSimulatorTarget,
+            ProcessRunner(
+              log: session.fixtureLog,
+              session.fixtureSimulatorTarget.host,
+              stdinStream: const Stream<List<int>>.empty(),
+              stdoutSink: session.stdoutSink,
+              stderrSink: session.stderrSink,
+            ),
+            log: session.fixtureLog,
+            finishBundle: (_) async {},
+          ).assemble(
+            project: KmpProject(
+              root: fixture.root,
+              modulePath: p.join(fixture.root, 'shared'),
+              moduleName: 'shared',
+              baseName: 'Shared',
+              entryKind: KmpEntryKind.swiftApp,
+              bundleId: 'dev.example.shared',
+              appName: 'Example',
+              iosAppDir: iosApp,
+            ),
+            runnerPath: fixture.runnerPath,
+            frameworkPath: fixture.frameworkPath,
+          );
+      expect(File(p.join(app, 'Inter.ttf')).readAsStringSync(), 'font');
+      expect(File(p.join(app, 'anim.json')).existsSync(), isTrue);
+      expect(
+        File(p.join(app, 'en.lproj', 'Localizable.strings')).existsSync(),
+        isTrue,
+      );
+      expect(File(p.join(app, 'Preview.json')).existsSync(), isFalse);
+      expect(File(p.join(app, 'Missing.wav')).existsSync(), isFalse);
+      expect(
+        File(p.join(app, 'Info.plist')).readAsStringSync(),
+        contains('CFBundleIdentifier'),
+      );
+    },
+  );
+
+  test(
+    testOn: '!windows',
+    'relocates resources outside hidden dirs and drops a skipped launch storyboard',
+    () async {
+      final fixture = ComposeFixture.create()..createInputs();
+      addTearDown(fixture.dispose);
+      final iosApp = p.join(fixture.root, 'iosApp');
+      _writeSwiftUiProject(iosApp, extras: true);
+      final app =
+          await ComposeAppAssembler.withSeams(
+            session.fixtureSimulatorTarget,
+            ProcessRunner(
+              log: session.fixtureLog,
+              session.fixtureSimulatorTarget.host,
+              stdinStream: const Stream<List<int>>.empty(),
+              stdoutSink: session.stdoutSink,
+              stderrSink: session.stderrSink,
+            ),
+            log: session.fixtureLog,
+            finishBundle: (_) async {},
+          ).assemble(
+            project: KmpProject(
+              root: fixture.root,
+              modulePath: p.join(fixture.root, 'shared'),
+              moduleName: 'shared',
+              baseName: 'Shared',
+              entryKind: KmpEntryKind.swiftApp,
+              bundleId: 'dev.example.shared',
+              appName: 'Example',
+              iosAppDir: iosApp,
+            ),
+            runnerPath: fixture.runnerPath,
+            frameworkPath: fixture.frameworkPath,
+          );
+      expect(File(p.join(app, 'moved.json')).readAsStringSync(), 'moved');
+      final plist = File(p.join(app, 'Info.plist')).readAsStringSync();
+      expect(plist, isNot(contains('UILaunchStoryboardName')));
+      expect(plist, contains('UILaunchScreen'));
+    },
+  );
+}
+
+void _writeSwiftUiProject(String iosApp, {bool extras = false}) {
+  void file(String path, String contents) => File(p.join(iosApp, path))
+    ..createSync(recursive: true)
+    ..writeAsStringSync(contents);
+  file('iosApp/Fonts/Inter.ttf', 'font');
+  file('iosApp/anim.json', '{}');
+  file('iosApp/en.lproj/Localizable.strings', 'en');
+  file(
+    'iosApp/Info.plist',
+    '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
+        '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+        '<plist version="1.0"><dict>'
+        '${extras ? '<key>UILaunchStoryboardName</key><string>LaunchScreen</string>' : ''}'
+        '</dict></plist>',
+  );
+  if (extras) {
+    file('iosApp/Sub/moved.json', 'moved');
+    file('.build/stale/moved.json', 'stale');
+    file('iosApp/LaunchScreen.storyboard', '<document/>');
+  }
+  file('iosApp/Preview Content/Preview.json', 'preview');
+  file('iosApp.xcodeproj/project.pbxproj', r'''
+// !$*UTF8*$!
+{
+  archiveVersion = 1;
+  objectVersion = 56;
+  objects = {
+    F1 = {isa = PBXFileReference; path = Inter.ttf; sourceTree = "<group>"; };
+    F2 = {isa = PBXFileReference; path = anim.json; sourceTree = "<group>"; };
+    F3 = {isa = PBXFileReference; path = Missing.wav; sourceTree = "<group>"; };
+    F4 = {isa = PBXFileReference; path = Info.plist; sourceTree = "<group>"; };
+    F5 = {isa = PBXFileReference; path = Preview.json; sourceTree = "<group>"; };
+    F7 = {isa = PBXFileReference; path = moved.json; sourceTree = "<group>"; };
+    F8 = {isa = PBXFileReference; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
+    B7 = {isa = PBXBuildFile; fileRef = F7; };
+    B8 = {isa = PBXBuildFile; fileRef = F8; };
+    F6 = {isa = PBXFileReference; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
+    V1 = {isa = PBXVariantGroup; children = (F6); name = Localizable.strings; sourceTree = "<group>"; };
+    B1 = {isa = PBXBuildFile; fileRef = F1; };
+    B2 = {isa = PBXBuildFile; fileRef = F2; };
+    B3 = {isa = PBXBuildFile; fileRef = F3; };
+    B4 = {isa = PBXBuildFile; fileRef = F4; };
+    B5 = {isa = PBXBuildFile; fileRef = F5; };
+    B6 = {isa = PBXBuildFile; fileRef = V1; };
+    GF = {isa = PBXGroup; children = (F1); path = Fonts; sourceTree = "<group>"; };
+    GP = {isa = PBXGroup; children = (F5); path = "Preview Content"; sourceTree = "<group>"; };
+    GA = {isa = PBXGroup; children = (GF, F2, F3, F4, GP, V1, F7, F8); path = iosApp; sourceTree = "<group>"; };
+    G0 = {isa = PBXGroup; children = (GA); sourceTree = "<group>"; };
+    R1 = {isa = PBXResourcesBuildPhase; files = (B1, B2, B3, B4, B5, B6, B7, B8); };
+    C1 = {isa = XCBuildConfiguration; buildSettings = {INFOPLIST_FILE = iosApp/Info.plist; DEVELOPMENT_ASSET_PATHS = "\"iosApp/Preview Content\""; }; name = Debug; };
+    L1 = {isa = XCConfigurationList; buildConfigurations = (C1); };
+    T1 = {isa = PBXNativeTarget; buildConfigurationList = L1; buildPhases = (R1); name = iosApp; productType = "com.apple.product-type.application"; };
+    P1 = {isa = PBXProject; mainGroup = G0; targets = (T1); };
+  };
+  rootObject = P1;
+}
+''');
 }
 
 /// The workspace package config, so a child process can resolve `package:xcross`.

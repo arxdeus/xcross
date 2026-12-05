@@ -78,7 +78,6 @@ $PayloadDirs = @('bin', 'lib', 'THIRD_PARTY_LICENSES')
 #
 #   $InstallDir\
 #     bin\xcross.exe            the AOT-compiled executable
-#     lib\sysv_abi_bridge.dll   native library loaded at startup
 #     lib\OpenAppleMacrosServer.exe
 #                               Swift macro plugin server, with the Swift
 #                               runtime DLLs it loads from lib\
@@ -188,9 +187,6 @@ try {
   if (-not (Test-Path (Join-Path $staged 'bin\xcrun.exe'))) {
     Fail 'archive missing bin\xcrun.exe'
   }
-  if (-not (Test-Path (Join-Path $staged 'lib\sysv_abi_bridge.dll'))) {
-    Fail 'archive missing lib\sysv_abi_bridge.dll'
-  }
 
   Info "Installing to $InstallDir"
   New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
@@ -250,7 +246,7 @@ if (($env:Path -split ';' | Where-Object { $_ }) -notcontains $binDir) {
 # Step 7 — report missing prerequisites
 # ---------------------------------------------------------------------------
 #
-# xcross drives external toolchains; it cannot install them for you. These are
+# xcross drives external toolchains; `xcross setup` installs them. These are
 # hints only — a missing tool is not an installation failure, because you may
 # only need the subset relevant to your workflow.
 
@@ -258,7 +254,7 @@ $missing = @()
 
 # Compiles Swift sources when building iOS/macOS targets.
 if (-not (Get-Command swift -ErrorAction SilentlyContinue)) {
-  $missing += 'Swift toolchain:  winget install --id Swift.Toolchain --exact'
+  $missing += 'Swift toolchain:  xcross setup, or https://www.swift.org/install/windows/'
 }
 
 # clang compiles the C/ObjC side; ld64.lld is the Mach-O linker used to produce
@@ -274,7 +270,7 @@ if ($clangCommand) {
 }
 if (-not $clangMajor -or $clangMajor -lt 20 -or
     -not (Get-Command ld64.lld -ErrorAction SilentlyContinue)) {
-  $missing += 'LLVM (Clang 20+): winget upgrade --id LLVM.LLVM --exact (or winget install --id LLVM.LLVM --exact)'
+  $missing += 'LLVM (Clang 20+): xcross setup, or https://github.com/llvm/llvm-project/releases'
 }
 
 # Needed for `xcross flutter ...`.
@@ -286,12 +282,12 @@ if (-not (Get-Command flutter -ErrorAction SilentlyContinue)) {
 # launcher or a `python` on PATH is enough.
 if (-not (Get-Command py -ErrorAction SilentlyContinue) -and
     -not (Get-Command python -ErrorAction SilentlyContinue)) {
-  $missing += 'Python 3:         winget install --id Python.Python.3.12 --exact'
+  $missing += 'Python 3:         xcross setup, or https://www.python.org/downloads/windows/'
 }
 
 if ($missing.Count -gt 0) {
   Write-Host ''
-  Write-Host 'Missing prerequisites (`xcross setup` installs them via winget, Scoop, Chocolatey or direct downloads, or run these from an Administrator PowerShell):' `
+  Write-Host 'Missing prerequisites (`xcross setup` runs the setup script for your package manager):' `
     -ForegroundColor Yellow
   $missing | ForEach-Object { Write-Host "  $_" }
 }
@@ -302,7 +298,7 @@ if ($missing.Count -gt 0) {
 
 Write-Host ''
 Write-Host 'Next steps:' -ForegroundColor Green
-Write-Host '  xcross setup                              # Swift, LLVM, Python & pymobiledevice3 (winget/scoop/choco)'
+Write-Host '  xcross setup                              # host setup script (Swift, LLVM, Python, pymobiledevice3)'
 Write-Host '  xcross sdk install C:\Downloads\Xcode.xip # once'
 Write-Host '  xcross auth --apple-id you@example.com'
 Write-Host '  xcross tunnel                             # Administrator PowerShell, per reconnect'

@@ -94,6 +94,10 @@ class WorkflowSecurityTests(unittest.TestCase):
                                 self.assertRegex(path, r"^\$\{\{ runner\.temp \}\}/gradle/(wrapper/dists|caches/modules-2)$")
                                 self.assertNotRegex(path.lower(), r"darwin|sdk|xcross")
                             continue
+                        if "key: konan-prebuilt-" in body:
+                            paths = re.findall(r"(?m)^ {12}(\S.*)$", body.split("path: |\n", 1)[1].split("key:", 1)[0])
+                            self.assertEqual(paths, ["${{ runner.temp }}/konan/kotlin-native-prebuilt-*"])
+                            continue
                         for path in paths:
                             self.assertRegex(path, r"/xcross(-cache)?/open-apple-macros/\*/(identity\.json|OpenAppleMacrosServer\*?)$")
                         self.assertIn("key: open-apple-macros-", body)
@@ -278,8 +282,9 @@ class WorkflowSecurityTests(unittest.TestCase):
 
     def test_windows_ci_setup_runs_the_checkout_direct_script(self):
         install = step(job((WORKFLOWS / "integration.yml").read_text(), "flutter-build"), "Install official Swift and LLVM on Windows")
-        self.assertIn("$setupScript = (Resolve-Path 'setup\\direct.ps1').Path", install)
-        self.assertIn('xcross.exe" setup --yes', install)
+        self.assertIn("$manifest = (Resolve-Path 'setup\\managers.yaml').Path", install)
+        self.assertIn("setup_managers: '$manifest'", install)
+        self.assertIn('xcross.exe" setup --yes --manager direct', install)
         for manager in ("winget", "scoop", "choco"):
             with self.subTest(manager=manager):
                 self.assertNotIn(f"setup\\{manager}.ps1", install)

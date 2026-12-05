@@ -320,6 +320,23 @@ if ($python) {
   if ($scripts.Code -eq 0 -and $scriptsDir) { Add-UserPath $scriptsDir.Trim() }
 }
 
+# Tell xcross where the tools landed so it can record them in its config,
+# even when PATH changes only reach new terminals.
+if ($env:XCROSS_SETUP_RESULT) {
+  $resultLines = @()
+  $resultLlvm = Get-Variable -Name llvmBin -ValueOnly -ErrorAction SilentlyContinue
+  if (-not ($resultLlvm -and (Test-Path (Join-Path $resultLlvm 'ld64.lld.exe')))) {
+    $ld = Get-Command ld64.lld -ErrorAction SilentlyContinue
+    $resultLlvm = if ($ld) { Split-Path -Parent $ld.Source } else { $null }
+  }
+  if ($resultLlvm) { $resultLines += "llvm=$resultLlvm" }
+  $resultSwift = Get-Command swift -ErrorAction SilentlyContinue
+  if ($resultSwift) { $resultLines += "swift=$(Split-Path -Parent $resultSwift.Source)" }
+  if ($resultLines) {
+    [IO.File]::AppendAllText($env:XCROSS_SETUP_RESULT, (($resultLines -join "`n") + "`n"), (New-Object Text.UTF8Encoding $false))
+  }
+}
+
 $problems = @()
 $swiftVersion = Get-SwiftVersion
 if (-not $swiftVersion) {

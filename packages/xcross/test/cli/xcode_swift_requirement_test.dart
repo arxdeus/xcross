@@ -74,7 +74,7 @@ void main() {
     });
 
     test('stays silent when the toolchain reports no version', () {
-      // swiftly and mise proxies answer nothing; blocking on that would be
+      // Version-manager proxies answer nothing; blocking on that would be
       // worse than the diagnostic this check exists to improve.
       expect(check(27, ''), isNull);
       expect(check(27, 'swift-driver version 1.90'), isNull);

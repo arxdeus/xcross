@@ -1,4 +1,3 @@
-import 'package:apple_developer_kit/host/shared/adi/loader/loader.dart';
 import 'package:apple_developer_kit/host/shared/apple_host_services.dart';
 import 'package:apple_developer_kit/shared/appstoreconnect/appstoreconnect.dart';
 import 'package:apple_developer_kit/shared/appstoreconnect/provisioning_identifiers.dart';
@@ -47,16 +46,24 @@ abstract interface class DeviceBackend {
     String? projectRoot,
   });
 
+  /// Provisions and signs [appPath] for [device] like [install], without
+  /// installing it. Returns the bundle id the signed app carries. The device
+  /// only needs a UDID; it does not have to be connected.
+  Future<String> sign(
+    String appPath, {
+    required Device device,
+    required String bundleId,
+    String? projectRoot,
+  });
+
   static Future<DeviceBackend> resolve(
     Pymd pymd, {
     required AppleHostServices hostServices,
-    required NativeLibraryLoader Function() createNativeLibraryLoader,
     required SigningHttpClientFactory httpClients,
     CommandPrompt? prompt,
   }) async => NativeBackend(
     pymd,
     hostServices: hostServices,
-    createNativeLibraryLoader: createNativeLibraryLoader,
     httpClients: httpClients,
     prompt: prompt,
   );
@@ -69,7 +76,6 @@ final class NativeBackend implements DeviceBackend {
   NativeBackend(
     this.pymd, {
     required this.hostServices,
-    required this.createNativeLibraryLoader,
     required this.httpClients,
     this.prompt,
     PymdDeviceResolver? resolver,
@@ -78,7 +84,6 @@ final class NativeBackend implements DeviceBackend {
            signingSessions ??
            SigningSessionResolver(
              hostServices: hostServices,
-             createNativeLibraryLoader: createNativeLibraryLoader,
              httpClients: httpClients,
            ),
        _resolver = resolver ?? PymdDeviceResolver(pymd) {
@@ -107,7 +112,6 @@ final class NativeBackend implements DeviceBackend {
   );
   final AppleHostServices hostServices;
   final SigningHttpClientFactory httpClients;
-  final NativeLibraryLoader Function() createNativeLibraryLoader;
 
   final PymdDeviceResolver _resolver;
   final SigningSessionProvider _signingSessions;
@@ -136,6 +140,34 @@ final class NativeBackend implements DeviceBackend {
     required Device device,
     required String bundleId,
     String? projectRoot,
+  }) => _provision(
+    appOrIpaPath,
+    device: device,
+    bundleId: bundleId,
+    projectRoot: projectRoot,
+    installOnDevice: true,
+  );
+
+  @override
+  Future<String> sign(
+    String appPath, {
+    required Device device,
+    required String bundleId,
+    String? projectRoot,
+  }) => _provision(
+    appPath,
+    device: device,
+    bundleId: bundleId,
+    projectRoot: projectRoot,
+    installOnDevice: false,
+  );
+
+  Future<String> _provision(
+    String appOrIpaPath, {
+    required Device device,
+    required String bundleId,
+    required String? projectRoot,
+    required bool installOnDevice,
   }) async {
     final udid = device.udid;
     final isAppDirectory =
@@ -153,12 +185,13 @@ final class NativeBackend implements DeviceBackend {
     try {
       signing = await _signingSessions.resolve();
     } on SigningServiceUnavailable catch (unavailable) {
-      final installed = await _installOffline(
+      final installed = await _provisionOffline(
         appOrIpaPath,
         device: device,
         bundleId: bundleId,
         projectRoot: projectRoot,
         unavailable: unavailable,
+        installOnDevice: installOnDevice,
       );
       return installed;
     }
@@ -174,7 +207,7 @@ final class NativeBackend implements DeviceBackend {
         // The first call an App Store Connect key makes, and nothing has
         // been changed on Apple's side yet, so falling back is still safe.
         if (!SigningServiceUnavailable.isConnectivityFailure(error)) rethrow;
-        return await _installOffline(
+        return await _provisionOffline(
           appOrIpaPath,
           device: device,
           bundleId: bundleId,
@@ -183,6 +216,7 @@ final class NativeBackend implements DeviceBackend {
             error,
             identity: signing.identity,
           ),
+          installOnDevice: installOnDevice,
         );
       }
       final profilesDir = signing.identity.profilesDir;
@@ -227,6 +261,7 @@ final class NativeBackend implements DeviceBackend {
         extensions: extensions,
         extensionAssets: extensionAssets,
         appGroups: appGroups,
+        installOnDevice: installOnDevice,
       );
     } finally {
       try {
@@ -245,6 +280,7 @@ final class NativeBackend implements DeviceBackend {
     required List<EmbeddedExtension> extensions,
     required Map<String, SigningAsset> extensionAssets,
     required List<String> appGroups,
+    required bool installOnDevice,
   }) async {
     await _applyGrantedAppGroups(
       appOrIpaPath,
@@ -262,6 +298,7 @@ final class NativeBackend implements DeviceBackend {
       ).signApp(appOrIpaPath),
     );
     await _verifySignedBundleId(appOrIpaPath, bundleIdentity);
+    if (!installOnDevice) return bundleIdentity.exact;
     await PymdDevices(pymd).install(
       appOrIpaPath,
       udid: device.udid,
@@ -279,12 +316,13 @@ final class NativeBackend implements DeviceBackend {
   /// nothing from Apple. Anything that would change the profile (a new
   /// device, extension, capability or App Group) does, and fails here with
   /// a pointer to reconnect.
-  Future<String> _installOffline(
+  Future<String> _provisionOffline(
     String appOrIpaPath, {
     required Device device,
     required String bundleId,
     required String? projectRoot,
     required SigningServiceUnavailable unavailable,
+    required bool installOnDevice,
   }) async {
     final identity = unavailable.identity;
     if (identity == null) throw XcrossError(unavailable.message);
@@ -334,6 +372,7 @@ final class NativeBackend implements DeviceBackend {
       extensions: extensions,
       extensionAssets: extensionAssets,
       appGroups: appGroups,
+      installOnDevice: installOnDevice,
     );
     return installed;
   }

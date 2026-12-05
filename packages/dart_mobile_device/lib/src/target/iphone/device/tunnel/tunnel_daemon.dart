@@ -59,8 +59,7 @@ class TunnelDaemon {
         'no python >= 3.13 with pymobiledevice3 found — wireless (Wi-Fi) '
         'tunnels will likely fail on iOS 18.2+, which only speaks the TCP '
         'tunnel protocol that needs python 3.13. USB devices are '
-        'unaffected. Fix: install python3.13+ and '
-        '`pip install pymobiledevice3` into it.',
+        'unaffected. Fix: install pymobiledevice3 on a python3.13+.',
       );
     }
     final argv = await pymd.elevatedArgs([

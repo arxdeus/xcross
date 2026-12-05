@@ -318,9 +318,6 @@ final class ForbiddenPrivileges implements HostPrivilegesInterface {
 @internal
 final class DiagnosticsHostPolicy implements DeviceHostPolicy {
   @override
-  String get installCommand => 'manual install';
-
-  @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw StateError('no installation or daemon services');
 }

@@ -70,9 +70,6 @@ jobs:
       - name: Analyze
         run: dart analyze
 
-      # Run each package from its own directory: `dart test <path>` from the
-      # workspace root does not run that package's build hooks, so native
-      # assets (the ADI bridge) would be missing.
       - name: Test
         run: |
           set -euo pipefail
@@ -114,8 +111,7 @@ jobs:
       - name: Compile binary
         run: |
           mkdir -p dist
-          # Bundle layout is bin/ + lib/ (native assets and the macro
-          # server) plus third-party notices. Ship as tar.gz.
+          # Bundle layout is bin/ + lib/ (the macro server) plus third-party notices. Ship as tar.gz.
           bundle=$(echo packages/xcross/build/cli/*/bundle)
           mkdir -p "$bundle/THIRD_PARTY_LICENSES"
           cp third_party/OpenAppleMacros/LICENSE.md \
@@ -168,8 +164,7 @@ jobs:
           persist-credentials: false
           submodules: true
 
-      # Pin the SDK architecture: the AOT executable and the native bridge are
-      # built for the architecture of the Dart SDK that runs the build, so an
+      # Pin the SDK architecture: the AOT executable is built for the architecture of the Dart SDK that runs the build, so an
       # emulated x64 SDK on the ARM64 runner would silently ship x64 binaries.
       - name: Set up Dart
         # v1
@@ -178,8 +173,7 @@ jobs:
           sdk: stable
           architecture: ${{ matrix.architecture }}
 
-      # The Windows ADI bridge is compiled by a Dart build hook through
-      # native_toolchain_c, which resolves MSVC with `vswhere -requires
+      # Native Windows builds link with MSVC, resolved with `vswhere -requires
       # Microsoft.VisualStudio.Component.VC.Tools.<arch>`. Verify that query
       # succeeds and add the component when the runner image lacks it.
       - name: Ensure MSVC tools
@@ -288,9 +282,6 @@ jobs:
             -Force dist/THIRD_PARTY_LICENSES | Out-Null
           Copy-Item LICENSE dist/LICENSE
           Copy-Item `
-            packages/apple_developer_kit/ADI_LICENSE `
-            dist/THIRD_PARTY_LICENSES/provision-dart.txt
-          Copy-Item `
             third_party/OpenAppleMacros/LICENSE.md `
             dist/THIRD_PARTY_LICENSES/OpenAppleMacros.txt
           # The bundled server statically includes swift-syntax and, on
@@ -309,13 +300,11 @@ jobs:
           $required = @(
             'LICENSE'
             'THIRD_PARTY_LICENSES/OpenAppleMacros.txt'
-            'THIRD_PARTY_LICENSES/provision-dart.txt'
             'THIRD_PARTY_LICENSES/swift.txt'
             'bin/xcross.exe'
             'bin/xcrun.exe'
             'lib/OpenAppleMacrosServer.exe'
             'lib/swiftCore.dll'
-            'lib/sysv_abi_bridge.dll'
           ) | Sort-Object
           $root = Resolve-Path smoke
           $actual = Get-ChildItem smoke -File -Recurse | ForEach-Object {
@@ -448,6 +437,5 @@ jobs:
             dist/xcross-windows-arm64.zip \
             dist/xcross-windows-arm64.zip.sha256 \
             dist/SHA256SUMS.txt \
-            packages/apple_developer_kit/ADI_LICENSE \
             --title "$(cat title.txt)" \
             --notes-file notes.md

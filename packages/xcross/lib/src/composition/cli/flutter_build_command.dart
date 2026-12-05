@@ -3,15 +3,34 @@ library;
 
 import 'package:build_cli_annotations/build_cli_annotations.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
+import 'package:dart_mobile_device/target/iphone/device/pymd/pymd.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/composition/ios_target.dart';
 import 'package:xcross/src/shared/cli/internal/parsed_command.dart';
 import 'package:xcross/src/shared/cli/shared/ipa_packager.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_pack_operation.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
+import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
+import 'package:xcross/src/shared/models/pack_result.dart';
 import 'package:xcross/src/shared/runtime/xcross_runtime.dart';
+import 'package:xcross/src/target/iphone/device/device_bundle_signing.dart';
 
 part 'flutter_build_command.g.dart';
+
+@internal
+typedef FlutterBuildPack =
+    Future<PackResult> Function(FlutterBuildOptions options);
+
+@internal
+typedef FlutterBuildSign =
+    Future<String> Function({
+      required String appPath,
+      required String bundleId,
+      required String projectRoot,
+    });
+
+@internal
+typedef FlutterBuildIpa = Future<String> Function(String appPath);
 
 /// Shared `flutter build`/`flutter run` options: entry-point target, flavor,
 /// dart-defines, and `--pub`.
@@ -44,6 +63,7 @@ FlutterBuildMode flutterBuildModeOf({
   required bool profile,
   required bool release,
   required Never Function(String message) usageException,
+  FlutterBuildMode defaultMode = FlutterBuildMode.debug,
 }) {
   final selected = [
     if (debug) FlutterBuildMode.debug,
@@ -53,7 +73,7 @@ FlutterBuildMode flutterBuildModeOf({
   if (selected.length > 1) {
     usageException('Choose only one of --debug, --profile or --release.');
   }
-  return selected.singleOrNull ?? FlutterBuildMode.debug;
+  return selected.singleOrNull ?? defaultMode;
 }
 
 /// Options for `xcross flutter build`.
@@ -116,16 +136,55 @@ final class FlutterBuildArgs extends CommonFlutterArgs {
     help: 'Output a .ipa file instead of a .app.',
   )
   late bool ipa;
+
+  @CliOption(
+    negatable: false,
+    help:
+        'Sign the app with the account saved by "xcross auth" and a '
+        'development profile for one device: --udid, else --device-id, else '
+        'the connected device.',
+  )
+  late bool sign;
+
+  @CliOption(
+    abbr: 'd',
+    help: 'Connected device id or name to sign for (with --sign).',
+  )
+  late String? deviceId;
+
+  @CliOption(
+    abbr: 'u',
+    help:
+        'Device UDID to sign for (with --sign); the device need not be '
+        'connected. Wins if both selectors are set.',
+  )
+  late String? udid;
 }
 
 /// `xcross flutter build` — build a Flutter iOS `.app` (optionally ipa).
 ///
-/// `build` produces an unsigned bundle; signing happens when `xcross flutter
-/// run` installs it.
+/// `build` produces an unsigned bundle unless `--sign` is given; otherwise
+/// signing happens when `xcross flutter run` installs it.
 @internal
 final class FlutterBuildCommand<T extends PlatformHostInterface>
     extends ParsedCommand<FlutterBuildArgs, void> {
-  FlutterBuildCommand(this.runtime);
+  FlutterBuildCommand(this.runtime, this.pymd)
+    : _packOverride = null,
+      _signOverride = null,
+      _ipaOverride = null;
+
+  /// Replaces the build, signing and IPA packaging, so tests can observe the
+  /// command without a Flutter SDK, an Apple account or a device.
+  @visibleForTesting
+  FlutterBuildCommand.withSeams(
+    this.runtime,
+    this.pymd, {
+    required FlutterBuildPack pack,
+    required FlutterBuildSign sign,
+    required FlutterBuildIpa packageIpa,
+  }) : _packOverride = pack,
+       _signOverride = sign,
+       _ipaOverride = packageIpa;
   @override
   ArgParser populateOptions(ArgParser parser) =>
       _$populateFlutterBuildArgsParser(parser);
@@ -134,6 +193,10 @@ final class FlutterBuildCommand<T extends PlatformHostInterface>
       _$parseFlutterBuildArgsResult(results);
 
   final XcrossRuntime<T> runtime;
+  final Pymd pymd;
+  final FlutterBuildPack? _packOverride;
+  final FlutterBuildSign? _signOverride;
+  final FlutterBuildIpa? _ipaOverride;
   @override
   String get name => 'build';
 
@@ -148,6 +211,15 @@ final class FlutterBuildCommand<T extends PlatformHostInterface>
       release: options.release,
       usageException: usageException,
     );
+    validateBuildSigningArgs(
+      sign: options.sign,
+      udid: options.udid,
+      deviceSelector: options.deviceId,
+      usageException: usageException,
+    );
+    if (options.sign && options.targetPlatform != 'iphone') {
+      usageException('--sign applies to iphone builds only.');
+    }
     final features = composeBuildFeatures(
       options.targetPlatform,
       runtime,
@@ -170,15 +242,44 @@ final class FlutterBuildCommand<T extends PlatformHostInterface>
       projectRoot: projectRoot,
     );
 
-    final result = await FlutterPackOperation.pack(
-      projectRoot: projectRoot,
-      runtime: buildRuntime,
-      options: buildOptions,
-    );
+    final result =
+        await _packOverride?.call(buildOptions) ??
+        await FlutterPackOperation.pack(
+          projectRoot: projectRoot,
+          runtime: buildRuntime,
+          options: buildOptions,
+        );
+
+    final signed = options.sign
+        ? await _sign(result.appPath, result.bundleId, projectRoot)
+        : null;
 
     final finalPath = options.ipa
-        ? await IpaPackager(host: runtime.host).package(result.appPath)
+        ? await (_ipaOverride ?? IpaPackager(host: runtime.host).package)(
+            result.appPath,
+          )
         : result.appPath;
-    runtime.log.logDone('Wrote $finalPath');
+    runtime.log.logDone(
+      signed == null
+          ? 'Wrote unsigned $finalPath (use --sign, xcross flutter run, or '
+                'an external re-signer)'
+          : 'Wrote $finalPath (signed as $signed)',
+    );
   }
+
+  Future<String> _sign(String appPath, String bundleId, String projectRoot) =>
+      _signOverride?.call(
+        appPath: appPath,
+        bundleId: bundleId,
+        projectRoot: projectRoot,
+      ) ??
+      signBundleForDevice(
+        runtime,
+        pymd,
+        appPath: appPath,
+        bundleId: bundleId,
+        projectRoot: projectRoot,
+        udid: options.udid,
+        deviceSelector: options.deviceId,
+      );
 }

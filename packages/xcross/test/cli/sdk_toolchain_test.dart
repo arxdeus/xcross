@@ -284,7 +284,7 @@ void main() {
           runProcess: installed.run,
         );
 
-        // Same install path, upgraded in place: exactly what swiftly and mise do.
+        // Same install path, upgraded in place: exactly what version managers do.
         final upgraded = fakeToolchain(
           Directory(p.join(temp.path, 'tc')),
           'Swift version 6.3.3',

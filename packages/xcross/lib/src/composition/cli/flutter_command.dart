@@ -5,6 +5,7 @@ import 'package:dart_mobile_device/target/iphone/device/pymd/pymd.dart';
 import 'package:dart_mobile_device/target/iphone/tunnel/pymd_tunnel_availability.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/composition/cli/flutter_build_command.dart';
+import 'package:xcross/src/composition/cli/flutter_install_command.dart';
 import 'package:xcross/src/composition/cli/flutter_run_command.dart';
 import 'package:xcross/src/composition/flutter/ios_gen_snapshot.dart';
 import 'package:xcross/src/composition/ios_target.dart';
@@ -15,8 +16,8 @@ import 'package:xcross/src/shared/flutter/gen_snapshot/ios_gen_snapshot_resolver
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/runtime/xcross_runtime.dart';
 
-/// `xcross flutter`: parent command grouping `build`, `run`, `doctor`,
-/// `clean`, and hidden `dap`.
+/// `xcross flutter`: parent command grouping `build`, `install`, `run`,
+/// `doctor`, `clean`, and hidden `dap`.
 @internal
 final class FlutterCommand<T extends PlatformHostInterface>
     extends Command<void> {
@@ -26,7 +27,8 @@ final class FlutterCommand<T extends PlatformHostInterface>
     DeviceSockets sockets, {
     Command<void>? doctorCommand,
   }) {
-    addSubcommand(FlutterBuildCommand(runtime));
+    addSubcommand(FlutterBuildCommand(runtime, pymd));
+    addSubcommand(FlutterInstallCommand(runtime, pymd));
     addSubcommand(FlutterRunCommand(runtime, pymd, sockets: sockets));
     if (doctorCommand != null) addSubcommand(doctorCommand);
     addSubcommand(_precache(runtime));

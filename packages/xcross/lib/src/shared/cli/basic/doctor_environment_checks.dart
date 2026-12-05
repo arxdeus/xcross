@@ -303,6 +303,13 @@ final class DoctorEnvironmentChecks<T extends PlatformHostInterface> {
         hostServices: appleHostServices,
       ).load();
       if (session == null || session.isExpired) return null;
+      if (session.anisetteProvider == kLegacyAdiProviderId) {
+        return const DoctorCheck.failure(
+          'Authentication',
+          'Apple ID session uses local Android ADI anisette, which is no '
+              'longer supported. Run `xcross auth --apple-id <email>` again.',
+        );
+      }
       return const DoctorCheck.success(
         'Authentication',
         'Apple ID session is available.',

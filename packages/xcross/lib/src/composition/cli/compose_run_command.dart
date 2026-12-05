@@ -142,7 +142,6 @@ final class ComposeRunCommand<T extends PlatformHostInterface>
                 connector: runtime.vmConnector,
                 vmOutput: runtime.vmOutput,
                 hostServices: runtime.appleHostServices,
-                createNativeLibraryLoader: runtime.createNativeLibraryLoader,
                 prompt: runtime.commandPrompt,
               );
               await operation.run(

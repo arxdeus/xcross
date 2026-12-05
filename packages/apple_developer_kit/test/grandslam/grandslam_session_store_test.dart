@@ -135,26 +135,41 @@ void main() {
     );
 
     final loaded = await store().load();
-    expect(loaded?.adiLibraryDirectory, tempDir.absolute.path);
+    expect(loaded?.anisetteProvider, kLegacyAdiProviderId);
   });
 
-  test('saving keeps the recorded ADI directory for local sessions', () async {
-    await store().save(
-      GrandSlamSession(
-        username: 'windows@example.com',
-        teamId: 'TEAM123',
-        adiLibraryDirectory: tempDir.absolute.path,
-        token: DeveloperServicesLoginToken(
-          adsid: '1',
-          token: 'token',
-          expiry: DateTime.now().toUtc().add(const Duration(days: 1)),
-        ),
-      ),
+  test('keeps a stored legacy android-adi provider id', () async {
+    await File(sessionPath).writeAsString(
+      jsonEncode({
+        'username': 'legacy@example.com',
+        'adsid': '1',
+        'token': 'token',
+        'expiryMs': DateTime.now()
+            .toUtc()
+            .add(const Duration(days: 1))
+            .millisecondsSinceEpoch,
+        'teamId': 'TEAM123',
+        'anisetteProvider': 'android-adi',
+      }),
     );
 
     final loaded = await store().load();
-    expect(loaded?.adiLibraryDirectory, tempDir.absolute.path);
-    expect(loaded?.teamId, 'TEAM123');
+    expect(loaded?.anisetteProvider, kLegacyAdiProviderId);
+  });
+
+  test('ignores an empty legacy ADI directory marker', () {
+    final session = GrandSlamSession.fromJson({
+      'username': 'omni@example.com',
+      'adsid': '1',
+      'token': 'token',
+      'expiryMs': DateTime.now()
+          .toUtc()
+          .add(const Duration(days: 1))
+          .millisecondsSinceEpoch,
+      'teamId': 'TEAM123',
+      'adiLibraryDirectory': '',
+    });
+    expect(session.anisetteProvider, isNull);
   });
 
   test('round-trips the anisette backend for both providers', () async {
@@ -163,7 +178,6 @@ void main() {
         username: 'local@example.com',
         teamId: 'TEAM123',
         anisetteProvider: 'android-adi',
-        adiLibraryDirectory: tempDir.absolute.path,
         token: DeveloperServicesLoginToken(
           adsid: '1',
           token: 'token',
@@ -193,7 +207,6 @@ void main() {
     final remote = await store().load();
     expect(remote?.anisetteProvider, 'mac-omnisette');
     expect(remote?.anisetteUrl, 'https://omnisette.example.test');
-    expect(remote?.adiLibraryDirectory, isNull);
   });
 
   test('invalid JSON errors do not echo persisted token material', () async {
@@ -218,7 +231,6 @@ void main() {
       GrandSlamSession(
         username: 'user@example.com',
         teamId: 'TEAM123',
-        adiLibraryDirectory: tempDir.absolute.path,
         token: DeveloperServicesLoginToken(
           adsid: '1',
           token: 'token',
@@ -297,7 +309,6 @@ void main() {
     final session = GrandSlamSession(
       username: 'user@example.com',
       teamId: 'TEAM123',
-      adiLibraryDirectory: tempDir.absolute.path,
       token: DeveloperServicesLoginToken(
         adsid: '1',
         token: 'token',
