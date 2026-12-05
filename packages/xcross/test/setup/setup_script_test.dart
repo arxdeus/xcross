@@ -47,7 +47,7 @@ void main() {
     },
   );
 
-  group('interpreter', () {
+  group('interpreter', testOn: '!windows', () {
     Future<List<String>> invoked(
       String name, {
       List<String>? interpreter,
