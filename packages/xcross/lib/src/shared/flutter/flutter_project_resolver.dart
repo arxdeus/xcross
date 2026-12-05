@@ -35,7 +35,7 @@ final class FlutterProjectResolver<T extends PlatformHostInterface>
     final flutter = configuration.tool;
     if (configuration.declarative && (flutter == null || flutter.isEmpty)) {
       throw FlutterBuildError(
-        'Flutter SDK not configured. Set roots.flutterSdk, environment FLUTTER_ROOT, tools.flutter, or put flutter on PATH. Set roots.flutterSdk in the project settings (xcross_project.yaml or the pubspec xcross: section) or the user config.',
+        'Flutter SDK not configured. Set roots.flutterSdk (project settings xcross_project.yaml, the pubspec xcross: section, or the user config), environment FLUTTER_ROOT, or tools.flutter.',
       );
     }
     final located = flutter ?? await runtime.runner.locateTool('flutter');
