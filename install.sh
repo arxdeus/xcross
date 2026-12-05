@@ -358,7 +358,7 @@ fi
 # ---------------------------------------------------------------------------
 
 printf '\nNext steps:\n'
-printf '  xcross setup                             # install distro deps, pipx & pymobiledevice3\n'
+printf '  xcross setup                             # run the host setup script (LLVM, pipx, pymobiledevice3)\n'
 printf '  xcross sdk install ~/Downloads/Xcode.xip # once\n'
 printf '  xcross auth --apple-id you@example.com\n'
 printf '  xcross tunnel                            # needs root, per device reconnect\n'
