@@ -6,6 +6,7 @@ import 'dart:isolate';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:xcross/src/shared/compose/kmp_entry_discovery.dart';
 import 'package:xcross/src/shared/compose/models/compose_build_options.dart';
 import 'package:xcross/src/shared/compose/project/kmp_project.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
@@ -507,6 +508,49 @@ kotlin {
 
       test('falls back to a scan that skips checkouts and packages', () {
         expectUserApp(withCheckouts());
+      });
+
+      List<String> warnings(Directory root) =>
+          KmpEntryDiscovery(session.fixtureRunner.host.fileSystem)
+              .classifyEntry(
+                p.join(root.path, 'shared'),
+                root.path,
+                iosAppDir: p.join(root.path, 'iosApp'),
+              )
+              .warnings;
+
+      test('warns about app target sources missing on disk', () {
+        final root = withCheckouts();
+        _swift(
+          root,
+          p.join('iosApp', 'iosApp.xcodeproj', 'project.pbxproj'),
+          _appTargetPbxproj,
+        );
+        File(
+          p.join(root.path, 'iosApp', 'iosApp', 'ContentView.swift'),
+        ).deleteSync();
+        expect(warnings(root), [contains('ContentView.swift')]);
+      });
+
+      test('warns when the app target lists no Swift sources', () {
+        final root = withCheckouts();
+        _swift(
+          root,
+          p.join('iosApp', 'iosApp.xcodeproj', 'project.pbxproj'),
+          _appTargetPbxproj.replaceFirst('files = (B1, B2)', 'files = ()'),
+        );
+        expect(warnings(root), [contains('lists no Swift sources')]);
+        expectUserApp(root);
+      });
+
+      test('warns about nested @main files it ignores', () {
+        final root = withCheckouts();
+        _swift(
+          root,
+          p.join('iosApp', 'iosApp', 'Demo', 'DemoApp.swift'),
+          userMain,
+        );
+        expect(warnings(root), [contains('DemoApp.swift')]);
       });
 
       test('rejects several @main apps at the same depth', () {

@@ -79,13 +79,11 @@ final class KotlinSourceWatcher {
   /// Every watched source file under the project, as absolute paths.
   List<String> sourceFiles() {
     final hostDirectory = _hostDirectory();
-    final hostSources = hostDirectory == null
-        ? const <String>{}
-        : {
-            for (final s in swiftHostSources(files, hostDirectory))
-              p.normalize(p.absolute(s)),
-          };
-    final paths = <String>[];
+    final paths = <String>{
+      if (hostDirectory != null)
+        for (final s in resolveSwiftHostSources(files, hostDirectory).sources)
+          files.file(s).absolute.path,
+    };
     for (final root in _roots(hostDirectory)) {
       final directory = files.directory(root);
       if (!directory.existsSync()) continue;
@@ -107,17 +105,13 @@ final class KotlinSourceWatcher {
           } else if (entity is File &&
               (_watchedNames.contains(name) ||
                   _watchedExtensions.contains(p.extension(name)) &&
-                      (p.extension(name) != '.swift' ||
-                          hostSources.contains(
-                            p.normalize(entity.absolute.path),
-                          )))) {
+                      p.extension(name) != '.swift')) {
             paths.add(entity.absolute.path);
           }
         }
       }
     }
-    paths.sort();
-    return paths;
+    return paths.toList()..sort();
   }
 
   /// Record the current content of every watched file as the baseline.

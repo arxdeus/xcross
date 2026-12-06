@@ -58,6 +58,7 @@ final class KmpProjectDetector {
       iosAppDir: iosAppDir,
       entry: entry,
     );
+    found.warnings.forEach(log.logWarn);
     final iosConfig = iosAppDir == null
         ? null
         : iosApp.loadFrom(

@@ -10,7 +10,6 @@ import 'package:xcross/src/shared/compose/swift/swift_import.dart';
 import 'package:xcross/src/shared/compose/swift/swift_import_scanner.dart';
 import 'package:xcross/src/shared/compose/swift/swift_lexer.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
-import 'package:xcross/src/shared/flutter/project/pbx_project_reader.dart';
 
 @internal
 final class ComposeCandidate {
@@ -35,6 +34,7 @@ final class ComposeEntryResult {
     this.swiftAppDir,
     this.swiftSources = const [],
     this.swiftImports = const [],
+    this.warnings = const [],
   });
   final KmpEntryKind kind;
   final String? entryClass;
@@ -42,6 +42,7 @@ final class ComposeEntryResult {
   final String? swiftAppDir;
   final List<String> swiftSources;
   final List<SwiftImport> swiftImports;
+  final List<String> warnings;
 }
 
 @internal
@@ -57,7 +58,7 @@ final class KmpEntryDiscovery {
     final supported = <ComposeCandidate>{};
     final hostDir = iosAppDir == null ? null : files.directory(iosAppDir);
     if (hostDir != null && hostDir.existsSync()) {
-      for (final path in _hostSources(iosAppDir!).sources) {
+      for (final path in resolveSwiftHostSources(files, iosAppDir!).sources) {
         final file = files.file(path);
         final source = file.readAsStringSync();
         // Exact top-level module match: `import SharedUI` must not select a
@@ -136,27 +137,10 @@ final class KmpEntryDiscovery {
     return null;
   }
 
-  ({List<String> sources, bool fromProject}) _hostSources(String iosAppDir) {
-    final reader = PbxProjectReader(files, p.context);
-    final path = reader.findPbxprojIn(iosAppDir);
-    final project = path == null ? null : reader.parseFile(path);
-    final target = project?.applicationTarget;
-    if (project != null && target != null) {
-      final listed = {
-        ...project.buildPhaseFiles(target, 'PBXSourcesBuildPhase'),
-        ...project.synchronizedFiles(target, fileSystem: files),
-      }.where((f) => p.extension(f) == '.swift' && files.file(f).existsSync());
-      if (listed.isNotEmpty) {
-        return (sources: listed.toList()..sort(), fromProject: true);
-      }
-    }
-    return (sources: swiftHostSources(files, iosAppDir), fromProject: false);
-  }
-
   ComposeEntryResult? _detectSwiftAppEntry(String? iosAppDir) {
     if (iosAppDir == null) return null;
     if (!files.directory(iosAppDir).existsSync()) return null;
-    final host = _hostSources(iosAppDir);
+    final host = resolveSwiftHostSources(files, iosAppDir);
     final mains = [
       for (final f in host.sources)
         if (isSwiftAppHost(files.file(f).readAsStringSync())) f,
@@ -167,6 +151,11 @@ final class KmpEntryDiscovery {
     final chosen = host.fromProject
         ? mains
         : mains.where((f) => depth(f) == shallowest).toList();
+    final warnings = [
+      ...host.warnings,
+      if (!host.fromProject && chosen.length < mains.length)
+        'Ignoring nested SwiftUI `@main` files: ${mains.where((f) => !chosen.contains(f)).join(', ')}.',
+    ];
     if (chosen.length > 1) {
       throw XcrossError(
         'Found multiple SwiftUI `@main` App files in $iosAppDir: '
@@ -191,6 +180,7 @@ final class KmpEntryDiscovery {
       swiftAppDir: appDir,
       swiftSources: sources,
       swiftImports: imports,
+      warnings: warnings,
     );
   }
 
