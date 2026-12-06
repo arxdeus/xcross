@@ -221,19 +221,22 @@ void main() {
         'LaunchScreen.storyboard',
       ),
       deviceFamilies: AppResourceCompiler.deviceFamiliesOf(_plist),
+      carCacheDirectory: p.join(tmp.path, 'cache'),
     );
 
     final car = File(p.join(bundle.path, 'Assets.car')).readAsBytesSync();
     final text = latin1.decode(car);
+    expect(Directory(p.join(tmp.path, 'cache')).existsSync(), isFalse);
     expect(text, contains('Logo'));
     expect(text, contains('Brand'));
     expect(text, isNot(contains('ic_add')));
     final log = [...output.messages, ...output.errors].join('\n');
     final warnings = log
         .split('\n')
-        .where((l) => l.contains('Skipped'))
+        .where((l) => l.contains('skipping 3 undecodable asset(s)'))
         .toList();
     expect(warnings, hasLength(1));
+    expect(log, contains('convert them to PNG'));
     expect(log, contains('ic_add: '));
     expect(log, contains('SVG images are not supported'));
     expect(log, contains('LaunchImage: '));
