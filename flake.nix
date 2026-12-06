@@ -38,8 +38,11 @@
           { pkgs, ... }@args: (scopeFor pkgs).mkXcrossSettings (removeAttrs args [ "pkgs" ]);
       };
 
+      # `xcross` is the CLI; `xcrossPackages` is the whole scope (toolchain,
+      # builders such as mkXcrossShell) built from the overlaid package set.
       overlays.default = final: _: {
-        xcross = (scopeFor final).xcross;
+        xcrossPackages = scopeFor final;
+        xcross = final.xcrossPackages.xcross;
       };
 
       packages = eachSystem (
