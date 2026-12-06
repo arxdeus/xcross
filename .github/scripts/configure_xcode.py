@@ -8,7 +8,7 @@ import sys
 from simulator_smoke import select_device, version_tuple
 
 
-def configure(output, applications=Path("/Applications")):
+def configure(output, applications=Path("/Applications"), minimum_sdk=None):
     output.mkdir(parents=True, exist_ok=True)
     candidates = sorted({path.resolve() for path in applications.glob("Xcode*.app")})
     selections = []
@@ -36,22 +36,30 @@ def configure(output, applications=Path("/Applications")):
             device_version = command(["/usr/bin/xcrun", "--sdk", "iphoneos", "--show-sdk-version"])
             if version_tuple(version) != version_tuple(device_version):
                 raise RuntimeError("Device and simulator SDK versions must match")
+            if minimum_sdk and version_tuple(version) < version_tuple(minimum_sdk):
+                raise RuntimeError(f"Simulator SDK {version} is older than required {minimum_sdk}")
             sdk = Path(command(["/usr/bin/xcrun", "--sdk", "iphonesimulator", "--show-sdk-path"]))
             if not sdk.is_dir() or not sdk.resolve().is_relative_to(developer.resolve()):
                 raise RuntimeError("Simulator SDK must belong to the selected native Xcode")
             inventory = json.loads(command(["/usr/bin/xcrun", "simctl", "list", "--json"]))
             (output / f"candidate-{index}-inventory.json").write_text(json.dumps(inventory, indent=2))
-            runtime, device_type = select_device(inventory, sdk_version=version)
+            runtime, device_type = select_device(inventory, sdk_version=version, minimum_version=minimum_sdk)
+            runtime_version = next(
+                (item.get("version") for item in inventory.get("runtimes", [])
+                 if item.get("identifier") == runtime), None,
+            )
             command(["/usr/bin/xcrun", "swift", "--version"])
             selections.append({
                 "app": str(app), "developer": str(developer), "sdk": str(sdk),
-                "sdk_version": version, "runtime": runtime, "device_type": device_type,
+                "sdk_version": version, "runtime": runtime, "runtime_version": runtime_version,
+                "device_type": device_type,
             })
         except Exception as error:
             errors.append({"app": str(app), "error": str(error)})
     (output / "selection-errors.json").write_text(json.dumps(errors, indent=2))
     if not selections:
-        raise RuntimeError(f"No native Xcode with matching SDKs and available compatible iOS runtime: {errors}")
+        requirement = f" (minimum SDK {minimum_sdk})" if minimum_sdk else ""
+        raise RuntimeError(f"No native Xcode{requirement} with matching SDKs and available compatible iOS runtime: {errors}")
     selected = max(selections, key=lambda item: (version_tuple(item["sdk_version"]), item["app"]))
     (output / "selected-xcode.json").write_text(json.dumps(selected, indent=2))
     return selected
@@ -60,12 +68,15 @@ def configure(output, applications=Path("/Applications")):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--minimum-sdk")
     args = parser.parse_args()
-    selected = configure(args.output)
+    selected = configure(args.output, minimum_sdk=args.minimum_sdk)
     with Path(os.environ["GITHUB_ENV"]).open("a") as env:
         env.write(f"XCODE_APP={selected['app']}\nDEVELOPER_DIR={selected['developer']}\n")
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
-        output.write(f"app={selected['app']}\nruntime={selected['runtime']}\n")
+        output.write(f"app={selected['app']}\nruntime={selected['runtime']}\n"
+                     f"runtime_version={selected.get('runtime_version') or ''}\n"
+                     f"sdk_version={selected['sdk_version']}\n")
     print(json.dumps(selected, indent=2))
 
 

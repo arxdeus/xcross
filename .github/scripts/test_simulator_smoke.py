@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from configure_xcode import configure
 from prepare_simulator_fixture import prepare_compose
-from simulator_smoke import Smoke, app_metadata, install_timeout, select_device
+from simulator_smoke import SCENE_LIFECYCLE_WARNING, Smoke, app_metadata, install_timeout, select_device
 
 
 DEVICE = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
@@ -91,6 +91,7 @@ class XcodeTests(unittest.TestCase):
         self.failure = None
         self.mismatch = None
         self.foreign_sdk = None
+        self.runtime_version = "26.0"
         self.run_mock = patch("configure_xcode.subprocess.run", side_effect=self.fake_run).start()
         self.addCleanup(patch.stopall)
 
@@ -105,7 +106,9 @@ class XcodeTests(unittest.TestCase):
         elif "--show-sdk-path" in args:
             stdout = str(self.foreign_sdk or developer / "SDKs/iPhoneSimulator.sdk")
         elif "simctl" in args:
-            stdout = json.dumps(inventory())
+            data = inventory()
+            data["runtimes"][0]["version"] = self.runtime_version
+            stdout = json.dumps(data)
         else:
             stdout = "Apple Swift version 6.3"
         return subprocess.CompletedProcess(args, 0, stdout, "")
@@ -133,6 +136,18 @@ class XcodeTests(unittest.TestCase):
             configure(self.root / "output", self.apps)
         errors = json.loads((self.root / "output/selection-errors.json").read_text())
         self.assertEqual(len(errors), 2)
+
+    def test_minimum_sdk_discards_older_xcode(self):
+        with self.assertRaisesRegex(RuntimeError, "minimum SDK 26.1"):
+            configure(self.root / "old-runtime", self.apps, minimum_sdk="26.1")
+        self.runtime_version = "26.1"
+        selected = configure(self.root / "output", self.apps, minimum_sdk="26.1")
+        self.assertEqual(selected["sdk_version"], "26.1")
+        self.assertEqual(selected["runtime_version"], "26.1")
+        with self.assertRaisesRegex(RuntimeError, r"minimum SDK 27.0"):
+            configure(self.root / "strict", self.apps, minimum_sdk="27.0")
+        errors = json.loads((self.root / "strict/selection-errors.json").read_text())
+        self.assertTrue(all("older than required 27.0" in item["error"] for item in errors))
 
     def test_no_installed_xcode_fails(self):
         with self.assertRaisesRegex(RuntimeError, "No native Xcode"):
@@ -671,6 +686,76 @@ class SmokeTests(unittest.TestCase):
                 self.assertTrue(self.result()["abort_markers"])
                 self.assert_scoped_cleanup()
                 self.calls.clear()
+
+    def test_ios27_scene_trap_is_always_an_abort_marker(self):
+        for text in (
+            "Runner: Exception Type: EXC_BREAKPOINT (SIGTRAP)\n",
+            "Runner: 3 UIKitCore _UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption + 92\n",
+        ):
+            with self.subTest(text=text):
+                self.ready_output = text
+                self.smoke.output = Path(tempfile.mkdtemp(dir=self.root))
+                with self.assertRaisesRegex(RuntimeError, "abort or crash marker"):
+                    self.smoke.run()
+                self.assertTrue(self.result()["abort_markers"])
+                self.assert_scoped_cleanup()
+                self.calls.clear()
+
+    def test_scene_lifecycle_warning_fails_only_when_required(self):
+        warning = ("2026-12-06 15:30:41.714 F  Runner[27739:34c9d6] [com.apple.runtime-issues:UIKit App Config] "
+                   "`UIScene` lifecycle will soon be required. Failure to adopt will result in an assert "
+                   "in the future.\n")
+        self.ready_output = warning
+        self.smoke.run()
+        scene = self.result()["scene_lifecycle"]
+        self.assertEqual((scene["required"], scene["adopted"], len(scene["warnings"])), (False, False, 1))
+        self.calls.clear()
+        self.smoke.require_scene_lifecycle = True
+        self.smoke.scene_lifecycle_warnings = []
+        self.smoke.output = Path(tempfile.mkdtemp(dir=self.root))
+        with self.assertRaisesRegex(RuntimeError, "did not adopt the UIScene lifecycle"):
+            self.smoke.run()
+        result = self.result()
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["abort_markers"], [])
+        self.assertTrue(result["scene_lifecycle"]["required"])
+        self.assertFalse(result["scene_lifecycle"]["adopted"])
+        self.assert_scoped_cleanup()
+
+    def test_scene_lifecycle_regex_variants_and_normal_scene_logs(self):
+        for text in (
+            "`UIScene` lifecycle will soon be required. Failure to adopt will result in an assert",
+            "UIScene lifecycle is required",
+            "This app has not adopted the UIScene lifecycle",
+            "_UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption",
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(SCENE_LIFECYCLE_WARNING.search(text))
+        for text in (
+            "SpringBoard: [FBSceneManager] Scene lifecycle state did change: Foreground",
+            "[com.apple.UIKit:Application] animating application lifecycle event: 0",
+            "Realizing settings extension <_UISceneOcclusionSettings> on FBSSceneSettings",
+            "[com.apple.UIKit:Scene] Scene will connect: <UIWindowScene: 0x1>",
+        ):
+            with self.subTest(text=text):
+                self.assertIsNone(SCENE_LIFECYCLE_WARNING.search(text))
+
+    def test_scene_adopting_app_passes_with_requirement(self):
+        self.smoke.require_scene_lifecycle = True
+        self.ready_output = "Runner: [com.apple.UIKit:Scene] Scene lifecycle state did change\n"
+        self.smoke.run()
+        self.assertEqual(self.result()["scene_lifecycle"],
+                         {"required": True, "adopted": True, "warnings": []})
+
+    def test_minimum_runtime_is_enforced_with_clear_error(self):
+        self.smoke.minimum_runtime = "27.0"
+        with self.assertRaisesRegex(RuntimeError, "No available iOS runtime.*minimum runtime 27.0"):
+            self.smoke.run()
+        self.assertFalse(any("create" in args for args, _ in self.calls))
+        self.smoke.minimum_runtime = "26.0"
+        self.smoke.output = Path(tempfile.mkdtemp(dir=self.root))
+        self.smoke.run()
+        self.assertEqual(self.result()["runtime"], RUNTIME)
 
     def test_benign_app_output_passes(self):
         self.app_stderr = "flutter: The Dart VM service is listening\n"
