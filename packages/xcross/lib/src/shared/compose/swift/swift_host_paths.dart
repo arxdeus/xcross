@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
-import 'package:xcross/src/shared/flutter/build/pbxproj.dart';
+import 'package:xcross/src/shared/flutter/project/pbx_project_reader.dart';
 
 /// Whether [path] is a Swift source of the SwiftUI host in [hostDirectory]
 /// (the iOS app directory, `<root>/iosApp` or a nested `<root>/<dir>/iosApp`)
@@ -77,23 +77,45 @@ bool isExcludedSwiftHostSegment(String segment) =>
     segment == 'Carthage' ||
     segment.endsWith('Tests');
 
-/// The Swift sources of the iOS app in [iosAppDir]: its Xcode app target's
-/// when it lists any that exist, otherwise the [swiftHostSources] scan.
+/// The Swift sources of the SwiftUI host in [directory].
 @internal
-({List<String> sources, bool fromProject, List<String> warnings})
-resolveSwiftHostSources(HostFileSystemInterface files, String iosAppDir) {
+final class SwiftHostSources {
+  const SwiftHostSources(
+    this.directory, {
+    required this.sources,
+    required this.fromProject,
+    this.warnings = const [],
+  });
+
+  /// The iOS app directory.
+  final String directory;
+
+  /// Absolute paths of the Swift files to compile, sorted.
+  final List<String> sources;
+
+  /// Whether [sources] come from the Xcode app target rather than a scan.
+  final bool fromProject;
+
+  /// Why the Xcode app target could not be used as is.
+  final List<String> warnings;
+}
+
+/// The Swift sources of the iOS app in [iosAppDir]: those of the app target
+/// of the Xcode project `IosAppConfigLoader` reads, when it lists any that
+/// exist, otherwise the [swiftHostSources] scan.
+@internal
+SwiftHostSources resolveSwiftHostSources(
+  HostFileSystemInterface files,
+  String iosAppDir,
+) {
   final warnings = <String>[];
-  final candidates = _pbxprojCandidates(files, iosAppDir);
-  final parsed = {for (final c in candidates) c: _parsePbxproj(files, c)};
-  final path = candidates
-      .where((c) => parsed[c]?.applicationTarget != null)
-      .firstOrNull;
-  final project = parsed[path];
+  final reader = PbxProjectReader(files, p.context);
+  final path = reader.findPbxprojIn(iosAppDir);
+  final project = path == null ? null : reader.parseFile(path);
   final target = project?.applicationTarget;
-  if (candidates.isNotEmpty && parsed.values.every((v) => v == null)) {
+  if (path != null && project == null) {
     warnings.add(
-      'Could not parse ${candidates.join(', ')}; scanning $iosAppDir for '
-      'Swift sources instead.',
+      'Could not parse $path; scanning $iosAppDir for Swift sources instead.',
     );
   }
   if (project != null && target != null) {
@@ -101,66 +123,34 @@ resolveSwiftHostSources(HostFileSystemInterface files, String iosAppDir) {
       ...project.buildPhaseFiles(target, 'PBXSourcesBuildPhase'),
       ...project.synchronizedFiles(target, fileSystem: files),
     }.where((f) => p.extension(f) == '.swift');
-    final present = [
-      for (final f in listed)
-        if (files.file(f).existsSync()) f,
-    ]..sort();
-    final missing = listed.where((f) => !present.contains(f)).toList();
+    final present = <String>[];
+    final missing = <String>[];
+    for (final f in listed) {
+      (files.file(f).existsSync() ? present : missing).add(p.normalize(f));
+    }
     if (missing.isNotEmpty) {
       warnings.add(
-        'Swift sources of the iOS app target are missing: '
+        'Swift sources of the iOS app target in $path are missing: '
         '${missing.join(', ')}.',
       );
     }
     if (present.isNotEmpty) {
-      return (sources: present, fromProject: true, warnings: warnings);
+      return SwiftHostSources(
+        iosAppDir,
+        sources: present..sort(),
+        fromProject: true,
+        warnings: warnings,
+      );
     }
     warnings.add(
       'The iOS app target in $path lists no Swift sources; scanning '
       '$iosAppDir instead.',
     );
   }
-  return (
+  return SwiftHostSources(
+    iosAppDir,
     sources: swiftHostSources(files, iosAppDir),
     fromProject: false,
     warnings: warnings,
   );
-}
-
-List<String> _pbxprojCandidates(
-  HostFileSystemInterface files,
-  String iosAppDir,
-) {
-  final dir = files.directory(iosAppDir);
-  if (!dir.existsSync()) return const [];
-  return [
-    for (final d in dir.listSync().whereType<Directory>())
-      if (d.path.endsWith('.xcodeproj') &&
-          files.file(p.join(d.path, 'project.pbxproj')).existsSync())
-        p.join(d.path, 'project.pbxproj'),
-  ]..sort();
-}
-
-final _pbxprojCache = <String, (String, PbxProject?)>{};
-
-PbxProject? _parsePbxproj(HostFileSystemInterface files, String path) {
-  final String content;
-  try {
-    content = files.file(path).readAsStringSync();
-  } on FileSystemException {
-    return null;
-  }
-  final cached = _pbxprojCache[path];
-  if (cached != null && cached.$1 == content) return cached.$2;
-  PbxProject? project;
-  try {
-    project = PbxProject.parse(
-      content,
-      projectDirectory: p.dirname(p.dirname(path)),
-    );
-  } on FormatException {
-    project = null;
-  }
-  _pbxprojCache[path] = (content, project);
-  return project;
 }

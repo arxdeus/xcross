@@ -50,26 +50,25 @@ final class KmpEntryDiscovery {
   const KmpEntryDiscovery(this.files);
   final HostFileSystemInterface files;
 
-  /// The candidate the Swift sources of the iOS app in [iosAppDir] import.
+  /// The candidate the Swift sources of the iOS app [host] imports.
   ComposeCandidate pickBySwiftImport(
     List<ComposeCandidate> candidates, {
-    required String? iosAppDir,
+    required SwiftHostSources? host,
   }) {
     final supported = <ComposeCandidate>{};
-    final hostDir = iosAppDir == null ? null : files.directory(iosAppDir);
-    if (hostDir != null && hostDir.existsSync()) {
-      for (final path in resolveSwiftHostSources(files, iosAppDir!).sources) {
-        final file = files.file(path);
-        final source = file.readAsStringSync();
-        // Exact top-level module match: `import SharedUI` must not select a
-        // `Shared` candidate, and commented-out imports do not count.
-        // Conditional imports still count: the app names the framework even
-        // if only some platforms import it.
-        final modules = {
-          for (final i in scanSwiftImports(source, path: file.path)) i.module,
-        };
-        supported.addAll(candidates.where((c) => modules.contains(c.baseName)));
-      }
+    for (final path in host?.sources ?? const <String>[]) {
+      // Exact top-level module match: `import SharedUI` must not select a
+      // `Shared` candidate, and commented-out imports do not count.
+      // Conditional imports still count: the app names the framework even
+      // if only some platforms import it.
+      final modules = {
+        for (final i in scanSwiftImports(
+          files.file(path).readAsStringSync(),
+          path: path,
+        ))
+          i.module,
+      };
+      supported.addAll(candidates.where((c) => modules.contains(c.baseName)));
     }
     if (supported.length == 1) return supported.single;
     throw XcrossError(
@@ -78,19 +77,19 @@ final class KmpEntryDiscovery {
   }
 
   /// The app entry of [modulePath]. The SwiftUI host is looked for in
-  /// [iosAppDir], the iOS app directory of the project at [projectRoot].
+  /// [host], the iOS app of the project at [projectRoot].
   ComposeEntryResult classifyEntry(
     String modulePath,
     String projectRoot, {
-    required String? iosAppDir,
+    required SwiftHostSources? host,
     ComposeEntryPreference entry = ComposeEntryPreference.auto,
   }) {
     switch (entry) {
       case ComposeEntryPreference.swift:
-        return _detectSwiftAppEntry(iosAppDir) ??
+        return _detectSwiftAppEntry(host) ??
             (throw XcrossError(
               '--entry swift: no SwiftUI `@main` App found in '
-              '${iosAppDir ?? '${p.join(projectRoot, 'iosApp')} or a single '
+              '${host?.directory ?? '${p.join(projectRoot, 'iosApp')} or a single '
                       '${p.join(projectRoot, '*', 'iosApp')}'}.',
             ));
       case ComposeEntryPreference.kotlin:
@@ -104,7 +103,7 @@ final class KmpEntryDiscovery {
         // `ComposeUIViewController` entry: it is the app Xcode builds,
         // usually hosts that very entry, and may do launch setup (and link
         // Swift dependencies) that a generated Objective-C runner would skip.
-        return _detectSwiftAppEntry(iosAppDir) ??
+        return _detectSwiftAppEntry(host) ??
             _detectKotlinEntry(modulePath) ??
             const ComposeEntryResult(KmpEntryKind.frameworkOnly);
     }
@@ -137,28 +136,25 @@ final class KmpEntryDiscovery {
     return null;
   }
 
-  ComposeEntryResult? _detectSwiftAppEntry(String? iosAppDir) {
-    if (iosAppDir == null) return null;
-    if (!files.directory(iosAppDir).existsSync()) return null;
-    final host = resolveSwiftHostSources(files, iosAppDir);
+  ComposeEntryResult? _detectSwiftAppEntry(SwiftHostSources? host) {
+    if (host == null) return null;
     final mains = [
       for (final f in host.sources)
         if (isSwiftAppHost(files.file(f).readAsStringSync())) f,
     ];
     if (mains.isEmpty) return null;
-    int depth(String f) => p.split(p.relative(f, from: iosAppDir)).length;
+    int depth(String f) => p.split(p.relative(f, from: host.directory)).length;
     final shallowest = mains.map(depth).reduce((a, b) => a < b ? a : b);
     final chosen = host.fromProject
         ? mains
         : mains.where((f) => depth(f) == shallowest).toList();
     final warnings = [
-      ...host.warnings,
       if (!host.fromProject && chosen.length < mains.length)
         'Ignoring nested SwiftUI `@main` files: ${mains.where((f) => !chosen.contains(f)).join(', ')}.',
     ];
     if (chosen.length > 1) {
       throw XcrossError(
-        'Found multiple SwiftUI `@main` App files in $iosAppDir: '
+        'Found multiple SwiftUI `@main` App files in ${host.directory}: '
         '${chosen.join(', ')}. Keep one app entry.',
       );
     }

@@ -48,7 +48,7 @@ final class KotlinSourceWatcher {
   /// `build.gradle.kts` changes the framework without touching a single
   /// `.kt` file. `.swift` covers SwiftUI hosts: the rebuild re-detects the
   /// project, so a newly added Swift import is checked by the preflight. Only
-  /// the Swift files discovery reads count (see [isSwiftHostSource]), so a
+  /// the Swift files discovery reads count (see [resolveSwiftHostSources]), so a
   /// `pod install` or an edited test target does not trigger a rebuild.
   static const _watchedExtensions = {
     '.kt',

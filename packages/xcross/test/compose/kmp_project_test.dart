@@ -9,6 +9,7 @@ import 'package:test/test.dart';
 import 'package:xcross/src/shared/compose/kmp_entry_discovery.dart';
 import 'package:xcross/src/shared/compose/models/compose_build_options.dart';
 import 'package:xcross/src/shared/compose/project/kmp_project.dart';
+import 'package:xcross/src/shared/compose/swift/swift_host_paths.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 
 import 'support/compose_platforms.dart';
@@ -510,14 +511,19 @@ kotlin {
         expectUserApp(withCheckouts());
       });
 
-      List<String> warnings(Directory root) =>
-          KmpEntryDiscovery(session.fixtureRunner.host.fileSystem)
-              .classifyEntry(
-                p.join(root.path, 'shared'),
-                root.path,
-                iosAppDir: p.join(root.path, 'iosApp'),
-              )
-              .warnings;
+      List<String> warnings(Directory root) {
+        final files = session.fixtureRunner.host.fileSystem;
+        final host = resolveSwiftHostSources(
+          files,
+          p.join(root.path, 'iosApp'),
+        );
+        return [
+          ...host.warnings,
+          ...KmpEntryDiscovery(files)
+              .classifyEntry(p.join(root.path, 'shared'), root.path, host: host)
+              .warnings,
+        ];
+      }
 
       test('warns about app target sources missing on disk', () {
         final root = withCheckouts();
