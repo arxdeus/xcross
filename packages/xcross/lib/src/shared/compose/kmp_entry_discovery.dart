@@ -155,7 +155,8 @@ final class KmpEntryDiscovery {
     if (chosen.length > 1) {
       throw XcrossError(
         'Found multiple SwiftUI `@main` App files in ${host.directory}: '
-        '${chosen.join(', ')}. Keep one app entry.',
+        '${chosen.join(', ')}. Keep one `@main`, add the app .xcodeproj so '
+        'its app target decides, or pass --ios-app-dir.',
       );
     }
     final appDir = p.dirname(chosen.single);

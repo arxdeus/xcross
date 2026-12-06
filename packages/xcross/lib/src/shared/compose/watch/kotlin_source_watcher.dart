@@ -46,13 +46,10 @@ final class KotlinSourceWatcher {
   ///
   /// Gradle files matter as much as Kotlin here: a dependency bump in
   /// `build.gradle.kts` changes the framework without touching a single
-  /// `.kt` file. `.swift` covers SwiftUI hosts: the rebuild re-detects the
-  /// project, so a newly added Swift import is checked by the preflight. Only
-  /// the Swift files discovery reads count (see [resolveSwiftHostSources]), so a
-  /// `pod install` or an edited test target does not trigger a rebuild.
+  /// `.kt` file. Swift sources are not listed: only those of the SwiftUI host
+  /// count, and they come from [resolveSwiftHostSources].
   static const _watchedExtensions = {
     '.kt',
-    '.swift',
     '.kts',
     '.klib',
     '.toml',
@@ -104,8 +101,7 @@ final class KotlinSourceWatcher {
             pending.add(entity);
           } else if (entity is File &&
               (_watchedNames.contains(name) ||
-                  _watchedExtensions.contains(p.extension(name)) &&
-                      p.extension(name) != '.swift')) {
+                  _watchedExtensions.contains(p.extension(name)))) {
             paths.add(p.normalize(entity.absolute.path));
           }
         }

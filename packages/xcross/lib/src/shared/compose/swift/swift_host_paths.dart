@@ -5,14 +5,9 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/flutter/project/pbx_project_reader.dart';
 
-/// Whether [path] is a Swift source of the SwiftUI host in [hostDirectory]
-/// (the iOS app directory, `<root>/iosApp` or a nested `<root>/<dir>/iosApp`)
-/// that discovery reads.
-///
-/// Discovery and `compose run --watch` must agree on this set: a `.swift`
-/// file discovery ignores (Xcode previews, test targets, CocoaPods or
-/// Carthage checkouts) cannot change the build, so watching it would only
-/// trigger a Kotlin/Native rebuild that produces the same app.
+/// Whether the fallback scan of [hostDirectory] (the iOS app directory) keeps
+/// [path]: a `.swift` file under it outside [isExcludedSwiftHostSegment]
+/// directories.
 @internal
 bool isSwiftHostSource(String path, {required String hostDirectory}) {
   if (p.extension(path) != '.swift') return false;
@@ -22,7 +17,7 @@ bool isSwiftHostSource(String path, {required String hostDirectory}) {
       .any(isExcludedSwiftHostSegment);
 }
 
-/// Whether [hostDirectory] holds at least one [swiftHostSources] file.
+/// Whether the fallback scan of [hostDirectory] finds any Swift source.
 @internal
 bool containsSwiftHostSource(
   HostFileSystemInterface files,
@@ -110,8 +105,9 @@ SwiftHostSources resolveSwiftHostSources(
 ) {
   final warnings = <String>[];
   final reader = PbxProjectReader(files, p.context);
-  final path = reader.findPbxprojIn(iosAppDir);
-  final project = path == null ? null : reader.parseFile(path);
+  final found = reader.findParsedPbxprojIn(iosAppDir);
+  final path = found?.path;
+  final project = found?.project;
   final target = project?.applicationTarget;
   if (path != null && project == null) {
     warnings.add(

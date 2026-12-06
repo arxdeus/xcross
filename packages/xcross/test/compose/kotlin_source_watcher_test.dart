@@ -143,6 +143,8 @@ void main() {
     write('iosApp/iosApp/iOSApp.swift', 'import SwiftUI');
     write('iosApp/iosApp/Unlisted.swift', 'import SwiftUI');
     write('SharedSwift/Ext.swift', 'import Foundation');
+    write('iosApp/build/Generated.swift', 'import Foundation');
+    write('iosApp/.build/checkouts/x/Example.swift', 'import Foundation');
     write('iosApp/iosApp.xcodeproj/project.pbxproj', r'''
 // !$*UTF8*$!
 {
@@ -150,9 +152,11 @@ void main() {
 		P1 = {isa = PBXProject; targets = (T1);};
 		F1 = {isa = PBXFileReference; path = iosApp/iOSApp.swift; sourceTree = SOURCE_ROOT;};
 		F2 = {isa = PBXFileReference; path = ../SharedSwift/Ext.swift; sourceTree = SOURCE_ROOT;};
+		F3 = {isa = PBXFileReference; path = build/Generated.swift; sourceTree = SOURCE_ROOT;};
 		B1 = {isa = PBXBuildFile; fileRef = F1;};
 		B2 = {isa = PBXBuildFile; fileRef = F2;};
-		S1 = {isa = PBXSourcesBuildPhase; files = (B1, B2);};
+		B3 = {isa = PBXBuildFile; fileRef = F3;};
+		S1 = {isa = PBXSourcesBuildPhase; files = (B1, B2, B3);};
 		T1 = {isa = PBXNativeTarget; name = iosApp; productType = "com.apple.product-type.application"; buildPhases = (S1);};
 	};
 	rootObject = P1;
@@ -163,8 +167,12 @@ void main() {
         .sourceFiles()
         .map(p.basename)
         .toSet();
-    expect(names, containsAll(['iOSApp.swift', 'Ext.swift']));
+    expect(
+      names,
+      containsAll(['iOSApp.swift', 'Ext.swift', 'Generated.swift']),
+    );
     expect(names, isNot(contains('Unlisted.swift')));
+    expect(names, isNot(contains('Example.swift')));
   });
 
   test('ignores build output directories', () {

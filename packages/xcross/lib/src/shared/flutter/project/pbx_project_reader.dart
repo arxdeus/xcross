@@ -21,7 +21,11 @@ final class PbxProjectReader {
   String? findPbxproj(String projectRoot) =>
       findPbxprojIn(paths.join(projectRoot, 'ios'));
 
-  String? findPbxprojIn(String iosPath) {
+  String? findPbxprojIn(String iosPath) => findParsedPbxprojIn(iosPath)?.path;
+
+  /// The [findPbxprojIn] choice with its parsed project, null when it cannot
+  /// be parsed.
+  ({String path, PbxProject? project})? findParsedPbxprojIn(String iosPath) {
     final iosDir = fileSystem.directory(iosPath);
     if (!iosDir.existsSync()) return null;
 
@@ -43,18 +47,20 @@ final class PbxProjectReader {
     final applicationProjects = candidates
         .where((candidate) => parsed[candidate]?.applicationTarget != null)
         .toList();
+    final String chosen;
     if (applicationProjects.isNotEmpty) {
-      return applicationProjects.firstWhere(
+      chosen = applicationProjects.firstWhere(
         (candidate) =>
             paths.basename(paths.dirname(candidate)) == 'Runner.xcodeproj',
         orElse: () => applicationProjects.first,
       );
+    } else {
+      chosen = candidates.firstWhere(
+        (candidate) => parsed[candidate] != null,
+        orElse: () => candidates.first,
+      );
     }
-
-    return candidates.firstWhere(
-      (candidate) => parsed[candidate] != null,
-      orElse: () => candidates.first,
-    );
+    return (path: chosen, project: parsed[chosen]);
   }
 
   /// Parse the pbxproj at [path]. Returns null when it cannot be read.
