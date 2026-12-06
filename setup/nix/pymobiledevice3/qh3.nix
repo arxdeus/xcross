@@ -88,6 +88,6 @@ buildPythonPackage (finalAttrs: {
     homepage = "https://github.com/jawah/qh3";
     license = lib.licenses.bsd3;
     mainProgram = "qh3";
-    maintainers = with lib.maintainers; [ dotlambda ];
+    maintainers = [ ];
   };
 })

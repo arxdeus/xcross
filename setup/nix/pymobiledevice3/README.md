@@ -16,7 +16,10 @@ builds:
   makes those tests pass.
 - **`qh3` 2.x is incompatible**: 2.0 removed `qh3.quic.packet_builder`, which
   pymobiledevice3 imports to clamp the QUIC datagram size to the device MTU.
-  Pinned to 1.9.4.
+  `qh3.nix` (1.9.4) is only a fallback: `overrides.nix` uses nixpkgs' cached
+  qh3 while it is still 1.x and builds `qh3.nix` only once nixpkgs reaches 2.x.
+- **`ipsw-parser` is too old**: nixpkgs has 1.5.0, but `restore` needs
+  `IPSW.create_from_path` from 1.6.0. Bumped in `overrides.nix`.
 - **Missing dependencies**: `pmd-pytcp` (the no-root userspace tunnel behind
   `--userspace`), `pyiosbackup`, `ASGIMiddlewareStaticFile`, and `asgiwebdav`
   are not in nixpkgs at all.

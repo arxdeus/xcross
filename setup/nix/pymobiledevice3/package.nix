@@ -23,7 +23,6 @@
   ifaddr,
   ipsw-parser,
   ipython,
-  libusb1,
   makeWrapper,
   opack2,
   packaging,
@@ -133,24 +132,19 @@ buildPythonPackage rec {
 
   nativeBuildInputs = [ makeWrapper ];
 
-  # Both are deliberately older than upstream's lower bounds but are known to
-  # work, so drop the versions from the wheel metadata:
-  #   * construct-typing 0.7.0 is explicitly supported through the
-  #     `construct_compat.csfield_const` shim in the source.
-  #   * ipsw-parser 1.5.0 already provides every symbol used here
-  #     (`dsc.create_device_support_layout`/`get_device_support_path`, IPSW,
-  #     BuildIdentity/BuildManifest, NoSuchBuildIdentityError).
-  pythonRelaxDeps = [
-    "construct-typing"
-    "ipsw_parser"
-  ];
+  # construct-typing 0.7.0 (nixpkgs) is older than upstream's `>=0.8.0` bound
+  # but explicitly supported through the `construct_compat.const_field` shim
+  # in the source, so drop the version from the wheel metadata.
+  # (ipsw-parser is bumped to 1.6.0 in overrides.nix instead: `restore` needs
+  # `IPSW.create_from_path`, which 1.5.0 lacks.)
+  pythonRelaxDeps = [ "construct-typing" ];
 
-  # pyusb locates libusb-1.0.so via ctypes at runtime, which needs it on the
-  # loader path in a Nix environment (Recovery/DFU support).  gio and xdg-open
-  # are shelled out to by `webdav --mount`.
+  # libusb needs no wrapping: nixpkgs' pyusb patches an absolute libusb path
+  # into `usb/backend/libusb1.py`, so `-m pymobiledevice3` from the env works
+  # too.  gio and xdg-open are only shelled out to by `webdav --mount`, which
+  # xcross never invokes, so they are added to the CLI wrapper only.
   postFixup = lib.optionalString (!stdenv.hostPlatform.isDarwin) ''
     wrapProgram $out/bin/pymobiledevice3 \
-      --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [ libusb1 ]} \
       --prefix PATH : ${
         lib.makeBinPath [
           glib
@@ -159,7 +153,12 @@ buildPythonPackage rec {
       }
   '';
 
-  pythonImportsCheck = [ "pymobiledevice3" ];
+  pythonImportsCheck = [
+    "pymobiledevice3"
+    "pymobiledevice3.cli.restore"
+    "pymobiledevice3.dtx.structs"
+    "pymobiledevice3.irecv"
+  ];
 
   # Upstream CI only runs the `cli` mark (the rest need a physical device), but
   # pytest still imports every test module, so the `test` extra is required.
@@ -177,6 +176,6 @@ buildPythonPackage rec {
     homepage = "https://github.com/doronz88/pymobiledevice3";
     license = lib.licenses.gpl3Plus;
     mainProgram = "pymobiledevice3";
-    maintainers = [ lib.maintainers.dotlambda ];
+    maintainers = [ ];
   };
 }

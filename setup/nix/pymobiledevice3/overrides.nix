@@ -26,6 +26,27 @@ self: super: {
   # asn1 >= 3, so this also un-breaks it.
   asn1 = self.callPackage ./asn1.nix { };
 
+  # pymobiledevice3 requires `ipsw_parser>=1.6.0`, nixpkgs has 1.5.0.  1.6.0
+  # added `IPSW.create_from_path` (used by `cli/restore.py`), swapped
+  # cached-property for functools and click for typer.
+  ipsw-parser = super.ipsw-parser.overridePythonAttrs (old: rec {
+    version = "1.6.0";
+    src = self.fetchPypi {
+      pname = "ipsw_parser";
+      inherit version;
+      hash = "sha256-0xIa6fKhK65mBJcqngD2Foze2zrT22sXgGG0mV6P0U8=";
+    };
+    dependencies = with self; [
+      coloredlogs
+      construct
+      plumbum
+      pyimg4
+      remotezip2
+      requests
+      typer
+    ];
+  });
+
   # ---------------------------------------------------------------------------
   # Packages missing from nixpkgs
   # ---------------------------------------------------------------------------
