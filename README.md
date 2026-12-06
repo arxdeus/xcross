@@ -163,6 +163,10 @@ Write these only when `XCROSS_SETUP_RESULT` is set and non-empty, and only for t
 
 **Adding a package manager** takes no Dart changes: write `setup/<name>.sh` (or `.ps1`) following an existing script (`-y`/`--yes`, `XCROSS_SETUP_ASSUME_YES`, confirm before any remote code, refuse to run under `sudo` when it installs into your home directory, a non-zero exit with a summary when something is missing, `XCROSS_SETUP_RESULT` lines for off-`PATH` tools), then add an entry to `setup/managers.yaml`. A script in another language needs an `interpreter` on its entry: a non-empty YAML list whose first item is the command (looked up on `PATH` unless absolute) and the rest its arguments. xcross appends the script path last, so `interpreter: [python3, -u]` runs `python3 -u <script>`. Without it, only `.sh` and `.ps1` scripts run; any other extension fails before the prompt. A single script set with `setup:` in the config always uses the extension default. A script must install clang/clang++ 20+, `llvm-ar`, `ld64.lld` 19+ and `pymobiledevice3` (users with their own install can set `tools: pymobiledevice3:` in the config instead), and should offer Swift when it is missing.
 
+### NixOS / Nix
+
+The repository is a flake that provides xcross, Swift, LLVM, and `pymobiledevice3`, plus `lib.mkXcrossShell` for project shells with a default configuration. Skip the installer and `xcross setup`. See [docs/NixOS.md](docs/NixOS.md).
+
 ### Verifying a release
 
 Every release archive is built by [`release.yml`](.github/workflows/release.yml) and signed with a [SLSA build provenance attestation](https://docs.github.com/actions/security-for-github-actions/using-artifact-attestations) that binds the archive's digest to the commit it was built from. The release job refuses to publish an artifact whose provenance does not match, so a bundle produced outside this repository can never reach the release page.
