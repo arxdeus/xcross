@@ -28,7 +28,68 @@ final class ConfigPathShadowCheck<T extends PlatformHostInterface> {
 
   /// One human-readable warning per shadowed tool, empty when none is.
   Future<List<String>> warnings(XcrossConfig config) async {
-    // TODO(shadow-check lane): implement.
-    return const [];
+    final overrides = switch (config.environment['PATH']) {
+      final List<String> paths => paths,
+      _ => const <String>[],
+    };
+    if (overrides.isEmpty) return const [];
+    final host = runner.host;
+    final environment = host.environment;
+    final childPath = environment.joinPathList([
+      ...overrides,
+      ?environment.lookup(environment.values, 'PATH'),
+    ]);
+    final childEnvironment = environment.overlay(runner.effectiveEnvironment, {
+      'PATH': childPath,
+    });
+    final overrideKeys = {for (final dir in overrides) _key(dir)};
+
+    final result = <String>[];
+    String? sysroot;
+    var sysrootLoaded = false;
+    for (final tool in _tools) {
+      final first = await runner.which(
+        tool,
+        environment: childEnvironment,
+        useConfiguration: false,
+      );
+      if (first == null) continue;
+      final dir = host.paths.context.dirname(first);
+      if (!overrideKeys.contains(_key(dir))) continue;
+
+      final String selected;
+      try {
+        if (tool == 'ld64.lld') {
+          selected = await toolchain.resolveLd64Lld();
+        } else {
+          if (!sysrootLoaded) {
+            sysroot = await iosSysroot();
+            sysrootLoaded = true;
+          }
+          final root = sysroot;
+          if (root == null) continue;
+          selected = await toolchain.resolveDarwinClang(root, name: tool);
+        }
+      } on Object {
+        // Doctor reports a tool it cannot resolve itself.
+        continue;
+      }
+      if (_key(selected) == _key(first)) continue;
+      result.add(
+        'environment.PATH entry $dir puts $first ahead of $selected, the '
+        '$tool `xcross flutter doctor` selects for iOS. Native-assets hooks '
+        'and other child processes that run `$tool` from PATH will use '
+        '$first. Remove $dir from environment.PATH unless that $tool can '
+        'target iOS.',
+      );
+    }
+    return result;
+  }
+
+  static const _tools = ['clang', 'clang++', 'ld64.lld'];
+
+  String _key(String path) {
+    final paths = runner.host.paths;
+    return paths.pathKey(paths.context.normalize(paths.context.absolute(path)));
   }
 }
