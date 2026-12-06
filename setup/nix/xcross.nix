@@ -63,6 +63,9 @@ stdenv.mkDerivation {
   postFixup = ''
     autoPatchelf "$out/libexec/xcross/lib"
 
+    # xcross prepends its runtime so the Swift toolchain's clang wins. xcrun
+    # mirrors Apple's xcrun: a tool found on the caller's PATH takes
+    # precedence and the runtime is only a fallback, hence --suffix.
     for executable in xcross xcrun; do
       pathMode=--prefix
       if [ "$executable" = xcrun ]; then
@@ -84,7 +87,13 @@ stdenv.mkDerivation {
   meta = {
     description = "Build, run, and hot-reload Flutter and Compose iOS apps from Linux";
     homepage = "https://github.com/arxdeus/xcross";
-    license = lib.licenses.mit;
+    # xcross itself is AGPL-3.0 (LICENSE carries no "or later" grant). The
+    # archive also bundles Apache-2.0 code (Swift runtime, OpenAppleMacros),
+    # see THIRD_PARTY_LICENSES.
+    license = with lib.licenses; [
+      agpl3Only
+      asl20
+    ];
     mainProgram = "xcross";
     platforms = builtins.attrNames sources;
     sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];
