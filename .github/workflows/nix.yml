@@ -7,9 +7,6 @@ on:
       - flake.lock
       - setup/nix/**
       - .github/workflows/nix.yml
-      - packages/xcross/lib/src/shared/config/**
-      - packages/xcross/lib/src/composition/cli/runner.dart
-      - packages/xcross/lib/src/host/shared/flutter/**
   push:
     branches: [main]
     paths:
@@ -38,6 +35,11 @@ jobs:
           - runner: ubuntu-24.04-arm
             system: aarch64-linux
     runs-on: ${{ matrix.runner }}
+    # Recent runs take ~15 minutes; leave room for cold downloads.
+    timeout-minutes: 90
+    env:
+      # Fork pull requests get no submodules, SDK secret or example build.
+      TRUSTED: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
 
     steps:
       - name: Free disk space
@@ -52,7 +54,7 @@ jobs:
 
       # Before the consumer flake locks this checkout as a path input.
       - name: Checkout examples
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        if: env.TRUSTED == 'true'
         run: git -c protocol.version=2 submodule update --init --depth 1 examples
 
       - name: Install Nix
@@ -117,16 +119,16 @@ jobs:
       # The Apple SDK is private and only restored for branches in this
       # repository, so fork pull requests stop at the checks above.
       - name: Export Nix shell PATH
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        if: env.TRUSTED == 'true'
         working-directory: ${{ runner.temp }}/consumer
         run: nix develop --command bash -c 'printf "PATH=%s\n" "$PATH"' >> "$GITHUB_ENV"
 
       - name: Restore Darwin SDK
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        if: env.TRUSTED == 'true'
         uses: ./.github/actions/setup-darwin-sdk
 
       - name: Build Flutter example
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        if: env.TRUSTED == 'true'
         working-directory: ${{ runner.temp }}/consumer
         run: |
           nix develop --command bash -euo pipefail <<'SH'
