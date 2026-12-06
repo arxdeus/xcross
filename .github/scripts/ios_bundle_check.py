@@ -7,6 +7,7 @@ Usage:
       [--no-loose-dylibs] [--expect-device-family 1,2]
       [--expect-framework-file PATH ...]
       [--expect-scene-delegate CLASS] [--no-main-storyboard]
+      [--allow-missing-assets-car]
   ios_bundle_check.py add-entitlements <ios-dir>   (CI fixture helper)
 """
 import argparse
@@ -116,7 +117,7 @@ def check(path, entitlements=(), launch_image=None, icon=None,
           private_keys_absent=False, expect_bundle_files=(), no_ib_sources=False,
           expect_lf=(), no_loose_dylibs=False, expect_device_family=None,
           expect_framework_file=(), expect_scene_delegate=None,
-          no_main_storyboard=False):
+          no_main_storyboard=False, allow_missing_assets_car=False):
     errors, notes = [], []
     b = Bundle(path)
     try:
@@ -152,7 +153,7 @@ def check(path, entitlements=(), launch_image=None, icon=None,
     if b.has("Assets.car"):
         if b.read("Assets.car")[:8] != b"BOMStore":
             errors.append("Assets.car is not a BOM file")
-    else:
+    elif not allow_missing_assets_car:
         errors.append("missing Assets.car")
 
     if launch_image:
@@ -410,13 +411,15 @@ def main(argv):
     p.add_argument("--expect-framework-file", nargs="*", default=[])
     p.add_argument("--expect-scene-delegate")
     p.add_argument("--no-main-storyboard", action="store_true")
+    # Apps without an asset catalog (the Compose example) compile no Assets.car.
+    p.add_argument("--allow-missing-assets-car", action="store_true")
     a = p.parse_args(argv)
     errors, notes = check(a.path, a.expect_entitlements, a.expect_launch_image,
                           a.expect_icon, a.no_private_keys,
                           a.expect_bundle_file, a.no_ib_sources, a.expect_lf,
                           a.no_loose_dylibs, a.expect_device_family,
                           a.expect_framework_file, a.expect_scene_delegate,
-                          a.no_main_storyboard)
+                          a.no_main_storyboard, a.allow_missing_assets_car)
     for n in notes:
         print(n)
     for e in errors:

@@ -258,6 +258,15 @@ class SceneT(unittest.TestCase):
                 zf.writestr("Payload/Runner.app/" + n, v)
         self.assertIn("not found", " ".join(self.errs(z2)))
 
+    def test_allow_missing_assets_car(self):
+        fs = self.scene_fs()
+        fs.pop("Assets.car", None)
+        p = self.app(fs)
+        self.assertIn("missing Assets.car", self.errs(p))
+        self.assertEqual(c.check(p, expect_scene_delegate="XcrossSceneDelegate",
+                                 no_main_storyboard=True,
+                                 allow_missing_assets_car=True)[0], [])
+
     def test_binary_plist(self):
         fs = self.scene_fs()
         fs["Info.plist"] = plistlib.dumps(plistlib.loads(fs["Info.plist"]),
