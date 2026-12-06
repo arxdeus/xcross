@@ -348,6 +348,7 @@ final class AppResourceCompiler {
     required Set<AssetIdiom> targetDevices,
   }) {
     final Uint8List bytes;
+    final skipped = <String>[];
     try {
       bytes = _carWriter.write(
         catalog,
@@ -356,6 +357,7 @@ final class AppResourceCompiler {
         appIconName: appIconName,
         alternateAppIconNames: alternateAppIconNames,
         targetDevices: targetDevices,
+        onSkipped: (name, reason) => skipped.add('  $name: $reason'),
       );
     } on AssetsCarException catch (error) {
       log.logWarn(
@@ -364,6 +366,13 @@ final class AppResourceCompiler {
         'will be missing.',
       );
       return null;
+    }
+    if (skipped.isNotEmpty) {
+      log.logWarn(
+        'Skipped ${skipped.length} asset(s) the native asset catalog compiler '
+        'cannot compile, they will be missing from Assets.car:\n'
+        '${skipped.join('\n')}',
+      );
     }
     fileSystem.file(destination).writeAsBytesSync(bytes);
     log.logTrace(
