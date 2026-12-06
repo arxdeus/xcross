@@ -399,6 +399,75 @@ void main() {
       );
     },
   );
+
+  for (final (warnings, summary) in [
+    (<String>[], 'Configuration is valid.'),
+    (['a'], 'Configuration is valid, with 1 warning.'),
+    (['a', 'b'], 'Configuration is valid, with 2 warnings.'),
+  ]) {
+    test('validate prints ${warnings.length} warning(s)', () async {
+      await store.save(XcrossConfig());
+      final output = <String>[];
+      final runner = CommandRunner<void>('xcross', 'test')
+        ..addCommand(
+          ConfigCommand(
+            store: store,
+            terminal: FakeTerminal(interactive: false),
+            writeLine: output.add,
+            validateWarnings: (_) async => warnings,
+          ),
+        );
+      await runner.run(['config', 'validate']);
+      expect(output, [for (final w in warnings) 'Warning: $w', summary]);
+    });
+  }
+
+  test('validate routes warnings to writeWarning', () async {
+    await store.save(XcrossConfig());
+    final output = <String>[];
+    final warned = <String>[];
+    final runner = CommandRunner<void>('xcross', 'test')
+      ..addCommand(
+        ConfigCommand(
+          store: store,
+          terminal: FakeTerminal(interactive: false),
+          writeLine: output.add,
+          validateWarnings: (_) async => ['shadowed'],
+          writeWarning: warned.add,
+        ),
+      );
+    await runner.run(['config', 'validate']);
+    expect(warned, ['shadowed']);
+    expect(output, ['Configuration is valid, with 1 warning.']);
+  });
+
+  test(
+    testOn: '!windows',
+    'validate errors throw before warnings are computed',
+    () async {
+      await store.save(
+        XcrossConfig(tools: {'missing': p.join(temporary.path, 'missing')}),
+      );
+      var called = false;
+      final runner = CommandRunner<void>('xcross', 'test')
+        ..addCommand(
+          ConfigCommand(
+            store: store,
+            terminal: FakeTerminal(interactive: false),
+            writeLine: (_) {},
+            validateWarnings: (_) async {
+              called = true;
+              return const [];
+            },
+          ),
+        );
+      await expectLater(
+        runner.run(['config', 'validate']),
+        throwsA(isA<XcrossConfigException>()),
+      );
+      expect(called, isFalse);
+    },
+  );
 }
 
 @internal

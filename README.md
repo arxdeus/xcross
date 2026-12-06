@@ -395,7 +395,7 @@ environment:
 setup_managers: /absolute/path/to/managers.yaml
 ```
 
-Edit it with `xcross config`, inspect it with `xcross config show`, prove it with `xcross config validate`.
+Edit it with `xcross config`, inspect it with `xcross config show`, prove it with `xcross config validate`. Validate also warns when an `environment.PATH` entry puts a `clang`, `clang++` or `ld64.lld` ahead of the one `xcross flutter doctor` selects.
 
 `setup_managers` (an absolute path or HTTP(S) URL) replaces the default [setup manifest](#host-setup-scripts), which is fetched from this repository at the release's tag. `setup` (a single script path or URL) still works and wins over the manifest. Before running anything, xcross prints the script's name, source, and SHA-256 and asks for confirmation. Pass `--yes` to skip the prompt, which is required when there is no terminal. Remote scripts are cached by content hash, and `xcross update` refreshes them.
 
@@ -414,7 +414,7 @@ roots:
 |---|---|
 | `xcross setup` | Install host dependencies (LLVM, Swift, `pymobiledevice3`) by running the host's script from [`setup/managers.yaml`](#host-setup-scripts) after showing its name, URL, and SHA-256 and asking first. `--manager <name>` picks the script, `--yes` skips the prompts |
 | `xcross config` | Interactively create or edit executable overrides, Swift/LLVM toolchain directories, roots, and child-environment paths |
-| `xcross config show` / `validate` | Print the selected YAML configuration or validate all configured paths |
+| `xcross config show` / `validate` | Print the selected YAML configuration or validate all configured paths, warning when `environment.PATH` shadows the selected `clang`, `clang++` or `ld64.lld` |
 | `xcross sdk install <Xcode.xip>` | Extract a private Darwin Swift SDK from an Xcode archive, patched against the Swift toolchain currently on `PATH` |
 | `xcross sdk clean` | Remove the installed Darwin Swift SDK and any leftover backup or staging copies |
 | `xcross flutter precache [--mode debug\|profile\|release\|all]` | Download the iOS engine artifacts and, for profile and release, the iOS AOT compiler for the current Flutter SDK, so CI images and offline machines build without the network |

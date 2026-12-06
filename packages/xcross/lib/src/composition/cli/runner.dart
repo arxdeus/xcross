@@ -28,6 +28,7 @@ import 'package:xcross/src/shared/cli/ide/ide_command.dart';
 import 'package:xcross/src/shared/cli/ide/xcross_executable.dart';
 import 'package:xcross/src/shared/cli/internal/xcross_runner.dart';
 import 'package:xcross/src/shared/config/config.dart';
+import 'package:xcross/src/shared/config/config_path_shadow.dart';
 import 'package:xcross/src/shared/config/config_store.dart';
 import 'package:xcross/src/shared/errors/build_error.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
@@ -107,6 +108,20 @@ abstract final class XcrossCli {
         terminal: configTerminal,
         writeLine: runtime.log.output.stdout,
         store: XcrossConfigStore(runtime.host, policy: runtime.configPolicy),
+        validateWarnings: ConfigPathShadowCheck(
+          runner: runtime.runner,
+          toolchain: runtime.darwinToolchain,
+          iosSysroot: () async {
+            final sdk = runtime.sdkRepository.current();
+            return sdk == null
+                ? null
+                : runtime.sdkRepository.iosSdk(
+                    sdk,
+                    target: physical.target.buildPlatform,
+                  );
+          },
+        ).warnings,
+        writeWarning: runtime.log.logWarn,
       ),
       SetupCommand(
         host: runtime.host,

@@ -1,5 +1,6 @@
 ## Unreleased
 
+- `xcross config validate` warns when an `environment.PATH` entry shadows the `clang`, `clang++` or `ld64.lld` that `xcross flutter doctor` selects, so native-assets hooks no longer silently pick a host-only toolchain ([#150](https://github.com/arxdeus/xcross/issues/150)).
 - Add `xcross flutter install` to build (default: `--release` AOT), sign, and install a persistent Flutter iOS app onto a connected device without launching a CoreDevice debugger session or requiring `xcross tunnel` over USB. Accepts `--profile`, `--debug`, or `--app <path.app>` to install a prebuilt bundle.
 - **Breaking:** Apple ID sign-in always uses Omnisette remote anisette (`--anisette-url`, `XCROSS_ANISETTE_URL`, or the default server). The `--adi-library-dir` option of `xcross auth` and local Android ADI anisette are removed. Apple ID sessions saved with local ADI stop working: run `xcross auth --apple-id <email>` again. `xcross auth clean` still removes leftover ADI libraries from the config directory.
 - **Breaking:** xcross no longer has package managers built in.
