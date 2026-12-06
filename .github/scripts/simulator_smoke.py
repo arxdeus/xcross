@@ -435,10 +435,13 @@ class Smoke:
     def cleanup(self):
         if not self.device:
             return
+        # A runtime that boots slowly (raised --boot-timeout) also shuts down
+        # and deletes slowly: iOS 27 simulators can take over 30s for each.
+        timeout = max(30, self.boot_timeout // 3)
         try:
-            self.simctl("shutdown", self.device, name="cleanup.log", check=False, timeout=30)
+            self.simctl("shutdown", self.device, name="cleanup.log", check=False, timeout=timeout)
         finally:
-            self.simctl("delete", self.device, name="cleanup.log", timeout=30)
+            self.simctl("delete", self.device, name="cleanup.log", timeout=timeout)
         result = self.simctl("list", "devices", "--json", name="cleanup-inventory.json", timeout=30)
         devices = json.loads(result.stdout).get("devices", {})
         if any(item.get("udid", "").lower() == self.device.lower()

@@ -335,6 +335,18 @@ class SmokeTests(unittest.TestCase):
         self.assertEqual(launch["timeout"], 240)
         self.assert_scoped_cleanup()
 
+    def test_cleanup_waits_longer_for_slow_runtimes(self):
+        self.smoke.run()
+        delete = next(kwargs for args, kwargs in self.calls if "delete" in args)
+        self.assertEqual(delete["timeout"], 30)
+
+        self.calls.clear()
+        self.smoke.boot_timeout = 600
+        self.smoke.cleanup()
+        for command in ("shutdown", "delete"):
+            kwargs = next(kwargs for args, kwargs in self.calls if command in args)
+            self.assertEqual(kwargs["timeout"], 200, command)
+
     def test_ready_marker_from_new_unified_log_is_required(self):
         self.smoke.ready_marker = "XCROSS_READY"
         self.ready_output = "app: XCROSS_READY\n"
