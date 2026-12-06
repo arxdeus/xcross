@@ -182,7 +182,7 @@ abstract final class InfoPlist {
       manifestKey,
       'dict',
     );
-    if (manifest == null) return xml;
+    if (manifest == null) return _applySceneLifecycleDom(xml);
     if (manifest.selfClosing) {
       return xml.replaceRange(
         manifestKeyStart,
@@ -202,6 +202,9 @@ abstract final class InfoPlist {
           _applicationSceneConfiguration.trim(),
         );
       }
+      // The key exists but its value is not an array: rewrite via the DOM so
+      // we neither keep a role UIKit can't decode nor emit a duplicate key.
+      return _applySceneLifecycleDom(xml);
     }
 
     const configurationsKey = '<key>UISceneConfigurations</key>';
@@ -230,6 +233,7 @@ abstract final class InfoPlist {
           _applicationSceneConfiguration,
         );
       }
+      return _applySceneLifecycleDom(xml);
     }
 
     return xml.replaceRange(
@@ -240,6 +244,47 @@ abstract final class InfoPlist {
       '$_applicationSceneConfiguration'
       '\t\t</dict>\n',
     );
+  }
+
+  /// Structural fallback for manifests the string surgery above can't
+  /// address (a non-dict manifest or configurations, a non-array application
+  /// role). On iOS 27 an app whose manifest lacks a usable application role
+  /// traps at launch (TN3187), so leaving such a plist untouched is not safe.
+  static String _applySceneLifecycleDom(String xml) {
+    final document = XmlDocument.parse(xml);
+    final root = document.rootElement.getElement('dict');
+    if (root == null) {
+      throw const FormatException('Info.plist has no root dict');
+    }
+    XmlElement ensureDict(XmlElement parent, String key) {
+      final current = PlistXml.valueFor(parent, key);
+      if (current != null && current.name.local == 'dict') return current;
+      final replacement = PlistXml.element('dict');
+      if (current != null) {
+        current.replace(replacement);
+      } else {
+        parent.children
+          ..add(PlistXml.element('key', key))
+          ..add(replacement);
+      }
+      return replacement;
+    }
+
+    final manifest = ensureDict(root, 'UIApplicationSceneManifest');
+    final configurations = ensureDict(manifest, 'UISceneConfigurations');
+    final role = XmlDocumentFragment.parse(
+      _applicationSceneConfiguration,
+    ).childElements.toList();
+    final current = PlistXml.valueFor(
+      configurations,
+      'UIWindowSceneSessionRoleApplication',
+    );
+    if (current != null) {
+      current.replace(role[1].copy());
+    } else {
+      configurations.children.addAll(role.map((e) => e.copy()));
+    }
+    return document.toXmlString();
   }
 
   static ({int start, int end, bool selfClosing})? _containerAfterKey(

@@ -1,6 +1,7 @@
 import 'package:darwin_sdk_kit/target/iphone/iphone_build_platform.dart';
 import 'package:darwin_sdk_kit/target/simulator/simulator_build_platform.dart';
 import 'package:test/test.dart';
+import 'package:xcross/src/shared/apple/lld_linker_version.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_debug_bundler.dart';
 import 'package:xcross/src/shared/flutter/build/internal/toolchain.dart';
 import 'package:xcross/src/shared/flutter/build/runner_shim.dart';
@@ -36,6 +37,8 @@ void main() {
     );
     expect(runner, contains('arm64-apple-ios15.6-simulator'));
     expect(runner, contains('-mios-simulator-version-min=15.6'));
+    expect(app, contains(lldCompatibleLinkerVersionFlag));
+    expect(runner, contains(lldCompatibleLinkerVersionFlag));
     final link = RunnerShim.linkArguments(
       objectPath: '/Runner.o',
       outputPath: '/Runner',

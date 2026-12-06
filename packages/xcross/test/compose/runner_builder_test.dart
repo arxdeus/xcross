@@ -147,7 +147,13 @@ void main() {
       expect(output, p.join(fixture.objcBuildDir, 'Runner'));
       expect(calls, hasLength(2));
       final mainSource = File(
-        p.join(fixture.root, 'build', 'xcross-compose', 'Runner', 'main.m'),
+        p.join(
+          fixture.root,
+          'build',
+          'xcross-compose',
+          'generated-runner',
+          'main.m',
+        ),
       ).readAsStringSync();
       expect(mainSource, contains('#import <UIKit/UIKit.h>'));
       expect(mainSource, contains('#import <Shared/Shared.h>'));
@@ -160,9 +166,7 @@ void main() {
       // black screen on device, so the runner must colour the window.
       expect(
         mainSource,
-        contains(
-          'self.window.backgroundColor = [UIColor systemBackgroundColor];',
-        ),
+        contains('window.backgroundColor = [UIColor systemBackgroundColor];'),
       );
 
       expect(calls.first.executable, fixture.toolchain.clang);
@@ -231,6 +235,35 @@ void main() {
       );
     },
   );
+
+  test('Swift runner removes a stale Runner directory left by the generated '
+      'runner before linking (#184)', () async {
+    final fixture = ComposeFixture.create(session, session.fixtureIPhoneTarget)
+      ..createSdk();
+    addTearDown(fixture.dispose);
+    final exePath = p.join(fixture.root, 'build', 'xcross-compose', 'Runner');
+    File(p.join(exePath, 'main.m'))
+      ..createSync(recursive: true)
+      ..writeAsStringSync('stale');
+    var sawDirectoryAtLink = true;
+
+    final output =
+        await SwiftRunnerBuilder.withSeams(
+          fixture.toolchain.runner,
+          runChecked: (executable, arguments, {workingDirectory}) async {
+            sawDirectoryAtLink = Directory(exePath).existsSync();
+            fixture.writeMachO(exePath);
+          },
+        ).build(
+          project: fixture.swiftProject,
+          frameworkPath: fixture.frameworkPath,
+          toolchain: fixture.toolchain,
+        );
+
+    expect(sawDirectoryAtLink, isFalse);
+    expect(output, exePath);
+    expect(File(exePath).existsSync(), isTrue);
+  });
 
   test(
     'Swift runner compiles all detected sources with resource dir, linker, framework search, and rpath',

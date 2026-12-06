@@ -657,7 +657,7 @@ jobs:
           check() { python3 "$GITHUB_WORKSPACE/.github/scripts/ios_bundle_check.py" "$1" \
             --expect-icon AppIcon --expect-launch-image LaunchImage \
             --expect-entitlements aps-environment com.apple.developer.associated-domains --no-private-keys \
-            --no-ib-sources \
+            --no-ib-sources --expect-scene-delegate SceneDelegate \
             --expect-bundle-file SDWebImage_SDWebImage.bundle/PrivacyInfo.xcprivacy \
             google_mobile_ads_google_mobile_ads.bundle/GADTSmallTemplateView.nib \
             google_mobile_ads_google_mobile_ads.bundle/GADTMediumTemplateView.nib \
@@ -697,7 +697,7 @@ jobs:
           function Check($path) {
             python $checker $path --expect-icon AppIcon --expect-launch-image LaunchImage `
               --expect-entitlements aps-environment com.apple.developer.associated-domains --no-private-keys `
-              --no-ib-sources `
+              --no-ib-sources --expect-scene-delegate SceneDelegate `
               --expect-bundle-file SDWebImage_SDWebImage.bundle/PrivacyInfo.xcprivacy `
               google_mobile_ads_google_mobile_ads.bundle/GADTSmallTemplateView.nib `
               google_mobile_ads_google_mobile_ads.bundle/GADTMediumTemplateView.nib `
@@ -737,6 +737,11 @@ jobs:
         run: |
           set -euo pipefail
           "$RUNNER_TEMP/xcross-bundle/bin/xcross" --verbose flutter build --target-platform simulator --debug
+          shopt -s nullglob
+          apps=(build/xcross-ios-simulator/*.app)
+          test "${#apps[@]}" -eq 1
+          python3 "$GITHUB_WORKSPACE/.github/scripts/ios_bundle_check.py" "${apps[0]}" \
+            --expect-scene-delegate SceneDelegate
 
       - name: Build Flutter example for ARM64 simulator on Windows
         if: runner.os == 'Windows' && steps.darwin.outputs.available == 'true'
@@ -746,6 +751,11 @@ jobs:
           $ErrorActionPreference = 'Stop'
           & "$env:RUNNER_TEMP\xcross-bundle\bin\xcross.exe" --verbose flutter build --target-platform simulator --debug
           if ($LASTEXITCODE -ne 0) { throw 'flutter_example simulator build failed' }
+          $apps = @(Get-ChildItem build/xcross-ios-simulator -Directory -Filter *.app)
+          if ($apps.Count -ne 1) { throw "Expected one simulator .app, found $($apps.Count)" }
+          python (Join-Path $env:GITHUB_WORKSPACE '.github/scripts/ios_bundle_check.py') $apps[0].FullName `
+            --expect-scene-delegate SceneDelegate
+          if ($LASTEXITCODE -ne 0) { throw 'Simulator scene lifecycle check failed' }
 
       - name: Upload Flutter example release IPA
         if: steps.darwin.outputs.available == 'true'
@@ -1190,9 +1200,12 @@ jobs:
           shopt -s nullglob
           apps=(examples/flutter_example/build/xcross-ios-simulator/*.app)
           test "${#apps[@]}" -eq 1
+          python3 .github/scripts/ios_bundle_check.py "${apps[0]}" \
+            --expect-scene-delegate SceneDelegate
           python3 .github/scripts/simulator_smoke.py "${apps[0]}" \
             --output "$RUNNER_TEMP/ios-simulator-smoke/flutter-example" \
             --observe-seconds 30 --grace-seconds 10 \
+            --require-scene-lifecycle \
             --ready-marker XCROSS_FLUTTER_EXAMPLE_READY
 
       - name: Stage simulator screenshots for the report
@@ -1262,7 +1275,7 @@ jobs:
           test "${#apps[@]}" -eq 1
           python3 .github/scripts/ios_bundle_check.py "${apps[0]}" \
             --expect-icon AppIcon --expect-launch-image LaunchImage \
-            --no-ib-sources \
+            --no-ib-sources --expect-scene-delegate SceneDelegate \
             --expect-bundle-file SDWebImage_SDWebImage.bundle/PrivacyInfo.xcprivacy \
             google_mobile_ads_google_mobile_ads.bundle/GADTSmallTemplateView.nib \
             google_mobile_ads_google_mobile_ads.bundle/GADTMediumTemplateView.nib \
@@ -1348,6 +1361,7 @@ jobs:
           python3 .github/scripts/simulator_smoke.py "${apps[0]}" \
             --output "$RUNNER_TEMP/ios-simulator-smoke/flutter-example" \
             --observe-seconds 30 --grace-seconds 10 \
+            --require-scene-lifecycle \
             --ready-marker XCROSS_FLUTTER_EXAMPLE_READY
 
       - name: Stage simulator screenshots for the report
@@ -1503,8 +1517,11 @@ jobs:
           shopt -s nullglob
           apps=("$RUNNER_TEMP/compose-simulator/build/xcross-ios-simulator/"*.app)
           test "${#apps[@]}" -eq 1
+          python3 .github/scripts/ios_bundle_check.py "${apps[0]}" \
+            --expect-scene-delegate XcrossSceneDelegate --no-main-storyboard --allow-missing-assets-car
           python3 .github/scripts/simulator_smoke.py "${apps[0]}" \
             --output "$RUNNER_TEMP/ios-simulator-smoke/compose" \
+            --require-scene-lifecycle \
             --ready-marker XCROSS_COMPOSE_READY
 
       - name: Stage simulator screenshots for the report
@@ -1530,6 +1547,200 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: compose-arm64-ios-simulator-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ios-simulator-smoke
+          if-no-files-found: warn
+          retention-days: 7
+
+  scene-lifecycle:
+    name: iOS 27 scene lifecycle (${{ matrix.app }})
+    needs: gate
+    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true'
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [compose, flutter]
+    # iOS 27 traps apps that never adopt the UIKit scene lifecycle (#184).
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+          persist-credentials: false
+
+      - name: Update example submodule
+        shell: bash
+        run: git submodule update --init --checkout examples
+
+      - name: Select Xcode 27 with an iOS 27 runtime
+        uses: ./.github/actions/configure-xcode
+        with:
+          minimum-sdk: '27.0'
+
+      - name: Install native Dart
+        if: matrix.app == 'compose'
+        uses: dart-lang/setup-dart@65eb853c7ba17dde3be364c3d2858773e7144260
+        with:
+          sdk: stable
+          architecture: arm64
+
+      - name: Select native JDK 21 and LLVM
+        if: matrix.app == 'compose'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(/usr/bin/uname -m)" = arm64
+          jdk="$(/usr/libexec/java_home -v 21 -a arm64)"
+          "$jdk/bin/java" -version
+          echo "JAVA_HOME=$jdk" >> "$GITHUB_ENV"
+          {
+            echo "$jdk/bin"
+            echo "$DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/bin"
+          } >> "$GITHUB_PATH"
+
+      - name: Install native Flutter and LLVM toolchains
+        if: matrix.app == 'flutter'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(/usr/bin/uname -m)" = arm64
+          git clone --depth 1 --branch "$FLUTTER_VERSION" \
+            https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          {
+            echo "$DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/bin"
+            echo "$RUNNER_TEMP/flutter/bin"
+          } >> "$GITHUB_PATH"
+
+      - name: Build native production xcross CLI
+        shell: bash
+        env:
+          APP: ${{ matrix.app }}
+        run: |
+          set -euo pipefail
+          if [[ "$APP" == flutter ]]; then
+            flutter config --no-analytics
+            flutter precache --ios
+          fi
+          dart pub get
+          (cd packages/xcross && dart run tool/build_xcross.dart)
+          shopt -s nullglob
+          bundles=(packages/xcross/build/cli/*/bundle)
+          test "${#bundles[@]}" -eq 1
+          cp -R "${bundles[0]}" "$RUNNER_TEMP/xcross-bundle"
+          /usr/bin/xcrun lipo "$RUNNER_TEMP/xcross-bundle/bin/xcross" -verify_arch arm64
+          echo "$RUNNER_TEMP/xcross-bundle/bin" >> "$GITHUB_PATH"
+          swift --version
+          setup_config="$RUNNER_TEMP/xcross-setup-config.yaml"
+          printf "setup_managers: '%s'\n" "$GITHUB_WORKSPACE/setup/managers.yaml" > "$setup_config"
+          XCROSS_CONFIG="$setup_config" \
+            "$RUNNER_TEMP/xcross-bundle/bin/xcross" setup --yes --manager brew
+          cat "$setup_config"
+          python3 .github/scripts/setup_llvm_dirs.py "$setup_config" >> "$GITHUB_PATH"
+
+      - name: Install selected Xcode 27 SDK through xcross
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcross sdk install "$XCODE_APP" 2>&1 | \
+            tee "$RUNNER_TEMP/ios-simulator-smoke/sdk-install.log"
+
+      - name: Install Flutter example Rust toolchain
+        if: matrix.app == 'flutter'
+        shell: bash
+        working-directory: examples/flutter_example/rust
+        run: |
+          set -euo pipefail
+          channel="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
+          test -n "$channel"
+          rustup toolchain install "$channel" --profile minimal \
+            --target aarch64-apple-ios-sim --target aarch64-apple-ios
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Build Flutter example for the iOS 27 simulator
+        if: matrix.app == 'flutter'
+        shell: bash
+        working-directory: examples/flutter_example
+        run: |
+          set -euo pipefail
+          xcross --verbose flutter build --target-platform simulator --debug 2>&1 | \
+            tee "$RUNNER_TEMP/ios-simulator-smoke/flutter-example-build.log"
+
+      - name: Prepare scratch Compose simulator fixture
+        if: matrix.app == 'compose'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/prepare_simulator_fixture.py compose \
+            "$RUNNER_TEMP/compose-simulator" --source examples/compose_app
+
+      - name: Cache Gradle distribution and dependencies
+        if: matrix.app == 'compose'
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/gradle/wrapper/dists
+            ${{ runner.temp }}/gradle/caches/modules-2
+          key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('examples/compose_app/gradle/wrapper/gradle-wrapper.properties', 'examples/compose_app/**/*.gradle.kts', 'examples/compose_app/gradle.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Build Compose app for the iOS 27 simulator
+        if: matrix.app == 'compose'
+        shell: bash
+        env:
+          GRADLE_USER_HOME: ${{ runner.temp }}/gradle
+        working-directory: ${{ runner.temp }}/compose-simulator
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/.github/scripts/prefetch_gradle_wrapper.sh"
+          xcross --verbose compose setup 2>&1 | \
+            tee "$RUNNER_TEMP/ios-simulator-smoke/compose-setup.log"
+          xcross --verbose compose build --target-platform simulator 2>&1 | \
+            tee "$RUNNER_TEMP/ios-simulator-smoke/build.log"
+
+      - name: Check scene lifecycle and launch on iOS 27
+        shell: bash
+        env:
+          APP: ${{ matrix.app }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          if [[ "$APP" == compose ]]; then
+            apps=("$RUNNER_TEMP/compose-simulator/build/xcross-ios-simulator/"*.app)
+            static=(--expect-scene-delegate XcrossSceneDelegate --no-main-storyboard --allow-missing-assets-car)
+            smoke=(--ready-marker XCROSS_COMPOSE_READY)
+          else
+            apps=(examples/flutter_example/build/xcross-ios-simulator/*.app)
+            static=(--expect-scene-delegate SceneDelegate)
+            smoke=(--observe-seconds 30 --grace-seconds 10
+              --ready-marker XCROSS_FLUTTER_EXAMPLE_READY)
+          fi
+          test "${#apps[@]}" -eq 1
+          python3 .github/scripts/ios_bundle_check.py "${apps[0]}" "${static[@]}"
+          python3 .github/scripts/simulator_smoke.py "${apps[0]}" \
+            --output "$RUNNER_TEMP/ios-simulator-smoke/$APP-ios27" \
+            "${smoke[@]}" --require-scene-lifecycle --minimum-runtime 27.0 \
+            --boot-timeout 600
+
+      - name: Stage simulator screenshots for the report
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: simulator-report-ios27-${{ matrix.app }}
+          path: |
+            ${{ runner.temp }}/ios-simulator-smoke/*/screenshot.png
+            ${{ runner.temp }}/ios-simulator-smoke/*/result.json
+          if-no-files-found: warn
+          retention-days: 1
+
+      - name: Upload simulator evidence
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: scene-lifecycle-${{ matrix.app }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/ios-simulator-smoke
           if-no-files-found: warn
           retention-days: 7
@@ -1948,6 +2159,23 @@ jobs:
           fi
           ls -la "$app"
 
+      - name: Check generated runner scene lifecycle
+        if: steps.darwin.outputs.available == 'true' && matrix.example == 'compose_app'
+        shell: bash
+        working-directory: examples/${{ matrix.example }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          if [[ "$RUNNER_OS" == "Windows" ]]; then py=python; else py=python3; fi
+          check="$GITHUB_WORKSPACE/.github/scripts/ios_bundle_check.py"
+          apps=(build/xcross-ios/*.app)
+          test "${#apps[@]}" -eq 1
+          "$py" "$check" "${apps[0]}" --expect-scene-delegate XcrossSceneDelegate --no-main-storyboard --allow-missing-assets-car
+          xcross compose build --ipa --verbose
+          ipas=(build/xcross-ios/*.ipa)
+          test "${#ipas[@]}" -eq 1
+          "$py" "$check" "${ipas[0]}" --expect-scene-delegate XcrossSceneDelegate --no-main-storyboard --allow-missing-assets-car
+
       - name: Inspect SwiftUI host artifact
         if: steps.darwin.outputs.available == 'true' && matrix.example == 'kmp_swiftui_xcodeproj_example'
         shell: bash
@@ -1995,7 +2223,7 @@ jobs:
   simulator-report:
     name: Simulator report
     # Waits on every test job so the report can list all failed jobs.
-    needs: [gate, flutter-build, flutter-simulator, flutter-example-simulator-run, compose-simulator, compose-build, native-host]
+    needs: [gate, flutter-build, flutter-simulator, flutter-example-simulator-run, compose-simulator, scene-lifecycle, compose-build, native-host]
     if: ${{ !cancelled() && needs.gate.outputs.trusted == 'true' }}
     runs-on: ubuntu-24.04
     permissions:
@@ -2117,7 +2345,7 @@ jobs:
 
   verdict:
     name: Verdict
-    needs: [gate, flutter-build, flutter-aot-reference, flutter-aot-parity, flutter-aot-run, flutter-simulator, flutter-example-simulator-run, native-host, simulator-report]
+    needs: [gate, flutter-build, flutter-aot-reference, flutter-aot-parity, flutter-aot-run, flutter-simulator, flutter-example-simulator-run, scene-lifecycle, native-host, simulator-report]
     if: ${{ always() && needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' }}
     runs-on: ubuntu-24.04
     permissions:
@@ -2143,7 +2371,7 @@ jobs:
 
   compose-verdict:
     name: Compose verdict
-    needs: [gate, compose-build, compose-simulator, simulator-report]
+    needs: [gate, compose-build, compose-simulator, scene-lifecycle, simulator-report]
     if: ${{ always() && needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' }}
     runs-on: ubuntu-24.04
     permissions:

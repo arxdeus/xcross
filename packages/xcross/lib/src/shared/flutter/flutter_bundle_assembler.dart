@@ -319,7 +319,10 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
         runtime.runner.log.logTrace('signed ad-hoc with entitlements: $binary');
       }
     }
-    for (final binary in await runtime.signatures.refresh(bundleDir)) {
+    for (final binary in await runtime.signatures.refresh(
+      bundleDir,
+      warn: runtime.runner.log.logWarn,
+    )) {
       runtime.runner.log.logTrace('refreshed ad-hoc signature of $binary');
     }
   }
