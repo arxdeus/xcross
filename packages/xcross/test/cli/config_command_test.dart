@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/composition/cli/runner.dart';
 import 'package:xcross/src/host/shared/config/posix_config_host.dart';
+import 'package:xcross/src/host/windows/config/windows_config_host.dart';
 import 'package:xcross/src/shared/cli/basic/config_command.dart';
 import 'package:xcross/src/shared/cli/basic/config_tui_controller.dart';
 import 'package:xcross/src/shared/config/config.dart';
@@ -31,6 +32,17 @@ void main() {
     );
   });
   tearDown(() => temporary.deleteSync(recursive: true));
+
+  /// A store for the host the tests run on, so `config validate` is exercised
+  /// on Windows too (the shared [store] uses Linux paths and policy).
+  XcrossConfigStore nativeStore() => XcrossConfigStore(
+    Platform.isWindows ? WindowsHost() : LinuxHost(),
+    policy: Platform.isWindows
+        ? const WindowsConfigHost()
+        : const PosixConfigHost(),
+    directory: temporary.path,
+    environment: const {},
+  );
 
   test('runner registers top-level config command', () {
     expect(
@@ -378,105 +390,92 @@ void main() {
     );
   });
 
-  test(
-    testOn: '!windows',
-    'validate rejects a missing configured tool',
-    () async {
-      await store.save(
-        XcrossConfig(tools: {'missing': p.join(temporary.path, 'missing')}),
+  test('validate rejects a missing configured tool', () async {
+    final store = nativeStore();
+    await store.save(
+      XcrossConfig(tools: {'missing': p.join(temporary.path, 'missing')}),
+    );
+    final runner = CommandRunner<void>('xcross', 'test')
+      ..addCommand(
+        ConfigCommand(
+          store: store,
+          terminal: FakeTerminal(interactive: false),
+          writeLine: (_) {},
+        ),
       );
-      final runner = CommandRunner<void>('xcross', 'test')
-        ..addCommand(
-          ConfigCommand(
-            store: store,
-            terminal: FakeTerminal(interactive: false),
-            writeLine: (_) {},
-          ),
-        );
-      await expectLater(
-        runner.run(['config', 'validate']),
-        throwsA(isA<XcrossConfigException>()),
-      );
-    },
-  );
+    await expectLater(
+      runner.run(['config', 'validate']),
+      throwsA(isA<XcrossConfigException>()),
+    );
+  });
 
   for (final (warnings, summary) in [
     (<String>[], 'Configuration is valid.'),
     (['a'], 'Configuration is valid, with 1 warning.'),
     (['a', 'b'], 'Configuration is valid, with 2 warnings.'),
   ]) {
-    // The store is a LinuxHost store, which cannot write on Windows.
-    test(
-      testOn: '!windows',
-      'validate prints ${warnings.length} warning(s)',
-      () async {
-        await store.save(XcrossConfig());
-        final output = <String>[];
-        final runner = CommandRunner<void>('xcross', 'test')
-          ..addCommand(
-            ConfigCommand(
-              store: store,
-              terminal: FakeTerminal(interactive: false),
-              writeLine: output.add,
-              validateWarnings: (_) async => warnings,
-            ),
-          );
-        await runner.run(['config', 'validate']);
-        expect(output, [for (final w in warnings) 'Warning: $w', summary]);
-      },
-    );
-  }
-
-  test(
-    testOn: '!windows',
-    'validate routes warnings to writeWarning',
-    () async {
+    test('validate prints ${warnings.length} warning(s)', () async {
+      final store = nativeStore();
       await store.save(XcrossConfig());
       final output = <String>[];
-      final warned = <String>[];
       final runner = CommandRunner<void>('xcross', 'test')
         ..addCommand(
           ConfigCommand(
             store: store,
             terminal: FakeTerminal(interactive: false),
             writeLine: output.add,
-            validateWarnings: (_) async => ['shadowed'],
-            writeWarning: warned.add,
+            validateWarnings: (_) async => warnings,
           ),
         );
       await runner.run(['config', 'validate']);
-      expect(warned, ['shadowed']);
-      expect(output, ['Configuration is valid, with 1 warning.']);
-    },
-  );
+      expect(output, [for (final w in warnings) 'Warning: $w', summary]);
+    });
+  }
 
-  test(
-    testOn: '!windows',
-    'validate errors throw before warnings are computed',
-    () async {
-      await store.save(
-        XcrossConfig(tools: {'missing': p.join(temporary.path, 'missing')}),
+  test('validate routes warnings to writeWarning', () async {
+    final store = nativeStore();
+    await store.save(XcrossConfig());
+    final output = <String>[];
+    final warned = <String>[];
+    final runner = CommandRunner<void>('xcross', 'test')
+      ..addCommand(
+        ConfigCommand(
+          store: store,
+          terminal: FakeTerminal(interactive: false),
+          writeLine: output.add,
+          validateWarnings: (_) async => ['shadowed'],
+          writeWarning: warned.add,
+        ),
       );
-      var called = false;
-      final runner = CommandRunner<void>('xcross', 'test')
-        ..addCommand(
-          ConfigCommand(
-            store: store,
-            terminal: FakeTerminal(interactive: false),
-            writeLine: (_) {},
-            validateWarnings: (_) async {
-              called = true;
-              return const [];
-            },
-          ),
-        );
-      await expectLater(
-        runner.run(['config', 'validate']),
-        throwsA(isA<XcrossConfigException>()),
+    await runner.run(['config', 'validate']);
+    expect(warned, ['shadowed']);
+    expect(output, ['Configuration is valid, with 1 warning.']);
+  });
+
+  test('validate errors throw before warnings are computed', () async {
+    final store = nativeStore();
+    await store.save(
+      XcrossConfig(tools: {'missing': p.join(temporary.path, 'missing')}),
+    );
+    var called = false;
+    final runner = CommandRunner<void>('xcross', 'test')
+      ..addCommand(
+        ConfigCommand(
+          store: store,
+          terminal: FakeTerminal(interactive: false),
+          writeLine: (_) {},
+          validateWarnings: (_) async {
+            called = true;
+            return const [];
+          },
+        ),
       );
-      expect(called, isFalse);
-    },
-  );
+    await expectLater(
+      runner.run(['config', 'validate']),
+      throwsA(isA<XcrossConfigException>()),
+    );
+    expect(called, isFalse);
+  });
 }
 
 @internal
