@@ -220,5 +220,95 @@ class T(unittest.TestCase):
             self.assertEqual(f.read().count("CODE_SIGN_ENTITLEMENTS"), 1)
 
 
+
+SCENE = {"UIApplicationSceneManifest": {"UISceneConfigurations": {
+    "UIWindowSceneSessionRoleApplication": [{
+        "UISceneClassName": "UIWindowScene",
+        "UISceneConfigurationName": "Default Configuration",
+        "UISceneDelegateClassName": "XcrossSceneDelegate"}]}}}
+
+
+class SceneT(unittest.TestCase):
+    app = T.app
+
+    def scene_fs(self, info=None, exe_extra=b"\0XcrossSceneDelegate\0"):
+        fs = files(dict(INFO, **(SCENE if info is None else info)))
+        fs["Runner"] += exe_extra
+        return fs
+
+    def errs(self, p, cls="XcrossSceneDelegate"):
+        return c.check(p, expect_scene_delegate=cls, no_main_storyboard=True)[0]
+
+    def role(self, **kw):
+        entry = dict(SCENE["UIApplicationSceneManifest"]["UISceneConfigurations"]
+                     ["UIWindowSceneSessionRoleApplication"][0], **kw)
+        return {"UIApplicationSceneManifest": {"UISceneConfigurations": {
+            "UIWindowSceneSessionRoleApplication": [entry]}}}
+
+    def test_ok_app_and_ipa(self):
+        self.assertEqual(self.errs(self.app(self.scene_fs())), [])
+        z = os.path.join(tempfile.mkdtemp(), "a.ipa")
+        with zipfile.ZipFile(z, "w") as zf:
+            for n, v in self.scene_fs().items():
+                zf.writestr("Payload/Runner.app/" + n, v)
+        self.assertEqual(self.errs(z), [])
+        z2 = os.path.join(tempfile.mkdtemp(), "b.ipa")
+        with zipfile.ZipFile(z2, "w") as zf:
+            for n, v in self.scene_fs(exe_extra=b"").items():
+                zf.writestr("Payload/Runner.app/" + n, v)
+        self.assertIn("not found", " ".join(self.errs(z2)))
+
+    def test_binary_plist(self):
+        fs = self.scene_fs()
+        fs["Info.plist"] = plistlib.dumps(plistlib.loads(fs["Info.plist"]),
+                                          fmt=plistlib.FMT_BINARY)
+        self.assertEqual(self.errs(self.app(fs)), [])
+
+    def test_missing_manifest(self):
+        e = self.errs(self.app(self.scene_fs(info={})))
+        self.assertIn("UIApplicationSceneManifest", " ".join(e))
+
+    def test_empty_role(self):
+        info = {"UIApplicationSceneManifest": {"UISceneConfigurations": {
+            "UIWindowSceneSessionRoleApplication": []}}}
+        self.assertIn("non-empty", " ".join(self.errs(self.app(self.scene_fs(info)))))
+
+    def test_wrong_class(self):
+        e = self.errs(self.app(self.scene_fs()), cls="SceneDelegate")
+        self.assertIn("UISceneDelegateClassName", " ".join(e))
+
+    def test_module_prefixed_class(self):
+        info = self.role(UISceneDelegateClassName="Runner.XcrossSceneDelegate")
+        e = self.errs(self.app(self.scene_fs(info)))
+        self.assertIn("Runner.XcrossSceneDelegate", " ".join(e))
+
+    def test_wrong_scene_class(self):
+        info = self.role(UISceneClassName="UIScene")
+        self.assertIn("UISceneClassName", " ".join(self.errs(self.app(self.scene_fs(info)))))
+
+    def test_storyboard_in_role(self):
+        info = self.role(UISceneStoryboardFile="Main")
+        self.assertIn("UISceneStoryboardFile", " ".join(self.errs(self.app(self.scene_fs(info)))))
+
+    def test_class_missing_from_binary(self):
+        e = self.errs(self.app(self.scene_fs(exe_extra=b"XcrossSceneDelegateX\0")))
+        self.assertIn("not found in Runner", " ".join(e))
+
+    def test_main_storyboard_present(self):
+        for k in ("UIMainStoryboardFile", "UIMainStoryboardFile~ipad",
+                  "UIMainStoryboardFile~iphone", "NSMainNibFile", "NSMainNibFile~ipad"):
+            info = dict(SCENE, **{k: "Main"})
+            e = self.errs(self.app(self.scene_fs(info)))
+            self.assertEqual(len(e), 1, (k, e))
+            self.assertIn(k, e[0])
+
+    def test_cli(self):
+        d = self.app(self.scene_fs())
+        self.assertEqual(c.main([d, "--expect-scene-delegate", "XcrossSceneDelegate",
+                                 "--no-main-storyboard"]), 0)
+        self.assertEqual(c.main([d, "--expect-scene-delegate", "SceneDelegate"]), 1)
+
+
+
 if __name__ == "__main__":
     unittest.main()

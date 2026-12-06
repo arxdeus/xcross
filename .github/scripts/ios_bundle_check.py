@@ -6,6 +6,7 @@ Usage:
       [--expect-launch-image NAME] [--expect-icon NAME] [--no-private-keys]
       [--no-loose-dylibs] [--expect-device-family 1,2]
       [--expect-framework-file PATH ...]
+      [--expect-scene-delegate CLASS] [--no-main-storyboard]
   ios_bundle_check.py add-entitlements <ios-dir>   (CI fixture helper)
 """
 import argparse
@@ -114,7 +115,8 @@ def entitlements_from_superblob(blob):
 def check(path, entitlements=(), launch_image=None, icon=None,
           private_keys_absent=False, expect_bundle_files=(), no_ib_sources=False,
           expect_lf=(), no_loose_dylibs=False, expect_device_family=None,
-          expect_framework_file=()):
+          expect_framework_file=(), expect_scene_delegate=None,
+          no_main_storyboard=False):
     errors, notes = [], []
     b = Bundle(path)
     try:
@@ -193,6 +195,15 @@ def check(path, entitlements=(), launch_image=None, icon=None,
             errors.append(f"{name} is empty")
     errors.extend(check_frameworks(b, notes))
 
+    if expect_scene_delegate:
+        errors.extend(check_scene_delegate(b, info, expect_scene_delegate, notes))
+    if no_main_storyboard:
+        for k in MAIN_UI_KEYS:
+            for v in (k, k + "~ipad", k + "~iphone"):
+                if v in info:
+                    errors.append(f"Info.plist has {v}={info[v]!r} "
+                                  "(scene lifecycle must not load a main UI)")
+
     if private_keys_absent:
         for k in PRIVATE_KEYS:
             if k in info:
@@ -212,6 +223,44 @@ def check(path, entitlements=(), launch_image=None, icon=None,
     errors.extend(check_resource_bundles(b, expect_bundle_files, notes,
                                            no_ib_sources, expect_lf))
     return errors, notes
+
+
+MAIN_UI_KEYS = ("UIMainStoryboardFile", "NSMainNibFile")
+
+
+def check_scene_delegate(b, info, cls, notes):
+    """iOS 27 traps apps without UIKit scene lifecycle adoption (#184): the
+    application role must name CLASS as scene delegate and the executable
+    must define that Objective-C class."""
+    errors = []
+    manifest = info.get("UIApplicationSceneManifest")
+    confs = manifest.get("UISceneConfigurations") if isinstance(manifest, dict) else None
+    role = (confs.get("UIWindowSceneSessionRoleApplication")
+            if isinstance(confs, dict) else None)
+    if not isinstance(manifest, dict):
+        return ["Info.plist has no UIApplicationSceneManifest dict"]
+    if not isinstance(confs, dict):
+        return ["UIApplicationSceneManifest has no UISceneConfigurations dict"]
+    if not isinstance(role, list) or not role or not isinstance(role[0], dict):
+        return ["UISceneConfigurations.UIWindowSceneSessionRoleApplication "
+                f"is not a non-empty array of dicts: {role!r}"]
+    first = role[0]
+    got = first.get("UISceneDelegateClassName")
+    if got != cls:
+        errors.append(f"UISceneDelegateClassName {got!r} != {cls!r}")
+    scene = first.get("UISceneClassName", "UIWindowScene")
+    if scene != "UIWindowScene":
+        errors.append(f"UISceneClassName {scene!r} != 'UIWindowScene'")
+    if "UISceneStoryboardFile" in first:
+        errors.append(f"scene configuration has UISceneStoryboardFile="
+                      f"{first['UISceneStoryboardFile']!r}")
+    exe = info.get("CFBundleExecutable", "Runner")
+    if not b.has(exe):
+        errors.append(f"executable {exe} missing")
+    elif cls.encode() + b"\0" not in b.read(exe):
+        errors.append(f"ObjC class {cls} not found in {exe}")
+    notes.append(f"scene delegate {cls} checked")
+    return errors
 
 
 MACHO_MAGICS = {b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf",
@@ -359,12 +408,15 @@ def main(argv):
     p.add_argument("--expect-device-family",
                    type=lambda v: [int(x) for x in v.split(",")])
     p.add_argument("--expect-framework-file", nargs="*", default=[])
+    p.add_argument("--expect-scene-delegate")
+    p.add_argument("--no-main-storyboard", action="store_true")
     a = p.parse_args(argv)
     errors, notes = check(a.path, a.expect_entitlements, a.expect_launch_image,
                           a.expect_icon, a.no_private_keys,
                           a.expect_bundle_file, a.no_ib_sources, a.expect_lf,
                           a.no_loose_dylibs, a.expect_device_family,
-                          a.expect_framework_file)
+                          a.expect_framework_file, a.expect_scene_delegate,
+                          a.no_main_storyboard)
     for n in notes:
         print(n)
     for e in errors:
