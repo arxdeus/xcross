@@ -208,6 +208,27 @@ class T(unittest.TestCase):
             self.assertIn("A.framework/A is not a Mach-O", text)
             self.assertIn("B.framework/Info.plist unreadable", text)
 
+    def test_framework_string_pool_alignment(self):
+        def dylib(stroff):
+            header = struct.pack("<IiiIII", 0xFEEDFACF, 0x0100000C, 0, 6, 1, 24) + b"\0" * 8
+            symtab = struct.pack("<IIIIII", 0x2, 24, 0, 0, stroff, 16)
+            return header + symtab
+        fs = dict(files())
+        for name, stroff in (("Bad", 0x21C), ("Good", 0x220)):
+            fs[f"Frameworks/{name}.framework/Info.plist"] = plistlib.dumps(
+                {"CFBundlePackageType": "FMWK", "CFBundleExecutable": name})
+            fs[f"Frameworks/{name}.framework/{name}"] = dylib(stroff)
+        fat = struct.pack(">II", 0xCAFEBABE, 1) + struct.pack(">IiIII", 0x0100000C, 0, 64, 56, 14)
+        fat += b"\0" * (64 - len(fat)) + dylib(0x21C)
+        fs["Frameworks/Fat.framework/Info.plist"] = plistlib.dumps(
+            {"CFBundlePackageType": "FMWK", "CFBundleExecutable": "Fat"})
+        fs["Frameworks/Fat.framework/Fat"] = fat
+        for p in self.both(fs):
+            text = "\n".join(c.check(p)[0])
+            self.assertIn("Bad.framework/Bad: LINKEDIT string pool at 0x21c", text)
+            self.assertIn("Fat.framework/Fat: LINKEDIT string pool at 0x21c", text)
+            self.assertNotIn("Good.framework", text)
+
     def test_add_entitlements(self):
         d = tempfile.mkdtemp()
         os.makedirs(os.path.join(d, "Runner"))
@@ -218,6 +239,105 @@ class T(unittest.TestCase):
         c.add_entitlements(d)
         with open(pbx) as f:
             self.assertEqual(f.read().count("CODE_SIGN_ENTITLEMENTS"), 1)
+
+
+
+SCENE = {"UIApplicationSceneManifest": {"UISceneConfigurations": {
+    "UIWindowSceneSessionRoleApplication": [{
+        "UISceneClassName": "UIWindowScene",
+        "UISceneConfigurationName": "Default Configuration",
+        "UISceneDelegateClassName": "XcrossSceneDelegate"}]}}}
+
+
+class SceneT(unittest.TestCase):
+    app = T.app
+
+    def scene_fs(self, info=None, exe_extra=b"\0XcrossSceneDelegate\0"):
+        fs = files(dict(INFO, **(SCENE if info is None else info)))
+        fs["Runner"] += exe_extra
+        return fs
+
+    def errs(self, p, cls="XcrossSceneDelegate"):
+        return c.check(p, expect_scene_delegate=cls, no_main_storyboard=True)[0]
+
+    def role(self, **kw):
+        entry = dict(SCENE["UIApplicationSceneManifest"]["UISceneConfigurations"]
+                     ["UIWindowSceneSessionRoleApplication"][0], **kw)
+        return {"UIApplicationSceneManifest": {"UISceneConfigurations": {
+            "UIWindowSceneSessionRoleApplication": [entry]}}}
+
+    def test_ok_app_and_ipa(self):
+        self.assertEqual(self.errs(self.app(self.scene_fs())), [])
+        z = os.path.join(tempfile.mkdtemp(), "a.ipa")
+        with zipfile.ZipFile(z, "w") as zf:
+            for n, v in self.scene_fs().items():
+                zf.writestr("Payload/Runner.app/" + n, v)
+        self.assertEqual(self.errs(z), [])
+        z2 = os.path.join(tempfile.mkdtemp(), "b.ipa")
+        with zipfile.ZipFile(z2, "w") as zf:
+            for n, v in self.scene_fs(exe_extra=b"").items():
+                zf.writestr("Payload/Runner.app/" + n, v)
+        self.assertIn("not found", " ".join(self.errs(z2)))
+
+    def test_allow_missing_assets_car(self):
+        fs = self.scene_fs()
+        fs.pop("Assets.car", None)
+        p = self.app(fs)
+        self.assertIn("missing Assets.car", self.errs(p))
+        self.assertEqual(c.check(p, expect_scene_delegate="XcrossSceneDelegate",
+                                 no_main_storyboard=True,
+                                 allow_missing_assets_car=True)[0], [])
+
+    def test_binary_plist(self):
+        fs = self.scene_fs()
+        fs["Info.plist"] = plistlib.dumps(plistlib.loads(fs["Info.plist"]),
+                                          fmt=plistlib.FMT_BINARY)
+        self.assertEqual(self.errs(self.app(fs)), [])
+
+    def test_missing_manifest(self):
+        e = self.errs(self.app(self.scene_fs(info={})))
+        self.assertIn("UIApplicationSceneManifest", " ".join(e))
+
+    def test_empty_role(self):
+        info = {"UIApplicationSceneManifest": {"UISceneConfigurations": {
+            "UIWindowSceneSessionRoleApplication": []}}}
+        self.assertIn("non-empty", " ".join(self.errs(self.app(self.scene_fs(info)))))
+
+    def test_wrong_class(self):
+        e = self.errs(self.app(self.scene_fs()), cls="SceneDelegate")
+        self.assertIn("UISceneDelegateClassName", " ".join(e))
+
+    def test_module_prefixed_class(self):
+        info = self.role(UISceneDelegateClassName="Runner.XcrossSceneDelegate")
+        e = self.errs(self.app(self.scene_fs(info)))
+        self.assertIn("Runner.XcrossSceneDelegate", " ".join(e))
+
+    def test_wrong_scene_class(self):
+        info = self.role(UISceneClassName="UIScene")
+        self.assertIn("UISceneClassName", " ".join(self.errs(self.app(self.scene_fs(info)))))
+
+    def test_storyboard_in_role(self):
+        info = self.role(UISceneStoryboardFile="Main")
+        self.assertIn("UISceneStoryboardFile", " ".join(self.errs(self.app(self.scene_fs(info)))))
+
+    def test_class_missing_from_binary(self):
+        e = self.errs(self.app(self.scene_fs(exe_extra=b"XcrossSceneDelegateX\0")))
+        self.assertIn("not found in Runner", " ".join(e))
+
+    def test_main_storyboard_present(self):
+        for k in ("UIMainStoryboardFile", "UIMainStoryboardFile~ipad",
+                  "UIMainStoryboardFile~iphone", "NSMainNibFile", "NSMainNibFile~ipad"):
+            info = dict(SCENE, **{k: "Main"})
+            e = self.errs(self.app(self.scene_fs(info)))
+            self.assertEqual(len(e), 1, (k, e))
+            self.assertIn(k, e[0])
+
+    def test_cli(self):
+        d = self.app(self.scene_fs())
+        self.assertEqual(c.main([d, "--expect-scene-delegate", "XcrossSceneDelegate",
+                                 "--no-main-storyboard"]), 0)
+        self.assertEqual(c.main([d, "--expect-scene-delegate", "SceneDelegate"]), 1)
+
 
 
 if __name__ == "__main__":

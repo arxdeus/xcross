@@ -13,6 +13,7 @@ import 'package:xcross/src/host/macos/flutter/native_host_tools.dart';
 import 'package:xcross/src/host/shared/flutter/apple_tool_shim_renderer_posix.dart';
 import 'package:xcross/src/host/shared/swiftpm/apple_tool_shim_templates_posix.dart';
 import 'package:xcross/src/host/windows/flutter/apple_tool_shim_templates.dart';
+import 'package:xcross/src/shared/apple/lld_linker_version.dart';
 import 'package:xcross/src/shared/swiftpm/apple_tool_shims.dart';
 
 import 'support/native_flutter_fixtures.dart';
@@ -51,16 +52,23 @@ void main() {
         );
         expect(simulator.stdout, contains('-mios-simulator-version-min=15.0'));
         expect(simulator.stdout, isNot(contains('-miphoneos-version-min')));
+        expect(simulator.stdout, contains(lldCompatibleLinkerVersionFlag));
         final explicit = await Process.run('/bin/sh', [
           shim.path,
           '-target',
           'arm64-apple-ios16.0-simulator',
           '-mios-simulator-version-min=16.0',
+          '-mlinker-version=907',
           '-c',
           'probe.c',
         ]);
         expect(explicit.stdout, contains('-mios-simulator-version-min=16.0'));
         expect(explicit.stdout, isNot(contains('-version-min=15.0')));
+        expect(explicit.stdout, contains('-mlinker-version=907'));
+        expect(
+          explicit.stdout,
+          isNot(contains(lldCompatibleLinkerVersionFlag)),
+        );
         final host = await Process.run('/bin/sh', [shim.path, '-c', 'host.c']);
         expect(host.stdout.toString().trim(), '-c host.c');
       } finally {

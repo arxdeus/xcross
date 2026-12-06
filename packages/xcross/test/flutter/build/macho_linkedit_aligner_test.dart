@@ -71,6 +71,63 @@ List<int> stringTable(String name, {required int padding}) => [
   ...List.filled(padding, 0),
 ];
 
+const _linkedit = 0x200;
+const _indirect = _linkedit + 0x10;
+const _strings = _indirect + 12;
+const _signature = _linkedit + 0x30;
+
+/// A dylib laid out like `rust-objcopy` output: one symbol, three indirect
+/// entries, so the string table starts 4 bytes past an 8-byte boundary, then
+/// a 16-byte aligned code signature that ends `__LINKEDIT` and the file.
+Uint8List _strippedDylib(List<int> strings) {
+  final bytes = Uint8List(_signature + 16);
+  final data = ByteData.sublistView(bytes);
+  void u32(int at, int value) => data.setUint32(at, value, Endian.little);
+  void u64(int at, int value) => data.setUint64(at, value, Endian.little);
+  u32(0, 0xFEEDFACF);
+  u32(4, 0x0100000C);
+  u32(12, 0x6);
+  u32(16, 4);
+  u32(20, 72 + 24 + 80 + 16);
+  var at = 32;
+  u32(at, 0x19);
+  u32(at + 4, 72);
+  bytes.setRange(at + 8, at + 18, '__LINKEDIT'.codeUnits);
+  u64(at + 24, 0x8000);
+  u64(at + 32, 0x4000);
+  u64(at + 40, _linkedit);
+  u64(at + 48, bytes.length - _linkedit);
+  at += 72;
+  u32(at, 0x2);
+  u32(at + 4, 24);
+  u32(at + 8, _linkedit);
+  u32(at + 12, 1);
+  u32(at + 16, _strings);
+  u32(at + 20, strings.length);
+  at += 24;
+  u32(at, 0xB);
+  u32(at + 4, 80);
+  u32(at + 56, _indirect);
+  u32(at + 60, 3);
+  at += 80;
+  u32(at, 0x1D);
+  u32(at + 4, 16);
+  u32(at + 8, _signature);
+  u32(at + 12, 16);
+  u32(_linkedit, 1);
+  bytes.setRange(_strings, _strings + strings.length, strings);
+  bytes.fillRange(_signature, _signature + 16, 0xEE);
+  return bytes;
+}
+
+({int offset, int size}) _symtab(Uint8List bytes) {
+  final data = ByteData.sublistView(bytes);
+  return (
+    offset: data.getUint32(32 + 72 + 16, Endian.little),
+    size: data.getUint32(32 + 72 + 20, Endian.little),
+  );
+}
+
 void main() {
   group('MachOLinkeditAligner', () {
     test('realigns a 4-byte aligned string table without resizing', () {
@@ -182,6 +239,101 @@ void main() {
       expect(
         MachOLinkeditAligner.alignBytes(bytes, source: 'fixture'),
         isFalse,
+      );
+    });
+  });
+
+  group('MachOLinkeditAligner around a code signature', () {
+    final names = stringTable('_foo', padding: 0) + '_bar'.codeUnits + [0];
+
+    test('slides the table into the gap before the signature', () {
+      final strings = [...names, 0, 0, 0, 0, 0];
+      final bytes = _strippedDylib(strings);
+      expect(
+        MachOLinkeditAligner.isMisaligned(bytes, source: 'fixture'),
+        isTrue,
+      );
+
+      expect(MachOLinkeditAligner.alignBytes(bytes, source: 'fixture'), isTrue);
+
+      final table = _symtab(bytes);
+      expect(table, (offset: _strings + 4, size: strings.length));
+      expect(bytes.sublist(table.offset, table.offset + table.size), strings);
+      expect(bytes.sublist(_strings, table.offset), [0, 0, 0, 0]);
+      expect(bytes.sublist(_signature), List.filled(16, 0xEE));
+      expect(
+        MachOLinkeditAligner.isMisaligned(bytes, source: 'fixture'),
+        isFalse,
+      );
+    });
+
+    test('relocates a full table and the signature behind it', () {
+      final strings = [
+        ...names,
+        ...List.filled(_signature - _strings - names.length - 1, 0x41),
+        0,
+      ];
+      final bytes = _strippedDylib(strings);
+      final before = Uint8List.fromList(bytes);
+
+      expect(
+        MachOLinkeditAligner.alignBytes(bytes, source: 'fixture'),
+        isFalse,
+      );
+      expect(bytes, before, reason: 'no room in place');
+
+      final moved = MachOLinkeditAligner.relocateBytes(
+        bytes,
+        source: 'fixture',
+      )!;
+      final data = ByteData.sublistView(moved);
+      final table = _symtab(moved);
+      expect(table, (offset: _strings + 4, size: strings.length));
+      expect(moved.sublist(table.offset, table.offset + table.size), strings);
+      expect(
+        moved.sublist(_linkedit, _strings),
+        bytes.sublist(_linkedit, _strings),
+        reason: 'symbols and indirect entries stay in place',
+      );
+      const signature = 32 + 72 + 24 + 80;
+      expect(data.getUint32(signature + 8, Endian.little), _signature + 16);
+      expect(data.getUint32(signature + 12, Endian.little), 0);
+      expect(moved.length, _signature + 16);
+      expect(
+        data.getUint64(32 + 48, Endian.little),
+        moved.length - _linkedit,
+        reason: '__LINKEDIT.filesize covers the moved table',
+      );
+      expect(
+        MachOLinkeditAligner.isMisaligned(moved, source: 'fixture'),
+        isFalse,
+      );
+    });
+
+    test('does not relocate an aligned table or one followed by data', () {
+      final aligned = _strippedDylib(names);
+      ByteData.sublistView(
+        aligned,
+      ).setUint32(32 + 72 + 16, _strings + 4, Endian.little);
+      expect(
+        MachOLinkeditAligner.relocateBytes(aligned, source: 'fixture'),
+        isNull,
+      );
+
+      final followed = _strippedDylib([
+        ...names,
+        ...List.filled(_signature - _strings - names.length - 1, 0x41),
+        0,
+      ]);
+      // Function starts right after the table, before the signature.
+      final data = ByteData.sublistView(followed);
+      data
+        ..setUint32(32 + 72 + 24 + 80, 0x26, Endian.little)
+        ..setUint32(32 + 72 + 24 + 80 + 8, _signature, Endian.little)
+        ..setUint32(32 + 72 + 24 + 80 + 12, 16, Endian.little);
+      expect(
+        MachOLinkeditAligner.relocateBytes(followed, source: 'fixture'),
+        isNull,
       );
     });
   });

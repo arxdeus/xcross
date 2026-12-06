@@ -152,7 +152,7 @@ void main() {
         final directories = [
           p.join(project.path, 'build', 'xcross-ios', 'konan-caches'),
           p.join(project.path, 'build', 'xcross-ios-simulator', 'runner'),
-          p.join(project.path, 'build', 'xcross-compose', 'Runner'),
+          p.join(project.path, 'build', 'xcross-compose', 'generated-runner'),
           p.join(project.path, 'iosApp', '.build', 'runner'),
         ];
         for (final path in directories) {

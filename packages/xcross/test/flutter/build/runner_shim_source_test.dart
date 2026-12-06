@@ -26,7 +26,7 @@ void main() {
     );
     final appDelegate = source.substring(
       source.indexOf('@implementation AppDelegate'),
-      source.indexOf('@interface SceneDelegate'),
+      source.indexOf('@implementation SceneDelegate'),
     );
     final sceneDelegate = source.substring(
       source.indexOf('@implementation SceneDelegate'),
@@ -34,11 +34,36 @@ void main() {
     );
 
     expect(appDelegate, isNot(contains('FlutterViewController')));
-    expect(appDelegate, isNot(contains('UIWindow')));
+    expect(appDelegate, isNot(contains('initWithWindowScene')));
+    expect(appDelegate, isNot(contains('rootViewController')));
     expect(sceneDelegate, contains('willConnectToSession'));
     expect(sceneDelegate, contains('initWithWindowScene:windowScene'));
     expect(sceneDelegate, contains('self.window = window'));
     expect(sceneDelegate, contains('[super scene:scene'));
+  });
+
+  test('app delegate vends SceneDelegate only for the application role', () {
+    final source = RunnerShim.runnerObjcSource(
+      hasPlugins: false,
+      verbose: false,
+    );
+    final appDelegate = source.substring(
+      source.indexOf('@implementation AppDelegate'),
+      source.indexOf('@implementation SceneDelegate'),
+    );
+
+    expect(
+      source.indexOf('@interface SceneDelegate'),
+      lessThan(source.indexOf('@implementation AppDelegate')),
+    );
+    expect(appDelegate, contains('configurationForConnectingSceneSession'));
+    expect(appDelegate, contains('UIWindowSceneSessionRoleApplication'));
+    expect(appDelegate, contains('delegateClass = [SceneDelegate class]'));
+    expect(appDelegate, contains('instancesRespondToSelector:_cmd'));
+    expect(
+      appDelegate,
+      contains('return connectingSceneSession.configuration'),
+    );
   });
 
   test('verbose source records native launch and engine phases', () {
