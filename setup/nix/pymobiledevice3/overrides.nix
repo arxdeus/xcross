@@ -45,6 +45,9 @@ self: super: {
       requests
       typer
     ];
+    meta = old.meta // {
+      changelog = "https://github.com/doronz88/ipsw_parser/releases/tag/v${version}";
+    };
   });
 
   # ---------------------------------------------------------------------------
