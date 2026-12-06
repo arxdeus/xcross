@@ -23,6 +23,9 @@ let
 
   swiftToolchain = pkgs.callPackage ./swift-toolchain.nix {
     inherit (sources.swift) version sources;
+    # libxml2_13 only exists in nixpkgs since the libxml2 2.14 bump; consumer
+    # package sets may predate it.
+    libxml2_13 = pkgs.libxml2_13 or pkgs.libxml2;
   };
 
   # The Swift driver locates glibc (for `import Glibc` and the C stdlib) under
@@ -43,7 +46,9 @@ let
     ln -s usr/lib "$out/lib"
     # The driver also resolves swiftrt.o and the runtime under <sdk>/usr/lib.
     for name in swift swift_static; do
-      [ -e "${swiftToolchain}/lib/$name" ] && ln -sfn "${swiftToolchain}/lib/$name" "$out/usr/lib/$name"
+      if [ -e "${swiftToolchain}/lib/$name" ]; then
+        ln -sfn "${swiftToolchain}/lib/$name" "$out/usr/lib/$name"
+      fi
     done
   '';
 
@@ -56,15 +61,27 @@ let
     case "''${1-}" in
       -frontend | -modulewrap | --driver-mode=*) exec ${swiftToolchain}/bin/swiftc "$@" ;;
     esac
+    # An explicit -sdk, or a -target naming an Apple triple, means the caller
+    # brings its own SDK. Only option values are inspected, so file paths
+    # containing "-apple-" do not count.
+    previous=
     for argument in "$@"; do
+      case "$previous:$argument" in
+        -sdk:* | -target:*-apple-* | *:-target=*-apple-*) exec ${swiftToolchain}/bin/swiftc "$@" ;;
+      esac
       case "$argument" in
-        *-apple-* | -sdk) exec ${swiftToolchain}/bin/swiftc "$@" ;;
         @*)
-          if [ -f "''${argument#@}" ] && grep -qE -- '-apple-|^-sdk$' "''${argument#@}"; then
+          if [ -f "''${argument#@}" ] && ${pkgs.gawk}/bin/awk '
+            { gsub(/^[ \t"]+|[ \t"]+$/, "") }
+            prev == "-sdk" || (prev == "-target" && /-apple-/) || /^-target=.*-apple-/ { found = 1; exit }
+            { prev = $0 }
+            END { exit !found }
+          ' "''${argument#@}"; then
             exec ${swiftToolchain}/bin/swiftc "$@"
           fi
           ;;
       esac
+      previous=$argument
     done
     exec ${swiftToolchain}/bin/swiftc -sdk ${hostSysroot} "$@"
   '';
