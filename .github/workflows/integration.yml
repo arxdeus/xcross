@@ -1722,7 +1722,8 @@ jobs:
           python3 .github/scripts/ios_bundle_check.py "${apps[0]}" "${static[@]}"
           python3 .github/scripts/simulator_smoke.py "${apps[0]}" \
             --output "$RUNNER_TEMP/ios-simulator-smoke/$APP-ios27" \
-            "${smoke[@]}" --require-scene-lifecycle --minimum-runtime 27.0
+            "${smoke[@]}" --require-scene-lifecycle --minimum-runtime 27.0 \
+            --boot-timeout 600
 
       - name: Stage simulator screenshots for the report
         if: success()

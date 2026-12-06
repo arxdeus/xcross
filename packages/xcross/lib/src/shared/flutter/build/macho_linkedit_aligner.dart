@@ -6,24 +6,31 @@ import 'package:xcross/src/shared/flutter/errors.dart';
 
 /// Repairs Mach-O symbol tables whose string table is not 8-byte aligned.
 ///
-/// `ld64.lld` packs `LC_SYMTAB.stroff` directly after the indirect symbol
-/// table without padding. That table holds 4-byte entries, so an odd symbol
-/// count leaves `stroff` 4-byte aligned. Apple's linker always pads to 8, and
-/// dyld on iOS 26 enforces it: loading such a library fails the whole app with
+/// `llvm-objcopy`/`llvm-strip` before LLVM 23 (also shipped by Rust as
+/// `rust-objcopy`, which strips release libraries) and older `ld64.lld` pack
+/// `LC_SYMTAB.stroff` directly after the indirect symbol table without
+/// padding. That table holds 4-byte entries, so an odd symbol count leaves
+/// `stroff` 4-byte aligned. Apple's linker always pads to 8, and dyld on iOS
+/// 27 (and some iOS 26 builds) enforces it: loading such a library fails the
+/// whole app with
 ///
 ///     mis-aligned LINKEDIT string pool, fileOffset=0x...
 ///
 /// which surfaces to the user as a Dart `Failed to load dynamic library` and a
 /// black screen, with nothing naming the real cause.
 ///
-/// The repair slides the string table forward by the few bytes needed and
-/// shortens it by the same amount, consuming the run of NUL padding the
-/// linker leaves at the end. Byte `stroff + i` becomes `newStroff + i`, so
+/// [alignBytes] slides the string table forward by the few bytes needed, into
+/// the free gap before the next `__LINKEDIT` blob (usually the 16-byte aligned
+/// code signature) when there is one, otherwise shortening it by the same
+/// amount and consuming the run of NUL padding the linker leaves at the end. Byte `stroff + i` becomes `newStroff + i`, so
 /// every `n_strx` index in the symbol table still resolves to its original
 /// name and the file keeps its exact length: no offset outside the string
 /// table moves, and nothing else has to be rewritten.
 ///
-/// Must run before code signing, so the signature covers the repaired bytes.
+/// When neither has room, [relocateBytes] moves the string table and the
+/// code signature behind it into a grown copy, which the caller must then
+/// re-sign ad hoc. Page hashes of an in-place repair are refreshed by
+/// `AdHocSignatureRefresher`, or the signature is replaced by a later signer.
 @internal
 abstract final class MachOLinkeditAligner {
   /// `LC_DYSYMTAB` — locates the indirect symbol table.
@@ -31,6 +38,27 @@ abstract final class MachOLinkeditAligner {
 
   /// Apple's alignment for the LINKEDIT string pool.
   static const _stringTableAlignment = 8;
+
+  static const _codeSignature = 0x1D;
+  static const _dyldInfo = 0x22;
+  static const _dyldInfoOnly = 0x8000_0022;
+  static const _pageSize = 0x4000;
+
+  /// `linkedit_data_command`s: code signature, split info, function starts,
+  /// data in code, code signing DRs, linker optimization hints, atom info,
+  /// function variants, exports trie and chained fixups.
+  static const _linkeditDataCommands = {
+    _codeSignature,
+    0x1E,
+    0x26,
+    0x29,
+    0x2B,
+    0x2E,
+    0x36,
+    0x37,
+    0x8000_0033,
+    0x8000_0034,
+  };
 
   /// Aligns the string table inside [bytes] in place.
   ///
@@ -64,6 +92,24 @@ abstract final class MachOLinkeditAligner {
       file.invalid('LC_SYMTAB string table exceeds file bounds');
     }
     if (stringsSize <= padding) return false;
+
+    // Free bytes between the table and whatever follows it take the shift
+    // without dropping anything.
+    if (stringsOffset + stringsSize + padding <=
+        _nextBlobStart(file, stringsOffset, stringsSize)) {
+      bytes.setRange(
+        stringsOffset + padding,
+        stringsOffset + padding + stringsSize,
+        bytes.sublist(stringsOffset, stringsOffset + stringsSize),
+      );
+      bytes.fillRange(stringsOffset, stringsOffset + padding, 0);
+      file.data.setUint32(
+        symtab.offset + 16,
+        stringsOffset + padding,
+        Endian.little,
+      );
+      return true;
+    }
 
     // The shift is only lossless if the bytes it drops are the linker's own
     // NUL padding. Anything else would be a name a symbol still points at.
@@ -102,6 +148,138 @@ abstract final class MachOLinkeditAligner {
     );
     return true;
   }
+
+  /// Whether the `LC_SYMTAB` string table of [bytes] is not 8-byte aligned.
+  static bool isMisaligned(Uint8List bytes, {required String source}) {
+    final table = _stringTable(bytes, source);
+    return table != null && table.offset % _stringTableAlignment != 0;
+  }
+
+  /// A copy of [bytes] with the string table moved to an 8-byte boundary and
+  /// the code signature, if any, moved behind it and emptied, for when
+  /// [alignBytes] finds no room. The copy must be re-signed. Returns null
+  /// when the table is aligned or anything but the signature follows it.
+  static Uint8List? relocateBytes(Uint8List bytes, {required String source}) {
+    final table = _stringTable(bytes, source);
+    if (table == null || table.offset % _stringTableAlignment == 0) {
+      return null;
+    }
+    final file = table.file;
+    final start = table.offset;
+    final end = start + table.size;
+    MachOLoadCommand? signature;
+    MachOLoadCommand? linkedit;
+    for (final command in file.commands) {
+      if (command.type == _codeSignature && command.size >= 16) {
+        signature = command;
+      }
+      if (command.type == MachOConstants.lcSegment64 &&
+          command.size >= 72 &&
+          file.fixedName(command.offset + 8) == '__LINKEDIT') {
+        linkedit = command;
+      }
+    }
+    if (linkedit == null) return null;
+    final data = file.data;
+    final linkeditOffset = data.getUint64(linkedit.offset + 40, Endian.little);
+    final linkeditEnd =
+        linkeditOffset + data.getUint64(linkedit.offset + 48, Endian.little);
+    final signatureOffset = signature == null
+        ? null
+        : data.getUint32(signature.offset + 8, Endian.little);
+    // Only the signature, which the caller replaces, may follow the table.
+    final next = _nextBlobStart(file, start, table.size);
+    if (next != (signatureOffset ?? linkeditEnd) || linkeditEnd < end) {
+      return null;
+    }
+    final target = _alignUp(start, _stringTableAlignment);
+    final tableEnd = target + table.size;
+    final length = signature == null ? tableEnd : _alignUp(tableEnd, 16);
+    final output = Uint8List(length)
+      ..setRange(0, start, bytes)
+      ..setRange(target, tableEnd, bytes, start);
+    final out = ByteData.sublistView(output)
+      ..setUint32(table.command.offset + 16, target, Endian.little);
+    if (signature != null) {
+      out
+        ..setUint32(signature.offset + 8, length, Endian.little)
+        ..setUint32(signature.offset + 12, 0, Endian.little);
+    }
+    final fileSize = length - linkeditOffset;
+    final vmSize = data.getUint64(linkedit.offset + 32, Endian.little);
+    out
+      ..setUint64(linkedit.offset + 48, fileSize, Endian.little)
+      ..setUint64(
+        linkedit.offset + 32,
+        vmSize >= fileSize ? vmSize : _alignUp(fileSize, _pageSize),
+        Endian.little,
+      );
+    return output;
+  }
+
+  static ({MachOFile file, MachOLoadCommand command, int offset, int size})?
+  _stringTable(Uint8List bytes, String source) {
+    if (!_isMachO64(bytes)) return null;
+    final file = MachOFile.parse(
+      bytes,
+      invalid: (message) => _invalid(source, message),
+    );
+    for (final command in file.commands) {
+      if (command.type != MachOConstants.lcSymtab) continue;
+      if (command.size < 24) file.invalid('LC_SYMTAB is shorter than 24 bytes');
+      final offset = file.data.getUint32(command.offset + 16, Endian.little);
+      final size = file.data.getUint32(command.offset + 20, Endian.little);
+      if (size == 0) return null;
+      if (!MachOFile.rangeFits(offset, size, bytes.length)) {
+        file.invalid('LC_SYMTAB string table exceeds file bounds');
+      }
+      return (file: file, command: command, offset: offset, size: size);
+    }
+    return null;
+  }
+
+  /// The first byte after the string table that something else owns: another
+  /// `__LINKEDIT` blob, the end of `__LINKEDIT`, or the end of the file.
+  static int _nextBlobStart(MachOFile file, int start, int size) {
+    final data = file.data;
+    final end = start + size;
+    var limit = file.bytes.length;
+    void consider(int offset, int length) {
+      if (length > 0 && offset >= end && offset < limit) limit = offset;
+    }
+
+    int u32(int offset) => data.getUint32(offset, Endian.little);
+    for (final command in file.commands) {
+      final at = command.offset;
+      switch (command.type) {
+        case MachOConstants.lcSegment64 when command.size >= 72:
+          final fileOffset = data.getUint64(at + 40, Endian.little);
+          final segmentEnd =
+              fileOffset + data.getUint64(at + 48, Endian.little);
+          if (fileOffset <= start && start < segmentEnd) {
+            consider(segmentEnd, 1);
+          }
+          consider(fileOffset, segmentEnd - fileOffset);
+        case MachOConstants.lcSymtab when command.size >= 24:
+          consider(u32(at + 8), u32(at + 12) * 16);
+        case _dysymtab when command.size >= 80:
+          for (var field = 32; field < 80; field += 8) {
+            consider(u32(at + field), u32(at + field + 4));
+          }
+        case _dyldInfo || _dyldInfoOnly when command.size >= 48:
+          for (var field = 8; field < 48; field += 8) {
+            consider(u32(at + field), u32(at + field + 4));
+          }
+        case final type
+            when _linkeditDataCommands.contains(type) && command.size >= 16:
+          consider(u32(at + 8), u32(at + 12));
+      }
+    }
+    return limit;
+  }
+
+  static int _alignUp(int value, int alignment) =>
+      (value + alignment - 1) ~/ alignment * alignment;
 
   /// Whether the indirect symbol table ends exactly where the strings begin.
   ///
