@@ -208,6 +208,27 @@ class T(unittest.TestCase):
             self.assertIn("A.framework/A is not a Mach-O", text)
             self.assertIn("B.framework/Info.plist unreadable", text)
 
+    def test_framework_string_pool_alignment(self):
+        def dylib(stroff):
+            header = struct.pack("<IiiIII", 0xFEEDFACF, 0x0100000C, 0, 6, 1, 24) + b"\0" * 8
+            symtab = struct.pack("<IIIIII", 0x2, 24, 0, 0, stroff, 16)
+            return header + symtab
+        fs = dict(files())
+        for name, stroff in (("Bad", 0x21C), ("Good", 0x220)):
+            fs[f"Frameworks/{name}.framework/Info.plist"] = plistlib.dumps(
+                {"CFBundlePackageType": "FMWK", "CFBundleExecutable": name})
+            fs[f"Frameworks/{name}.framework/{name}"] = dylib(stroff)
+        fat = struct.pack(">II", 0xCAFEBABE, 1) + struct.pack(">IiIII", 0x0100000C, 0, 64, 56, 14)
+        fat += b"\0" * (64 - len(fat)) + dylib(0x21C)
+        fs["Frameworks/Fat.framework/Info.plist"] = plistlib.dumps(
+            {"CFBundlePackageType": "FMWK", "CFBundleExecutable": "Fat"})
+        fs["Frameworks/Fat.framework/Fat"] = fat
+        for p in self.both(fs):
+            text = "\n".join(c.check(p)[0])
+            self.assertIn("Bad.framework/Bad: LINKEDIT string pool at 0x21c", text)
+            self.assertIn("Fat.framework/Fat: LINKEDIT string pool at 0x21c", text)
+            self.assertNotIn("Good.framework", text)
+
     def test_add_entitlements(self):
         d = tempfile.mkdtemp()
         os.makedirs(os.path.join(d, "Runner"))

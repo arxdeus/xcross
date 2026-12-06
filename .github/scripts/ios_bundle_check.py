@@ -268,6 +268,43 @@ MACHO_MAGICS = {b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf",
                 b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca"}
 
 
+def macho_slices(data):
+    """Offsets of the 64-bit little-endian Mach-O images in a thin or fat file."""
+    magic = data[:4]
+    if magic == b"\xcf\xfa\xed\xfe":
+        return [0]
+    if magic != b"\xca\xfe\xba\xbe":
+        return []
+    count = struct.unpack_from(">I", data, 4)[0]
+    offsets = [struct.unpack_from(">I", data, 8 + 20 * i + 8)[0] for i in range(count)]
+    return [o for o in offsets if data[o:o + 4] == b"\xcf\xfa\xed\xfe"]
+
+
+def string_pool_misalignment(data):
+    """iOS 27's dyld refuses a Mach-O whose LC_SYMTAB string pool is not
+    8-byte aligned ("mis-aligned LINKEDIT string pool"). Rust's bundled
+    rust-objcopy before LLVM 23 writes such pools when it strips (#184)."""
+    errors = []
+    try:
+        slices = macho_slices(data)
+        for base in slices:
+            ncmds = struct.unpack_from("<I", data, base + 16)[0]
+            off = base + 32
+            for _ in range(ncmds):
+                cmd, size = struct.unpack_from("<II", data, off)
+                if cmd == 0x2:
+                    stroff, strsize = struct.unpack_from("<II", data, off + 16)
+                    if strsize and stroff % 8:
+                        errors.append(f"LINKEDIT string pool at {stroff:#x} is not "
+                                      "8-byte aligned (iOS 27 dyld refuses it)")
+                if size < 8:
+                    break
+                off += size
+    except struct.error:
+        return errors
+    return errors
+
+
 def check_frameworks(b, notes):
     """Every Frameworks/*.framework is a real FMWK with a Mach-O executable."""
     errors = []
@@ -284,8 +321,10 @@ def check_frameworks(b, notes):
         exe = info.get("CFBundleExecutable")
         if not exe or not b.has(f"{fw}/{exe}"):
             errors.append(f"{fw} executable {exe!r} missing")
-        elif b.read(f"{fw}/{exe}")[:4] not in MACHO_MAGICS:
+        elif (data := b.read(f"{fw}/{exe}"))[:4] not in MACHO_MAGICS:
             errors.append(f"{fw}/{exe} is not a Mach-O")
+        else:
+            errors.extend(f"{fw}/{exe}: {e}" for e in string_pool_misalignment(data))
     notes.append(f"frameworks: {len(fws)}")
     return errors
 
