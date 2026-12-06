@@ -240,7 +240,7 @@ void main() {
     expect(log, contains('ic_add: '));
     expect(log, contains('SVG images are not supported'));
     expect(log, contains('LaunchImage: '));
-    expect(log, contains('AppIcon: '));
+    expect(log, contains('AppIcon (app icon): '));
     expect(log, isNot(contains('Could not compile the asset catalog')));
   });
 

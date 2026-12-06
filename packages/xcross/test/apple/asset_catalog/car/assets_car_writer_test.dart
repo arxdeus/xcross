@@ -671,6 +671,70 @@ void main() {
     expect(skipped, [contains('Bad /c/bad.svg: SVG')]);
     expect(BomTestReader(car).tree('FACETKEYS'), isEmpty);
   });
+
+  const svgIconCatalog = AssetCatalog(
+    path: '/c',
+    imageSets: [
+      ImageSetAsset(
+        name: 'Launch',
+        images: [ImageSetEntry(filePath: '/c/Launch.imageset/a.png')],
+      ),
+    ],
+    colorSets: [
+      ColorSetAsset(
+        name: 'Background',
+        colors: [ColorSetEntry(color: AssetColor.gray(0.5))],
+      ),
+    ],
+    appIconSets: [
+      AppIconSetAsset(
+        name: 'AppIcon',
+        images: [
+          AppIconEntry(
+            filePath: '/c/AppIcon.appiconset/icon.svg',
+            size: 60,
+            platform: 'ios',
+          ),
+        ],
+      ),
+    ],
+  );
+
+  test('skips an undecodable app icon and writes the rest', () {
+    final skipped = <String>[];
+    final car = const AssetsCarWriter().write(
+      svgIconCatalog,
+      readFile: (path) => files[path] ?? Uint8List.fromList('<svg/>'.codeUnits),
+      deploymentTarget: '15.0',
+      appIconName: 'AppIcon',
+      onSkipped: (name, reason) => skipped.add(name),
+    );
+    expect(skipped, ['AppIcon']);
+    final names = BomTestReader(car).tree('FACETKEYS').map((e) => e.$1);
+    final text = String.fromCharCodes(names.expand((b) => b));
+    expect(text, contains('Launch'));
+    expect(text, contains('Background'));
+    expect(text, isNot(contains('AppIcon')));
+  });
+
+  test('names the undecodable app icon when not skipping', () {
+    expect(
+      () => const AssetsCarWriter().write(
+        svgIconCatalog,
+        readFile: (path) =>
+            files[path] ?? Uint8List.fromList('<svg/>'.codeUnits),
+        deploymentTarget: '15.0',
+        appIconName: 'AppIcon',
+      ),
+      throwsA(
+        isA<AssetsCarException>().having(
+          (e) => e.message,
+          'message',
+          startsWith('asset AppIcon:'),
+        ),
+      ),
+    );
+  });
 }
 
 int _compare(Uint8List a, Uint8List b) {

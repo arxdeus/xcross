@@ -358,7 +358,9 @@ final class AppResourceCompiler {
         appIconName: appIconName,
         alternateAppIconNames: alternateAppIconNames,
         targetDevices: targetDevices,
-        onSkipped: (name, reason) => skipped.add('  $name: $reason'),
+        onSkipped: (name, reason) => skipped.add(
+          '  $name${name == appIconName ? ' (app icon)' : ''}: $reason',
+        ),
       );
     } on AssetsCarException catch (error) {
       log.logWarn(
