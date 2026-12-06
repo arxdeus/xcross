@@ -146,7 +146,7 @@ xcross = xcross.packages.${system}.xcross.overrideAttrs { src = ./xcross-linux-x
 | `packages.<system>.xcross` (`default`) | The wrapped CLI, for `nix run github:arxdeus/xcross` or `environment.systemPackages`. |
 | `packages.<system>.swiftToolchain` | The patched swift.org toolchain. |
 | `packages.<system>.pymobiledevice3` | pymobiledevice3, see `setup/nix/pymobiledevice3/README.md`. |
-| `overlays.default` | Adds `pkgs.xcross`. |
+| `overlays.default` | Adds `pkgs.xcross` (the CLI) and `pkgs.xcrossPackages`, the full scope built from your package set (`swiftToolchain`, `runtimePackages`, `mkXcrossShell`, `mkXcrossConfig`, `mkXcrossSettings`, ...), e.g. `pkgs.xcrossPackages.mkXcrossShell { flutter = pkgs.flutter; }`. |
 | `devShells.<system>.default` | `mkXcrossShell` with nixpkgs' Flutter and JDK 21. |
 | `devShells.<system>.contributor` | Dart, Swift, LLVM and build tools for working on xcross itself. |
 
