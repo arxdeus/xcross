@@ -11,6 +11,8 @@ import 'package:xcross/src/shared/compose/project/ios_app_config.dart';
 import 'package:xcross/src/shared/compose/project/kmp_project.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 
+final _loggedWarnings = <String>{};
+
 @internal
 final class KmpProjectDetector {
   KmpProjectDetector({
@@ -58,7 +60,9 @@ final class KmpProjectDetector {
       iosAppDir: iosAppDir,
       entry: entry,
     );
-    found.warnings.forEach(log.logWarn);
+    for (final w in found.warnings) {
+      if (_loggedWarnings.add(w)) log.logWarn(w);
+    }
     final iosConfig = iosAppDir == null
         ? null
         : iosApp.loadFrom(

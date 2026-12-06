@@ -543,6 +543,17 @@ kotlin {
         expectUserApp(root);
       });
 
+      test('warns when the Xcode project cannot be parsed', () {
+        final root = withCheckouts();
+        _swift(
+          root,
+          p.join('iosApp', 'iosApp.xcodeproj', 'project.pbxproj'),
+          '{ not a pbxproj',
+        );
+        expect(warnings(root), [contains('Could not parse')]);
+        expectUserApp(root);
+      });
+
       test('warns about nested @main files it ignores', () {
         final root = withCheckouts();
         _swift(

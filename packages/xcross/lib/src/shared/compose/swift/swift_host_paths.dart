@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/flutter/build/pbxproj.dart';
 import 'package:xcross/src/shared/flutter/project/pbx_project_reader.dart';
 
 /// Whether [path] is a Swift source of the SwiftUI host in [hostDirectory]
@@ -83,10 +84,19 @@ bool isExcludedSwiftHostSegment(String segment) =>
 ({List<String> sources, bool fromProject, List<String> warnings})
 resolveSwiftHostSources(HostFileSystemInterface files, String iosAppDir) {
   final warnings = <String>[];
-  final reader = PbxProjectReader(files, p.context);
-  final path = reader.findPbxprojIn(iosAppDir);
-  final project = path == null ? null : reader.parseFile(path);
+  final candidates = _pbxprojCandidates(files, iosAppDir);
+  final parsed = {for (final c in candidates) c: _parsePbxproj(files, c)};
+  final path = candidates
+      .where((c) => parsed[c]?.applicationTarget != null)
+      .firstOrNull;
+  final project = parsed[path];
   final target = project?.applicationTarget;
+  if (candidates.isNotEmpty && parsed.values.every((v) => v == null)) {
+    warnings.add(
+      'Could not parse ${candidates.join(', ')}; scanning $iosAppDir for '
+      'Swift sources instead.',
+    );
+  }
   if (project != null && target != null) {
     final listed = {
       ...project.buildPhaseFiles(target, 'PBXSourcesBuildPhase'),
@@ -116,4 +126,33 @@ resolveSwiftHostSources(HostFileSystemInterface files, String iosAppDir) {
     fromProject: false,
     warnings: warnings,
   );
+}
+
+List<String> _pbxprojCandidates(
+  HostFileSystemInterface files,
+  String iosAppDir,
+) {
+  final dir = files.directory(iosAppDir);
+  if (!dir.existsSync()) return const [];
+  return [
+    for (final d in dir.listSync().whereType<Directory>())
+      if (d.path.endsWith('.xcodeproj') &&
+          files.file(p.join(d.path, 'project.pbxproj')).existsSync())
+        p.join(d.path, 'project.pbxproj'),
+  ]..sort();
+}
+
+final _pbxprojCache = <String, (DateTime, int, PbxProject?)>{};
+
+PbxProject? _parsePbxproj(HostFileSystemInterface files, String path) {
+  final file = files.file(path);
+  final modified = file.lastModifiedSync();
+  final length = file.lengthSync();
+  final cached = _pbxprojCache[path];
+  if (cached != null && cached.$1 == modified && cached.$2 == length) {
+    return cached.$3;
+  }
+  final project = PbxProjectReader(files, p.context).parseFile(path);
+  _pbxprojCache[path] = (modified, length, project);
+  return project;
 }

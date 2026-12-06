@@ -82,7 +82,7 @@ final class KotlinSourceWatcher {
     final paths = <String>{
       if (hostDirectory != null)
         for (final s in resolveSwiftHostSources(files, hostDirectory).sources)
-          files.file(s).absolute.path,
+          p.normalize(files.file(s).absolute.path),
     };
     for (final root in _roots(hostDirectory)) {
       final directory = files.directory(root);
@@ -106,7 +106,7 @@ final class KotlinSourceWatcher {
               (_watchedNames.contains(name) ||
                   _watchedExtensions.contains(p.extension(name)) &&
                       p.extension(name) != '.swift')) {
-            paths.add(entity.absolute.path);
+            paths.add(p.normalize(entity.absolute.path));
           }
         }
       }
