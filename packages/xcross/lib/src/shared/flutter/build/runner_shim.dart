@@ -3,6 +3,7 @@ import 'package:darwin_sdk_kit/shared/sdk/darwin_sdk.dart';
 import 'package:darwin_sdk_kit/shared/tbd/tbd_linker_diagnostic.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/apple/lld_linker_version.dart';
 import 'package:xcross/src/shared/flutter/constants.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
@@ -156,6 +157,7 @@ final class RunnerShim<T extends PlatformHostInterface> {
     '-I',
     p.join(flutterSlice, 'Flutter.framework', 'Headers'),
     '-fobjc-arc',
+    lldCompatibleLinkerVersionFlag,
     deploymentTarget.minimumVersionFlag,
     '-c',
     sourcePath,

@@ -3,6 +3,7 @@ import 'package:cli_kit/shared/process/process.dart';
 import 'package:darwin_sdk_kit/shared/tbd/tbd_linker_diagnostic.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/apple/lld_linker_version.dart';
 import 'package:xcross/src/shared/compose/build/compose_info_plist.dart';
 import 'package:xcross/src/shared/compose/build/mach_o_validator.dart';
 import 'package:xcross/src/shared/compose/build/process_invocation.dart';
@@ -75,6 +76,7 @@ final class ObjcRunnerBuilder<T extends PlatformHostInterface> {
       '-I',
       p.join(frameworkPath, 'Headers'),
       '-fobjc-arc',
+      lldCompatibleLinkerVersionFlag,
       toolchain.target.buildPlatform.minimumVersionFlag(_iosMinimumVersion),
       '-c',
       sourcePath,

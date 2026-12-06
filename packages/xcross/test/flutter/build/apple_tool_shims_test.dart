@@ -27,6 +27,7 @@ import 'package:xcross/src/host/shared/flutter/apple_tool_shim_renderer_posix.da
 import 'package:xcross/src/host/shared/flutter/native_host_tools.dart';
 import 'package:xcross/src/host/windows/flutter/apple_tool_shim_renderer.dart';
 import 'package:xcross/src/host/windows/flutter/native_host_tools.dart';
+import 'package:xcross/src/shared/apple/lld_linker_version.dart';
 import 'package:xcross/src/shared/errors/build_error.dart';
 import 'package:xcross/src/shared/swiftpm/apple_tool_shims.dart';
 
@@ -589,7 +590,8 @@ void main() {
       expect(plainCc.exitCode, 0);
       expect(
         plainCc.stdout.toString().trim(),
-        '-miphoneos-version-min=15.6 -fuse-ld=lld -target '
+        '-miphoneos-version-min=15.6 -fuse-ld=lld '
+        '$lldCompatibleLinkerVersionFlag -target '
         'arm64-apple-ios15.6 -isysroot /custom.sdk '
         '--ld-path=/custom/ld asset.c',
       );

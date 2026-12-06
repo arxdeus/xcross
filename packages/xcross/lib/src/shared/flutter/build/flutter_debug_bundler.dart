@@ -1,6 +1,7 @@
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/apple/lld_linker_version.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_aot_snapshotter.dart';
 import 'package:xcross/src/shared/flutter/build/icon_tree_shaker.dart';
 import 'package:xcross/src/shared/flutter/build/impeller_shader_compiler.dart';
@@ -219,6 +220,7 @@ final class FlutterDebugBundler<T extends PlatformHostInterface> {
       // ld64.lld happens to sit in that directory, and the Swift toolchain
       // ships one that cannot link Mach-O for iOS.
       '--ld-path=${toolchain.linker}',
+      lldCompatibleLinkerVersionFlag,
       '--target=${deploymentTarget.buildTriple}',
       '-arch',
       'arm64',
