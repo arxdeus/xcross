@@ -31,7 +31,7 @@ void main() {
   // The path a fake tool named [name] in [dir] has on this host: a batch
   // file found through PATHEXT on Windows, an executable script elsewhere.
   String toolPath(String dir, String name) =>
-      p.join(dir, Platform.isWindows ? '$name.bat' : name);
+      p.join(dir, Platform.isWindows ? '$name.BAT' : name);
 
   void tool(String dir, String name) {
     final path = toolPath(dir, name);
