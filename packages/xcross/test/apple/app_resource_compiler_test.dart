@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:image/image.dart' as img;
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
@@ -149,6 +150,95 @@ void main() {
     final car = File(p.join(bundle.path, 'Assets.car'));
     expect(car.existsSync(), isTrue);
     expect(ascii.decode(car.readAsBytesSync().sublist(0, 8)), 'BOMStore');
+  });
+
+  test('skips unsupported assets but still writes Assets.car', () async {
+    const cat = 'Assets.xcassets';
+    final output = RecordingFlutterLogOutput();
+    void imageSet(String dir, String file, Object bytes) {
+      write(
+        p.join(cat, dir, 'Contents.json'),
+        jsonEncode({
+          'images': [
+            {'idiom': 'universal', 'filename': file, 'scale': '1x'},
+          ],
+        }),
+      );
+      write(p.join(cat, dir, file), bytes);
+    }
+
+    imageSet('Logo.imageset', 'logo.png', png(8));
+    imageSet('ic_add.imageset', 'ic_add.svg', '<svg/>');
+    imageSet('LaunchImage.imageset', 'launch.svg', '<svg/>');
+    write(
+      p.join(cat, 'Brand.colorset', 'Contents.json'),
+      jsonEncode({
+        'colors': [
+          {
+            'idiom': 'universal',
+            'color': {
+              'color-space': 'srgb',
+              'components': {
+                'red': '1.000',
+                'green': '0.000',
+                'blue': '0.000',
+                'alpha': '1.000',
+              },
+            },
+          },
+        ],
+      }),
+    );
+    write(
+      p.join(cat, 'AppIcon.appiconset', 'Contents.json'),
+      jsonEncode({
+        'images': [
+          {
+            'size': '60x60',
+            'idiom': 'iphone',
+            'filename': 'icon.svg',
+            'scale': '3x',
+          },
+        ],
+      }),
+    );
+    write(p.join(cat, 'AppIcon.appiconset', 'icon.svg'), '<svg/>');
+    write(p.join('Base.lproj', 'LaunchScreen.storyboard'), _storyboard);
+    final bundle = Directory(p.join(tmp.path, 'Runner.app'))..createSync();
+
+    await AppResourceCompiler(
+      fileSystem: fs,
+      paths: p.context,
+      log: Log(output: output),
+    ).compile(
+      bundleDir: bundle.path,
+      infoPlistXml: _plist,
+      catalogs: [p.join(tmp.path, cat)],
+      deploymentTarget: '13.0',
+      launchStoryboard: p.join(
+        tmp.path,
+        'Base.lproj',
+        'LaunchScreen.storyboard',
+      ),
+      deviceFamilies: AppResourceCompiler.deviceFamiliesOf(_plist),
+    );
+
+    final car = File(p.join(bundle.path, 'Assets.car')).readAsBytesSync();
+    final text = latin1.decode(car);
+    expect(text, contains('Logo'));
+    expect(text, contains('Brand'));
+    expect(text, isNot(contains('ic_add')));
+    final log = [...output.messages, ...output.errors].join('\n');
+    final warnings = log
+        .split('\n')
+        .where((l) => l.contains('Skipped'))
+        .toList();
+    expect(warnings, hasLength(1));
+    expect(log, contains('ic_add: '));
+    expect(log, contains('SVG images are not supported'));
+    expect(log, contains('LaunchImage: '));
+    expect(log, contains('AppIcon: '));
+    expect(log, isNot(contains('Could not compile the asset catalog')));
   });
 
   test('falls back to UILaunchScreen for a storyboard ibtool output '
@@ -304,6 +394,7 @@ final class CountingCarWriter extends AssetsCarWriter {
     String? appIconName,
     Iterable<String> alternateAppIconNames = const [],
     Set<AssetIdiom> targetDevices = const {AssetIdiom.iphone, AssetIdiom.ipad},
+    void Function(String name, String reason)? onSkipped,
   }) {
     calls++;
     return super.write(
@@ -313,6 +404,7 @@ final class CountingCarWriter extends AssetsCarWriter {
       appIconName: appIconName,
       alternateAppIconNames: alternateAppIconNames,
       targetDevices: targetDevices,
+      onSkipped: onSkipped,
     );
   }
 }

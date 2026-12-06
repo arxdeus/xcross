@@ -115,9 +115,11 @@ final class ComposeInfoPlist {
   Map<String, String> _buildSettings(KmpProject project) {
     final config = project.iosConfig;
     return {
+      'PRODUCT_BUNDLE_PACKAGE_TYPE': 'APPL',
       ...?config?.buildSettings,
       'PRODUCT_BUNDLE_IDENTIFIER': project.bundleId,
       'PRODUCT_NAME': project.appName,
+      'PRODUCT_MODULE_NAME': 'Runner',
       'EXECUTABLE_NAME': 'Runner',
       'DEVELOPMENT_LANGUAGE': 'en',
       'MARKETING_VERSION': config?.marketingVersion ?? '1.0',

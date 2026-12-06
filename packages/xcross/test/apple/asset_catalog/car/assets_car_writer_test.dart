@@ -651,6 +651,26 @@ void main() {
       throwsA(isA<AssetsCarException>()),
     );
   });
+
+  test('skips undecodable image sets when asked', () {
+    final skipped = <String>[];
+    final car = const AssetsCarWriter().write(
+      const AssetCatalog(
+        path: '/c',
+        imageSets: [
+          ImageSetAsset(
+            name: 'Bad',
+            images: [ImageSetEntry(filePath: '/c/bad.svg')],
+          ),
+        ],
+      ),
+      readFile: (_) => Uint8List(0),
+      deploymentTarget: '15.0',
+      onSkipped: (name, reason) => skipped.add('$name $reason'),
+    );
+    expect(skipped, [contains('Bad /c/bad.svg: SVG')]);
+    expect(BomTestReader(car).tree('FACETKEYS'), isEmpty);
+  });
 }
 
 int _compare(Uint8List a, Uint8List b) {
