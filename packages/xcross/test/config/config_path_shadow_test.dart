@@ -1,9 +1,8 @@
-@TestOn('!windows')
-library;
-
 import 'dart:io';
 
 import 'package:cli_kit/host/linux/linux_host.dart';
+import 'package:cli_kit/host/windows/windows_host.dart';
+import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:darwin_sdk_kit/host/shared/darwin_toolchain_locations.dart';
 import 'package:darwin_sdk_kit/shared/toolchain/darwin_toolchain_resolver.dart';
@@ -29,17 +28,41 @@ void main() {
   });
   tearDown(() => root.deleteSync(recursive: true));
 
+  // The path a fake tool named [name] in [dir] has on this host: a batch
+  // file found through PATHEXT on Windows, an executable script elsewhere.
+  String toolPath(String dir, String name) =>
+      p.join(dir, Platform.isWindows ? '$name.bat' : name);
+
   void tool(String dir, String name) {
-    final file = File(p.join(dir, name))
-      ..writeAsStringSync('#!/bin/sh\nexit 0\n');
-    Process.runSync('chmod', ['+x', file.path]);
+    final path = toolPath(dir, name);
+    if (Platform.isWindows) {
+      File(path).writeAsStringSync('@exit /b 0\r\n');
+    } else {
+      File(path).writeAsStringSync('#!/bin/sh\nexit 0\n');
+      Process.runSync('chmod', ['+x', path]);
+    }
   }
 
-  ConfigPathShadowCheck<LinuxHost> check({String? sysroot = '/sdk'}) {
-    final host = LinuxHost(
-      currentDirectory: root.path,
-      environment: {'HOME': root.path, 'PATH': stock},
-    );
+  ConfigPathShadowCheck<PlatformHostInterface> check({
+    String? sysroot = '/sdk',
+  }) {
+    final PlatformHostInterface host = Platform.isWindows
+        ? WindowsHost(
+            currentDirectory: root.path,
+            temporaryDirectory: root.path,
+            environment: {
+              'USERPROFILE': root.path,
+              'PATH': stock,
+              'PATHEXT': '.COM;.EXE;.BAT;.CMD',
+              'SystemRoot': ?Platform.environment['SystemRoot'],
+              'ComSpec': ?Platform.environment['ComSpec'],
+            },
+          )
+        : LinuxHost(
+            currentDirectory: root.path,
+            temporaryDirectory: root.path,
+            environment: {'HOME': root.path, 'PATH': stock},
+          );
     final runner = ProcessRunner(
       host,
       log: testLog(),
@@ -75,14 +98,14 @@ void main() {
     expect(warnings, hasLength(3));
     expect(
       warnings.first,
-      'environment.PATH entry $swift puts ${p.join(swift, 'clang')} ahead of '
-      '${p.join(stock, 'clang')}, the clang `xcross flutter doctor` selects '
+      'environment.PATH entry $swift puts ${toolPath(swift, 'clang')} ahead of '
+      '${toolPath(stock, 'clang')}, the clang `xcross flutter doctor` selects '
       'for iOS. Native-assets hooks and other child processes that run '
-      '`clang` from PATH will use ${p.join(swift, 'clang')}. Remove $swift '
+      '`clang` from PATH will use ${toolPath(swift, 'clang')}. Remove $swift '
       'from environment.PATH unless that clang can target iOS.',
     );
-    expect(warnings[1], contains(p.join(stock, 'clang++')));
-    expect(warnings[2], contains(p.join(stock, 'ld64.lld')));
+    expect(warnings[1], contains(toolPath(stock, 'clang++')));
+    expect(warnings[2], contains(toolPath(stock, 'ld64.lld')));
   });
 
   test('override dir holding the selected tools is fine', () async {
