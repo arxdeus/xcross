@@ -46,13 +46,10 @@ final class KotlinSourceWatcher {
   ///
   /// Gradle files matter as much as Kotlin here: a dependency bump in
   /// `build.gradle.kts` changes the framework without touching a single
-  /// `.kt` file. `.swift` covers SwiftUI hosts: the rebuild re-detects the
-  /// project, so a newly added Swift import is checked by the preflight. Only
-  /// the Swift files discovery reads count (see [isSwiftHostSource]), so a
-  /// `pod install` or an edited test target does not trigger a rebuild.
+  /// `.kt` file. Swift sources are not listed: only those of the SwiftUI host
+  /// count, and they come from [resolveSwiftHostSources].
   static const _watchedExtensions = {
     '.kt',
-    '.swift',
     '.kts',
     '.klib',
     '.toml',
@@ -79,7 +76,11 @@ final class KotlinSourceWatcher {
   /// Every watched source file under the project, as absolute paths.
   List<String> sourceFiles() {
     final hostDirectory = _hostDirectory();
-    final paths = <String>[];
+    final paths = <String>{
+      if (hostDirectory != null)
+        for (final s in resolveSwiftHostSources(files, hostDirectory).sources)
+          p.normalize(files.file(s).absolute.path),
+    };
     for (final root in _roots(hostDirectory)) {
       final directory = files.directory(root);
       if (!directory.existsSync()) continue;
@@ -100,20 +101,13 @@ final class KotlinSourceWatcher {
             pending.add(entity);
           } else if (entity is File &&
               (_watchedNames.contains(name) ||
-                  _watchedExtensions.contains(p.extension(name)) &&
-                      (p.extension(name) != '.swift' ||
-                          hostDirectory != null &&
-                              isSwiftHostSource(
-                                entity.path,
-                                hostDirectory: hostDirectory,
-                              )))) {
-            paths.add(entity.absolute.path);
+                  _watchedExtensions.contains(p.extension(name)))) {
+            paths.add(p.normalize(entity.absolute.path));
           }
         }
       }
     }
-    paths.sort();
-    return paths;
+    return paths.toList()..sort();
   }
 
   /// Record the current content of every watched file as the baseline.

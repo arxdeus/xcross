@@ -9,6 +9,7 @@ import 'package:xcross/src/shared/compose/kmp_entry_discovery.dart';
 import 'package:xcross/src/shared/compose/models/compose_build_options.dart';
 import 'package:xcross/src/shared/compose/project/ios_app_config.dart';
 import 'package:xcross/src/shared/compose/project/kmp_project.dart';
+import 'package:xcross/src/shared/compose/swift/swift_host_paths.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 
 @internal
@@ -49,15 +50,21 @@ final class KmpProjectDetector {
     final candidates = _composeCandidates(modules);
     final iosApp = IosAppConfigLoader(files);
     final iosAppDir = iosApp.resolve(root, explicit: iosAppDirOverride);
+    final host = iosAppDir == null || !files.directory(iosAppDir).existsSync()
+        ? null
+        : resolveSwiftHostSources(files, iosAppDir);
     final chosen = candidates.length == 1
         ? candidates.first
-        : entries.pickBySwiftImport(candidates, iosAppDir: iosAppDir);
+        : entries.pickBySwiftImport(candidates, host: host);
     final found = entries.classifyEntry(
       chosen.modulePath,
       root,
-      iosAppDir: iosAppDir,
+      host: host,
       entry: entry,
     );
+    for (final w in {...?host?.warnings, ...found.warnings}) {
+      log.logWarn(w);
+    }
     final iosConfig = iosAppDir == null
         ? null
         : iosApp.loadFrom(

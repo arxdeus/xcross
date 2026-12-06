@@ -23,15 +23,32 @@ dart run "$here/xcross_bundle.dart" fixture "$work/Fixture.xcassets"
 sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
 cat > "$work/main.m" <<'EOF'
 #import <UIKit/UIKit.h>
-@interface D : UIResponder <UIApplicationDelegate>
+// Scene lifecycle: iOS 27 traps apps that don't adopt it (TN3187). The
+// app delegate also vends the configuration, mirroring the plist manifest.
+// UIScene is iOS 13+, matching the build's deployment target.
+@interface S : UIResponder <UIWindowSceneDelegate>
 @property (nonatomic, strong) UIWindow *window;
+@end
+@implementation S
+- (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)s options:(UISceneConnectionOptions *)o {
+  if (![scene isKindOfClass:UIWindowScene.class]) return;
+  self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
+  self.window.rootViewController = [UIViewController new];
+  [self.window makeKeyAndVisible];
+}
+@end
+@interface D : UIResponder <UIApplicationDelegate>
 @end
 @implementation D
 - (BOOL)application:(UIApplication *)a didFinishLaunchingWithOptions:(NSDictionary *)o {
-  self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
-  self.window.rootViewController = [UIViewController new];
-  [self.window makeKeyAndVisible];
   return YES;
+}
+- (UISceneConfiguration *)application:(UIApplication *)a configurationForConnectingSceneSession:(UISceneSession *)s options:(UISceneConnectionOptions *)o {
+  if (![s.role isEqualToString:UIWindowSceneSessionRoleApplication]) return s.configuration;
+  UISceneConfiguration *c = [[UISceneConfiguration alloc] initWithName:@"Default" sessionRole:s.role];
+  c.sceneClass = UIWindowScene.class;
+  c.delegateClass = S.class;
+  return c;
 }
 @end
 int main(int c, char **v) {
@@ -56,6 +73,14 @@ plistlib.dump({
   'CFBundleVersion': '1', 'MinimumOSVersion': '13.0',
   'UIDeviceFamily': [1, 2], 'CFBundleSupportedPlatforms': ['iPhoneSimulator'],
   'UILaunchScreen': {}, 'LSRequiresIPhoneOS': True,
+  'UIApplicationSceneManifest': {
+    'UIApplicationSupportsMultipleScenes': False,
+    'UISceneConfigurations': {'UIWindowSceneSessionRoleApplication': [{
+      'UISceneConfigurationName': 'Default',
+      'UISceneClassName': 'UIWindowScene',
+      'UISceneDelegateClassName': 'S',
+    }]},
+  },
 }, open(path, 'wb'))
 EOF
 }

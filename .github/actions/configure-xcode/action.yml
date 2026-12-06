@@ -1,5 +1,10 @@
 name: Configure Xcode
 description: Select native Xcode with matching SDKs and an available iOS runtime
+inputs:
+  minimum-sdk:
+    description: Reject Xcodes whose iOS SDK is older than this X.Y version (empty means no floor)
+    required: false
+    default: ''
 outputs:
   app:
     description: Selected native Xcode app
@@ -13,6 +18,8 @@ runs:
     - name: Select compatible native Xcode
       id: select
       shell: bash
+      env:
+        MINIMUM_SDK: ${{ inputs.minimum-sdk }}
       run: |
         set -euo pipefail
         test "$RUNNER_ARCH" = ARM64
@@ -23,5 +30,6 @@ runs:
           echo "KONAN_DATA_DIR=$RUNNER_TEMP/konan"
           echo "GRADLE_USER_HOME=$RUNNER_TEMP/gradle"
         } >> "$GITHUB_ENV"
-        python3 "$GITHUB_ACTION_PATH/../../scripts/configure_xcode.py" \
-          --output "$RUNNER_TEMP/ios-simulator-smoke/xcode"
+        args=(--output "$RUNNER_TEMP/ios-simulator-smoke/xcode")
+        if [[ -n "$MINIMUM_SDK" ]]; then args+=(--minimum-sdk "$MINIMUM_SDK"); fi
+        python3 "$GITHUB_ACTION_PATH/../../scripts/configure_xcode.py" "${args[@]}"

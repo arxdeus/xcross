@@ -23,7 +23,7 @@ final class IPhoneComposeTarget<T extends PlatformHostInterface>
       : p.join(root, 'iosApp', '.build', 'runner');
   @override
   String generatedRunnerDirectory(String root) =>
-      p.join(root, 'build', 'xcross-compose', 'Runner');
+      p.join(root, 'build', 'xcross-compose', 'generated-runner');
   @override
   List<String> gradleArguments(String kotlinHome) => const [];
   @override

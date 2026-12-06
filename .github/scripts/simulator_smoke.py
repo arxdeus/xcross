@@ -15,7 +15,17 @@ import uuid
 ABORT_MARKERS = re.compile(
     r"SIGABRT|SIGSEGV|SIGBUS|SIGILL|EXC_BAD_ACCESS|EXC_CRASH|abort\(\) called"
     r"|Terminating app due to uncaught exception|Fatal error|Library not loaded"
-    r"|Symbol not found"
+    r"|Symbol not found|SIGTRAP|EXC_BREAKPOINT|NoSceneLifecycleAdoption"
+)
+# iOS 26 logs (fault, com.apple.runtime-issues "UIKit App Config"):
+#   `UIScene` lifecycle will soon be required. Failure to adopt will result in an assert in the future.
+# iOS 27 traps in _UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption.
+# "UIScene" is case-sensitive so normal FrontBoard "Scene lifecycle state" logs never match.
+SCENE_LIFECYCLE_WARNING = re.compile(
+    r"NoSceneLifecycleAdoption"
+    r"|`?UIScene`? lifecycle (?:will (?:soon )?be|is) required"
+    r"|`?UIScene`? lifecycle\b.*\b(?:adopt|adoption)\b"
+    r"|(?:not|n't|failed to|failure to) (?:yet )?adopt(?:ed)? (?:the )?`?UIScene`?"
 )
 
 
@@ -41,6 +51,9 @@ def install_timeout(size):
     return max(300, 240 + 60 * -(-size // (100 * 1024 * 1024)))
 
 
+GENERAL_IOS_RUNTIME = re.compile(r"com\.apple\.CoreSimulator\.SimRuntime\.iOS-\d+(?:-\d+)*")
+
+
 def version_tuple(version):
     parts = tuple(int(part) for part in version.split("."))
     return parts + (0,) * max(0, 3 - len(parts))
@@ -61,7 +74,14 @@ def select_device(inventory, sdk_version=None, minimum_version=None):
             and (minimum_version is None
                  or version_tuple(item["version"]) >= version_tuple(minimum_version))
         ),
-        key=lambda item: (tuple(int(n) for n in item["version"].split(".")), item["identifier"]),
+        # Device-specific runtimes (`iOS-27-2-iPhone19-4`) ship for one
+        # unreleased model only, such as a foldable, and may never reach the
+        # home screen on CI. Use them only when no general runtime matches.
+        key=lambda item: (
+            GENERAL_IOS_RUNTIME.fullmatch(item["identifier"]) is not None,
+            version_tuple(item["version"]),
+            item["identifier"],
+        ),
         reverse=True,
     )
     for runtime in runtimes:
@@ -100,7 +120,8 @@ def app_metadata(app):
 
 class Smoke:
     def __init__(self, app, output, boot_timeout=180, observe_seconds=20, ready_marker=None,
-                 grace_seconds=5, crash_report_wait=60):
+                 grace_seconds=5, crash_report_wait=60, require_scene_lifecycle=False,
+                 minimum_runtime=None):
         self.app = app.resolve()
         self.output = output.resolve()
         self.output.mkdir(parents=True, exist_ok=True)
@@ -128,6 +149,9 @@ class Smoke:
         self.launch_retries = []
         self.install_retries = []
         self.diagnostic_timeouts = []
+        self.require_scene_lifecycle = require_scene_lifecycle
+        self.minimum_runtime = minimum_runtime
+        self.scene_lifecycle_warnings = []
 
     def command(self, args, name, timeout=60, check=True):
         with (self.output / "commands.log").open("a") as log:
@@ -297,6 +321,8 @@ class Smoke:
             for line in path.read_text(errors="replace").splitlines():
                 if ABORT_MARKERS.search(line):
                     self.abort_markers.append(f"{name}: {line.strip()[:500]}")
+                if SCENE_LIFECYCLE_WARNING.search(line):
+                    self.scene_lifecycle_warnings.append(f"{name}: {line.strip()[:500]}")
 
     def capture_crashes(self):
         if not self.executable or not self.device:
@@ -409,10 +435,13 @@ class Smoke:
     def cleanup(self):
         if not self.device:
             return
+        # A runtime that boots slowly (raised --boot-timeout) also shuts down
+        # and deletes slowly: iOS 27 simulators can take over 30s for each.
+        timeout = max(30, self.boot_timeout // 3)
         try:
-            self.simctl("shutdown", self.device, name="cleanup.log", check=False, timeout=30)
+            self.simctl("shutdown", self.device, name="cleanup.log", check=False, timeout=timeout)
         finally:
-            self.simctl("delete", self.device, name="cleanup.log", timeout=30)
+            self.simctl("delete", self.device, name="cleanup.log", timeout=timeout)
         result = self.simctl("list", "devices", "--json", name="cleanup-inventory.json", timeout=30)
         devices = json.loads(result.stdout).get("devices", {})
         if any(item.get("udid", "").lower() == self.device.lower()
@@ -439,7 +468,16 @@ class Smoke:
             ).stdout.strip()
             with (self.app / "Info.plist").open("rb") as source:
                 minimum_version = plistlib.load(source).get("MinimumOSVersion")
-            runtime, device_type = select_device(json.loads(result.stdout), sdk_version, minimum_version)
+            if self.minimum_runtime and (
+                    not minimum_version
+                    or version_tuple(self.minimum_runtime) > version_tuple(minimum_version)):
+                minimum_version = self.minimum_runtime
+            try:
+                runtime, device_type = select_device(json.loads(result.stdout), sdk_version, minimum_version)
+            except RuntimeError as failure:
+                raise RuntimeError(
+                    f"{failure} (simulator SDK {sdk_version}, minimum runtime {minimum_version})"
+                ) from failure
             self.runtime, self.device_type = runtime, device_type
             self.created_name = f"xcross-smoke-{os.environ.get('GITHUB_RUN_ID', 'local')}-{uuid.uuid4().hex}"
             result = self.simctl("create", self.created_name, device_type, runtime, name="create.log")
@@ -489,6 +527,11 @@ class Smoke:
                 error = RuntimeError(f"Smoke diagnostics failed or found crashes: {diagnostics + self.crashes}")
             if not error and self.abort_markers:
                 error = RuntimeError(f"App logged an abort or crash marker: {self.abort_markers[:5]}")
+            if not error and self.require_scene_lifecycle and self.scene_lifecycle_warnings:
+                error = RuntimeError(
+                    "App did not adopt the UIScene lifecycle (iOS 27 traps at launch): "
+                    f"{self.scene_lifecycle_warnings[:5]}"
+                )
             (self.output / "result.json").write_text(json.dumps({
                 "passed": error is None, "error": str(error) if error else None,
                 "pid": self.pid, "device": self.device,
@@ -499,6 +542,12 @@ class Smoke:
                 "launch_retries": self.launch_retries,
                 "install_retries": self.install_retries,
                 "diagnostic_timeouts": self.diagnostic_timeouts,
+                "runtime": self.runtime, "minimum_runtime": self.minimum_runtime,
+                "scene_lifecycle": {
+                    "required": self.require_scene_lifecycle,
+                    "adopted": not self.scene_lifecycle_warnings,
+                    "warnings": self.scene_lifecycle_warnings,
+                },
             }, indent=2))
         if error:
             raise error
@@ -512,9 +561,13 @@ def main():
     parser.add_argument("--observe-seconds", type=int, default=20)
     parser.add_argument("--ready-marker")
     parser.add_argument("--grace-seconds", type=int, default=5)
+    parser.add_argument("--require-scene-lifecycle", action="store_true")
+    parser.add_argument("--minimum-runtime")
     args = parser.parse_args()
     if args.boot_timeout < 1 or args.observe_seconds < 20 or args.grace_seconds < 1:
         parser.error("Boot timeout and grace must be positive and observation must last at least 20 seconds")
+    if args.minimum_runtime and not re.fullmatch(r"[0-9]+(\.[0-9]+){0,2}", args.minimum_runtime):
+        parser.error("--minimum-runtime must look like X.Y")
 
     def terminate(signum, _frame):
         signal.signal(signum, signal.SIG_IGN)
@@ -524,7 +577,8 @@ def main():
     signal.signal(signal.SIGINT, terminate)
     Smoke(
         args.app, args.output, args.boot_timeout, args.observe_seconds, args.ready_marker,
-        args.grace_seconds,
+        args.grace_seconds, require_scene_lifecycle=args.require_scene_lifecycle,
+        minimum_runtime=args.minimum_runtime,
     ).run()
 
 

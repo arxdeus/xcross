@@ -27,6 +27,7 @@ import 'package:xcross/src/host/shared/flutter/apple_tool_shim_renderer_posix.da
 import 'package:xcross/src/host/shared/flutter/native_host_tools.dart';
 import 'package:xcross/src/host/windows/flutter/apple_tool_shim_renderer.dart';
 import 'package:xcross/src/host/windows/flutter/native_host_tools.dart';
+import 'package:xcross/src/shared/apple/lld_linker_version.dart';
 import 'package:xcross/src/shared/errors/build_error.dart';
 import 'package:xcross/src/shared/swiftpm/apple_tool_shims.dart';
 
@@ -559,6 +560,80 @@ void main() {
         contains('/toolchain/llvm-ar'),
       );
       expect(
+        File(p.join(tmp.path, 'ld')).readAsStringSync(),
+        contains('/toolchain/ld64.lld'),
+        reason: 'native_toolchain_c resolves the Apple linker beside clang',
+      );
+      final hostLdDir = Directory(p.join(tmp.path, 'host-ld'))..createSync();
+      final hostLd = File(p.join(hostLdDir.path, 'ld'))
+        ..writeAsStringSync('#!/bin/sh\necho host-ld "\$@"\n');
+      final chmodHostLd = await Process.run('chmod', ['+x', hostLd.path]);
+      expect(chmodHostLd.exitCode, 0);
+      final ldPath = '${tmp.path}:${hostLdDir.path}';
+      final gnuLd = await Process.run(
+        p.join(tmp.path, 'ld'),
+        const ['-plugin', 'lto.so', '--eh-frame-hdr', '-maarch64linux'],
+        environment: {'PATH': ldPath},
+        includeParentEnvironment: false,
+      );
+      expect(
+        gnuLd.stdout.toString().trim(),
+        'host-ld -plugin lto.so --eh-frame-hdr -maarch64linux',
+        reason:
+            'host GCC (collect2) finds the shim on PATH and must keep '
+            'linking ELF through the host ld',
+      );
+      final machoLd = await Process.run(
+        p.join(tmp.path, 'ld'),
+        const ['-arch', 'arm64', 'a.o'],
+        environment: {'PATH': ldPath},
+        includeParentEnvironment: false,
+      );
+      expect(
+        machoLd.stderr.toString(),
+        contains('/toolchain/ld64.lld'),
+        reason: 'Mach-O links still reach the configured ld64.lld',
+      );
+      const gnuArgs = ['-plugin', 'lto.so', '-maarch64linux'];
+      final noHostLd = await Process.run(
+        p.join(tmp.path, 'ld'),
+        gnuArgs,
+        environment: {'PATH': tmp.path},
+        includeParentEnvironment: false,
+      ).timeout(const Duration(seconds: 20));
+      expect(noHostLd.exitCode, 127);
+      expect(
+        noHostLd.stderr.toString(),
+        contains('no host ld found on PATH'),
+        reason: 'GNU-style links must not fall through to ld64.lld',
+      );
+      final aliasDir = Directory(p.join(tmp.path, 'alias-ld'))..createSync();
+      Link(p.join(aliasDir.path, 'ld')).createSync(p.join(tmp.path, 'ld'));
+      final aliased = await Process.run(
+        p.join(tmp.path, 'ld'),
+        gnuArgs,
+        environment: {'PATH': '${tmp.path}:${aliasDir.path}:${hostLdDir.path}'},
+        includeParentEnvironment: false,
+      ).timeout(const Duration(seconds: 20));
+      expect(
+        aliased.stdout.toString().trim(),
+        'host-ld -plugin lto.so -maarch64linux',
+        reason: 'a PATH ld symlinked to the shim must be skipped, not looped',
+      );
+      final shimLink = Link(p.join(tmp.path, 'shim-link'))
+        ..createSync(tmp.path);
+      final viaLink = await Process.run(
+        p.join(shimLink.path, 'ld'),
+        gnuArgs,
+        environment: {'PATH': '${shimLink.path}:${hostLdDir.path}'},
+        includeParentEnvironment: false,
+      ).timeout(const Duration(seconds: 20));
+      expect(
+        viaLink.stdout.toString().trim(),
+        'host-ld -plugin lto.so -maarch64linux',
+        reason: 'the shim dir reached through a symlink is still skipped',
+      );
+      expect(
         File(p.join(tmp.path, 'strip')).readAsStringSync(),
         contains('/toolchain/llvm-strip'),
         reason: 'flutter_tools strips Mach-O frameworks with PATH strip',
@@ -589,7 +664,8 @@ void main() {
       expect(plainCc.exitCode, 0);
       expect(
         plainCc.stdout.toString().trim(),
-        '-miphoneos-version-min=15.6 -fuse-ld=lld -target '
+        '-miphoneos-version-min=15.6 -fuse-ld=lld '
+        '$lldCompatibleLinkerVersionFlag -target '
         'arm64-apple-ios15.6 -isysroot /custom.sdk '
         '--ld-path=/custom/ld asset.c',
       );

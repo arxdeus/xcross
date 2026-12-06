@@ -4,6 +4,7 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/host/windows/flutter/apple_tool_shim_templates.dart';
 import 'package:xcross/src/host/windows/flutter/native_host_tools.dart';
+import 'package:xcross/src/shared/apple/lld_linker_version.dart';
 import 'package:xcross/src/shared/swiftpm/apple_tool_shim_renderer.dart';
 import 'package:xcross/src/shared/swiftpm/apple_tool_shims.dart';
 
@@ -54,6 +55,7 @@ final class WindowsAppleToolShimRenderer<T extends WindowsHostInterface>
                 config.target.minimumVersionFlag(config.deploymentTarget),
                 '-fuse-ld=lld',
                 '--ld-path=${config.linker}',
+                lldCompatibleLinkerVersionFlag,
                 '-Wl,-arch,arm64',
                 '-Wl,-platform_version,${config.target.linkerPlatform},${config.deploymentTarget},26.5',
               ]),

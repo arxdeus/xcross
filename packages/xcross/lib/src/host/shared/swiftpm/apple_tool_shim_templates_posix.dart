@@ -1,5 +1,6 @@
 import 'package:darwin_sdk_kit/target/shared/ios_build_platform.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/apple/lld_linker_version.dart';
 
 @internal
 String shellQuote(String value) => "'${value.replaceAll("'", "'\"'\"'")}'";
@@ -23,6 +24,7 @@ has_sysroot=false
 has_deployment=false
 has_fuse_ld=false
 has_ld_path=false
+has_linker_version=false
 expect_target=false
 for arg in "\$@"; do
   if \$expect_target; then
@@ -49,12 +51,14 @@ for arg in "\$@"; do
     -isysroot|--sysroot|-isysroot=*|--sysroot=*) has_sysroot=true;;
     -fuse-ld=*) has_fuse_ld=true;;
     --ld-path=*) has_ld_path=true;;
+    -mlinker-version=*) has_linker_version=true;;
   esac
 done
 if \$is_macos_target || ! \$is_apple_target; then
   exec ${[hostCompiler, ...hostCompilerArguments].map(shellQuote).join(' ')} "\$@"
 fi
 \$has_ld_path || set -- ${shellQuote('--ld-path=$linker')} "\$@"
+\$has_linker_version || set -- ${shellQuote(lldCompatibleLinkerVersionFlag)} "\$@"
 \$has_fuse_ld || set -- ${shellQuote('-fuse-ld=lld')} "\$@"
 \$has_deployment || set -- ${shellQuote(target.minimumVersionFlag(deploymentTarget))} "\$@"
 \$has_sysroot || set -- ${shellQuote('-isysroot')} ${shellQuote(iosSdk)} "\$@"
@@ -132,6 +136,64 @@ String renderUnixToolShim(
 }) =>
     '#!/bin/sh\nexec ${[tool, ...leadingArguments].map(shellQuote).join(' ')} '
     '"\$@"\n';
+
+/// `ld` shim. native_toolchain_c resolves the Apple linker as `ld` beside
+/// clang, so it must reach the Mach-O [linker]. The shim directory is on
+/// PATH though, and host GCC (collect2, e.g. for Rust build scripts) also
+/// looks `ld` up on PATH, so GNU-style invocations go to the next `ld` on
+/// PATH outside the shim directory instead.
+@internal
+String renderUnixLinkerShim(String linker) =>
+    '''
+#!/bin/sh
+is_gnu=false
+for arg in "\$@"; do
+  case "\$arg" in
+    -m|-melf*|-m*linux*|-plugin|-plugin-opt=*|-dynamic-linker|--dynamic-linker=*|--eh-frame-hdr|--build-id|--build-id=*|--hash-style=*|-soname|-soname=*|--sysroot=*)
+      is_gnu=true; break;;
+  esac
+done
+if \$is_gnu; then
+  self=\${XCROSS_LD_SHIM_SELF:-\$0}
+  depth=\${XCROSS_LD_SHIM_DEPTH:-0}
+  if [ "\$depth" -ge 8 ]; then
+    echo "xcross: ld shim recursion detected while searching PATH for a host ld" >&2
+    exit 126
+  fi
+  XCROSS_LD_SHIM_SELF=\$self
+  XCROSS_LD_SHIM_DEPTH=\$((depth + 1))
+  export XCROSS_LD_SHIM_SELF XCROSS_LD_SHIM_DEPTH
+  case "\$0" in
+    */*) shim_dir=\${0%/*};;
+    *) shim_dir=.;;
+  esac
+  shim_dir=\$(cd "\$shim_dir" 2>/dev/null && pwd -P)
+  case \$- in
+    *f*) restore_glob=:;;
+    *) restore_glob='set +f'; set -f;;
+  esac
+  search_path=\$PATH:
+  old_ifs=\$IFS
+  IFS=:
+  for dir in \$search_path; do
+    [ -n "\$dir" ] || dir=.
+    resolved=\$(cd "\$dir" 2>/dev/null && pwd -P) || continue
+    [ "\$resolved" = "\$shim_dir" ] && continue
+    [ "\$dir/ld" -ef "\$0" ] && continue
+    [ "\$dir/ld" -ef "\$self" ] && continue
+    if [ -f "\$dir/ld" ] && [ -x "\$dir/ld" ]; then
+      IFS=\$old_ifs
+      \$restore_glob
+      exec "\$dir/ld" "\$@"
+    fi
+  done
+  IFS=\$old_ifs
+  \$restore_glob
+  echo "xcross: no host ld found on PATH for a GNU-style link" >&2
+  exit 127
+fi
+exec ${shellQuote(linker)} "\$@"
+''';
 
 @internal
 const unixCodesignShim = '#!/bin/sh\nexit 0\n';

@@ -123,7 +123,7 @@ class ArchitectureWorkflowTests(unittest.TestCase):
     def test_one_report_job_shows_every_flutter_and_compose_screenshot(self):
         self.check_simulator_report(
             (ROOT / '.github/workflows/integration.yml').read_text(),
-            ['flutter-build', 'flutter-simulator', 'flutter-example-simulator-run', 'compose-simulator', 'compose-build', 'native-host'],
+            ['flutter-build', 'flutter-simulator', 'flutter-example-simulator-run', 'compose-simulator', 'scene-lifecycle', 'compose-build', 'native-host'],
             'Integration simulator report',
         )
         self.assertFalse((ROOT / '.github/workflows/compose-integration.yml').exists())
@@ -131,8 +131,8 @@ class ArchitectureWorkflowTests(unittest.TestCase):
     def test_each_branch_rule_context_gets_its_own_verdict(self):
         jobs = workflow_jobs((ROOT / '.github/workflows/integration.yml').read_text())
         for job, context, required in (
-            ('verdict', 'Integration Tests', ['flutter-build', 'flutter-aot-reference', 'flutter-aot-parity', 'flutter-aot-run', 'flutter-simulator', 'flutter-example-simulator-run', 'native-host', 'simulator-report']),
-            ('compose-verdict', 'Compose Integration Tests', ['compose-build', 'compose-simulator', 'simulator-report']),
+            ('verdict', 'Integration Tests', ['flutter-build', 'flutter-aot-reference', 'flutter-aot-parity', 'flutter-aot-run', 'flutter-simulator', 'flutter-example-simulator-run', 'scene-lifecycle', 'native-host', 'simulator-report']),
+            ('compose-verdict', 'Compose Integration Tests', ['compose-build', 'compose-simulator', 'scene-lifecycle', 'simulator-report']),
         ):
             with self.subTest(job=job):
                 text = '\n'.join(jobs[job])

@@ -47,23 +47,58 @@ base class AssetsCarWriter {
     String? appIconName,
     Iterable<String> alternateAppIconNames = const [],
     Set<AssetIdiom> targetDevices = const {AssetIdiom.iphone, AssetIdiom.ipad},
+    void Function(String name, String reason)? onSkipped,
   }) {
     final platformVersion = deploymentTarget;
-    final iconSets = <AppIconSetAsset>[
-      for (final name in {?appIconName, ...alternateAppIconNames})
-        ?catalog.appIconSet(name),
-    ];
+    List<Uint8List>? decode(
+      String name,
+      Iterable<(String, int)> files, {
+      bool icon = false,
+    }) {
+      try {
+        return [
+          for (final (path, scale) in files)
+            _bitmap(path, scale, readFile, icon: icon),
+        ];
+      } on AssetsCarException catch (error) {
+        if (onSkipped == null) {
+          throw AssetsCarException('asset $name: ${error.message}');
+        }
+        onSkipped(name, error.message);
+        return null;
+      }
+    }
+
+    final imageBitmaps = Map<ImageSetAsset, List<Uint8List>>.identity();
+    for (final set in catalog.imageSets) {
+      if (set.images.isEmpty) continue;
+      final bitmaps = decode(set.name, [
+        for (final e in set.images) (e.filePath, e.scale),
+      ]);
+      if (bitmaps != null) imageBitmaps[set] = bitmaps;
+    }
+    final iconBitmaps = Map<AppIconSetAsset, Map<String, Uint8List>>.identity();
+    for (final name in {?appIconName, ...alternateAppIconNames}) {
+      final set = catalog.appIconSet(name);
+      if (set == null || set.images.isEmpty) continue;
+      final files = {for (final e in set.images) e.filePath: e.scale};
+      final bitmaps = decode(set.name, [
+        for (final MapEntry(:key, :value) in files.entries) (key, value),
+      ], icon: true);
+      if (bitmaps != null) {
+        iconBitmaps[set] = Map.fromIterables(files.keys, bitmaps);
+      }
+    }
+    final iconSets = iconBitmaps.keys.toList();
     // Like actool, sets without any image or color are not compiled and do
     // not take part in identifier assignment. An image set and a color set
     // sharing a name share one facet (actool keeps both renditions and
     // reports the facet as an image).
     final names = <String>{
-      for (final set in catalog.imageSets)
-        if (set.images.isNotEmpty) set.name,
+      for (final set in imageBitmaps.keys) set.name,
       for (final set in catalog.colorSets)
         if (set.colors.isNotEmpty) set.name,
-      for (final set in iconSets)
-        if (set.images.isNotEmpty) set.name,
+      for (final set in iconSets) set.name,
     }.toList()..sort();
     final identifiers = CarIndex.facetIdentifiers(names);
     final facetParts = <String, int>{};
@@ -124,10 +159,9 @@ base class AssetsCarWriter {
       }
     }
 
-    for (final set in catalog.imageSets) {
-      if (set.images.isEmpty) continue;
+    for (final MapEntry(key: set, value: bitmaps) in imageBitmaps.entries) {
       facetParts[set.name] = CarPart.image;
-      for (final entry in set.images) {
+      for (final (i, entry) in set.images.indexed) {
         add({
           CarAttribute.appearance: appearanceId(entry.appearance),
           CarAttribute.scale: entry.scale,
@@ -135,18 +169,17 @@ base class AssetsCarWriter {
           CarAttribute.identifier: identifiers[set.name]!,
           CarAttribute.element: CarPart.element,
           CarAttribute.part: CarPart.image,
-        }, _bitmap(set.name, entry.filePath, entry.scale, readFile));
+        }, bitmaps[i]);
       }
     }
 
     for (final iconSet in iconSets) {
-      if (iconSet.images.isEmpty) continue;
       facetParts[iconSet.name] = CarPart.iconImage;
       _addIconSet(
         iconSet,
         identifier: identifiers[iconSet.name]!,
         targetDevices: targetDevices,
-        readFile: readFile,
+        bitmaps: iconBitmaps[iconSet]!,
         appearanceId: appearanceId,
         add: add,
       );
@@ -200,7 +233,7 @@ base class AssetsCarWriter {
     AppIconSetAsset set, {
     required int identifier,
     required Set<AssetIdiom> targetDevices,
-    required Uint8List Function(String path) readFile,
+    required Map<String, Uint8List> bitmaps,
     required int Function(AssetAppearance) appearanceId,
     required void Function(Map<int, int>, Uint8List) add,
   }) {
@@ -221,7 +254,6 @@ base class AssetsCarWriter {
     }.toList()..sort();
     int indexOf(double size) => pointSizes.indexOf(size) + 1;
     final sizesByIdiom = <int, Map<double, int>>{};
-    final bitmaps = <String, Uint8List>{};
     for (final entry in set.images) {
       final idioms = switch (entry.idiom) {
         AssetIdiom.universal => [
@@ -230,13 +262,7 @@ base class AssetsCarWriter {
         ],
         final idiom => [_idiom(idiom)],
       };
-      final bitmap = bitmaps[entry.filePath] ??= _bitmap(
-        set.name,
-        entry.filePath,
-        entry.scale,
-        readFile,
-        icon: true,
-      );
+      final bitmap = bitmaps[entry.filePath]!;
       for (final idiom in idioms) {
         if (entry.appearance == AssetAppearance.any) {
           sizesByIdiom.putIfAbsent(idiom, () => {})[entry.size] = indexOf(
@@ -298,7 +324,6 @@ base class AssetsCarWriter {
   }
 
   static Uint8List _bitmap(
-    String name,
     String path,
     int scale,
     Uint8List Function(String path) readFile, {
@@ -308,11 +333,9 @@ base class AssetsCarWriter {
     try {
       source = BitmapSource.decode(readFile(path), path);
     } on FormatException catch (error) {
-      throw AssetsCarException('asset $name: ${error.message}');
+      throw AssetsCarException(error.message);
     } on Object catch (error) {
-      throw AssetsCarException(
-        'cannot read image $path of asset $name: $error',
-      );
+      throw AssetsCarException('cannot read image $path: $error');
     }
     final fileName = path.split(RegExp(r'[/\\]')).last;
     return CsiWriter.image(

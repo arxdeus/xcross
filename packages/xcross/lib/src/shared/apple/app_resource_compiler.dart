@@ -310,7 +310,7 @@ final class AppResourceCompiler {
       log.logTrace('Assets.car: reused ${paths.basename(cached)}');
       return;
     }
-    final bytes = _compileCar(
+    final compiled = _compileCar(
       catalog,
       destination: destination,
       deploymentTarget: deploymentTarget,
@@ -318,7 +318,8 @@ final class AppResourceCompiler {
       alternateAppIconNames: alternateAppIconNames,
       targetDevices: targetDevices,
     );
-    if (bytes == null || cached == null) return;
+    if (compiled == null || !compiled.complete || cached == null) return;
+    final bytes = compiled.bytes;
     try {
       final directory = fileSystem.directory(cacheDirectory!)
         ..createSync(recursive: true);
@@ -339,7 +340,7 @@ final class AppResourceCompiler {
     }
   }
 
-  Uint8List? _compileCar(
+  ({Uint8List bytes, bool complete})? _compileCar(
     AssetCatalog catalog, {
     required String destination,
     required String deploymentTarget,
@@ -348,6 +349,7 @@ final class AppResourceCompiler {
     required Set<AssetIdiom> targetDevices,
   }) {
     final Uint8List bytes;
+    final skipped = <String>[];
     try {
       bytes = _carWriter.write(
         catalog,
@@ -356,6 +358,9 @@ final class AppResourceCompiler {
         appIconName: appIconName,
         alternateAppIconNames: alternateAppIconNames,
         targetDevices: targetDevices,
+        onSkipped: (name, reason) => skipped.add(
+          '  $name${name == appIconName ? ' (app icon)' : ''}: $reason',
+        ),
       );
     } on AssetsCarException catch (error) {
       log.logWarn(
@@ -365,13 +370,19 @@ final class AppResourceCompiler {
       );
       return null;
     }
+    if (skipped.isNotEmpty) {
+      log.logWarn(
+        'Assets.car: skipping ${skipped.length} undecodable asset(s); '
+        'convert them to PNG to include them:\n${skipped.join('\n')}',
+      );
+    }
     fileSystem.file(destination).writeAsBytesSync(bytes);
     log.logTrace(
       'Assets.car: ${catalog.imageSets.length} image sets, '
       '${catalog.colorSets.length} color sets'
       '${appIconName == null ? '' : ', app icon $appIconName'}',
     );
-    return bytes;
+    return (bytes: bytes, complete: skipped.isEmpty);
   }
 
   /// SHA-256 over everything [AssetsCarWriter.write] reads: the catalog
