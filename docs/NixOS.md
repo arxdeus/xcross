@@ -105,7 +105,8 @@ Mutable data keeps the xcross defaults outside the store: the Darwin SDK under
 ## Overriding
 
 `settings` is merged with `lib.recursiveUpdate`: attribute sets merge, lists
-and strings replace, and `null` removes a default. Values may reference
+and strings replace, and any attribute set to `null` is dropped from the
+generated file (removing a default or your own key). Values may reference
 environment variables (`$HOME`, `${XDG_DATA_HOME}`), which xcross expands when
 it loads the file.
 
@@ -119,7 +120,8 @@ xcross.lib.mkXcrossShell {
       darwinSdk = "$HOME/apple/xcross-darwin.artifactbundle";
       konanData = "$PWD/.konan";
     };
-    # Allow `xcross config show` again.
+    # Lists replace the default rather than merging: this re-enables
+    # `xcross config` and keeps `setup` and `update` excluded.
     excluded_commands = [ "setup" "update" ];
     # Drop a default entirely.
     tools.flutter = null;
@@ -157,6 +159,9 @@ explicit configuration or environment still wins.
 - **xcross and xcrun** are Dart CLI executables: plain ELF launchers that load
   the AOT runtime from `lib/libdartaot*.so`. `patchelf` sets the store loader
   and an `$ORIGIN/../lib` rpath, and `autoPatchelf` handles `lib/`.
+- **swiftc** reaches xcross through a wrapper (`SWIFT_EXEC`) in a mirror of
+  the toolchain layout: Apple-target and frontend invocations pass through
+  unchanged, host invocations get `-sdk` pointing at a store sysroot.
 - **Swift** is the upstream Ubuntu 24.04 build, patched with
   `autoPatchelfHook`. A clang config file for the Linux triple
   (`bin/<triple>.cfg`) points host compiles and links (SwiftPM manifests and
@@ -186,4 +191,6 @@ nix flake update xcross
 
 `xcross update` is excluded because the store is read-only. Maintainers bump
 the release in `setup/nix/sources.nix`. The `Nix` workflow builds every check
-and a consumer shell on both architectures.
+and a consumer shell on both architectures. For branches in this repository it
+also restores the Darwin SDK and runs `xcross flutter build` on
+`examples/flutter_example` inside that shell.
