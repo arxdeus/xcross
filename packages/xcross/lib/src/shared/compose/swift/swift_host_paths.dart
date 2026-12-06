@@ -21,14 +21,24 @@ bool isSwiftHostSource(String path, {required String hostDirectory}) {
       .any(isExcludedSwiftHostSegment);
 }
 
-/// Whether [hostDirectory] holds at least one [isSwiftHostSource] file
-/// outside hidden directories such as xcross's own `.build`.
+/// Whether [hostDirectory] holds at least one [swiftHostSources] file.
 @internal
 bool containsSwiftHostSource(
   HostFileSystemInterface files,
   String hostDirectory,
+) => swiftHostSources(files, hostDirectory).isNotEmpty;
+
+/// The [isSwiftHostSource] files under [hostDirectory], sorted, skipping
+/// nested Swift packages (directories with their own `Package.swift`).
+@internal
+List<String> swiftHostSources(
+  HostFileSystemInterface files,
+  String hostDirectory,
 ) {
-  final pending = [files.directory(hostDirectory)];
+  final out = <String>[];
+  final root = files.directory(hostDirectory);
+  if (!root.existsSync()) return out;
+  final pending = [root];
   while (pending.isNotEmpty) {
     final List<FileSystemEntity> entries;
     try {
@@ -38,24 +48,29 @@ bool containsSwiftHostSource(
     }
     for (final entry in entries) {
       if (entry is Directory) {
-        final name = p.basename(entry.path);
-        if (!name.startsWith('.') && !isExcludedSwiftHostSegment(name)) {
+        if (!isExcludedSwiftHostSegment(p.basename(entry.path)) &&
+            !files.file(p.join(entry.path, 'Package.swift')).existsSync()) {
           pending.add(entry);
         }
       } else if (entry is File &&
           isSwiftHostSource(entry.path, hostDirectory: hostDirectory)) {
-        return true;
+        out.add(entry.path);
       }
     }
   }
-  return false;
+  return out..sort();
 }
 
 /// Path segments whose Swift files are never part of the host xcross
-/// compiles: Xcode preview assets, unit and UI test targets, and third-party
-/// dependency checkouts that xcross does not link.
+/// compiles: hidden directories, build outputs, Xcode preview assets, unit
+/// and UI test targets, and dependency checkouts.
 @internal
 bool isExcludedSwiftHostSegment(String segment) =>
+    segment.startsWith('.') ||
+    segment == 'build' ||
+    segment == 'DerivedData' ||
+    segment == 'SourcePackages' ||
+    segment == 'checkouts' ||
     segment == 'Preview Content' ||
     segment == 'Pods' ||
     segment == 'Carthage' ||

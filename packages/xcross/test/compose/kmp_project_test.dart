@@ -440,6 +440,91 @@ kotlin {
       });
     });
 
+    group('SwiftPM checkouts under iosApp', () {
+      const userMain =
+          'import SwiftUI\nimport Lottie\n@main struct iOSApp: App { var body: some Scene { WindowGroup { ContentView() } } }';
+      const lottieMain =
+          'import SwiftUI\nimport Other\n@main struct ExampleApp: App { var body: some Scene { WindowGroup { Text("lottie-spm") } } }';
+
+      Directory withCheckouts() {
+        final root = _fixture();
+        _settings(root, 'include(":shared")');
+        _framework(root, 'shared', baseName: 'Shared');
+        _swift(root, p.join('iosApp', 'iosApp', 'iOSApp.swift'), userMain);
+        _swift(
+          root,
+          p.join('iosApp', 'iosApp', 'ContentView.swift'),
+          'import SwiftUI\nimport Shared\nstruct ContentView: View { var body: some View { Text("Hi") } }',
+        );
+        for (final checkout in [
+          p.join('iosApp', '.build', 'checkouts', 'lottie-spm'),
+          p.join(
+            'iosApp',
+            'build',
+            'SourcePackages',
+            'checkouts',
+            'lottie-spm',
+          ),
+          p.join('iosApp', 'Vendor', 'lottie-spm'),
+        ]) {
+          _swift(root, p.join(checkout, 'Package.swift'), '// swift-tools');
+          _swift(
+            root,
+            p.join(checkout, 'Example', 'Example', 'ExampleApp.swift'),
+            lottieMain,
+          );
+          _swift(
+            root,
+            p.join(checkout, 'Example', 'Example', 'ContentView.swift'),
+            'import SwiftUI',
+          );
+        }
+        return root;
+      }
+
+      void expectUserApp(Directory root) {
+        final project = session.detectKmpProject(root.path);
+        final app = p.join(root.path, 'iosApp', 'iosApp');
+        expect(project.entryKind, KmpEntryKind.swiftApp);
+        expect(project.swiftAppDir, app);
+        expect(project.swiftSources, [
+          p.join(app, 'ContentView.swift'),
+          p.join(app, 'iOSApp.swift'),
+        ]);
+        expect(project.requiredSwiftModules, isNot(contains('Other')));
+      }
+
+      test('uses the app target sources of the xcodeproj', () {
+        final root = withCheckouts();
+        _swift(
+          root,
+          p.join('iosApp', 'iosApp.xcodeproj', 'project.pbxproj'),
+          _appTargetPbxproj,
+        );
+        _swift(root, p.join('iosApp', 'iosApp', 'Unlisted.swift'), 'import X');
+        expectUserApp(root);
+      });
+
+      test('falls back to a scan that skips checkouts and packages', () {
+        expectUserApp(withCheckouts());
+      });
+
+      test('rejects several @main apps at the same depth', () {
+        final root = withCheckouts();
+        _swift(root, p.join('iosApp', 'Other', 'OtherApp.swift'), userMain);
+        expect(
+          () => session.detectKmpProject(root.path),
+          throwsA(
+            isA<XcrossError>().having(
+              (e) => e.toString(),
+              'message',
+              contains('multiple SwiftUI'),
+            ),
+          ),
+        );
+      });
+    });
+
     group('nested iosApp host (#183)', () {
       const swiftMain =
           'import SwiftUI\n@main\nstruct FixtureApp: App {\n'
@@ -1101,3 +1186,23 @@ PRODUCT_NAME = $productName
 PRODUCT_BUNDLE_IDENTIFIER = $bundleId
 ''');
 }
+
+const _appTargetPbxproj = r'''
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	objectVersion = 56;
+	objects = {
+		P1 = {isa = PBXProject; mainGroup = G0; targets = (T1);};
+		G0 = {isa = PBXGroup; children = (G1); sourceTree = "<group>";};
+		G1 = {isa = PBXGroup; children = (F1, F2); path = iosApp; sourceTree = "<group>";};
+		F1 = {isa = PBXFileReference; path = iOSApp.swift; sourceTree = "<group>";};
+		F2 = {isa = PBXFileReference; path = ContentView.swift; sourceTree = "<group>";};
+		B1 = {isa = PBXBuildFile; fileRef = F1;};
+		B2 = {isa = PBXBuildFile; fileRef = F2;};
+		S1 = {isa = PBXSourcesBuildPhase; files = (B1, B2);};
+		T1 = {isa = PBXNativeTarget; name = iosApp; productType = "com.apple.product-type.application"; buildPhases = (S1);};
+	};
+	rootObject = P1;
+}
+''';

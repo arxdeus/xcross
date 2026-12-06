@@ -79,6 +79,12 @@ final class KotlinSourceWatcher {
   /// Every watched source file under the project, as absolute paths.
   List<String> sourceFiles() {
     final hostDirectory = _hostDirectory();
+    final hostSources = hostDirectory == null
+        ? const <String>{}
+        : {
+            for (final s in swiftHostSources(files, hostDirectory))
+              p.normalize(p.absolute(s)),
+          };
     final paths = <String>[];
     for (final root in _roots(hostDirectory)) {
       final directory = files.directory(root);
@@ -102,11 +108,9 @@ final class KotlinSourceWatcher {
               (_watchedNames.contains(name) ||
                   _watchedExtensions.contains(p.extension(name)) &&
                       (p.extension(name) != '.swift' ||
-                          hostDirectory != null &&
-                              isSwiftHostSource(
-                                entity.path,
-                                hostDirectory: hostDirectory,
-                              )))) {
+                          hostSources.contains(
+                            p.normalize(entity.absolute.path),
+                          )))) {
             paths.add(entity.absolute.path);
           }
         }
