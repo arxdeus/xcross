@@ -51,6 +51,9 @@ def install_timeout(size):
     return max(300, 240 + 60 * -(-size // (100 * 1024 * 1024)))
 
 
+GENERAL_IOS_RUNTIME = re.compile(r"com\.apple\.CoreSimulator\.SimRuntime\.iOS-\d+(?:-\d+)*")
+
+
 def version_tuple(version):
     parts = tuple(int(part) for part in version.split("."))
     return parts + (0,) * max(0, 3 - len(parts))
@@ -71,7 +74,14 @@ def select_device(inventory, sdk_version=None, minimum_version=None):
             and (minimum_version is None
                  or version_tuple(item["version"]) >= version_tuple(minimum_version))
         ),
-        key=lambda item: (tuple(int(n) for n in item["version"].split(".")), item["identifier"]),
+        # Device-specific runtimes (`iOS-27-2-iPhone19-4`) ship for one
+        # unreleased model only, such as a foldable, and may never reach the
+        # home screen on CI. Use them only when no general runtime matches.
+        key=lambda item: (
+            GENERAL_IOS_RUNTIME.fullmatch(item["identifier"]) is not None,
+            version_tuple(item["version"]),
+            item["identifier"],
+        ),
         reverse=True,
     )
     for runtime in runtimes:

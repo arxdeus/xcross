@@ -69,6 +69,28 @@ class SelectionTests(unittest.TestCase):
         data["devices"][RUNTIME].reverse()
         self.assertEqual(select_device(data), (RUNTIME, other))
 
+    def test_prefers_general_runtime_over_device_specific_one(self):
+        general = "com.apple.CoreSimulator.SimRuntime.iOS-27-2"
+        specific = "com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4"
+        older = "com.apple.CoreSimulator.SimRuntime.iOS-27-0"
+        duo = "com.apple.CoreSimulator.SimDeviceType.iPhone-Duo"
+        data = inventory()
+        data["devices"] = {}
+        data["devicetypes"].append({"identifier": duo, "name": "iPhone Duo"})
+        data["runtimes"] = [
+            {"identifier": older, "version": "27.0", "isAvailable": True,
+             "supportedDeviceTypes": [{"identifier": IPHONE}]},
+            {"identifier": specific, "version": "27.2", "isAvailable": True,
+             "supportedDeviceTypes": [{"identifier": duo}]},
+            {"identifier": general, "version": "27.2", "isAvailable": True,
+             "supportedDeviceTypes": [{"identifier": IPHONE}]},
+        ]
+        self.assertEqual(select_device(data, "27.2", "27.0"), (general, IPHONE))
+        data["runtimes"] = data["runtimes"][:2]
+        self.assertEqual(select_device(data, "27.2", "27.0"), (older, IPHONE))
+        data["runtimes"] = data["runtimes"][1:]
+        self.assertEqual(select_device(data, "27.2", "27.0"), (specific, duo))
+
     def test_sdk_and_minimum_os_compatibility(self):
         self.assertEqual(select_device(inventory(), "26.0", "18.0"), (RUNTIME, IPHONE))
         for sdk, minimum in (("25.0", None), ("26.0", "26.1"), ("27.0", None)):
