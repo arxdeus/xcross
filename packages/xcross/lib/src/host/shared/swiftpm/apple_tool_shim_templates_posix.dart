@@ -150,23 +150,43 @@ for arg in "\$@"; do
   esac
 done
 if \$is_gnu; then
+  self=\${XCROSS_LD_SHIM_SELF:-\$0}
+  depth=\${XCROSS_LD_SHIM_DEPTH:-0}
+  if [ "\$depth" -ge 8 ]; then
+    echo "xcross: ld shim recursion detected while searching PATH for a host ld" >&2
+    exit 126
+  fi
+  XCROSS_LD_SHIM_SELF=\$self
+  XCROSS_LD_SHIM_DEPTH=\$((depth + 1))
+  export XCROSS_LD_SHIM_SELF XCROSS_LD_SHIM_DEPTH
   case "\$0" in
     */*) shim_dir=\${0%/*};;
     *) shim_dir=.;;
   esac
   shim_dir=\$(cd "\$shim_dir" 2>/dev/null && pwd -P)
+  case \$- in
+    *f*) restore_glob=:;;
+    *) restore_glob='set +f'; set -f;;
+  esac
+  search_path=\$PATH:
   old_ifs=\$IFS
   IFS=:
-  for dir in \$PATH; do
+  for dir in \$search_path; do
     [ -n "\$dir" ] || dir=.
     resolved=\$(cd "\$dir" 2>/dev/null && pwd -P) || continue
     [ "\$resolved" = "\$shim_dir" ] && continue
+    [ "\$dir/ld" -ef "\$0" ] && continue
+    [ "\$dir/ld" -ef "\$self" ] && continue
     if [ -f "\$dir/ld" ] && [ -x "\$dir/ld" ]; then
       IFS=\$old_ifs
+      \$restore_glob
       exec "\$dir/ld" "\$@"
     fi
   done
   IFS=\$old_ifs
+  \$restore_glob
+  echo "xcross: no host ld found on PATH for a GNU-style link" >&2
+  exit 127
 fi
 exec ${shellQuote(linker)} "\$@"
 ''';
