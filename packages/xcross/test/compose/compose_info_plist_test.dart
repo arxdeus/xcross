@@ -124,6 +124,38 @@ void main() {
     expect(plist['CADisableMinimumFrameDurationOnPhone'], isFalse);
   });
 
+  test('expands Xcode defaults the Info.plist template references', () {
+    final fixture = ComposeFixture.create();
+    addTearDown(fixture.dispose);
+    File(p.join(fixture.root, 'iosApp', 'Info.plist'))
+      ..createSync(recursive: true)
+      ..writeAsStringSync(r'''
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>XCROSSPackageType</key><string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
+<key>XCROSSDelegate</key><string>$(PRODUCT_MODULE_NAME).SceneDelegate</string>
+</dict></plist>
+''');
+    final output = TestLogOutput();
+
+    final plist =
+        PropertyListSerialization.propertyListWithString(
+              ComposeInfoPlist(
+                session.fixtureRunner.host.fileSystem,
+                Log(output: output),
+              ).build(
+                project: fixture.project,
+                target: const IPhoneBuildPlatform(),
+              ),
+            )
+            as Map;
+
+    expect(plist['XCROSSPackageType'], 'APPL');
+    expect(plist['XCROSSDelegate'], 'Runner.SceneDelegate');
+    expect(output.messages.join('\n'), isNot(contains('no build setting')));
+  });
+
   test('uses resolved project identity over xcconfig identity', () {
     final fixture = ComposeFixture.create();
     addTearDown(fixture.dispose);
