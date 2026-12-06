@@ -405,41 +405,50 @@ void main() {
     (['a'], 'Configuration is valid, with 1 warning.'),
     (['a', 'b'], 'Configuration is valid, with 2 warnings.'),
   ]) {
-    test('validate prints ${warnings.length} warning(s)', () async {
+    // The store is a LinuxHost store, which cannot write on Windows.
+    test(
+      testOn: '!windows',
+      'validate prints ${warnings.length} warning(s)',
+      () async {
+        await store.save(XcrossConfig());
+        final output = <String>[];
+        final runner = CommandRunner<void>('xcross', 'test')
+          ..addCommand(
+            ConfigCommand(
+              store: store,
+              terminal: FakeTerminal(interactive: false),
+              writeLine: output.add,
+              validateWarnings: (_) async => warnings,
+            ),
+          );
+        await runner.run(['config', 'validate']);
+        expect(output, [for (final w in warnings) 'Warning: $w', summary]);
+      },
+    );
+  }
+
+  test(
+    testOn: '!windows',
+    'validate routes warnings to writeWarning',
+    () async {
       await store.save(XcrossConfig());
       final output = <String>[];
+      final warned = <String>[];
       final runner = CommandRunner<void>('xcross', 'test')
         ..addCommand(
           ConfigCommand(
             store: store,
             terminal: FakeTerminal(interactive: false),
             writeLine: output.add,
-            validateWarnings: (_) async => warnings,
+            validateWarnings: (_) async => ['shadowed'],
+            writeWarning: warned.add,
           ),
         );
       await runner.run(['config', 'validate']);
-      expect(output, [for (final w in warnings) 'Warning: $w', summary]);
-    });
-  }
-
-  test('validate routes warnings to writeWarning', () async {
-    await store.save(XcrossConfig());
-    final output = <String>[];
-    final warned = <String>[];
-    final runner = CommandRunner<void>('xcross', 'test')
-      ..addCommand(
-        ConfigCommand(
-          store: store,
-          terminal: FakeTerminal(interactive: false),
-          writeLine: output.add,
-          validateWarnings: (_) async => ['shadowed'],
-          writeWarning: warned.add,
-        ),
-      );
-    await runner.run(['config', 'validate']);
-    expect(warned, ['shadowed']);
-    expect(output, ['Configuration is valid, with 1 warning.']);
-  });
+      expect(warned, ['shadowed']);
+      expect(output, ['Configuration is valid, with 1 warning.']);
+    },
+  );
 
   test(
     testOn: '!windows',
