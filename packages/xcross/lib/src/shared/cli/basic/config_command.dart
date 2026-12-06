@@ -11,12 +11,18 @@ import 'package:xcross/src/shared/errors/errors.dart';
 typedef ConfigWriteLine = void Function(String value);
 
 @internal
+typedef ConfigValidateWarnings =
+    Future<List<String>> Function(XcrossConfig config);
+
+@internal
 final class ConfigCommand extends Command<void> {
   ConfigCommand({
     required XcrossConfigStore store,
     required TuiTerminal terminal,
     required ConfigWriteLine writeLine,
     Map<String, String>? terminalEnvironment,
+    ConfigValidateWarnings? validateWarnings,
+    ConfigWriteLine? writeWarning,
   }) : _validator = XcrossConfigValidator(
          fileSystem: store.host.fileSystem,
          pathContext: store.host.paths.context,
@@ -25,6 +31,8 @@ final class ConfigCommand extends Command<void> {
        _store = store,
        _terminal = terminal,
        _writeLine = writeLine,
+       _validateWarnings = validateWarnings,
+       _writeWarning = writeWarning,
        _terminalEnvironment =
            terminalEnvironment ?? store.host.environment.values;
 
@@ -33,6 +41,8 @@ final class ConfigCommand extends Command<void> {
   final TuiTerminal _terminal;
   final ConfigWriteLine _writeLine;
   final Map<String, String> _terminalEnvironment;
+  final ConfigValidateWarnings? _validateWarnings;
+  final ConfigWriteLine? _writeWarning;
 
   @override
   String get name => 'config';
@@ -48,7 +58,12 @@ final class ConfigCommand extends Command<void> {
         await ConfigShowCommand(store: _store, writeLine: _writeLine).run();
         return;
       case ['validate']:
-        await ConfigValidateCommand(store: _store, writeLine: _writeLine).run();
+        await ConfigValidateCommand(
+          store: _store,
+          writeLine: _writeLine,
+          warnings: _validateWarnings,
+          writeWarning: _writeWarning,
+        ).run();
         return;
       case []:
         break;
@@ -111,17 +126,23 @@ final class ConfigValidateCommand extends Command<void> {
   ConfigValidateCommand({
     required XcrossConfigStore store,
     required ConfigWriteLine writeLine,
+    ConfigValidateWarnings? warnings,
+    ConfigWriteLine? writeWarning,
   }) : _validator = XcrossConfigValidator(
          fileSystem: store.host.fileSystem,
          pathContext: store.host.paths.context,
          policy: store.policy,
        ),
        _store = store,
-       _writeLine = writeLine;
+       _writeLine = writeLine,
+       _warnings = warnings,
+       _writeWarning = writeWarning;
 
   final XcrossConfigValidator _validator;
   final XcrossConfigStore _store;
   final ConfigWriteLine _writeLine;
+  final ConfigValidateWarnings? _warnings;
+  final ConfigWriteLine? _writeWarning;
 
   @override
   String get name => 'validate';
@@ -134,6 +155,14 @@ final class ConfigValidateCommand extends Command<void> {
     final config = await _store.load();
     if (config == null) throw XcrossError('No xcross configuration found.');
     _validator.validate(config);
-    _writeLine('Configuration is valid.');
+    final warnings = await _warnings?.call(config) ?? const <String>[];
+    final writeWarning =
+        _writeWarning ?? (value) => _writeLine('Warning: $value');
+    warnings.forEach(writeWarning);
+    _writeLine(switch (warnings.length) {
+      0 => 'Configuration is valid.',
+      1 => 'Configuration is valid, with 1 warning.',
+      final count => 'Configuration is valid, with $count warnings.',
+    });
   }
 }
