@@ -4,7 +4,6 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/flutter/build/pbxproj.dart';
-import 'package:xcross/src/shared/flutter/project/pbx_project_reader.dart';
 
 /// Whether [path] is a Swift source of the SwiftUI host in [hostDirectory]
 /// (the iOS app directory, `<root>/iosApp` or a nested `<root>/<dir>/iosApp`)
@@ -142,17 +141,26 @@ List<String> _pbxprojCandidates(
   ]..sort();
 }
 
-final _pbxprojCache = <String, (DateTime, int, PbxProject?)>{};
+final _pbxprojCache = <String, (String, PbxProject?)>{};
 
 PbxProject? _parsePbxproj(HostFileSystemInterface files, String path) {
-  final file = files.file(path);
-  final modified = file.lastModifiedSync();
-  final length = file.lengthSync();
-  final cached = _pbxprojCache[path];
-  if (cached != null && cached.$1 == modified && cached.$2 == length) {
-    return cached.$3;
+  final String content;
+  try {
+    content = files.file(path).readAsStringSync();
+  } on FileSystemException {
+    return null;
   }
-  final project = PbxProjectReader(files, p.context).parseFile(path);
-  _pbxprojCache[path] = (modified, length, project);
+  final cached = _pbxprojCache[path];
+  if (cached != null && cached.$1 == content) return cached.$2;
+  PbxProject? project;
+  try {
+    project = PbxProject.parse(
+      content,
+      projectDirectory: p.dirname(p.dirname(path)),
+    );
+  } on FormatException {
+    project = null;
+  }
+  _pbxprojCache[path] = (content, project);
   return project;
 }
