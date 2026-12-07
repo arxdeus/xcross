@@ -343,6 +343,15 @@ void main() {
                 events.add('ipa:$appPath');
                 return 'build/Runner.ipa';
               },
+              signDistribution:
+                  ({
+                    required appPath,
+                    required bundleId,
+                    required method,
+                  }) async {
+                    events.add('dist:${method.cliName}:$appPath:$bundleId');
+                    return bundleId;
+                  },
             ),
           );
         return runner.run(['build', ...args]);
@@ -370,6 +379,59 @@ void main() {
         );
         expect(events, isEmpty);
       });
+
+      test('--export-method app-store signs with the real id', () async {
+        await build(['--release', '--ipa', '--export-method', 'app-store']);
+        expect(events, [
+          'dist:app-store:build/Runner.app:dev.example.app',
+          'ipa:build/Runner.app',
+        ]);
+      });
+
+      for (final args in [
+        ['--release', '--sign', '--export-method', 'app-store'],
+        ['--profile', '--export-method', 'ad-hoc'],
+        ['--export-method', 'ad-hoc'],
+      ]) {
+        test('distribution signs once for $args', () async {
+          await build(args);
+          expect(events, hasLength(1));
+          expect(events.single, startsWith('dist:'));
+        });
+      }
+
+      test("--export-method development keeps today's behaviour", () async {
+        await build(['--ipa', '--export-method', 'development']);
+        expect(events, ['ipa:build/Runner.app']);
+      });
+
+      for (final (args, message) in [
+        (['--export-method', 'app-store'], 'needs a release build (--release)'),
+        (
+          ['--release', '--export-method', 'app-store', '-u', '0000'],
+          'do not apply',
+        ),
+        (['--export-method', 'ad-hoc', '-d', 'phone'], 'do not apply'),
+        (
+          ['--export-method', 'ad-hoc', '--target-platform', 'simulator'],
+          'iphone builds only',
+        ),
+        (['--export-method', 'enterprise'], 'enterprise'),
+      ]) {
+        test('rejects $args before building', () async {
+          await expectLater(
+            build(args),
+            throwsA(
+              isA<UsageException>().having(
+                (error) => error.message,
+                'message',
+                contains(message),
+              ),
+            ),
+          );
+          expect(events, isEmpty);
+        });
+      }
     });
 
     test('--sign with device selectors parses', () {
@@ -391,6 +453,7 @@ void main() {
       expect(results.option('target'), 'lib/main.dart');
       expect(results.flag('pub'), isTrue);
       expect(results.flag('ipa'), isFalse);
+      expect(results.option('export-method'), 'development');
     });
 
     // Regression check: `pub` is declared with defaultsTo: true and no

@@ -30,6 +30,7 @@ ComposeBuildArgs _$parseComposeBuildArgsResult(ArgResults result) =>
       ..sign = result['sign'] as bool
       ..deviceId = result['device-id'] as String?
       ..udid = result['udid'] as String?
+      ..exportMethod = result['export-method'] as String
       ..entry = _$enumValueHelper(
         _$ComposeEntryPreferenceEnumMapBuildCli,
         result['entry'] as String,
@@ -87,6 +88,13 @@ ArgParser _$populateComposeBuildArgsParser(ArgParser parser) => parser
     abbr: 'u',
     help:
         'Device UDID to sign for (with --sign); the device need not be connected. Wins if both selectors are set.',
+  )
+  ..addOption(
+    'export-method',
+    help:
+        'How the app will be distributed. app-store and ad-hoc sign with an Apple Distribution certificate and the real bundle id, using the App Store Connect key saved by "xcross auth" (implies --sign; no device). app-store needs --configuration release.',
+    defaultsTo: 'development',
+    allowed: ['development', 'app-store', 'ad-hoc'],
   )
   ..addOption(
     'entry',

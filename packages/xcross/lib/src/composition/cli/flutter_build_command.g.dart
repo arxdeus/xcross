@@ -25,7 +25,8 @@ FlutterBuildArgs _$parseFlutterBuildArgsResult(ArgResults result) =>
       ..ipa = result['ipa'] as bool
       ..sign = result['sign'] as bool
       ..deviceId = result['device-id'] as String?
-      ..udid = result['udid'] as String?;
+      ..udid = result['udid'] as String?
+      ..exportMethod = result['export-method'] as String;
 
 ArgParser _$populateFlutterBuildArgsParser(ArgParser parser) => parser
   ..addOption(
@@ -113,6 +114,13 @@ ArgParser _$populateFlutterBuildArgsParser(ArgParser parser) => parser
     abbr: 'u',
     help:
         'Device UDID to sign for (with --sign); the device need not be connected. Wins if both selectors are set.',
+  )
+  ..addOption(
+    'export-method',
+    help:
+        'How the app will be distributed. app-store and ad-hoc sign with an Apple Distribution certificate and the real bundle id, using the App Store Connect key saved by "xcross auth" (implies --sign; no device). app-store needs --release.',
+    defaultsTo: 'development',
+    allowed: ['development', 'app-store', 'ad-hoc'],
   );
 
 final _$parserForFlutterBuildArgs = _$populateFlutterBuildArgsParser(

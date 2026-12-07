@@ -5,6 +5,7 @@
 @internal
 library;
 
+import 'package:apple_developer_kit/shared/appstoreconnect/distribution_method.dart';
 import 'package:build_cli_annotations/build_cli_annotations.dart';
 import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
@@ -38,6 +39,13 @@ typedef ComposeSign =
       required String? projectRoot,
       required String? udid,
       required String? deviceSelector,
+    });
+@internal
+typedef ComposeDistributionSign =
+    Future<String> Function({
+      required String appPath,
+      required String bundleId,
+      required DistributionMethod method,
     });
 @internal
 typedef ComposeLogDone = void Function(String message);
@@ -93,6 +101,17 @@ final class ComposeBuildArgs {
         'connected. Wins if both selectors are set.',
   )
   late String? udid;
+
+  @CliOption(
+    defaultsTo: 'development',
+    allowed: exportMethodNames,
+    help:
+        'How the app will be distributed. app-store and ad-hoc sign with an '
+        'Apple Distribution certificate and the real bundle id, using the App '
+        'Store Connect key saved by "xcross auth" (implies --sign; no device). '
+        'app-store needs --configuration release.',
+  )
+  late String exportMethod;
 
   @CliOption(
     defaultsTo: ComposeEntryPreference.auto,
@@ -161,6 +180,14 @@ final class ComposeBuildCommand<T extends PlatformHostInterface>
                   options: options,
                   requireRunnableApp: requireRunnableApp,
                 ),
+        signDistribution:
+            ({required appPath, required bundleId, required method}) =>
+                signBundleForDistribution(
+                  runtime,
+                  appPath: appPath,
+                  bundleId: bundleId,
+                  method: method,
+                ),
         packageIpa: IpaPackager(host: runtime.host).package,
         logDone: runtime.log.logDone,
         log: runtime.log,
@@ -172,7 +199,9 @@ final class ComposeBuildCommand<T extends PlatformHostInterface>
     required ComposeIpaPackage packageIpa,
     required ComposeLogDone logDone,
     required ComposeSign sign,
+    ComposeDistributionSign? signDistribution,
   }) : _sign = sign,
+       _signDistribution = signDistribution,
        _packOperation = packOperation,
        _packageIpa = packageIpa,
        _logDone = logDone;
@@ -188,6 +217,12 @@ final class ComposeBuildCommand<T extends PlatformHostInterface>
   final ComposeIpaPackage _packageIpa;
   final ComposeLogDone _logDone;
   final ComposeSign _sign;
+  final ComposeDistributionSign? _signDistribution;
+
+  ComposeDistributionSign get _distributionSign =>
+      _signDistribution ??
+      ({required appPath, required bundleId, required method}) =>
+          throw StateError('no distribution signer for $appPath');
 
   @override
   String get name => 'build';
@@ -199,17 +234,34 @@ final class ComposeBuildCommand<T extends PlatformHostInterface>
   @override
   Future<void> run() async {
     if (options.verbose) log.setVerbose();
-    validateBuildSigningArgs(
-      sign: options.sign,
+    final distribution = validateExportMethod(
+      exportMethod: options.exportMethod,
       udid: options.udid,
       deviceSelector: options.deviceId,
+      deviceBuild: options.targetPlatform == 'iphone',
+      releaseBuild: options.configuration == ComposeConfiguration.release,
+      releaseFlag: '--configuration release',
       usageException: usageException,
     );
+    if (distribution == null) {
+      validateBuildSigningArgs(
+        sign: options.sign,
+        udid: options.udid,
+        deviceSelector: options.deviceId,
+        usageException: usageException,
+      );
+    }
+    final signs = options.sign || distribution != null;
     if (options.sign && options.targetPlatform != 'iphone') {
       usageException('--sign applies to iphone builds only.');
     }
-    if (options.sign && options.framework) {
-      usageException('--sign cannot be combined with --framework.');
+    if (signs && options.framework) {
+      usageException(
+        distribution == null
+            ? '--sign cannot be combined with --framework.'
+            : '--export-method ${options.exportMethod} cannot be combined '
+                  'with --framework.',
+      );
     }
     final buildOptions = ComposeBuildOptions(
       configuration: options.configuration,
@@ -226,20 +278,27 @@ final class ComposeBuildCommand<T extends PlatformHostInterface>
       targetPlatform: options.targetPlatform,
     );
     final isApp = result.kind == PackOutputKind.app;
-    if (options.sign && !isApp) {
+    if (signs && !isApp) {
       throw XcrossError(
-        '--sign needs an app, but this project built a framework.',
+        '${distribution == null ? '--sign' : '--export-method ${options.exportMethod}'} '
+        'needs an app, but this project built a framework.',
       );
     }
-    final signed = options.sign
-        ? await _sign(
-            appPath: result.appPath,
-            bundleId: result.bundleId,
-            projectRoot: result.projectRoot,
-            udid: options.udid,
-            deviceSelector: options.deviceId,
-          )
-        : null;
+    final signed = switch (distribution) {
+      final method? => await _distributionSign(
+        appPath: result.appPath,
+        bundleId: result.bundleId,
+        method: method,
+      ),
+      null when options.sign => await _sign(
+        appPath: result.appPath,
+        bundleId: result.bundleId,
+        projectRoot: result.projectRoot,
+        udid: options.udid,
+        deviceSelector: options.deviceId,
+      ),
+      null => null,
+    };
     final finalPath = options.ipa && isApp
         ? await _packageIpa(result.appPath)
         : result.outputPath;
