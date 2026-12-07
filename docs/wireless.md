@@ -70,7 +70,7 @@ The first writes a separate RemotePairing record that tunneld uses, with no PIN.
 
 ```steps
 Run the tunnel | xcross tunnel --wifi | It prints a name like `xcross-my-host-a1b2`.
-On the iPhone | | **Settings › Privacy and Security › Developer Mode › Paired Devices › Other Devices**
+On the iPhone | | **Settings › Developer › Paired Macs › Other Devices**
 Tap the exact printed name | | If a saved pairing failed, a fresh suffixed name appears. Delete the stale one.
 Enter the 6-digit code | | Shown in the terminal.
 ```
@@ -79,7 +79,7 @@ Enter the 6-digit code | | Shown in the terminal.
   <div class="doc-screen-bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span> xcross tunnel --wifi</div>
 
 ```text
-  Wireless  to pair, on the iPhone (iOS 27+): ... > "Other Devices" > "xcross-my-host-a1b2"
+  Wireless  to pair, on the iPhone (iOS 27+): Settings > Developer > Paired Macs > "Other Devices" > "xcross-my-host-a1b2"
 
   Enter this code on the iPhone: 482913
 
@@ -92,7 +92,7 @@ Enter the 6-digit code | | Shown in the terminal.
 </div>
 
 > [!NOTE]
-> xcross's own hints name the screen **Settings › Developer › Paired Macs**. The label depends on the iOS build. Look for the **Other Devices** list either way.
+> This is the path xcross prints in its hints. The README names it **Settings › Privacy and Security › Developer Mode › Paired Devices › Other Devices**. If your iOS build labels it differently, look for the **Other Devices** list.
 
 <details>
 <summary>Why the name gets a random suffix</summary>

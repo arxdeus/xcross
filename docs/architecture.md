@@ -137,11 +137,11 @@ Every rule is a warning, and CI runs `dart analyze --fatal-warnings`. Suppressin
 Workflow | Runs on | Checks
 `architecture.yml` | every push and PR | `dart test` for `repo_analyzer`, `dart analyze --fatal-warnings`, all `.github/scripts/test_*.py`
 `unit-tests.yml` | Linux x64/arm64, macOS arm64, Windows x64/arm64 | package tests and a bundle smoke test of the shipped `xcrun`
-`integration.yml` | Linux, Windows, macOS | real Flutter and Compose example builds, signing, simulator runs, AOT parity across hosts
+`integration.yml` | Linux, Windows, macOS | real Flutter and Compose example builds, signing, Flutter simulator builds, AOT parity across hosts
 `nix.yml` | Nix systems | flake checks and a Flutter example build in the Nix shell
 `warm-darwin-sdk.yml` | manual | installs `Xcode.xip` with xcross and saves a per-host SDK cache
 `release.yml` | tags | analyze, test, build, smoke-test, SLSA provenance attestation
-`website.yml` | after a release, or manual | `check_docs.py`, site build and link check
+`website.yml` | after a release, manual (any branch, tag or SHA), docs PRs (check only) | `check_docs.py`, site build and link check
 ```
 
 The Python tests guard the workflows themselves. `test_architecture_workflow.py` rejects a disabled or mocked smoke run, an optional real build, or a weakened AOT parity check. `test_darwin_sdk_security.py` asserts the Darwin SDK is only restored from cache, never downloaded or uploaded as an artifact, and that fork jobs never see secrets. See [Security](security.md).

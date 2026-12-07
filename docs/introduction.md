@@ -22,7 +22,7 @@ Build `.app` / `.ipa` | yes: debug JIT, profile and release AOT | yes
 Install + launch on device | yes | yes
 Reload loop | yes: hot reload `r` / `R` | partial: fast restart `--watch`
 Breakpoints + DevTools | yes: VS Code, JetBrains | partial: native attach, no Kotlin DAP yet
-Simulator builds | yes: debug only | yes
+Simulator builds | yes: debug only | yes: macOS hosts only
 USB and Wi-Fi | yes | yes
 Free Apple ID signing | yes | yes
 Offline runs after the first | yes | yes

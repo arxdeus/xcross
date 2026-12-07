@@ -64,7 +64,7 @@ Hosts that regenerate their machine id on every run can't open sessions sealed o
 <details>
 <summary>File writes and permissions</summary>
 
-`SecureFile` writes to a uniquely named temporary file created exclusively, restricts it to its owner, flushes, then renames it into place. A crash never leaves a half-written credential. On load, `appstoreconnect.json` is re-hardened, which repairs files written by older versions or under a permissive umask. On Windows, POSIX modes don't apply and hardening is a no-op.
+`SecureFile` writes to a uniquely named temporary file created exclusively, restricts it to its owner, flushes, then renames it into place. A crash never leaves a half-written credential. On load, `appstoreconnect.json` is re-hardened, which repairs files written by older versions or under a permissive umask. On Windows, POSIX modes don't apply and `dart:io` has no ACL API, so hardening is a no-op. Files rely on `%APPDATA%` being per-user.
 
 </details>
 
