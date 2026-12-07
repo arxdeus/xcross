@@ -63,7 +63,7 @@ Without `--sign`, the output is unsigned: `Wrote unsigned <path> (use --sign, xc
 
 | Flag | Default | |
 |---|---|---|
-| `--configuration` | `debug` | `debug` or `release`. Release passes `-opt` to Kotlin/Native and skips compiler caches. |
+| `--configuration` | `debug` | `debug` or `release`. Both produce AOT-compiled native code. Release adds `-opt` (optimized) and skips the debug-only compiler caches. |
 | `--bundle-id` | from the Xcode project | Override `CFBundleIdentifier`. |
 | `--app-name` | from the Xcode project | Override the iOS product name. |
 | `--ipa` | off | Output a `.ipa` instead of a `.app` when the project produces an app. |
@@ -73,7 +73,7 @@ Without `--sign`, the output is unsigned: `Wrote unsigned <path> (use --sign, xc
 | `-u`, `--udid` | | Device UDID to sign for. Wins if both selectors are set. |
 | `--entry` | `auto` | `auto`, `swift` or `kotlin`. See [entry points](compose-project.md#choosing-the-entry-point). |
 | `--ios-app-dir` | `ios_app_dir`, then `iosApp` | The iOS app folder. See [the iOS app folder](compose-project.md#the-ios-app-folder). |
-| `--target-platform` | `iphone` | `iphone` or `simulator`. |
+| `--target-platform` | `iphone` | `iphone` or `simulator`. Simulator builds need a macOS host (`Compose iOS simulator builds are supported only on macOS.`). |
 | `-v`, `--verbose` | off | Full Gradle, Kotlin/Native and linker output. |
 
 ## Run
@@ -98,6 +98,8 @@ Iterate | xcross compose run --watch | Press `r` after edits, `q` to quit.
 | `--ios-app-dir` | `ios_app_dir`, then `iosApp` | The iOS app folder. |
 | `--watch` | off | Rebuild, reinstall and relaunch on `r`. |
 | `-v`, `--verbose` | off | Verbose output. |
+
+`compose run` always builds the `debug` configuration (still AOT native code, with compiler caches for fast rebuilds). For an optimized app, use `xcross compose build --configuration release --ipa --sign`.
 
 > [!NOTE]
 > A framework-only project has nothing to launch. `compose run` and `--ipa` need a SwiftUI host or a Kotlin `ComposeUIViewController` entry.

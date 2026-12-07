@@ -76,6 +76,7 @@ The full story, including what else is watched, is in [Build and run](compose-ru
 Host | Compose builds
 Windows x64 | yes
 Linux x64 | yes
+macOS arm64 / x64 | yes, plus `--target-platform simulator` builds
 Windows ARM64 | no: Kotlin/Native ships x64 Windows compilers only
 Linux arm64 | no: blocked by upstream Kotlin/Native artifacts
 ```
@@ -106,9 +107,10 @@ Full list: [CLI reference](cli.md#compose). Every flag with its default: [Build 
 
 ```cards
 alert | No CocoaPods | A SwiftUI host can use Swift packages from its Xcode project, not pods. | compose-swiftui.md
-alert | No hot reload | Kotlin/Native is AOT. You get a fast restart instead. | compose-run.md
+alert | No hot reload | Kotlin/Native always compiles ahead of time, in both `debug` and `release`. You get a fast restart instead. | compose-run.md
 alert | No Kotlin DAP | Launches are supervised for logs, without source breakpoints.
-alert | x64 hosts only | Kotlin/Native publishes no Linux or Windows ARM64 compiler host. | kotlin-native.md
+alert | No ARM64 Linux or Windows | Kotlin/Native publishes no Linux or Windows ARM64 compiler host. | kotlin-native.md
+alert | Simulator needs macOS | `--target-platform simulator` builds run on macOS hosts only. Device builds work from every supported host. | compose-run.md
 ```
 
 Xcode script phases, such as Gradle's `embedAndSignAppleFrameworkForXcode`, are not run. xcross builds and links the KMP framework itself.
