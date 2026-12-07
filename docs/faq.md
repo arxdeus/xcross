@@ -37,7 +37,7 @@ Yes, since 2.0.3, on Linux, Windows and macOS, x64 and arm64. Flutter publishes 
 
 ```sh
 xcross flutter build --release --ipa
-xcross flutter install          # release by default
+xcross flutter install          # release by default, in the next release (after 2.1.3)
 ```
 
 Pin your own compiler with `ios_gen_snapshot` in the [configuration](configuration.md#ios_gen_snapshot). Simulators stay debug-only.
@@ -177,7 +177,7 @@ Set `XCROSS_NO_UPDATE_CHECK=1`. It is already off in CI, without a terminal, und
 <details>
 <summary>How do I use a Flutter SDK from FVM or puro?</summary>
 
-xcross does not detect version managers. Set `roots.flutterSdk: .fvm/flutter_sdk` in `xcross_project.yaml` or under `xcross:` in `pubspec.yaml`. See [Project settings](configuration.md#project-settings).
+In the next release (after 2.1.3) xcross no longer detects version managers. 2.1.3 still finds `.fvm/flutter_sdk`. Set `roots.flutterSdk: .fvm/flutter_sdk` in `xcross_project.yaml` or under `xcross:` in `pubspec.yaml`. See [Project settings](configuration.md#project-settings).
 
 </details>
 

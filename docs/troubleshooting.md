@@ -125,7 +125,7 @@ roots:
 <details>
 <summary>Linux: "Circular swiftly proxy invocation"</summary>
 
-Fixed after 2.1.3: xcross resolves swiftly shims through `swift -print-target-info`. Update once that release is out. Putting the toolchain's `usr/bin` first on `PATH` is no longer needed.
+Fixed in the next release (after 2.1.3): xcross resolves swiftly shims through `swift -print-target-info`. Update once that release is out. Putting the toolchain's `usr/bin` first on `PATH` is no longer needed.
 
 </details>
 
@@ -155,7 +155,7 @@ Offline signing needs one earlier online run of that app on that device, an unex
 <details>
 <summary>"Saved Apple ID session uses local Android ADI anisette, which is no longer supported"</summary>
 
-Local ADI anisette and `--adi-library-dir` were removed. Apple ID sign-in always uses Omnisette remote anisette now. Sign in again:
+In the next release (after 2.1.3), local ADI anisette and `--adi-library-dir` are removed. Apple ID sign-in always uses Omnisette remote anisette now. Sign in again:
 
 ```sh
 xcross auth --apple-id you@example.com
@@ -254,7 +254,7 @@ It requires `--split-debug-info <dir>`, and both apply only to profile and relea
 <details>
 <summary>Native assets: "Failed to find clang with xcrun"</summary>
 
-Releases before 2.1.2 shipped a broken `xcrun` on Linux and macOS. Run `xcross update`. If it persists, run `xcross config validate`, which warns when an `environment.PATH` entry shadows the `clang`, `clang++` or `ld64.lld` that `flutter doctor` selects.
+Releases before 2.1.2 shipped a broken `xcrun` on Linux and macOS. Run `xcross update`. If it persists, run `xcross config validate`, which in the next release (after 2.1.3) warns when an `environment.PATH` entry shadows the `clang`, `clang++` or `ld64.lld` that `flutter doctor` selects.
 
 </details>
 
@@ -282,14 +282,14 @@ Fixed in 2.0.9: release and profile builds strip native asset frameworks with `l
 <details>
 <summary>Compose: "No pinned SHA-256 digest" or "HTTP 404" for Kotlin/Native</summary>
 
-After 2.1.3 xcross no longer pins per-version digests, so any Kotlin release on Maven Central installs. When JetBrains has not published an archive xcross needs (some 2.5.0 pre-releases ship no `macos-x86_64` archive), xcross names the version, archive and URL. Use a released Kotlin version.
+In the next release (after 2.1.3) xcross no longer pins per-version digests, so any Kotlin release on Maven Central installs. When JetBrains has not published an archive xcross needs (some 2.5.0 pre-releases ship no `macos-x86_64` archive), xcross names the version, archive and URL. Use a released Kotlin version.
 
 </details>
 
 <details>
 <summary>Compose: the app shows only the text of a Swift package such as "lottie-spm"</summary>
 
-Releases up to 2.1.3 compiled the first `@main` found under `iosApp`, including package checkouts. Later releases compile the Xcode app target's sources and let you pick the folder and entry explicitly:
+Releases up to 2.1.3 compiled the first `@main` found under `iosApp`, including package checkouts. The next release (after 2.1.3) compiles the Xcode app target's sources and let you pick the folder and entry explicitly:
 
 ```sh
 xcross compose run --ios-app-dir app/iosApp --entry swift

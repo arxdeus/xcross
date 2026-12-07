@@ -6,7 +6,7 @@ description: Every xcross command, subcommand and flag for Flutter and Compose M
 `xcross <command> [subcommand] [options]`. Add `--help` at any level. `-v` / `--verbose` works everywhere and shows every command and tool line.
 
 > [!IMPORTANT]
-> **Coming from 1.x?** In 2.0 `xcross doctor` became `flutter doctor` / `compose doctor`, `xcross clean` became `flutter clean` / `compose clean` / `sdk clean`, and `auth clear` became `auth clean`. In the current release `auth --adi-library-dir` is gone: Apple ID sign-in always uses remote anisette.
+> **Coming from 1.x?** In 2.0 `xcross doctor` became `flutter doctor` / `compose doctor`, `xcross clean` became `flutter clean` / `compose clean` / `sdk clean`, and `auth clear` became `auth clean`. In the next release (after 2.1.3) `auth --adi-library-dir` is gone: Apple ID sign-in always uses remote anisette.
 
 ## At a glance
 
@@ -36,6 +36,9 @@ kotlin | Compose | `compose setup` · `build` · `run` · `doctor` · `clean`
 | `ide vscode` / `ide idea` | Wire up IDE debugging (Flutter) |
 | `update` | Verified self-update |
 | `completion` | Print a bash/zsh completion script |
+
+> [!NOTE]
+> `flutter install`, the manifest-driven `setup` (`--manager`), `compose build`/`run` `--entry` and `--ios-app-dir`, and the `config validate` PATH warning ship in the next release (after 2.1.3). 2.1.3 and earlier do not have them.
 
 ## Global options
 

@@ -40,8 +40,8 @@ Download release archive
 Download checksum manifest
 Verify archive
 Extract release bundle
-Install xcross 2.1.3
-Verify xcross 2.1.3
+Install release
+Verify installed release
 Updated xcross to 2.1.3
 ```
 
