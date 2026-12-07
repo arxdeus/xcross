@@ -136,7 +136,7 @@ describe Fastlane::Actions::XcrossSetupAction do
       end
     end
     dir = File.join(ENV["HOME"], "inst")
-    described_class.run(config(described_class, version: "v2.2.0", install_dir: dir))
+    described_class.run(config(described_class, version: "2.2.0", install_dir: dir, swift_version: "skip"))
     expect(urls).to eq(%w[https://github.com/arxdeus/xcross/releases/download/v2.2.0/xcross-linux-x64.tar.gz
                           https://github.com/arxdeus/xcross/releases/download/v2.2.0/xcross-linux-x64.tar.gz.sha256])
     expect(File.exist?(File.join(dir, "bin", "xcross"))).to be(true)

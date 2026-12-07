@@ -29,9 +29,12 @@ module Fastlane
 
         if AUTH_KEYS.any? { |k| !h.blank?(params[k]) }
           h.authenticate(params, Actions.lane_context)
+        elsif params[:sign] && Actions.lane_context[SharedValues::APP_STORE_CONNECT_API_KEY]
+          UI.message("Signing in with the app_store_connect_api_key from the lane context")
+          h.authenticate(params, Actions.lane_context)
         end
 
-        output = h.run(argv, env: h.build_env(params), chdir: project_dir)
+        output = h.run(argv, env: h.build_env(params), chdir: project_dir, display: h.redact_dart_defines(argv))
         parsed = h.parse_output(output)
         path = parsed[:path] && File.expand_path(parsed[:path], project_dir)
         unless path && File.exist?(path)

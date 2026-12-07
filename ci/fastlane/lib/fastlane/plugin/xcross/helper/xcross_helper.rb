@@ -75,9 +75,12 @@ module Fastlane
 
       # Runs argv, streams output, returns the captured (ANSI-stripped) text.
       # Values in +redact+ are masked in the echoed command.
-      def self.run(argv, env: {}, chdir: nil, redact: [], quiet: false)
+      def self.run(argv, env: {}, chdir: nil, redact: [], quiet: false, display: nil)
         argv = argv.map(&:to_s)
-        shown = argv.map { |a| redact.compact.map(&:to_s).include?(a) ? "********" : a.shellescape }
+        shown = (display || argv).map(&:to_s).each_with_index.map do |a, i|
+          next "********" if redact.compact.map(&:to_s).include?(a)
+          a == argv[i] ? a.shellescape : a # masked display values stay readable
+        end
         UI.command(shown.join(" ")) unless quiet
         child_env = { "NO_COLOR" => "1", "XCROSS_NO_UPDATE_CHECK" => "1" }
         env.each { |k, v| child_env[k.to_s] = v.nil? ? nil : v.to_s }
@@ -304,6 +307,7 @@ module Fastlane
         key = resolve_api_key(params, lane_context)
         if key
           path = write_p8(key[:key_id], key[:key])
+          record_auth(key[:key_id], path)
           run(auth_args(params, key_id: key[:key_id], issuer_id: key[:issuer_id], key_path: path),
               redact: [key[:issuer_id]])
           UI.success("xcross is signed in with App Store Connect key #{key[:key_id]}")
@@ -455,6 +459,220 @@ module Fastlane
           end
         end
         dest
+      end
+
+      # ------------------------------------------------------------ version
+
+      # "2.2.0" -> "v2.2.0"; "2"/"v2" -> newest v2.x.y release.
+      def self.normalize_version(version)
+        v = version.to_s.strip
+        return "latest" if v.empty? || v == "latest"
+        return v if v == "preinstalled"
+        return resolve_major(Regexp.last_match(1)) if v =~ /\Av?(\d+)\z/
+        v.start_with?("v") ? v : "v#{v}"
+      end
+
+      def self.github_get(url)
+        headers = { "Accept" => "application/vnd.github+json" }
+        token = ENV["GH_TOKEN"].to_s.empty? ? ENV["GITHUB_TOKEN"].to_s : ENV["GH_TOKEN"]
+        headers["Authorization"] = "Bearer #{token}" unless token.empty?
+        uri = URI(url)
+        res = Net::HTTP.start(uri.host, uri.port, use_ssl: true) do |http|
+          req = Net::HTTP::Get.new(uri)
+          headers.each { |k, val| req[k] = val }
+          http.request(req)
+        end
+        UI.user_error!("GitHub API #{url} returned HTTP #{res.code}") unless res.is_a?(Net::HTTPSuccess)
+        res.body
+      end
+
+      def self.resolve_major(major)
+        releases = JSON.parse(github_get("https://api.github.com/repos/arxdeus/xcross/releases?per_page=100"))
+        tag = releases.map { |r| r["tag_name"].to_s }.find { |t| t =~ /\Av#{major}\.\d+\.\d+\z/ }
+        UI.user_error!("No xcross release matches v#{major}.x.y") unless tag
+        UI.message("Resolved xcross v#{major} to #{tag}")
+        tag
+      end
+
+      # ------------------------------------------------------------- host setup
+
+      def self.setup_config_path
+        File.join(ci_home, "setup-config.yaml")
+      end
+
+      # toolchains.llvm from the scratch config: list, flow list or scalar.
+      def self.parse_llvm_dirs(text)
+        dirs = []
+        in_tc = in_llvm = false
+        text.to_s.each_line do |raw|
+          line = raw.sub(/\s+#.*$/, "").rstrip
+          next if line.strip.empty?
+          indent = line[/\A */].size
+          if indent.zero?
+            in_tc = line.start_with?("toolchains:")
+            in_llvm = false
+            next
+          end
+          next unless in_tc
+          if line =~ /\A\s+llvm:\s*(.*)\z/
+            in_llvm = true
+            val = Regexp.last_match(1).strip
+            if val.start_with?("[")
+              dirs += val.delete("[]").split(",").map { |s| unquote(s) }
+              in_llvm = false
+            elsif !val.empty?
+              dirs << unquote(val)
+              in_llvm = false
+            end
+          elsif in_llvm && line =~ /\A\s+-\s*(.+)\z/
+            dirs << unquote(Regexp.last_match(1))
+          else
+            in_llvm = false
+          end
+        end
+        dirs.reject(&:empty?)
+      end
+
+      def self.unquote(s)
+        s.strip.sub(/\A(["'])(.*)\1\z/, '\2')
+      end
+
+      def self.prepend_path(dirs)
+        sep = File::PATH_SEPARATOR
+        dirs = Array(dirs).compact.map(&:to_s).reject(&:empty?)
+        ENV["PATH"] = (dirs + ENV["PATH"].to_s.split(sep).reject { |p| dirs.include?(p) }).join(sep)
+      end
+
+      # Runs `xcross setup --yes` against a scratch config (any real config
+      # switches xcross to declarative mode), then exports its toolchains.
+      def self.host_setup(bin)
+        cfg = setup_config_path
+        FileUtils.mkdir_p(File.dirname(cfg))
+        FileUtils.rm_f(cfg)
+        run([bin, "setup", "--yes"], env: { "XCROSS_CONFIG" => cfg })
+        dirs = File.file?(cfg) ? parse_llvm_dirs(File.read(cfg)) : []
+        local_bin = File.join(Dir.home, ".local", "bin")
+        dirs << local_bin if File.directory?(local_bin)
+        prepend_path(dirs)
+        dirs
+      end
+
+      # ------------------------------------------------------------- swift
+
+      def self.swift_release_tag(version)
+        "swift-#{version.to_s.sub(/\.0\z/, '')}-RELEASE"
+      end
+
+      # [platform dir, file suffix] for /etc/os-release, or nil.
+      def self.swift_platform(os_release, arch = host_arch)
+        kv = {}
+        os_release.to_s.each_line { |l| kv[Regexp.last_match(1)] = unquote(Regexp.last_match(2)) if l.chomp =~ /\A(\w+)=(.*)\z/ }
+        id = kv["ID"].to_s
+        ver = kv["VERSION_ID"].to_s
+        major = ver.split(".").first.to_i
+        pair =
+          if id == "ubuntu" && Gem::Version.new(ver) >= Gem::Version.new("24.04") then %w[ubuntu2404 ubuntu24.04]
+          elsif id == "ubuntu" && ver.start_with?("22.04") then %w[ubuntu2204 ubuntu22.04]
+          elsif id == "debian" && [12, 13].include?(major) then %w[debian12 debian12]
+          elsif id == "fedora" then %w[fedora39 fedora39]
+          elsif %w[rhel rocky almalinux].include?(id) && major == 9 then %w[ubi9 ubi9]
+          elsif id == "amzn" && major == 2 then %w[amazonlinux2 amazonlinux2]
+          end
+        return nil unless pair
+        arch == "arm64" ? pair.map { |p| "#{p}-aarch64" } : pair
+      end
+
+      def self.swift_url(version, platform, suffix)
+        "https://download.swift.org/swift-#{version}-release/#{platform}/swift-#{version}-RELEASE/swift-#{version}-RELEASE-#{suffix}.tar.gz"
+      end
+
+      def self.swift_ok?(version)
+        out, = Open3.capture2e("swift", "--version")
+        out.include?("(#{swift_release_tag(version)})")
+      rescue StandardError
+        false
+      end
+
+      # Linux only: install the pinned Swift toolchain if missing.
+      def self.ensure_swift(version)
+        return if version.to_s.empty? || version == "skip"
+        case host_os
+        when "windows"
+          ENV["XCROSS_SWIFT_VERSION"] = version
+          UI.important("Windows: Swift #{version} is installed by `xcross setup` (direct manager) via XCROSS_SWIFT_VERSION when host_setup is enabled")
+          return
+        when "macos"
+          return
+        end
+        if swift_ok?(version)
+          UI.message("Swift #{version} already on PATH")
+          return
+        end
+        os_release = File.file?("/etc/os-release") ? File.read("/etc/os-release") : ""
+        platform, suffix = swift_platform(os_release)
+        UI.user_error!("No Swift #{version} build for this Linux distribution, install Swift manually or pass swift_version: 'skip'") unless platform
+        dest = File.join(ci_home, "swift-#{version}")
+        url = swift_url(version, platform, suffix)
+        Dir.mktmpdir("xcross-swift") do |tmp|
+          tgz = File.join(tmp, File.basename(url))
+          UI.message("Downloading #{url}")
+          download(url, tgz)
+          download("#{url}.sig", "#{tgz}.sig")
+          download("https://www.swift.org/keys/all-keys.asc", File.join(tmp, "keys.asc"))
+          gnupg = File.join(tmp, "gnupg")
+          FileUtils.mkdir_p(gnupg)
+          File.chmod(0o700, gnupg)
+          env = { "GNUPGHOME" => gnupg }
+          run(["gpg", "--batch", "--quiet", "--import", File.join(tmp, "keys.asc")], env: env, quiet: true)
+          run(["gpg", "--batch", "--verify", "#{tgz}.sig", tgz], env: env, quiet: true)
+          UI.message("Swift signature verified")
+          FileUtils.rm_rf(dest)
+          FileUtils.mkdir_p(dest)
+          run(["tar", "-xzf", tgz, "--strip-components=1", "-C", dest], quiet: true)
+        end
+        prepend_path([File.join(dest, "usr", "bin")])
+        UI.success("Swift #{version} installed into #{dest}")
+      end
+
+      # ------------------------------------------------------------- cleanup
+
+      def self.auth_record_path
+        File.join(ci_home, "auth-state.json")
+      end
+
+      def self.record_auth(key_id, key_path)
+        FileUtils.mkdir_p(ci_home)
+        File.open(auth_record_path, File::WRONLY | File::CREAT | File::TRUNC, 0o600) do |f|
+          f.write(JSON.dump("signed_in" => true, "key_id" => key_id, "key_path" => key_path))
+        end
+      end
+
+      def self.signed_in?
+        File.file?(auth_record_path)
+      end
+
+      # `xcross auth clean`, then remove keys and scratch state.
+      def self.cleanup(params = {})
+        removed = []
+        begin
+          run([xcross_bin(params), "auth", "clean"])
+        rescue FastlaneCore::Interface::FastlaneError => e
+          UI.important("xcross auth clean skipped: #{e.message}")
+        end
+        files = Dir.glob(File.join(ci_home, "AuthKey_*.p8")) + [auth_record_path, setup_config_path]
+        files.each do |p|
+          next unless File.exist?(p)
+          FileUtils.rm_f(p)
+          removed << p
+        end
+        removed
+      end
+
+      # argv copy with --dart-define values masked as KEY=***.
+      def self.redact_dart_defines(argv)
+        argv.each_with_index.map do |a, i|
+          i.positive? && argv[i - 1] == "--dart-define" ? "#{a.to_s.split('=', 2).first}=***" : a
+        end
       end
 
       def self.sdk_installed?(cfg = config_dir)

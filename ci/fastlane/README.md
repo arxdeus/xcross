@@ -23,6 +23,7 @@ Then `bundle install` (or `fastlane install_plugins`).
 | `xcross_auth` | Sign in with an App Store Connect API key and restore a persisted signing identity |
 | `xcross_export_signing_state` | Run **locally** once: export the signing identity as base64 for a CI secret |
 | `xcross_build` | `xcross <flutter\|compose> build`, unsigned or signed, and expose the `.ipa`/`.app` to later actions |
+| `xcross_cleanup` | `xcross auth clean` and delete the `.p8` keys and scratch state. Use in `after_all` / `error` |
 
 Every action calls the `xcross` CLI with an argv array (no shell). The binary is `xcross_path:`, else `ENV["XCROSS_PATH"]` (set by `xcross_setup`), else `xcross` on `PATH`.
 
@@ -50,7 +51,13 @@ lane :ios_dev do
   xcross_build(sign: true, udid: ENV["TEST_DEVICE_UDID"])
   firebase_app_distribution(app: ENV["FIREBASE_IOS_APP"]) # picks up IPA_OUTPUT_PATH
 end
+
+# Always remove credentials, also when a lane fails.
+after_all { |_lane| xcross_cleanup }
+error { |_lane, _exception| xcross_cleanup }
 ```
+
+`xcross_build(sign: true)` without its own credentials signs in with the key `app_store_connect_api_key` put in the lane context, so the explicit `xcross_auth` above is only needed for `signing_state`. `--dart-define` values are shown as `KEY=***` in the log.
 
 ## Persist the signing identity (read this)
 
@@ -97,9 +104,10 @@ Unsigned device builds still carry an ad-hoc signature with the project's entitl
 
 | Option | Default | |
 |---|---|---|
-| `version` | `latest` | Release tag (`v2.2.0`), `latest`, or `preinstalled` to only check `xcross --version` |
+| `version` | `latest` | Release tag (`v2.2.0` or `2.2.0`), a major (`v2` / `2` = newest `v2.x.y`, via the GitHub API with `GH_TOKEN`/`GITHUB_TOKEN` when set), `latest`, or `preinstalled` to only check `xcross --version` |
 | `install_dir` | `~/.xcross-ci/xcross` | Extract here, `bin/` is prepended to `PATH` |
-| `host_setup` | `false` | Run `xcross setup --yes` |
+| `host_setup` | `false` | Run `xcross setup --yes` with `XCROSS_CONFIG` pointed at a fresh scratch file (`~/.xcross-ci/setup-config.yaml`, since any real config switches xcross to declarative mode), then prepend the recorded `toolchains.llvm` dirs and `~/.local/bin` to `PATH` |
+| `swift_version` | `6.4.0` | Linux: if `swift --version` is not this release, download it from swift.org, verify the `.sig` with gpg against swift.org's keys, extract to `~/.xcross-ci/swift-<ver>` and prepend `usr/bin`. Ubuntu 22.04/24.04+, Debian 12/13, Fedora, RHEL/Rocky/Alma 9, Amazon Linux 2, x64 and arm64. Windows: exported as `XCROSS_SWIFT_VERSION` for `xcross setup`. macOS: ignored. `skip` disables |
 | `xcode_xip` | | Local path or https URL to an Xcode `.xip`, for `xcross sdk install`. Must start with `xar!`. Downloads are deleted afterwards |
 | `force_sdk` | `false` | Reinstall even when `<config>/swift-sdks/xcross-darwin.artifactbundle` exists |
 | `xcross_path` | | Binary for `preinstalled` |
@@ -124,6 +132,10 @@ The `.p8` is written to `~/.xcross-ci/AuthKey_<key_id>.p8` with mode `0600` and 
 | `output_path` | Write the base64 here (mode `0600`). Without it the base64 is printed |
 | `config_dir` | Override the xcross config dir |
 
+## xcross_cleanup
+
+Runs `xcross auth clean` (a missing xcross is not an error), then deletes `~/.xcross-ci/AuthKey_*.p8`, the sign-in record written by `xcross_auth` and the setup scratch config. Option: `xcross_path`. Put it in `after_all` and `error` on shared or persistent runners.
+
 ## xcross_build
 
 | Option | Default | |
@@ -146,7 +158,7 @@ The `.p8` is written to `~/.xcross-ci/AuthKey_<key_id>.p8` with mode `0600` and 
 | `offline` | `false` | → `XCROSS_OFFLINE=1` |
 | `verbose` | `false` | `xcross --verbose …` |
 | `extra_args` | | Appended to the command |
-| all `xcross_auth` options | | When given, authentication runs first |
+| all `xcross_auth` options | | When given, authentication runs first. With `sign: true` and none given, the lane context API key is used |
 
 Lane context after the build:
 

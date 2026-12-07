@@ -17,8 +17,7 @@ module Fastlane
     class XcrossSetupAction < Action
       def self.run(params)
         h = Helper::XcrossHelper
-        version = params[:version].to_s
-        version = "latest" if version.empty?
+        version = h.normalize_version(params[:version])
         if version == "preinstalled"
           bin = h.xcross_bin(params)
         else
@@ -31,7 +30,11 @@ module Fastlane
         UI.success("xcross #{installed}")
         Actions.lane_context[SharedValues::XCROSS_VERSION] = installed
 
-        h.run([bin, "setup", "--yes"]) if params[:host_setup]
+        h.ensure_swift(params[:swift_version].to_s)
+        if params[:host_setup]
+          dirs = h.host_setup(bin)
+          UI.message("Added to PATH: #{dirs.join(', ')}") unless dirs.empty?
+        end
         install_sdk(bin, params) unless h.blank?(params[:xcode_xip])
         installed
       end
@@ -54,8 +57,7 @@ module Fastlane
         end
         bin_dir = File.join(dir, "bin")
         UI.user_error!("Archive did not contain bin/xcross") unless File.directory?(bin_dir)
-        sep = File::PATH_SEPARATOR
-        ENV["PATH"] = ([bin_dir] + ENV["PATH"].to_s.split(sep).reject { |p| p == bin_dir }).join(sep)
+        h.prepend_path([bin_dir])
         bin_dir
       end
 
@@ -104,11 +106,13 @@ module Fastlane
       def self.available_options
         [
           FastlaneCore::ConfigItem.new(key: :version, env_name: "XCROSS_VERSION", default_value: "latest",
-                                       description: "Release tag (e.g. v2.2.0), 'latest', or 'preinstalled' to only verify xcross"),
+                                       description: "Release tag (v2.2.0 or 2.2.0), a major (v2 = newest v2.x.y), 'latest', or 'preinstalled' to only verify xcross"),
           FastlaneCore::ConfigItem.new(key: :install_dir, env_name: "XCROSS_INSTALL_DIR", optional: true,
                                        description: "Install directory (default ~/.xcross-ci/xcross)"),
           FastlaneCore::ConfigItem.new(key: :host_setup, env_name: "XCROSS_HOST_SETUP", type: Boolean, default_value: false,
                                        description: "Run `xcross setup --yes` (clang, lld, Swift deps)"),
+          FastlaneCore::ConfigItem.new(key: :swift_version, env_name: "XCROSS_CI_SWIFT_VERSION", default_value: "6.4.0",
+                                       description: "Linux: install this Swift release (gpg-verified) when missing. Windows: exported as XCROSS_SWIFT_VERSION for host_setup. 'skip' disables"),
           FastlaneCore::ConfigItem.new(key: :xcode_xip, env_name: "XCROSS_XCODE_XIP", optional: true, sensitive: true,
                                        description: "Local path or https URL of an Xcode .xip for `xcross sdk install`"),
           FastlaneCore::ConfigItem.new(key: :force_sdk, env_name: "XCROSS_FORCE_SDK", type: Boolean, default_value: false,
