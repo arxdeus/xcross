@@ -1,4 +1,7 @@
-# iOS app extensions
+---
+title: iOS app extensions
+description: Build, embed, sign and install iOS app extensions such as share and action extensions alongside the host app, without Xcode.
+---
 
 xcross builds, embeds, signs and installs iOS **app extensions** (share
 extensions, action extensions) alongside the host app, without Xcode.

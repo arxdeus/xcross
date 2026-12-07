@@ -165,7 +165,7 @@ Write these only when `XCROSS_SETUP_RESULT` is set and non-empty, and only for t
 
 ### NixOS / Nix
 
-The repository is a flake that provides xcross, Swift, LLVM, and `pymobiledevice3`, plus `lib.mkXcrossShell` for project shells with a default configuration. Skip the installer and `xcross setup`. See [docs/NixOS.md](docs/NixOS.md).
+The repository is a flake that provides xcross, Swift, LLVM, and `pymobiledevice3`, plus `lib.mkXcrossShell` for project shells with a default configuration. Skip the installer and `xcross setup`. See [docs/nixos.md](docs/nixos.md).
 
 ### Verifying a release
 

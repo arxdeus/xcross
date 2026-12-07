@@ -1,4 +1,7 @@
-# NixOS
+---
+title: NixOS
+description: Use the xcross Nix flake to get xcross, Swift, LLVM and device tools on NixOS without running the installer.
+---
 
 The xcross flake packages the Linux release for `x86_64-linux` and
 `aarch64-linux`, together with everything it runs: a patched swift.org
