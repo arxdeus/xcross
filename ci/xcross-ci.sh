@@ -252,8 +252,13 @@ resolve_version() {
 		*) die "could not resolve the latest xcross release (got $url)" ;;
 		esac
 		;;
-	v[0-9]*) ;;
-	[0-9]*) version="v$version" ;;
+	v[0-9]*.[0-9]*.[0-9]*) ;;
+	[0-9]*.[0-9]*.[0-9]*) version="v$version" ;;
+	v[0-9]* | [0-9]*)
+		# A moving major tag such as the action's `@v2`: newest release.
+		XCROSS_VERSION=latest resolve_version
+		return
+		;;
 	*) die "XCROSS_VERSION must be latest, preinstalled or a release tag like v2.2.0 (got $version)" ;;
 	esac
 	printf '%s\n' "$version"

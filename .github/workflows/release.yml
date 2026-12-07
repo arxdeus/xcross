@@ -440,6 +440,27 @@ jobs:
             --title "$(cat title.txt)" \
             --notes-file notes.md
 
+      # `uses: arxdeus/xcross@v2` (action.yml) follows the newest v2 release.
+      # Pre-releases (v2.3.0-beta.1) leave the major tag alone.
+      - name: Move the major tag of the GitHub Action
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^v([0-9]+)\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Not a final release tag; leaving the major tag alone"
+            exit 0
+          fi
+          major="v${BASH_REMATCH[1]}"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$major" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$major" \
+              -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f ref="refs/tags/$major" -f sha="$GITHUB_SHA" >/dev/null
+          fi
+          echo "$major -> $GITHUB_SHA ($RELEASE_TAG)"
+
   # Runs only once everything above succeeded: binaries built and attested,
   # the GitHub release published for the pushed tag. Rebuilds xcross.sh from
   # the website skeleton (arxdeus/xcross_website) plus docs/ at this tag.

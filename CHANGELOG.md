@@ -1,3 +1,7 @@
+## Unreleased
+
+- Official CI integrations that build and sign Flutter and Compose iOS apps on Linux and Windows runners: a GitHub Action (`uses: arxdeus/xcross@v2`, [`action.yml`](action.yml)), a GitLab CI/CD component ([`ci/gitlab`](ci/gitlab/README.md)) and a fastlane plugin, `fastlane-plugin-xcross` ([`ci/fastlane`](ci/fastlane/README.md)). They install a SHA-256-checked xcross release and the pinned Swift toolchain, extract the Darwin SDK from an Xcode `.xip` once and cache it, sign in with an App Store Connect API key and restore a saved signing identity, so CI never issues a new development certificate per run. GitHub and GitLab share one driver, [`ci/xcross-ci.sh`](ci/xcross-ci.sh), whose `export-signing-state` packs the identity into a CI secret. Releases move the `v<major>` tag the action is used by. See [CI/CD](docs/ci.md).
+
 ## 2.2.0
 
 - Fix Flutter profile and release builds with SDKs that use recorded icon usage instead of ConstFinder, including Flutter 3.50. Icon tree shaking now consumes frontend compiler recordings while retaining compatibility with older Flutter SDKs.

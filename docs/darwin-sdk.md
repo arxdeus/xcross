@@ -130,6 +130,8 @@ Either select the toolchain the SDK was installed with, or reinstall the SDK aga
 
 ## CI
 
+The official [CI integrations](ci.md) install the SDK from an Xcode `.xip` URL kept in a secret and cache it per OS, CPU, Swift and xcross version.
+
 The repository's `.github/actions/setup-darwin-sdk` action restores `xcross-darwin.artifactbundle` from a per-host Actions cache (`xcross-darwin-<os>-<arch>`) seeded by the **Warm Darwin SDK cache** workflow, which takes an `xcode_xip_url`. It fails with a clear error when that cache is missing. Copy the pattern: install the SDK once per runner OS and architecture, cache the bundle directory, restore it before builds.
 
 > [!NOTE]

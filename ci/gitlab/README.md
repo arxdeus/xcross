@@ -21,13 +21,14 @@ From the CI/CD Catalog:
 
 ```yaml
 include:
-  - component: $CI_SERVER_FQDN/arxdeus/xcross-ci/build@2.3.0
+  - component: $CI_SERVER_FQDN/arxdeus/xcross-ci/build@~latest
     inputs:
       mode: release
 ```
 
-Without the catalog, include the template straight from the xcross release
-tag (GitLab 17.0+):
+Pin a version with `build@2.3.0` instead of `~latest`. Without the catalog,
+include the template straight from an xcross release tag (2.3.0 or later,
+GitLab 17.0+):
 
 ```yaml
 include:
@@ -40,7 +41,7 @@ include:
 
 ```yaml
 include:
-  - component: $CI_SERVER_FQDN/arxdeus/xcross-ci/build@2.3.0
+  - component: $CI_SERVER_FQDN/arxdeus/xcross-ci/build@~latest
     inputs:
       sign: true
       udid: 00008110-000A1B2C3D4E5F60
@@ -58,7 +59,7 @@ install-on-device:
 
 ```yaml
 include:
-  - component: $CI_SERVER_FQDN/arxdeus/xcross-ci/build@2.3.0
+  - component: $CI_SERVER_FQDN/arxdeus/xcross-ci/build@~latest
     inputs:
       image: eclipse-temurin:21-jdk-noble
       framework: compose

@@ -13,7 +13,7 @@
 
 No Mac. No Xcode. No WSL.
 
-[Watch the demo](https://youtu.be/L8xhsSMJ8fU) • [Install](#installation) • [Quick start](#quick-start) • [Wi-Fi](#run-over-wi-fi) • [Commands](#command-reference) • [IDE](#ide-integration) • [FAQ](#faq) • [Under the hood](#under-the-hood)
+[Watch the demo](https://youtu.be/L8xhsSMJ8fU) • [Install](#installation) • [Quick start](#quick-start) • [Wi-Fi](#run-over-wi-fi) • [Commands](#command-reference) • [CI/CD](#cicd) • [IDE](#ide-integration) • [FAQ](#faq) • [Under the hood](#under-the-hood)
 
 </div>
 
@@ -678,6 +678,30 @@ xcross:
 The order of precedence is: `XCROSS_BUNDLE_ID=original|prefixed` for a single run, then the saved `bundle_id`, then whichever App ID already exists on the team, and only then the question.
 
 CI and IDE debug sessions cannot be asked, so they use the saved `bundle_id` from `xcross_project.yaml` or `pubspec.yaml`. Commit it after the first local run. Only when nothing is saved and the team has no App ID yet do they fall back to the prefixed id, and they save nothing.
+
+## CI/CD
+
+Official integrations build and sign on Linux and Windows CI runners: a [GitHub Action](action.yml), a [GitLab CI/CD component](ci/gitlab/README.md) and a [fastlane plugin](ci/fastlane/README.md). Each installs a verified xcross release and the toolchain, extracts the Darwin SDK from your Xcode `.xip` once and caches it, signs in with an App Store Connect API key and runs the build.
+
+```yaml
+- uses: subosito/flutter-action@v2
+- id: xcross
+  uses: arxdeus/xcross@v2
+  with:
+    xcode-xip: ${{ secrets.XCODE_XIP_URL }}
+    sign: true
+    udid: ${{ vars.TEST_DEVICE_UDID }}
+    app-store-connect-key-id: ${{ secrets.ASC_KEY_ID }}
+    app-store-connect-issuer-id: ${{ secrets.ASC_ISSUER_ID }}
+    app-store-connect-private-key: ${{ secrets.ASC_PRIVATE_KEY }}
+    signing-state: ${{ secrets.XCROSS_SIGNING_STATE }}
+- uses: actions/upload-artifact@v4
+  with:
+    name: ios
+    path: ${{ steps.xcross.outputs.ipa-path }}
+```
+
+Signed CI builds use development profiles, so they install on your team's registered devices. Save your signing identity once so CI never issues a new certificate per run. See the [CI/CD guide](docs/ci.md).
 
 ## IDE integration
 
