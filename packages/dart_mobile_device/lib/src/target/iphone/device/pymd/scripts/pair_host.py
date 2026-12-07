@@ -1,3 +1,7 @@
+# Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+# xcross: https://github.com/arxdeus/xcross
+# SPDX-License-Identifier: AGPL-3.0-only
+
 """Advertise this host for iOS device-initiated pairing (iOS 27+).
 
 Exists because `pymobiledevice3 remote pair-host` always advertises the

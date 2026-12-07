@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Opt-in real Apple transport check. Sends only two public endpoint-bag GETs.
 // Never loads account credentials, ADI libraries or persisted Anisette state.
 import 'dart:io';

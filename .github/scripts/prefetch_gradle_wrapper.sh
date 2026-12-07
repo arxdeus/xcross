@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+# xcross: https://github.com/arxdeus/xcross
+# SPDX-License-Identifier: AGPL-3.0-only
+
 # Pre-downloads the Gradle wrapper distribution with a bounded retry.
 # Only a failure of the download itself is retried: `./gradlew --version`
 # builds nothing, so a real project error still fails after the last attempt

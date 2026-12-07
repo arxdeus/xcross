@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'package:args/command_runner.dart';
 import 'package:dart_mobile_device/shared/tunnel/tunnel_availability.dart';
 import 'package:frontend_server_kit/shared/compiler/package_uris.dart';

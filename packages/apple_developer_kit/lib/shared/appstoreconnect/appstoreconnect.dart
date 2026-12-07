@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /// App Store Connect API client for provisioning iOS Development signing
 /// (certificates, devices, bundle ids, profiles) using only a Team-scoped
 /// API key - no interactive Apple ID / GrandSlam login.

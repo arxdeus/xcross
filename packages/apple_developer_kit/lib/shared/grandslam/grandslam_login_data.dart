@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /// The result of a successful GrandSlam SRP login handshake
 /// ([GrandSlamClient.login]), decoded from the decrypted `o=complete`
 /// `spd` payload. [GrandSlamAppTokenExchange] turns it into a Developer

@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /// GrandSlam `o=apptokens`: turns a successful SRP login
 /// ([GrandSlamLoginData]) into the Developer Services app token the native
 /// signing pipeline uses.

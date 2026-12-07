@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+# xcross: https://github.com/arxdeus/xcross
+# SPDX-License-Identifier: AGPL-3.0-only
+
 """Checks icons, Assets.car, launch screen and entitlements of a built iOS app.
 
 Usage:

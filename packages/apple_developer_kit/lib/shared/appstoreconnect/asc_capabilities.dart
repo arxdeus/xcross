@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /// Which App Store Connect **capabilities** an app's entitlements require.
 ///
 /// A provisioning profile only grants what the App ID has switched on, and the

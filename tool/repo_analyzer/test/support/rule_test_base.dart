@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'package:analyzer_testing/analysis_rule/analysis_rule.dart';
 // ExpectedDiagnostic is not re-exported from the public library.
 import 'package:analyzer_testing/src/analysis_rule/pub_package_resolution.dart';

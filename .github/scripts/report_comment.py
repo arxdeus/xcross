@@ -1,3 +1,7 @@
+# Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+# xcross: https://github.com/arxdeus/xcross
+# SPDX-License-Identifier: AGPL-3.0-only
+
 """Post the integration report on a pull request and retire earlier ones.
 
 Every earlier report comment is rewritten so its body sits inside a

@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Takes a real Xcode iPhoneOS SDK, injects the arm64e.x1 slices an Xcode 27
 // SDK ships, runs xcross's install-path rewrite over it, and links a real
 // Objective-C object against the result with the ld64.lld on PATH.

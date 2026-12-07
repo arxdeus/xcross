@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'package:dart_mobile_device/shared/device/models/device.dart';
 import 'package:dart_mobile_device/shared/errors/errors.dart';
 import 'package:dart_mobile_device/src/target/iphone/device/pymd/remote_pairing.dart';

@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Opt-in round trip through Apple's own CoreUI: builds a catalog with
 // non-trivial artwork, compiles it with xcross (and actool as a control),
 // then renders every image/icon/color with tool/coreui_verify.

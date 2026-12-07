@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /// Paths and flags needed to spawn a persistent `frontend_server` process.
 final class FrontendServerOptions {
   const FrontendServerOptions({

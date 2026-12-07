@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'package:dart_mobile_device/shared/device/models/device_endpoint.dart';
 
 /// How xcross reaches an iOS 17+ device for launch and debug. Callers depend

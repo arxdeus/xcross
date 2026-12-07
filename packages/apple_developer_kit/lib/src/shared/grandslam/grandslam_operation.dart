@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /// Shared builder/sender for GrandSlam `o=...` operation requests.
 ///
 /// `o=init`, `o=complete`, and `o=apptokens` share one plist envelope and

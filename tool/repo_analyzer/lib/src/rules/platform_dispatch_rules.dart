@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /// Rules that keep platform behaviour on polymorphic contracts instead of
 /// visitors, per-platform callback bundles, or service locators.
 library;

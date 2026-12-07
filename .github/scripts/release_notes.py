@@ -1,3 +1,7 @@
+# Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+# xcross: https://github.com/arxdeus/xcross
+# SPDX-License-Identifier: AGPL-3.0-only
+
 """Render the GitHub release title and notes for a tag from CHANGELOG.md.
 
 The changelog section heading may carry a headline after the version

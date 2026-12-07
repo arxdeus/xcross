@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Contract tests for the flutter run/build CLI argument parsers: flag names,
 // abbreviations, defaults, and allowed-values that would silently break if
 // someone typo'd a flag or changed a default. Only exercises the public

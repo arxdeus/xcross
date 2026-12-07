@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /// GrandSlam SRP login: `o=init`, `o=complete`, and the two-factor
 /// round-trip that some accounts require in between, producing a
 /// [GrandSlamLoginData]. The `o=apptokens` Developer Services exchange

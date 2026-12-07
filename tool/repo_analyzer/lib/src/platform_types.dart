@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /// Type-level conventions shared by the architecture rules.
 ///
 /// Nothing here lists concrete components. Platform identity is recognised

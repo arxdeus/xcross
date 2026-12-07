@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Tests for the `--anisette-url` / `XCROSS_ANISETTE_URL` sign-in mode
 // selection on `xcross auth`: URL validation and flag/env precedence.
 import 'dart:async';

@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+# xcross: https://github.com/arxdeus/xcross
+# SPDX-License-Identifier: AGPL-3.0-only
+
 """Diffs a cross-built iOS .app/.ipa against a native (Xcode) reference.
 
 Usage: ios_native_parity.py <native .app|.ipa> <cross .app|.ipa> [--report out.md]

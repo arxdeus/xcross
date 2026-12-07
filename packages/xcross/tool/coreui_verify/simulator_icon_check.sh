@@ -1,4 +1,8 @@
 #!/bin/sh
+# Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+# xcross: https://github.com/arxdeus/xcross
+# SPDX-License-Identifier: AGPL-3.0-only
+
 # End-to-end Home Screen icon check on the iOS Simulator.
 #
 # Builds a tiny UIKit app three ways with the same per-slot color-keyed

@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /// Shared helpers for building hand-crafted, byte-exact synthetic fixtures
 /// for the XAR / pbzx / odc-cpio format layers under test — see the doc
 /// comment on `lib/src/darwinsdk/xcode_xip_extractor.dart` for why these

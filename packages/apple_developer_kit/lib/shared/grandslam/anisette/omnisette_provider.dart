@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /// Anisette provider backed by a remote Omnisette server
 /// (v3 of https://github.com/SideStore/omnisette-server), which synthesizes
 /// Mac anisette data. Since 2026-10 Apple's GSA rejects clients whose

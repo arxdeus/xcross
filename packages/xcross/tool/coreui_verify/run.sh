@@ -1,4 +1,8 @@
 #!/bin/sh
+# Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+# xcross: https://github.com/arxdeus/xcross
+# SPDX-License-Identifier: AGPL-3.0-only
+
 # Builds (if needed) and runs coreui_verify. macOS only.
 # usage: tool/coreui_verify/run.sh <Assets.car> [--source X.xcassets] [--png-dir D] [--json F]
 set -e

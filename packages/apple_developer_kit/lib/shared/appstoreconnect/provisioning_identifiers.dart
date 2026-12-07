@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /// Per-account App ID uniquifiers, matching xtool's `ProvisioningIdentifiers`
 /// (`XTL-…` there; `XCR-…` here).
 ///

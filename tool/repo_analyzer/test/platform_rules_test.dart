@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'package:repo_analyzer/src/rules/native_access_rules.dart';
 import 'package:repo_analyzer/src/rules/platform_dispatch_rules.dart';
 import 'package:repo_analyzer/src/rules/platform_rules.dart';

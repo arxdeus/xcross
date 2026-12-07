@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /// The GrandSlam operation error thrown for a non-zero `Status.ec` in a
 /// decoded response envelope.
 library;

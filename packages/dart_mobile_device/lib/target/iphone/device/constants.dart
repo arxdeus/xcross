@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /// Constants for device connectivity and tunneld.
 abstract final class TunnelConstants {
   /// VM service port used when launching the app on device.

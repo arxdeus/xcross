@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Tests for [GrandSlamClient]: the `o=init`/`o=complete` SRP handshake and
 // two-factor authentication (SMS + trusted-device).
 //

@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Tests for [OmnisetteAnisetteProvider]: the v3 Omnisette wire protocol
 // (client_info, provisioning WebSocket dialog, get_headers), persisted-state
 // gating, and provider-switch invalidation. HTTP is faked with

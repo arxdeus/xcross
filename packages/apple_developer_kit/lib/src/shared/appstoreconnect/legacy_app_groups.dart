@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /// App Groups over Apple's pre-JSON `QH65B2` protocol.
 ///
 /// App Groups are the one provisioning resource that has no modern

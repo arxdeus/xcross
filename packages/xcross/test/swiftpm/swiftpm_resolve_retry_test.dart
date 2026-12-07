@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'package:cli_kit/shared/process/process_models.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/swiftpm/binary_recovery.dart';

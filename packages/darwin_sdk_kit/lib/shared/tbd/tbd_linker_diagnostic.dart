@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'package:darwin_sdk_kit/shared/tbd/tbd_architecture_rewrite.dart';
 import 'package:darwin_sdk_kit/shared/tbd/tbd_bundle_patch.dart';
 import 'package:darwin_sdk_kit/src/shared/tbd/tbd_architecture_rewrite.dart';

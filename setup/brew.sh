@@ -1,4 +1,8 @@
 #!/usr/bin/env sh
+# Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+# xcross: https://github.com/arxdeus/xcross
+# SPDX-License-Identifier: AGPL-3.0-only
+
 # xcross host setup for macOS (Homebrew).
 #
 # Usage: sh brew.sh [-y|--yes]

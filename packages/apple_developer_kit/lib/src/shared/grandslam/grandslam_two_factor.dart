@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /// The two-factor half of GrandSlam login: sending the code (SMS or
 /// trusted-device push) and validating what the user types back.
 ///

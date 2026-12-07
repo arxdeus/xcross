@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /// Persisted Anisette state: the per-install pseudo-identity UUID plus,
 /// once provisioning completes, the provisioning marker, `routingInfo` and
 /// the provider's `adi.pb` material.

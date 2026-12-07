@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /// Pure-Dart extractor for `Xcode.xip` — Apple's Xcode installer archive: a
 /// XAR container holding a pbzx-framed, xz-compressed `Content` entry that
 /// decompresses to an odc-cpio archive of the actual SDK files.

@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /// Rules that keep platform selection inside composition roots.
 ///
 /// Layered library code (`lib/**` outside `composition/`) must not observe

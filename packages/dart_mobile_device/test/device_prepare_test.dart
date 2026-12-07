@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'package:cli_kit/host/macos/macos_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:dart_mobile_device/host/linux/linux_device_host.dart';
