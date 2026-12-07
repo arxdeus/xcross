@@ -16,4 +16,14 @@ final class WindowsToolchainPluginLayout
   @override
   String pluginDirectory(p.Context paths, String runtimeResourcePath) =>
       paths.join(paths.dirname(paths.dirname(runtimeResourcePath)), 'bin');
+
+  @override
+  String pluginServer(p.Context paths, String runtimeResourcePath) =>
+      paths.join(
+        pluginDirectory(paths, runtimeResourcePath),
+        'swift-plugin-server.exe',
+      );
+
+  @override
+  String get pluginLibraryExtension => '.dll';
 }

@@ -77,6 +77,108 @@ void main() {
     ]);
   });
 
+  test("falls back to the SDK's own Apple plugins after the server", () {
+    const sdkPlugins =
+        '/sdk/iPhoneOS.platform/Developer/usr/lib/swift/host/plugins';
+    const build = OpenAppleMacrosBuild(
+      executable: '/cache/OpenAppleMacrosServer',
+      toolchainPluginDirectory: '/toolchain/usr/lib/swift/host/plugins',
+      sdkPlugins: SdkMacroPlugins(
+        directory:
+            '/sdk/iPhoneOS.platform/Developer/usr/lib/swift/host/plugins',
+        server: '/toolchain/usr/bin/swift-plugin-server',
+      ),
+    );
+    expect(build.swiftcArguments, [
+      '-plugin-path',
+      '/toolchain/usr/lib/swift/host/plugins',
+      '-load-plugin-executable',
+      '/cache/OpenAppleMacrosServer#FoundationModelsMacros,PreviewsMacros,SwiftUIMacros',
+      '-external-plugin-path',
+      '$sdkPlugins#/toolchain/usr/bin/swift-plugin-server',
+    ]);
+  });
+
+  group('SDK plugins', () {
+    late String sdk;
+    late String plugins;
+    late String pluginServer;
+
+    setUp(() {
+      final platform = p.join(root.path, 'iPhoneOS.platform', 'Developer');
+      sdk = p.join(platform, 'SDKs', 'iPhoneOS26.5.sdk');
+      Directory(sdk).createSync(recursive: true);
+      plugins = p.join(platform, 'usr', 'lib', 'swift', 'host', 'plugins');
+      pluginServer = p.join(
+        root.path,
+        'toolchain',
+        'usr',
+        'bin',
+        'swift-plugin-server',
+      );
+    });
+
+    void plugin(String name) => File(p.join(plugins, name))
+      ..createSync(recursive: true)
+      ..writeAsStringSync('plugin');
+
+    void toolchainServer() => File(pluginServer)
+      ..createSync(recursive: true)
+      ..writeAsStringSync('swift-plugin-server');
+
+    test('are passed when the host can load them', () async {
+      plugin('libSwiftDataMacros.so');
+      plugin('libSwiftDataMacros.tbd');
+      toolchainServer();
+      bundle('install');
+      final build =
+          await server(
+            executable: p.join(root.path, 'install', 'bin', 'xcross'),
+          ).ensure(
+            cacheRoot: p.join(root.path, 'cache'),
+            swiftDriver: driver,
+            swiftBuild: builder,
+            sdkPath: sdk,
+          );
+      expect(build.sdkPlugins?.directory, plugins);
+      expect(build.sdkPlugins?.server, pluginServer);
+      expect(build.swiftcArguments.sublist(build.swiftcArguments.length - 2), [
+        '-external-plugin-path',
+        '$plugins#$pluginServer',
+      ]);
+    });
+
+    test('are skipped when built for another host', () {
+      // The SDK ships Mach-O dylibs; a Linux toolchain cannot load them.
+      plugin('libSwiftDataMacros.dylib');
+      toolchainServer();
+      final resource = p.join(root.path, 'toolchain', 'usr', 'lib', 'swift');
+      expect(server().sdkPlugins(sdk, resource), isNull);
+    });
+
+    test('are skipped without a toolchain swift-plugin-server', () {
+      plugin('libSwiftDataMacros.so');
+      final resource = p.join(root.path, 'toolchain', 'usr', 'lib', 'swift');
+      expect(server().sdkPlugins(sdk, resource), isNull);
+    });
+
+    test('are skipped when the SDK has no platform plugins', () async {
+      toolchainServer();
+      bundle('install');
+      final build =
+          await server(
+            executable: p.join(root.path, 'install', 'bin', 'xcross'),
+          ).ensure(
+            cacheRoot: p.join(root.path, 'cache'),
+            swiftDriver: driver,
+            swiftBuild: builder,
+            sdkPath: sdk,
+          );
+      expect(build.sdkPlugins, isNull);
+      expect(build.swiftcArguments, isNot(contains('-external-plugin-path')));
+    });
+  });
+
   test('derives the toolchain plugin directory per host layout', () {
     expect(
       const PosixToolchainPluginLayout().pluginDirectory(
@@ -92,6 +194,28 @@ void main() {
       ),
       r'C:\Swift\Toolchains\6.4\usr\bin',
     );
+    expect(
+      const PosixToolchainPluginLayout().pluginServer(
+        p.posix,
+        '/opt/swift/usr/lib/swift',
+      ),
+      '/opt/swift/usr/bin/swift-plugin-server',
+    );
+    expect(
+      const WindowsToolchainPluginLayout().pluginServer(
+        p.windows,
+        r'C:\Swift\Toolchains\6.4\usr\lib\swift',
+      ),
+      r'C:\Swift\Toolchains\6.4\usr\bin\swift-plugin-server.exe',
+    );
+    expect(const PosixToolchainPluginLayout().pluginLibraryExtension, '.so');
+    expect(
+      const PosixToolchainPluginLayout(
+        pluginLibraryExtension: '.dylib',
+      ).pluginLibraryExtension,
+      '.dylib',
+    );
+    expect(const WindowsToolchainPluginLayout().pluginLibraryExtension, '.dll');
   });
 
   test('uses the server bundled in lib/ beside the running xcross', () async {
@@ -207,22 +331,23 @@ void main() {
     );
   });
 
-  test('module list matches the server umbrella in the submodule', () {
+  test('registers every module the server in the submodule serves', () {
     final package = Isolate.resolvePackageUriSync(
       Uri.parse('package:xcross/'),
     )!;
-    final umbrella = File(
-      p.join(
-        Directory.fromUri(package).parent.parent.parent.path,
-        'third_party',
-        'OpenAppleMacros',
-        'Sources',
-        'OpenAppleMacrosServer',
-        'Generated',
-        'All.swift',
-      ),
+    final sources = p.join(
+      Directory.fromUri(package).parent.parent.parent.path,
+      'third_party',
+      'OpenAppleMacros',
+      'Sources',
     );
-    if (!umbrella.existsSync()) {
+    // The generated umbrella moved from the server target to
+    // OpenAppleMacrosKit upstream; accept either layout.
+    final umbrella = [
+      p.join(sources, 'OpenAppleMacrosKit', 'Generated', 'All.swift'),
+      p.join(sources, 'OpenAppleMacrosServer', 'Generated', 'All.swift'),
+    ].map(File.new).where((file) => file.existsSync()).firstOrNull;
+    if (umbrella == null) {
       markTestSkipped('third_party/OpenAppleMacros is not checked out');
       return;
     }
@@ -230,6 +355,7 @@ void main() {
         .allMatches(umbrella.readAsStringSync())
         .map((match) => match.group(1))
         .toSet();
-    expect(served, containsAll(openAppleMacroModules));
+    expect(served, isNotEmpty);
+    expect(openAppleMacroModules.toSet(), served);
   });
 }

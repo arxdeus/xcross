@@ -11,9 +11,22 @@ import 'package:xcross/src/shared/swiftpm/open_apple_macros.dart';
 @internal
 final class PosixToolchainPluginLayout
     implements ToolchainPluginLayoutInterface {
-  const PosixToolchainPluginLayout();
+  const PosixToolchainPluginLayout({this.pluginLibraryExtension = '.so'});
+
+  /// macOS: `.dylib`; Linux: `.so`.
+  @override
+  final String pluginLibraryExtension;
 
   @override
   String pluginDirectory(p.Context paths, String runtimeResourcePath) =>
       paths.join(runtimeResourcePath, 'host', 'plugins');
+
+  /// `<prefix>/usr/bin/swift-plugin-server`.
+  @override
+  String pluginServer(p.Context paths, String runtimeResourcePath) =>
+      paths.join(
+        paths.dirname(paths.dirname(runtimeResourcePath)),
+        'bin',
+        'swift-plugin-server',
+      );
 }

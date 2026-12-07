@@ -127,10 +127,12 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
     final initialEnvironment = await processPolicy.swiftProcessEnvironment(
       consumedProducts: consumedProducts,
     );
+    final iosSdk = sdkRepository.iosSdk(sdk, target: deploymentTarget.platform);
     final macroServerArguments = await buildPlan.macroServerArguments(
       cacheRoot: workspace.cacheRoot,
       swiftBuild: swiftBuild,
       environment: initialEnvironment,
+      sdkPath: iosSdk,
     );
     SwiftPmDependencyCommand dependencyCommand(
       Map<String, String> environment,
@@ -155,7 +157,6 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
       environment: initialEnvironment,
       reconcileDependencies: reconcileDependencies,
     );
-    final iosSdk = sdkRepository.iosSdk(sdk, target: deploymentTarget.platform);
     if (hostPolicy.warmsImplicitModules) {
       await _refreshModuleWarmup(
         packageDir: packageDir,

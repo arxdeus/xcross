@@ -367,6 +367,47 @@ void main() {
     },
   );
 
+  test('Swift runner routes Apple-only macro modules to the macro server '
+      'ahead of the sources', () async {
+    final fixture = ComposeFixture.create(session, session.fixtureIPhoneTarget)
+      ..createSdk();
+    addTearDown(fixture.dispose);
+    final calls = <ComposeCall>[];
+    final requested = <String>[];
+    const plugins = [
+      '-plugin-path',
+      '/toolchain/usr/lib/swift/host/plugins',
+      '-load-plugin-executable',
+      '/xcross/lib/OpenAppleMacrosServer#SwiftUIMacros',
+    ];
+
+    await SwiftRunnerBuilder.withSeams(
+      fixture.toolchain.runner,
+      runChecked: (executable, arguments, {workingDirectory}) async {
+        calls.add(ComposeCall(executable, arguments, workingDirectory));
+        fixture.writeMachO(
+          p.join(fixture.root, 'build', 'xcross-compose', 'Runner'),
+        );
+      },
+      macroPlugins: (toolchain) async {
+        requested.add(toolchain.swiftc);
+        return plugins;
+      },
+    ).build(
+      project: fixture.swiftProject,
+      frameworkPath: fixture.frameworkPath,
+      toolchain: fixture.toolchain,
+    );
+
+    expect(requested, [fixture.toolchain.swiftc]);
+    final arguments = calls.single.arguments;
+    expect(arguments, containsAllInOrder(plugins));
+    expect(
+      arguments.indexOf('-load-plugin-executable'),
+      lessThan(arguments.indexOf(fixture.swiftProject.swiftSources.first)),
+    );
+  });
+
   test('Swift runner compiles and links against the host Swift packages, '
       'and without them passes exactly the same arguments as before', () async {
     final fixture = ComposeFixture.create(session, session.fixtureIPhoneTarget)

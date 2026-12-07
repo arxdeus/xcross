@@ -38,7 +38,7 @@ final class MacOSNativeHostTools<T extends MacOSHostInterface>
   bool get flutterManagesIosEngineArtifacts => true;
   @override
   ToolchainPluginLayoutInterface get toolchainPluginLayout =>
-      const PosixToolchainPluginLayout();
+      const PosixToolchainPluginLayout(pluginLibraryExtension: '.dylib');
   @override
   Future<HostCompiler> compiler(String clang) async => (
     executable: '/usr/bin/xcrun',

@@ -21,26 +21,29 @@ settings | Replaceable | `tools.OpenAppleMacrosServer` points at your own build.
 
 ## What it covers
 
+The server implements these Apple-only modules, and xcross registers every module it serves:
+
 | Module | Covers |
 |---|---|
 | `SwiftUIMacros` | SwiftUI's macros, including the `State` macros staged sources rely on |
 | `PreviewsMacros` | `#Preview`, including UIKit and widget previews |
 | `FoundationModelsMacros` | The FoundationModels framework's macros |
 
-`SwiftDataMacros` is deliberately not registered: upstream ships it without any macros.
-
 The open-source macros that come with the Swift toolchain itself (`SwiftMacros`, `ObservationMacros`, `FoundationMacros`) keep coming from your toolchain. xcross puts the toolchain's plugin directory first, so those win, and the server answers only the Apple modules.
+
+On macOS, every other Apple macro module the Darwin SDK ships (`SwiftDataMacros`, `AppIntentsMacros`, `TipKitMacros`, `FinanceMacros`, `MMIOMacros`) expands with Apple's own plugins from the SDK, hosted by your toolchain's `swift-plugin-server`. The SDK ships those plugins as macOS dylibs, so on Linux and Windows only the modules above are available.
 
 ## How it works
 
-Every Swift compile xcross drives for iOS gets two extra arguments:
+Every Swift compile xcross drives for iOS gets these extra arguments:
 
 ```text
 -plugin-path <toolchain plugin directory>
 -load-plugin-executable <server>#FoundationModelsMacros,PreviewsMacros,SwiftUIMacros
+-external-plugin-path <SDK platform>/Developer/usr/lib/swift/host/plugins#<toolchain>/usr/bin/swift-plugin-server
 ```
 
-For SwiftPM builds the same pair is forwarded with `-Xswiftc`. The compiler starts the server on demand and talks to it over Swift's versioned compiler plugin message protocol.
+The compiler takes each macro module from the first of these that provides it: the toolchain, then the server, then Apple's SDK plugins. The last pair is only added when the SDK has plugins this host can load and the toolchain has a `swift-plugin-server`. For SwiftPM builds the arguments are forwarded with `-Xswiftc`; the Compose SwiftUI Runner gets them directly. The compiler starts the server on demand and talks to it over Swift's versioned compiler plugin message protocol.
 
 ```flow vertical
 settings | `tools.OpenAppleMacrosServer` | used when configured, and must exist
@@ -87,6 +90,13 @@ A configured path that does not exist fails the build with `Configured OpenApple
 <summary>Swift reports an external macro implementation it cannot find</summary>
 
 The compiler could not reach the server. Check that `lib/OpenAppleMacrosServer` (`.exe` on Windows) exists in the install prefix, beside the `bin/` folder that holds `xcross` (reinstall or `xcross update` if not), or that `tools.OpenAppleMacrosServer` points at a working build.
+
+</details>
+
+<details>
+<summary>`@Model`, `@AppIntent` or `@Parameter` fails on Linux or Windows</summary>
+
+SwiftData, AppIntents and TipKit macros only expand with Apple's own plugins, which run on macOS. The server does not implement them yet, so on Linux and Windows the compiler reports that it cannot find the macro implementation. Build that code on a macOS host.
 
 </details>
 

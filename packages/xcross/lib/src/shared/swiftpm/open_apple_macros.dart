@@ -12,10 +12,13 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/swiftpm/errors.dart';
 
-/// Apple-only macro modules implemented by the OpenAppleMacros server.
+/// Every macro module the OpenAppleMacros server implements, as its
+/// generated umbrella (`allModules`) lists them. A test keeps the two equal,
+/// so a revision bump that adds a module cannot leave it unregistered.
 ///
-/// `SwiftDataMacros` is deliberately absent: upstream ships it without any
-/// macros, and registering it would shadow nothing useful.
+/// Apple-only modules the server does not implement yet (SwiftData,
+/// AppIntents, TipKit, ...) still expand on hosts that can run the Darwin
+/// SDK's own plugins; see [OpenAppleMacrosBuild.sdkPlugins].
 @internal
 const List<String> openAppleMacroModules = [
   'FoundationModelsMacros',
@@ -44,6 +47,35 @@ const String openAppleMacrosProduct = 'OpenAppleMacrosServer';
 @internal
 abstract interface class ToolchainPluginLayoutInterface {
   String pluginDirectory(p.Context paths, String runtimeResourcePath);
+
+  /// The toolchain's `swift-plugin-server`, which hosts macro plugin
+  /// libraries out of process.
+  String pluginServer(p.Context paths, String runtimeResourcePath);
+
+  /// File extension of the macro plugin libraries this host can load
+  /// (`.dylib`, `.so`, `.dll`).
+  String get pluginLibraryExtension;
+}
+
+/// Apple's own macro plugin libraries from the Darwin SDK's platform
+/// (`<platform>/Developer/usr/lib/swift/host/plugins`), hosted by the
+/// compiler's `swift-plugin-server`.
+@internal
+final class SdkMacroPlugins {
+  const SdkMacroPlugins({required this.directory, required this.server});
+  final String directory;
+  final String server;
+
+  /// The platform plugin directory for the SDK at [sdkPath]
+  /// (`<platform>/Developer/SDKs/<name>.sdk`).
+  static String directoryFor(p.Context paths, String sdkPath) => paths.join(
+    paths.dirname(paths.dirname(paths.normalize(sdkPath))),
+    'usr',
+    'lib',
+    'swift',
+    'host',
+    'plugins',
+  );
 }
 
 /// `swift -print-target-info` command, optionally behind a launcher prefix.
@@ -63,19 +95,37 @@ final class OpenAppleMacrosBuild {
     required this.executable,
     required this.toolchainPluginDirectory,
     this.modules = openAppleMacroModules,
+    this.sdkPlugins,
   });
   final String executable;
   final String toolchainPluginDirectory;
   final List<String> modules;
 
-  /// Toolchain plugins come first so the open-source `SwiftMacros`,
-  /// `ObservationMacros` and `FoundationMacros` win over any Apple plugins a
-  /// Swift SDK might ship; the server then answers only the Apple modules.
+  /// Apple's plugins from the Darwin SDK, when this host can load them.
+  final SdkMacroPlugins? sdkPlugins;
+
+  /// The compiler resolves each macro module from the first option that
+  /// provides it:
+  ///
+  /// 1. the toolchain's plugins, so the open-source `SwiftMacros`,
+  ///    `ObservationMacros` and `FoundationMacros` match the compiler;
+  /// 2. the server, for the Apple modules it implements, the same on every
+  ///    host;
+  /// 3. Apple's plugins from the SDK, for every other Apple module
+  ///    (`SwiftDataMacros`, `AppIntentsMacros`, `TipKitMacros`, ...).
+  ///
+  /// The driver's own `-external-plugin-path` for the SDK names a
+  /// `swift-plugin-server` inside the SDK bundle, which the bundle does not
+  /// ship; the entry here comes first and uses the toolchain's instead.
   List<String> get swiftcArguments => [
     '-plugin-path',
     toolchainPluginDirectory,
     '-load-plugin-executable',
     '$executable#${modules.join(',')}',
+    if (sdkPlugins case final sdk?) ...[
+      '-external-plugin-path',
+      '${sdk.directory}#${sdk.server}',
+    ],
   ];
 
   List<String> get swiftBuildArguments => [
@@ -123,6 +173,7 @@ final class OpenAppleMacrosServer<T extends PlatformHostInterface> {
     required String cacheRoot,
     required SwiftToolCommand swiftDriver,
     required SwiftToolCommand swiftBuild,
+    String? sdkPath,
     Map<String, String>? environment,
   }) async {
     final targetInfo = await _targetInfo(swiftDriver, environment);
@@ -141,7 +192,33 @@ final class OpenAppleMacrosServer<T extends PlatformHostInterface> {
     return OpenAppleMacrosBuild(
       executable: server,
       toolchainPluginDirectory: pluginDirectory,
+      sdkPlugins: sdkPath == null
+          ? null
+          : sdkPlugins(sdkPath, targetInfo.resourcePath),
     );
+  }
+
+  /// Apple's macro plugins in the Darwin SDK at [sdkPath], when they are
+  /// libraries this host can load and the toolchain at
+  /// [runtimeResourcePath] has a `swift-plugin-server` to host them. The
+  /// SDK ships them as Mach-O dylibs, so in practice only macOS hosts use
+  /// them; elsewhere the server alone covers the Apple modules.
+  @visibleForTesting
+  SdkMacroPlugins? sdkPlugins(String sdkPath, String runtimeResourcePath) {
+    final directory = SdkMacroPlugins.directoryFor(_paths, sdkPath);
+    final server = layout.pluginServer(_paths, runtimeResourcePath);
+    final files = host.fileSystem;
+    if (!files.file(server).existsSync()) return null;
+    final plugins = files.directory(directory);
+    if (!plugins.existsSync()) return null;
+    final extension = layout.pluginLibraryExtension;
+    final loadable = plugins.listSync().any((entry) {
+      final name = _paths.basename(entry.path);
+      return entry is File && name.endsWith('Macros$extension');
+    });
+    return loadable
+        ? SdkMacroPlugins(directory: directory, server: server)
+        : null;
   }
 
   /// The configured or bundled server, if one exists.

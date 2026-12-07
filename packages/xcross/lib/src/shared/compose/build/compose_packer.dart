@@ -68,6 +68,9 @@ typedef ComposeBuildSwiftRunner<T extends PlatformHostInterface> =
       HostPackageLink? packages,
     });
 @internal
+typedef ComposeMacroPlugins<T extends PlatformHostInterface> =
+    SwiftRunnerMacroPlugins<T>;
+@internal
 typedef ComposeAssembleApp =
     Future<String> Function({
       required KmpProject project,
@@ -134,6 +137,7 @@ final class ComposePacker<T extends PlatformHostInterface> {
     ComposeSwiftPmBuilder<T>? swiftPmBuilder,
     ComposeReadHostPackages? readHostPackages,
     ComposeBuildHostPackages<T>? buildHostPackages,
+    ComposeMacroPlugins<T>? macroPlugins,
   }) : context = ComposeBuildContext(
          target: target,
          runner: runner,
@@ -152,7 +156,8 @@ final class ComposePacker<T extends PlatformHostInterface> {
        _assembleApp = assembleApp,
        _swiftPmBuilder = swiftPmBuilder,
        _readHostPackages = readHostPackages,
-       _buildHostPackages = buildHostPackages;
+       _buildHostPackages = buildHostPackages,
+       _macroPlugins = macroPlugins;
 
   final KmpProject project;
   final ComposeBuildOptions options;
@@ -174,6 +179,7 @@ final class ComposePacker<T extends PlatformHostInterface> {
   final ComposeSwiftPmBuilder<T>? _swiftPmBuilder;
   final ComposeReadHostPackages? _readHostPackages;
   final ComposeBuildHostPackages<T>? _buildHostPackages;
+  final ComposeMacroPlugins<T>? _macroPlugins;
 
   Future<PackResult> pack() async {
     target.validateOutput(ipa: options.ipa);
@@ -362,6 +368,27 @@ final class ComposePacker<T extends PlatformHostInterface> {
     );
   }
 
+  /// `swiftc` arguments that route Apple-only macro modules (SwiftUI's
+  /// `@State`, `#Preview`) to the OpenAppleMacros server, through the same
+  /// SwiftPM engine the host packages build with. Without that engine (a
+  /// target that provides none) the Runner compiles without them.
+  Future<List<String>> macroPlugins(ComposeToolchain<T> toolchain) =>
+      (_macroPlugins ?? _swiftPmMacroPlugins)(toolchain);
+
+  Future<List<String>> _swiftPmMacroPlugins(
+    ComposeToolchain<T> toolchain,
+  ) async {
+    final builder = _swiftPmBuilder;
+    if (builder == null) return const [];
+    final server = await builder().macroServer(
+      projectRoot: project.root,
+      swiftc: toolchain.swiftc,
+      sdkPath: toolchain.darwinSdkPath,
+      environment: runner.effectiveEnvironment,
+    );
+    return server.swiftcArguments;
+  }
+
   Future<ComposeToolchain<T>> _resolveToolchain() async {
     final resolver = ComposeToolchainResolver(
       target,
@@ -425,7 +452,9 @@ final class ComposePacker<T extends PlatformHostInterface> {
             toolchain: toolchain,
           );
         case KmpEntryKind.swiftApp:
-          final build = _buildSwiftRunner ?? SwiftRunnerBuilder(runner).build;
+          final build =
+              _buildSwiftRunner ??
+              SwiftRunnerBuilder(runner, macroPlugins: macroPlugins).build;
           // Without packages, the call (and so the swiftc arguments) is
           // exactly what it was before Swift packages were supported.
           return packages == null
