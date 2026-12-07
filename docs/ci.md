@@ -110,6 +110,11 @@ The integrations ship with xcross itself, starting with the release after 2.2.0.
 | `target-platform` | `iphone` | `iphone` or `simulator` |
 | `sign` | `false` | Sign with a development profile |
 | `udid` | | Device to sign for, required with `sign` |
+| `export-method` | `development` | `app-store` (needs `mode: release`) or `ad-hoc` sign with a distribution identity and always package an `.ipa`. No `udid` |
+| `upload` | `false` | Run `xcross upload` on the `.ipa` after the build |
+| `app-store-app-id` | | App Store Connect app id for upload, looked up from the bundle id when empty |
+| `upload-wait` | `true` | Wait for Apple's upload-processing verdict and fail on its errors |
+| `upload-timeout` | `30` | Minutes to wait for processing |
 | `app-store-connect-key-id`, `-issuer-id`, `-private-key` | | API key. The key as PEM or base64 |
 | `app-store-connect-private-key-path` | | Path to the `.p8` instead of its contents |
 | `signing-state` | | Saved identity, see [Signing identity](#signing-identity) |
@@ -129,8 +134,9 @@ The integrations ship with xcross itself, starting with the release after 2.2.0.
 | `sdk-cache-key` | derived | Default: OS, CPU, Swift, xcross and the `.xip` file name (query strings ignored) |
 | `verbose` | `false` | `xcross --verbose` |
 | `extra-args` | | Extra build arguments, whitespace-separated |
+| `github-token` | `github.token` | For `gh attestation verify` and GitHub API lookups |
 
-Outputs: `path`, `ipa-path`, `app-path`, `dsym-path`, `signed`, `bundle-id`, `framework`, `xcross-version`, `sdk-cache-hit`. The build also writes a job summary.
+Outputs: `path`, `ipa-path`, `app-path`, `dsym-path`, `signed`, `bundle-id`, `export-method`, `upload-id`, `framework`, `xcross-version`, `sdk-cache-hit`. The build also writes a job summary.
 
 </details>
 

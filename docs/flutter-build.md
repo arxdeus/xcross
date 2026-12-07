@@ -63,10 +63,10 @@ The `.ipa` is packaged in pure Dart as `Payload/<app>.app`, zipped. Symlinks are
 
 ### Signing
 
-A plain `build` writes an **unsigned** bundle. For TestFlight use `xcross flutter build --release --ipa --export-method app-store`, then `xcross upload <ipa>`. See [Distribution](distribution.md). For development, sign during the build or install:
+A plain `build` writes an **unsigned** bundle. This differs from Flutter on a Mac, where Xcode signs with the project's signing settings and `flutter build ipa` exports for the App Store by default. xcross ignores the Xcode signing settings. See [How this differs from Flutter on a Mac](distribution.md#how-this-differs-from-flutter-on-a-mac). For TestFlight use `xcross flutter build --release --ipa --export-method app-store`, then `xcross upload <ipa>`. See [Distribution](distribution.md). For development, sign during the build or install:
 
 ```cards
-key | --sign | Sign now with your `xcross auth` account and a development profile for one device. | code-signing.md
+key | --sign | Sign now with your `xcross auth` account and a development profile for the team's registered devices. | code-signing.md
 play | flutter run | Signs during install, see [flutter run](flutter-run.md).
 wrench | External re-signer | Hand the unsigned `.ipa` to your own pipeline.
 ```

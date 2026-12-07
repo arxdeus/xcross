@@ -17,9 +17,20 @@ play | TestFlight | finish compliance and testing setup
 > [!IMPORTANT]
 > This feature is unreleased. The provisioning and upload tests use simulated Apple responses. An xcross-built IPA signed externally has passed TestFlight ([#191](https://github.com/arxdeus/xcross/issues/191)), but that does not validate this new native distribution flow. Check a real upload before relying on it for a release.
 
+## How this differs from Flutter on a Mac
+
+| | `flutter build ios` / `flutter build ipa` | `xcross flutter build` |
+|---|---|---|
+| Signing | Xcode signs with the team, certificate and profile from the Xcode project settings (`ios/Runner.xcodeproj`) | xcross ignores the Xcode signing settings and provisions through the App Store Connect API key saved by `xcross auth` |
+| Default | `flutter build ipa` exports for the App Store (`--export-method app-store`) | Unsigned, unless `--sign` (development) or `--export-method app-store` / `ad-hoc` is given |
+| Bundle id | Taken from the Xcode project | The project's id for distribution. Development builds may use an `XCR-` prefixed id, see [Bundle identity](bundle-identity.md) |
+| Upload | Xcode, Transporter or `altool` on a Mac | `xcross upload`, on any host |
+
+`--export-method` takes `development` (the default), `app-store` or `ad-hoc`. Flutter's `enterprise` method is not supported.
+
 ## Before you build
 
-- A paid Apple Developer Program membership, and an App Store Connect API key for the **team that owns the app**. A key belongs to one team, so signing in with that team's issuer id selects it. An Apple ID session alone does not provision distribution signing.
+- A paid Apple Developer Program membership, and an App Store Connect API key for the **team that owns the app**. A key belongs to one team, so signing in with that team's issuer id selects it. An Apple ID session alone does not provision distribution signing. Creating distribution certificates and profiles needs access to Certificates, Identifiers & Profiles, which Apple grants to Admin and optionally to App Manager. A Developer-role key can upload builds but cannot create distribution certificates, so use an Admin or App Manager key.
 - An explicit App ID matching the project's bundle id, or permission to register it. Distribution never changes the id to an `XCR-` prefixed one, even if development builds use one.
 - An app record in App Store Connect with that same bundle id. Create it in Apps > New App before uploading. Registering an App ID does not create an app record.
 - A release build and a new build number for each upload. Keep the version and build number consistent across the app and its extensions.
@@ -43,7 +54,7 @@ xcross flutter build --release --ipa --export-method app-store \
 xcross compose build --configuration release --ipa --export-method app-store
 ```
 
-`--export-method app-store` implies signing. Do not pass `--udid` or `--device-id`: App Store profiles have no device list. The first run issues a distribution identity if none is saved. Later runs reuse it. Every embedded extension receives its own profile, with the same certificate and distribution method as the app.
+`--export-method app-store` implies signing. Do not pass `--udid` or `--device-id`: App Store profiles have no device list. The first run issues a distribution identity if none is saved. Later runs reuse it. Every embedded extension receives its own profile, with the same certificate and distribution method as the app. Each extension's bundle id must be nested under the app's (`<app id>.<suffix>`), otherwise the build stops. The signer works on the `.app` xcross itself built. It cannot re-sign an `.ipa` produced elsewhere.
 
 Upload the resulting file:
 
