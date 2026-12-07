@@ -106,7 +106,7 @@ zap | Link | only links caches
 layers | Dependency order | Each library builds once with `-p static_cache` after the libraries it depends on.
 key | Content keyed | A changed library, dependency or compiler gets a new cache folder.
 refresh | Self-pruning | Caches the current plan no longer uses are removed.
-alert | Debug only | Release builds use `-opt`, which ignores caches.
+alert | Debug configuration only | The caches speed up `--configuration debug`. `--configuration release` builds still work, compiled with `-opt` from scratch, since `-opt` ignores caches.
 ```
 
 Measured on a 138-library Compose app: the first build spends about 10 minutes caching dependencies (peak 3.4 GB). After that, a changed module builds in about 2.3 minutes with a 3.6 GB peak.
