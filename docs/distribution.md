@@ -51,16 +51,16 @@ Upload the resulting file:
 xcross upload build/xcross-ios/Runner.ipa
 ```
 
-Use the path printed by your build, which may have a different app name. `xcross upload` looks up the App Store Connect app by bundle id, uploads the IPA through Apple's Build Uploads API and waits for processing. Apple's processing errors fail the command.
+Use the path printed by your build, which may have a different app name. `xcross upload` looks up the App Store Connect app by bundle id, uploads the IPA through Apple's Build Uploads API and waits for the upload's processing verdict. Upload-processing errors fail the command. A `COMPLETE` upload is not a guarantee that the related build is ready in TestFlight.
 
 | Option | Default | Meaning |
 |---|---|---|
 | `--app-id <id>` | lookup by bundle id | Numeric App Store Connect app id |
-| `--no-wait` | wait | Return after committing the upload, before Apple's processing verdict |
+| `--no-wait` | wait | Return after committing the upload, before Apple's upload-processing verdict |
 | `--timeout <minutes>` | `30` | Maximum processing wait |
 | `--dry-run` | off | Inspect the IPA and look up the app, without uploading |
 
-A processed build is not automatically available to every tester. Finish export compliance and assign testers in TestFlight. External testing can require Beta App Review. If `ITSAppUsesNonExemptEncryption` is absent, the command prints a reminder to answer the export-compliance questions. Set that key only according to the encryption your app actually uses.
+After upload acceptance, check the related build's processing status in App Store Connect. Finish export compliance and assign testers in TestFlight. External testing can require Beta App Review. If `ITSAppUsesNonExemptEncryption` is absent, the command prints a reminder to answer the export-compliance questions. Set that key only according to the encryption your app actually uses.
 
 ## Use an existing distribution certificate
 

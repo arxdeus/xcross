@@ -52,7 +52,8 @@ module Fastlane
       def self.details
         "Runs `xcross upload`, which sends the .ipa through Apple's Build Uploads API with the App Store " \
           "Connect API key saved by xcross_auth. The app record must already exist in App Store Connect. " \
-          "With wait (default) the lane waits until Apple has processed the build and fails if Apple rejects it."
+          "With wait (default) the lane waits for Apple's upload-processing verdict and fails on upload errors. " \
+          "The related build can still be processing before it is ready in TestFlight."
       end
 
       def self.authors
@@ -67,7 +68,7 @@ module Fastlane
           c.new(key: :app_id, env_name: "XCROSS_APP_STORE_APP_ID", optional: true, skip_type_validation: true,
                 description: "App Store Connect app id (default: looked up by bundle id)"),
           c.new(key: :wait, env_name: "XCROSS_UPLOAD_WAIT", type: Boolean, default_value: true,
-                description: "Wait for App Store Connect to finish processing"),
+                description: "Wait for App Store Connect to finish processing the upload"),
           c.new(key: :timeout, env_name: "XCROSS_UPLOAD_TIMEOUT", type: Integer, default_value: 30,
                 description: "Minutes to wait for processing"),
           c.new(key: :dry_run, env_name: "XCROSS_UPLOAD_DRY_RUN", type: Boolean, default_value: false,
