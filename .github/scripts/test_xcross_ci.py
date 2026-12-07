@@ -377,10 +377,11 @@ class AuthTest(DriverTest):
         key = self.tmp / "ci-home/secrets/AuthKey_ABC123.p8"
         self.assertEqual(key.read_bytes(), pem)
         self.assertEqual(stat.S_IMODE(key.stat().st_mode), 0o600)
-        self.assertEqual(
-            self.calls(),
-            [f"auth --issuer-id issuer-uuid --key-id ABC123 --private-key {key.resolve()}"],
-        )
+        # Compare real paths: on macOS the temp dir is /var -> /private/var.
+        prefix = "auth --issuer-id issuer-uuid --key-id ABC123 --private-key "
+        (call,) = self.calls()
+        self.assertTrue(call.startswith(prefix), call)
+        self.assertEqual(os.path.realpath(call[len(prefix):]), str(key.resolve()))
         self.assertIn("XCROSS_CI_SIGNED_IN", (self.tmp / "ci-home/env.sh").read_text())
 
     def test_api_key_from_pem_content(self):
