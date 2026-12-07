@@ -153,6 +153,14 @@ Later jobs that `needs` the build job get:
 | `XCROSS_OUTPUT_BUNDLE_ID` | Bundle id it was signed as |
 | `XCROSS_OUTPUT_XCROSS_VERSION` | xcross release used |
 
+## Supply chain
+
+The job downloads `ci/xcross-ci.sh` from the xcross release tag it installs
+(`ci-ref` overrides it) and the xcross binary after checking its SHA-256. For
+reproducible pipelines pin `xcross-version` to a full tag such as `v2.3.0`
+rather than `latest`, and pin `include: remote:` with `integrity:`
+(GitLab 17.9+).
+
 ## What signing means here
 
 xcross issues **development** profiles only: the app installs on devices

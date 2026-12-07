@@ -255,9 +255,26 @@ resolve_version() {
 	v[0-9]*.[0-9]*.[0-9]*) ;;
 	[0-9]*.[0-9]*.[0-9]*) version="v$version" ;;
 	v[0-9]* | [0-9]*)
-		# A moving major tag such as the action's `@v2`: newest release.
-		XCROSS_VERSION=latest resolve_version
-		return
+		# A moving major tag such as the action's `@v2`: the newest release
+		# of that major, never the next major.
+		major="${version#v}"
+		major="${major%%.*}"
+		set -- -H 'Accept: application/vnd.github+json'
+		token="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
+		[ -z "$token" ] || set -- "$@" -H "Authorization: Bearer $token"
+		version="$(curl --fail --silent --show-error --location --retry 5 "$@" \
+			"${XCROSS_API_URL:-https://api.github.com}/repos/$XCROSS_REPO/releases?per_page=100" 2>/dev/null |
+			grep -o "\"tag_name\": *\"v$major\.[0-9][0-9]*\.[0-9][0-9]*\"" |
+			head -n 1 | sed 's/.*"\(v[^"]*\)"$/\1/')" || true
+		if [ -z "$version" ]; then
+			# Anonymous API calls are rate limited; the newest release still
+			# answers when it belongs to the same major.
+			version="$(XCROSS_VERSION=latest resolve_version)"
+			case "$version" in
+			v"$major".*) ;;
+			*) die "could not list xcross releases to find the newest v$major (the latest is $version); set a full version like v$major.0.0" ;;
+			esac
+		fi
 		;;
 	*) die "XCROSS_VERSION must be latest, preinstalled or a release tag like v2.2.0 (got $version)" ;;
 	esac
@@ -397,8 +414,10 @@ install_swift_linux() {
 		return
 	fi
 	ensure_download_tools
-	# shellcheck disable=SC2046
-	set -- $(swift_platform)
+	# `set -- $(...)` would swallow a failing swift_platform.
+	platform_words="$(swift_platform)" || exit 1
+	# shellcheck disable=SC2086
+	set -- $platform_words
 	platform="$1"
 	suffix="$2"
 	release="swift-$version-release"
@@ -576,6 +595,8 @@ cmd_darwin_sdk() {
 		[ -n "${XCROSS_XCODE_XIP:-}" ] && ! truthy "${XCROSS_FORCE_SDK:-false}"; then
 		info 'The cached Darwin SDK was made for another Swift, xcross or Xcode; reinstalling it'
 		XCROSS_FORCE_SDK=true
+	elif sdk_installed && [ -f "$(sdk_stamp)" ] && [ "$(cat "$(sdk_stamp)")" != "$key" ]; then
+		warn 'The cached Darwin SDK was made for another Swift, xcross or Xcode, and no xcode-xip was given to rebuild it. If the build fails, pass xcode-xip or clear the cache.'
 	fi
 	if sdk_installed && ! truthy "${XCROSS_FORCE_SDK:-false}"; then
 		info "Darwin SDK already installed at $bundle"
@@ -687,15 +708,20 @@ restore_signing_state() {
 
 cmd_auth() {
 	require_xcross
-	did=false
-	if [ -n "${XCROSS_SIGNING_STATE:-}" ]; then
-		restore_signing_state "$XCROSS_SIGNING_STATE"
-		did=true
-	fi
 	key_id="${XCROSS_ASC_KEY_ID:-}"
 	issuer_id="${XCROSS_ASC_ISSUER_ID:-}"
 	key="${XCROSS_ASC_PRIVATE_KEY:-}"
 	key_path="${XCROSS_ASC_PRIVATE_KEY_PATH:-}"
+	if [ -z "${XCROSS_SIGNING_STATE:-}$key_id$issuer_id$key$key_path" ]; then
+		info 'No credentials given; builds stay unsigned unless a session is already saved'
+		return
+	fi
+	# Flag first: cleanup must remove a restored identity even when signing
+	# in fails half way.
+	ci_set_env XCROSS_CI_SIGNED_IN 1
+	if [ -n "${XCROSS_SIGNING_STATE:-}" ]; then
+		restore_signing_state "$XCROSS_SIGNING_STATE"
+	fi
 	if [ -n "$key_id$issuer_id$key$key_path" ]; then
 		[ -n "$key_id" ] && [ -n "$issuer_id" ] && [ -n "$key$key_path" ] ||
 			die 'App Store Connect auth needs a key id, an issuer id and a private key (content or path)'
@@ -717,12 +743,6 @@ cmd_auth() {
 		info "Signing in with App Store Connect API key $key_id"
 		"$(xcross_exe)" auth --issuer-id "$issuer_id" --key-id "$key_id" \
 			--private-key "$(native_path "$(cd "$(dirname "$key_path")" && pwd)/$(basename "$key_path")")"
-		did=true
-	fi
-	if [ "$did" = true ]; then
-		ci_set_env XCROSS_CI_SIGNED_IN 1
-	else
-		info 'No credentials given; builds stay unsigned unless a session is already saved'
 	fi
 }
 
@@ -875,7 +895,18 @@ cmd_build() {
 
 	mkdir -p "$XCROSS_CI_HOME"
 	log="$XCROSS_CI_HOME/build.log"
-	info "xcross ${args[*]}"
+	# dart-define values often carry API keys: show their names only.
+	shown=""
+	redact_next=false
+	for arg in "${args[@]}"; do
+		if [ "$redact_next" = true ]; then
+			arg="${arg%%=*}=***"
+			redact_next=false
+		fi
+		case "$arg" in --dart-define) redact_next=true ;; esac
+		shown="$shown $arg"
+	done
+	info "xcross$shown"
 	status=0
 	"$(xcross_exe)" "${args[@]}" 2>&1 | tee "$log" || status=$?
 	[ "$status" -eq 0 ] || die "xcross $framework build failed ($status)"
@@ -915,8 +946,14 @@ cmd_build() {
 # ---------------------------------------------------------------------------
 
 cmd_cleanup() {
-	if [ "${XCROSS_CI_SIGNED_IN:-}" = 1 ] && [ -n "$(xcross_exe)" ]; then
-		"$(xcross_exe)" auth clean || warn 'xcross auth clean failed'
+	if [ "${XCROSS_CI_SIGNED_IN:-}" = 1 ]; then
+		if [ -n "$(xcross_exe)" ]; then
+			"$(xcross_exe)" auth clean || warn 'xcross auth clean failed'
+		fi
+		# Belt and braces when xcross is gone or auth clean failed.
+		config="$(config_dir)"
+		rm -rf "$config/signing" "$config/appstoreconnect.json" "$config/grandslam-session.json" \
+			"$config/local.key" "$config/anisette-state.json"
 	fi
 	rm -rf "$(secrets_dir)" "$XCROSS_CI_HOME/build.log" "$XCROSS_CI_HOME/Xcode.xip"
 	info 'Removed credentials written by this job'
@@ -950,6 +987,8 @@ cmd_export_signing_state() {
 }
 
 main() {
+	# RUNNER_TEMP is a Windows path under Git Bash; keep one form internally.
+	XCROSS_CI_HOME="$(posix_path "$XCROSS_CI_HOME")"
 	[ "$#" -ge 1 ] || {
 		usage >&2
 		exit 64

@@ -224,8 +224,11 @@ The driver runs anywhere bash does. Each subcommand reads `XCROSS_*` variables a
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/arxdeus/xcross/v2.3.0/ci/xcross-ci.sh
 export XCROSS_CI_HOME="$PWD/.xcross-ci"
-bash xcross-ci.sh install-xcross    && . .xcross-ci/env.sh
-bash xcross-ci.sh install-toolchain && . .xcross-ci/env.sh
+set -e
+bash xcross-ci.sh install-xcross
+. .xcross-ci/env.sh
+bash xcross-ci.sh install-toolchain
+. .xcross-ci/env.sh
 XCROSS_XCODE_XIP="$XCODE_XIP_URL" bash xcross-ci.sh darwin-sdk
 XCROSS_MODE=release bash xcross-ci.sh build
 ```

@@ -442,9 +442,15 @@ jobs:
 
       # `uses: arxdeus/xcross@v2` (action.yml) follows the newest v2 release.
       # Pre-releases (v2.3.0-beta.1) leave the major tag alone.
+      # GITHUB_TOKEN may not move a ref across commits that change
+      # .github/workflows (no `workflows` permission). ACTION_TAG_TOKEN, a
+      # token with contents and workflows write, avoids that; without it a
+      # refusal is a warning, since the release itself is already out.
       - name: Move the major tag of the GitHub Action
+        continue-on-error: true
         env:
           RELEASE_TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ secrets.ACTION_TAG_TOKEN || github.token }}
         run: |
           set -euo pipefail
           if [[ ! "$RELEASE_TAG" =~ ^v([0-9]+)\.[0-9]+\.[0-9]+$ ]]; then
@@ -453,11 +459,13 @@ jobs:
           fi
           major="v${BASH_REMATCH[1]}"
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$major" >/dev/null 2>&1; then
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$major" \
-              -f sha="$GITHUB_SHA" -F force=true >/dev/null
+            update=(-X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$major" -f sha="$GITHUB_SHA" -F force=true)
           else
-            gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" \
-              -f ref="refs/tags/$major" -f sha="$GITHUB_SHA" >/dev/null
+            update=(-X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$major" -f sha="$GITHUB_SHA")
+          fi
+          if ! gh api "${update[@]}" >/dev/null; then
+            echo "::warning::Could not move $major to $RELEASE_TAG. Set an ACTION_TAG_TOKEN secret with contents and workflows write, or move the tag by hand."
+            exit 1
           fi
           echo "$major -> $GITHUB_SHA ($RELEASE_TAG)"
 

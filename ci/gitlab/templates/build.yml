@@ -162,7 +162,7 @@ spec:
     XCROSS_VERBOSE: '$[[ inputs.verbose ]]'
     XCROSS_EXTRA_ARGS: $[[ inputs.extra-args ]]
   cache:
-    - key: xcross-darwin-sdk-$[[ inputs.swift-version ]]-$CI_RUNNER_EXECUTABLE_ARCH
+    - key: xcross-darwin-sdk-$[[ inputs.xcross-version ]]-$[[ inputs.swift-version ]]-$CI_RUNNER_EXECUTABLE_ARCH
       paths:
         - .xcross-ci/config/xcross/swift-sdks/
     - key: xcross-tools-$[[ inputs.xcross-version ]]-$[[ inputs.swift-version ]]-$CI_RUNNER_EXECUTABLE_ARCH
@@ -207,11 +207,15 @@ spec:
       else
         export XCROSS_ASC_PRIVATE_KEY="$XCROSS_ASC_PRIVATE_KEY_INPUT"
       fi
+  # One command per line: errexit ignores a failure on the left of `&&`.
   script:
-    - bash "$XCROSS_CI_DIR/xcross-ci.sh" install-xcross && . "$XCROSS_CI_HOME/env.sh"
-    - bash "$XCROSS_CI_DIR/xcross-ci.sh" install-toolchain && . "$XCROSS_CI_HOME/env.sh"
+    - bash "$XCROSS_CI_DIR/xcross-ci.sh" install-xcross
+    - . "$XCROSS_CI_HOME/env.sh"
+    - bash "$XCROSS_CI_DIR/xcross-ci.sh" install-toolchain
+    - . "$XCROSS_CI_HOME/env.sh"
     - bash "$XCROSS_CI_DIR/xcross-ci.sh" darwin-sdk
-    - bash "$XCROSS_CI_DIR/xcross-ci.sh" auth && . "$XCROSS_CI_HOME/env.sh"
+    - bash "$XCROSS_CI_DIR/xcross-ci.sh" auth
+    - . "$XCROSS_CI_HOME/env.sh"
     - bash "$XCROSS_CI_DIR/xcross-ci.sh" build
     - cat "$XCROSS_CI_OUTPUTS"
   after_script:

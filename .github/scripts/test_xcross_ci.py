@@ -402,6 +402,25 @@ class AuthTest(DriverTest):
         self.run_driver("cleanup", XCROSS_CI_SIGNED_IN="1")
         self.assertEqual(self.calls(), ["auth clean"])
 
+    def test_failed_sign_in_still_cleans_the_restored_identity(self):
+        result = self.run_driver(
+            "auth",
+            check=False,
+            XCROSS_SIGNING_STATE=self.state(self.identity()),
+            XCROSS_ASC_KEY_ID="ABC123",
+        )
+        self.assertNotEqual(result.returncode, 0)
+        env_sh = (self.tmp / "ci-home/env.sh").read_text()
+        self.assertIn("XCROSS_CI_SIGNED_IN='1'", env_sh)
+        self.assertTrue((self.config_home / "xcross/signing").is_dir())
+        self.run_driver("cleanup", XCROSS_CI_SIGNED_IN="1")
+        self.assertFalse((self.config_home / "xcross/signing").exists())
+
+    def test_without_credentials_nothing_is_flagged(self):
+        self.run_driver("auth")
+        env_sh = self.tmp / "ci-home/env.sh"
+        self.assertFalse(env_sh.exists() and "SIGNED_IN" in env_sh.read_text())
+
 
 class InstallTest(DriverTest):
     def release(self, tag, asset, tamper=False):
@@ -448,6 +467,15 @@ class InstallTest(DriverTest):
     def test_preinstalled(self):
         self.run_driver("install-xcross", XCROSS_VERSION="preinstalled")
         self.assertEqual(self.outputs()["xcross-version"], "9.9.9")
+
+    def test_major_only_version_stays_in_its_major(self):
+        out = self.run_function(
+            "resolve_version",
+            XCROSS_VERSION="v1",
+            XCROSS_API_URL="http://127.0.0.1:9",
+            XCROSS_RELEASES_URL="http://127.0.0.1:9",
+        )
+        self.assertNotEqual(out.returncode, 0)
 
     def test_bad_version(self):
         result = self.run_driver("install-xcross", check=False, XCROSS_VERSION="main")
