@@ -280,6 +280,8 @@ xcross compose run --watch
 | `--watch` | | Rebuild, reinstall and relaunch on `r`. A fast restart, not hot reload |
 | `-v`, `--verbose` | | Verbose output |
 
+`compose run` always builds the `debug` configuration. For a release build, use `compose build --configuration release`. Both configurations are compiled ahead of time to native code by Kotlin/Native. A Simulator app (`compose build --target-platform simulator`) needs a macOS host.
+
 `compose doctor` and `compose clean` take no flags. See [Compose Multiplatform](compose.md).
 
 ## cache
