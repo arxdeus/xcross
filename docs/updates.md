@@ -21,12 +21,12 @@ xcross update --check     # what the latest release is
 xcross update             # download, verify, and swap it in
 ```
 
-| Flag | |
-|---|---|
-| `--check` | Report the target version or resolved git ref without installing |
-| `--ref <ref>` | Install a release tag, branch, or full 40-character commit SHA |
-| `--force` | Reinstall even when the running version is already current |
-| `-y`, `--yes` | Skip the confirmation prompt |
+| Flag          |                                                                  |
+| ------------- | ---------------------------------------------------------------- |
+| `--check`     | Report the target version or resolved git ref without installing |
+| `--ref <ref>` | Install a release tag, branch, or full 40-character commit SHA   |
+| `--force`     | Reinstall even when the running version is already current       |
+| `-y`, `--yes` | Skip the confirmation prompt                                     |
 
 <div class="doc-screen">
   <div class="doc-screen-bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span> xcross update</div>

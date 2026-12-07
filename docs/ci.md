@@ -26,12 +26,12 @@ GitHub and GitLab share one driver, [`ci/xcross-ci.sh`](../ci/xcross-ci.sh), so 
 
 ## What every pipeline needs
 
-| Secret | Why |
-|---|---|
-| Xcode `.xip` URL | The Darwin SDK is extracted from it on the first run, then restored from the cache. Download links come from [xcodereleases.com](https://xcodereleases.com). Keep it secret: the Apple license forbids redistributing Xcode or the SDK, so caches stay private to your project. |
-| App Store Connect API key | Key id, issuer id and the `AuthKey_<id>.p8` contents. Only for signing. See [Authentication](authentication.md#app-store-connect-api-key). |
-| Signing state | Your saved development or distribution certificate and private key. Strongly recommended for signing. See [below](#signing-identity). |
-| Device UDID | Only for development signing: CI has no attached phone, so `--sign` needs `-u`. Distribution needs no device selector. |
+| Secret                    | Why                                                                                                                                                                                                                                                                             |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Xcode `.xip` URL          | The Darwin SDK is extracted from it on the first run, then restored from the cache. Download links come from [xcodereleases.com](https://xcodereleases.com). Keep it secret: the Apple license forbids redistributing Xcode or the SDK, so caches stay private to your project. |
+| App Store Connect API key | Key id, issuer id and the `AuthKey_<id>.p8` contents. Only for signing. See [Authentication](authentication.md#app-store-connect-api-key).                                                                                                                                      |
+| Signing state             | Your saved development or distribution certificate and private key. Strongly recommended for signing. See [below](#signing-identity).                                                                                                                                           |
+| Device UDID               | Only for development signing: CI has no attached phone, so `--sign` needs `-u`. Distribution needs no device selector.                                                                                                                                                          |
 
 For development signing, commit the `bundle_id` xcross saved in `pubspec.yaml` (or `xcross_project.yaml`) on your first local run, or set `bundle-id-mode`. Distribution always keeps the original bundle id. CI is never asked and otherwise falls back to the `XCR-` prefixed App ID. See [Bundle identity](bundle-identity.md).
 
@@ -101,40 +101,40 @@ The integrations ship with xcross itself, starting with the release after 2.2.0.
 <details>
 <summary>All inputs</summary>
 
-| Input | Default | |
-|---|---|---|
-| `working-directory` | `.` | Project directory |
-| `framework` | `auto` | `auto`, `flutter` or `compose` |
-| `mode` | `release` | Flutter `debug`, `profile`, `release`. Compose `debug`, `release` |
-| `ipa` | `true` | `.ipa` instead of `.app` |
-| `target-platform` | `iphone` | `iphone` or `simulator` |
-| `sign` | `false` | Sign with a development profile |
-| `udid` | | Device to sign for, required with `sign` |
-| `export-method` | `development` | `app-store` (needs `mode: release`) or `ad-hoc` sign with a distribution identity and always package an `.ipa`. No `udid` |
-| `upload` | `false` | Run `xcross upload` on the `.ipa` the build just wrote. Requires `export-method: app-store`, otherwise the run fails at the start |
-| `app-store-app-id` | | App Store Connect app id for upload, looked up from the bundle id when empty |
-| `upload-wait` | `true` | Wait for Apple's upload-processing verdict and fail on its errors |
-| `upload-timeout` | `30` | Minutes to wait for processing, a positive whole number |
-| `app-store-connect-key-id`, `-issuer-id`, `-private-key` | | API key. The key as PEM or base64 |
-| `app-store-connect-private-key-path` | | Path to the `.p8` instead of its contents |
-| `signing-state` | | Saved identity, see [Signing identity](#signing-identity) |
-| `bundle-id-mode` | | `original` or `prefixed` (`XCROSS_BUNDLE_ID`) |
-| `app-group` | | Existing App Group (`XCROSS_APP_GROUP`) |
-| `offline` | `false` | Sign from the saved identity and profiles only (`XCROSS_OFFLINE`) |
-| `target`, `flavor`, `build-name`, `build-number` | | Flutter options |
-| `dart-defines`, `dart-define-from-file` | | One per line |
-| `split-debug-info`, `obfuscate`, `tree-shake-icons`, `pub` | | Flutter options |
-| `bundle-id`, `app-name`, `entry`, `ios-app-dir` | | Compose options |
-| `xcross-version` | action tag, else `latest` | Release tag, `latest` or `preinstalled` |
-| `verify-attestation` | `true` | Also check the release's build provenance with `gh` |
-| `toolchain` | `auto` | `skip` uses the runner's Swift and LLVM |
-| `swift-version` | `6.4.0` | The Darwin SDK is tied to it |
-| `xcode-xip` | | `.xip` URL or path |
-| `sdk-cache` | `true` | Cache the Darwin SDK with `actions/cache` |
-| `sdk-cache-key` | derived | Default: OS, CPU, Swift, xcross and the `.xip` file name (query strings ignored) |
-| `verbose` | `false` | `xcross --verbose` |
-| `extra-args` | | Extra build arguments, whitespace-separated |
-| `github-token` | `github.token` | For `gh attestation verify` and GitHub API lookups |
+| Input                                                      | Default                   |                                                                                                                                   |
+| ---------------------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `working-directory`                                        | `.`                       | Project directory                                                                                                                 |
+| `framework`                                                | `auto`                    | `auto`, `flutter` or `compose`                                                                                                    |
+| `mode`                                                     | `release`                 | Flutter `debug`, `profile`, `release`. Compose `debug`, `release`                                                                 |
+| `ipa`                                                      | `true`                    | `.ipa` instead of `.app`                                                                                                          |
+| `target-platform`                                          | `iphone`                  | `iphone` or `simulator`                                                                                                           |
+| `sign`                                                     | `false`                   | Sign with a development profile                                                                                                   |
+| `udid`                                                     |                           | Device to sign for, required with `sign`                                                                                          |
+| `export-method`                                            | `development`             | `app-store` (needs `mode: release`) or `ad-hoc` sign with a distribution identity and always package an `.ipa`. No `udid`         |
+| `upload`                                                   | `false`                   | Run `xcross upload` on the `.ipa` the build just wrote. Requires `export-method: app-store`, otherwise the run fails at the start |
+| `app-store-app-id`                                         |                           | App Store Connect app id for upload, looked up from the bundle id when empty                                                      |
+| `upload-wait`                                              | `true`                    | Wait for Apple's upload-processing verdict and fail on its errors                                                                 |
+| `upload-timeout`                                           | `30`                      | Minutes to wait for processing, a positive whole number                                                                           |
+| `app-store-connect-key-id`, `-issuer-id`, `-private-key`   |                           | API key. The key as PEM or base64                                                                                                 |
+| `app-store-connect-private-key-path`                       |                           | Path to the `.p8` instead of its contents                                                                                         |
+| `signing-state`                                            |                           | Saved identity, see [Signing identity](#signing-identity)                                                                         |
+| `bundle-id-mode`                                           |                           | `original` or `prefixed` (`XCROSS_BUNDLE_ID`)                                                                                     |
+| `app-group`                                                |                           | Existing App Group (`XCROSS_APP_GROUP`)                                                                                           |
+| `offline`                                                  | `false`                   | Sign from the saved identity and profiles only (`XCROSS_OFFLINE`)                                                                 |
+| `target`, `flavor`, `build-name`, `build-number`           |                           | Flutter options                                                                                                                   |
+| `dart-defines`, `dart-define-from-file`                    |                           | One per line                                                                                                                      |
+| `split-debug-info`, `obfuscate`, `tree-shake-icons`, `pub` |                           | Flutter options                                                                                                                   |
+| `bundle-id`, `app-name`, `entry`, `ios-app-dir`            |                           | Compose options                                                                                                                   |
+| `xcross-version`                                           | action tag, else `latest` | Release tag, `latest` or `preinstalled`                                                                                           |
+| `verify-attestation`                                       | `true`                    | Also check the release's build provenance with `gh`                                                                               |
+| `toolchain`                                                | `auto`                    | `skip` uses the runner's Swift and LLVM                                                                                           |
+| `swift-version`                                            | `6.4.0`                   | The Darwin SDK is tied to it                                                                                                      |
+| `xcode-xip`                                                |                           | `.xip` URL or path                                                                                                                |
+| `sdk-cache`                                                | `true`                    | Cache the Darwin SDK with `actions/cache`                                                                                         |
+| `sdk-cache-key`                                            | derived                   | Default: OS, CPU, Swift, xcross and the `.xip` file name (query strings ignored)                                                  |
+| `verbose`                                                  | `false`                   | `xcross --verbose`                                                                                                                |
+| `extra-args`                                               |                           | Extra build arguments, whitespace-separated                                                                                       |
+| `github-token`                                             | `github.token`            | For `gh attestation verify` and GitHub API lookups                                                                                |
 
 Outputs: `path`, `ipa-path`, `app-path`, `dsym-path`, `signed`, `bundle-id`, `export-method`, `upload-id`, `framework`, `xcross-version`, `sdk-cache-hit`. The build also writes a job summary.
 
@@ -192,14 +192,14 @@ lane :ios_dev do
 end
 ```
 
-| Action | Does |
-|---|---|
-| `xcross_setup` | Installs a verified xcross release and, on Linux, the pinned Swift. Optionally runs `xcross setup --yes` and `xcross sdk install` |
-| `xcross_auth` | `xcross auth` with an API key: the `app_store_connect_api_key` lane value, a key JSON file, or explicit options. Restores a `signing_state` |
-| `xcross_build` | `xcross flutter build` / `compose build`. Sets `XCROSS_OUTPUT_PATH`, `XCROSS_IPA_PATH`, `IPA_OUTPUT_PATH`, `DSYM_OUTPUT_PATH` and `XCROSS_SIGNED_BUNDLE_ID` |
-| `xcross_export_signing_state` | Packs the identity for a CI secret, run locally |
-| `xcross_cleanup` | `xcross auth clean` and deletes the key files, for `after_all` and `error` |
-| `xcross_upload` | Uploads `IPA_OUTPUT_PATH` to App Store Connect and waits for processing |
+| Action                        | Does                                                                                                                                                        |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `xcross_setup`                | Installs a verified xcross release and, on Linux, the pinned Swift. Optionally runs `xcross setup --yes` and `xcross sdk install`                           |
+| `xcross_auth`                 | `xcross auth` with an API key: the `app_store_connect_api_key` lane value, a key JSON file, or explicit options. Restores a `signing_state`                 |
+| `xcross_build`                | `xcross flutter build` / `compose build`. Sets `XCROSS_OUTPUT_PATH`, `XCROSS_IPA_PATH`, `IPA_OUTPUT_PATH`, `DSYM_OUTPUT_PATH` and `XCROSS_SIGNED_BUNDLE_ID` |
+| `xcross_export_signing_state` | Packs the identity for a CI secret, run locally                                                                                                             |
+| `xcross_cleanup`              | `xcross auth clean` and deletes the key files, for `after_all` and `error`                                                                                  |
+| `xcross_upload`               | Uploads `IPA_OUTPUT_PATH` to App Store Connect and waits for processing                                                                                     |
 
 For TestFlight, sign and upload without a Mac:
 

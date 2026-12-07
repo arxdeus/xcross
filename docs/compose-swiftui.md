@@ -65,15 +65,15 @@ The scan skips:
 
 xcross reads every `import` of the host and checks it before Kotlin compiles. The scanner is a small Swift lexer, not a regex, and was tested against `swiftc -frontend -dump-parse`.
 
-| Swift | Understood as |
-|---|---|
-| `import CoreMotion` | required module |
-| `@testable import X`, `@preconcurrency import X` | required, attributes allowed |
-| `public import X` (and `internal`, `private`, `fileprivate`, `package`) | required, Swift 6 access levels |
-| `import struct CoreImage.CIColor` | required module `CoreImage` |
-| `import UIKit.UIGestureRecognizerSubclass` | submodule of `UIKit` |
-| anything inside `#if ... #endif` | optional, never fails the build |
-| `import` in comments, strings, raw strings or identifiers like `importer` | ignored |
+| Swift                                                                     | Understood as                   |
+| ------------------------------------------------------------------------- | ------------------------------- |
+| `import CoreMotion`                                                       | required module                 |
+| `@testable import X`, `@preconcurrency import X`                          | required, attributes allowed    |
+| `public import X` (and `internal`, `private`, `fileprivate`, `package`)   | required, Swift 6 access levels |
+| `import struct CoreImage.CIColor`                                         | required module `CoreImage`     |
+| `import UIKit.UIGestureRecognizerSubclass`                                | submodule of `UIKit`            |
+| anything inside `#if ... #endif`                                          | optional, never fails the build |
+| `import` in comments, strings, raw strings or identifiers like `importer` | ignored                         |
 
 Wrap optional dependencies in `#if canImport(Module)`:
 
@@ -128,14 +128,14 @@ Link and embed | | `Frameworks/XcrossHostPackages.framework`, binary frameworks 
 
 Supported requirement kinds: exact version, up to next major, up to next minor, version range, branch and revision.
 
-| Detail | Behavior |
-|---|---|
-| Test and extension targets | Their packages are skipped. |
-| Several `.xcodeproj` bundles | Merged. The same package must use the same reference in each, or the build fails. |
-| Deployment target | The app follows the app target's `IPHONEOS_DEPLOYMENT_TARGET` when above 15.0. |
-| C targets | Module maps are passed to `swiftc` with `-fmodule-map-file`. |
-| Removed packages | A changed package graph wipes old products so stale bundles are not shipped. |
-| Back-deployment dylibs | Swift runtime compatibility libraries linked through `@rpath` are embedded in `Frameworks/`. |
+| Detail                       | Behavior                                                                                     |
+| ---------------------------- | -------------------------------------------------------------------------------------------- |
+| Test and extension targets   | Their packages are skipped.                                                                  |
+| Several `.xcodeproj` bundles | Merged. The same package must use the same reference in each, or the build fails.            |
+| Deployment target            | The app follows the app target's `IPHONEOS_DEPLOYMENT_TARGET` when above 15.0.               |
+| C targets                    | Module maps are passed to `swiftc` with `-fmodule-map-file`.                                 |
+| Removed packages             | A changed package graph wipes old products so stale bundles are not shipped.                 |
+| Back-deployment dylibs       | Swift runtime compatibility libraries linked through `@rpath` are embedded in `Frameworks/`. |
 
 > [!WARNING]
 > Packages build in SwiftPM's debug configuration for every build configuration, as Flutter plugins do. `--configuration release` optimizes Kotlin, not the packages.

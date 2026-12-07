@@ -149,15 +149,15 @@ plugins:
 
 It replaced an older `tool/architecture` guard that needed every composition file and public declaration listed by hand. It derives everything from conventions:
 
-| Concern | Convention |
-|---|---|
-| Composition roots | `lib/[src/]composition/**`, `bin/`, `tool/`, `hook/` |
-| Host ownership | `lib/[src/]host/<os>/**` (`host/shared` is shared) |
-| Target ownership | `lib/[src/]target/<device>/**`, also nested below `host/<os>/` |
-| Platform identity types | `PlatformHostInterface`, `PlatformTargetInterface`, `*PlatformInterface` and subtypes |
-| Services | native effect handles, HTTP clients, hosts, abstract interfaces with `void`/`Future` commands, and anything holding one |
-| Visibility | public top-level declarations in `lib/src/`, `*_test.dart`, `tool/`, `bin/`, `hook/` must be `@internal` |
-| Fixtures | packages nested under another package's `test/` or `example/` are skipped |
+| Concern                 | Convention                                                                                                              |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Composition roots       | `lib/[src/]composition/**`, `bin/`, `tool/`, `hook/`                                                                    |
+| Host ownership          | `lib/[src/]host/<os>/**` (`host/shared` is shared)                                                                      |
+| Target ownership        | `lib/[src/]target/<device>/**`, also nested below `host/<os>/`                                                          |
+| Platform identity types | `PlatformHostInterface`, `PlatformTargetInterface`, `*PlatformInterface` and subtypes                                   |
+| Services                | native effect handles, HTTP clients, hosts, abstract interfaces with `void`/`Future` commands, and anything holding one |
+| Visibility              | public top-level declarations in `lib/src/`, `*_test.dart`, `tool/`, `bin/`, `hook/` must be `@internal`                |
+| Fixtures                | packages nested under another package's `test/` or `example/` are skipped                                               |
 
 <details>
 <summary>What the rules catch, in plain words</summary>

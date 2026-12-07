@@ -70,13 +70,13 @@ code | `Info.plist` | `CFBundleIcons`, `CFBundleIcons~ipad`
 
 Both the classic per-size sets and Xcode 14+ single 1024 px icons work. For deployment targets below iOS 11, every slot is written, as `actool` does.
 
-| Build setting | Effect |
-|---|---|
-| `ASSETCATALOG_COMPILER_APPICON_NAME` | primary icon set, default `AppIcon` |
-| `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES` | alternate icons to include |
+| Build setting                                      | Effect                                 |
+| -------------------------------------------------- | -------------------------------------- |
+| `ASSETCATALOG_COMPILER_APPICON_NAME`               | primary icon set, default `AppIcon`    |
+| `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES`    | alternate icons to include             |
 | `ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS` | include every icon set as an alternate |
-| `ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME` | writes `NSAccentColorName` |
-| `TARGETED_DEVICE_FAMILY` | writes `UIDeviceFamily`, as Xcode does |
+| `ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME`   | writes `NSAccentColorName`             |
+| `TARGETED_DEVICE_FAMILY`                           | writes `UIDeviceFamily`, as Xcode does |
 
 > [!WARNING]
 > A missing icon set does not fail the build. It warns `App icon set "AppIcon" (ASSETCATALOG_COMPILER_APPICON_NAME) is not in the asset catalogs; the app will show a blank icon.` Check the name if your Home Screen icon is blank.

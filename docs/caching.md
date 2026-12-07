@@ -16,10 +16,10 @@ refresh | Prune and clean | `cache prune`, `flutter clean`, `compose clean`, `sd
 
 Two roots, both resolved from the environment:
 
-| Host | Cache root `<cache>` | Config root `<config>` |
-|---|---|---|
-| Linux | `$XDG_CACHE_HOME`, else `~/.cache` | `$XDG_CONFIG_HOME`, else `~/.config` |
-| macOS | `$XDG_CACHE_HOME`, else `~/.cache` | `$XDG_CONFIG_HOME`, else `~/.config` |
+| Host    | Cache root `<cache>`                                       | Config root `<config>`                                  |
+| ------- | ---------------------------------------------------------- | ------------------------------------------------------- |
+| Linux   | `$XDG_CACHE_HOME`, else `~/.cache`                         | `$XDG_CONFIG_HOME`, else `~/.config`                    |
+| macOS   | `$XDG_CACHE_HOME`, else `~/.cache`                         | `$XDG_CONFIG_HOME`, else `~/.config`                    |
 | Windows | `%LOCALAPPDATA%`, else `%XDG_CACHE_HOME%`, else `~\.cache` | `%APPDATA%`, else `%XDG_CONFIG_HOME%`, else `~\.config` |
 
 `XCROSS_CACHE_DIR` replaces `<cache>/xcross` for the AOT compiler cache and SwiftPM workspaces. See [Environment variables](environment-variables.md).
@@ -56,10 +56,10 @@ xcross cache prune                     # remove entries unused for 30+ days
 xcross cache prune --older-than 0      # anything not used by a Flutter SDK xcross can find
 ```
 
-| Flag | Default | |
-|---|---|---|
-| `--dry-run` | off | List what would be removed without removing anything |
-| `--older-than <days>` | `30` | Only remove entries unused for at least this many days. Must be a whole number |
+| Flag                  | Default |                                                                                |
+| --------------------- | ------- | ------------------------------------------------------------------------------ |
+| `--dry-run`           | off     | List what would be removed without removing anything                           |
+| `--older-than <days>` | `30`    | Only remove entries unused for at least this many days. Must be a whole number |
 
 ### How prune decides
 

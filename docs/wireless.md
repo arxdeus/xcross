@@ -117,12 +117,12 @@ check | Tunnel up | mount the Developer Disk Image over RSD
 
 ## Device selection
 
-| Flag | Searches |
-|---|---|
-| none | USB first, falls back to Wi-Fi |
-| `--wifi` | Wi-Fi only |
-| `--usb` | USB only |
-| `-u <UDID>` | one exact device |
+| Flag        | Searches                       |
+| ----------- | ------------------------------ |
+| none        | USB first, falls back to Wi-Fi |
+| `--wifi`    | Wi-Fi only                     |
+| `--usb`     | USB only                       |
+| `-u <UDID>` | one exact device               |
 
 `--device-connection attached|wireless|both` is the long form. Full rules on [Devices](devices.md#selecting-a-device).
 

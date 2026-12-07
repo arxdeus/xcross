@@ -28,11 +28,11 @@ xcross compose setup --check
 xcross compose setup --force
 ```
 
-| Flag | |
-|---|---|
-| `--check` | Check Compose toolchain prerequisites without installing anything. |
-| `--force` | Refresh the Compose Kotlin/Native cache atomically. |
-| `-v`, `--verbose` | Show full toolchain download and warm-up output. |
+| Flag              |                                                                    |
+| ----------------- | ------------------------------------------------------------------ |
+| `--check`         | Check Compose toolchain prerequisites without installing anything. |
+| `--force`         | Refresh the Compose Kotlin/Native cache atomically.                |
+| `-v`, `--verbose` | Show full toolchain download and warm-up output.                   |
 
 Setup is optional. `compose build` installs the toolchain on demand, which is why `xcross compose doctor` shows a missing Kotlin/Native as a warning, not a failure.
 
@@ -51,11 +51,11 @@ There are no pinned per-version digests. Any Kotlin release on Maven Central ins
 
 ## Where it lives
 
-| Path | |
-|---|---|
-| `<root>/kotlin-native-prebuilt-<host>-<version>/` | The compiler distribution. |
-| `<root>/kotlin-native-prebuilt-<host>-<version>/.xcross-compose-toolchain-complete` | Marker: version, host and archive names. |
-| `<root>/cache/` | `KONAN_DATA_DIR` for Gradle and `konanc` dependencies. |
+| Path                                                                                |                                                        |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `<root>/kotlin-native-prebuilt-<host>-<version>/`                                   | The compiler distribution.                             |
+| `<root>/kotlin-native-prebuilt-<host>-<version>/.xcross-compose-toolchain-complete` | Marker: version, host and archive names.               |
+| `<root>/cache/`                                                                     | `KONAN_DATA_DIR` for Gradle and `konanc` dependencies. |
 
 `<root>` is the first set of:
 
@@ -82,11 +82,11 @@ Everything is staged in temporary folders and moved into place at the end, so an
 
 Kotlin/Native decides at runtime which targets a host may compile for. On `linux_x64` and `mingw_x64` the Apple targets are disabled. xcross rewrites three classes inside the compiler JAR, in place and idempotently (a marker entry inside the JAR records the patch):
 
-| Class | Patch | Why |
-|---|---|---|
-| `org/jetbrains/kotlin/konan/target/HostManager` | Enable all Apple targets | So `ios_arm64` and `ios_simulator_arm64` are accepted on a Linux or Windows host. |
-| ObjC export | Methods named `generateWorkaroundForSwiftSR10177` return immediately | The workaround is not needed for the cross-host build. |
-| `AppleConfigurablesImpl` | `getDependencies()` returns only `super.getDependencies()` | With `KONAN_USE_INTERNAL_SERVER=1` the compiler would try to download xcross's local SDK paths as artifacts and get HTTP 404. Keeping the `super` call still declares the compiler's own LLVM dependency. |
+| Class                                           | Patch                                                                | Why                                                                                                                                                                                                       |
+| ----------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `org/jetbrains/kotlin/konan/target/HostManager` | Enable all Apple targets                                             | So `ios_arm64` and `ios_simulator_arm64` are accepted on a Linux or Windows host.                                                                                                                         |
+| ObjC export                                     | Methods named `generateWorkaroundForSwiftSR10177` return immediately | The workaround is not needed for the cross-host build.                                                                                                                                                    |
+| `AppleConfigurablesImpl`                        | `getDependencies()` returns only `super.getDependencies()`           | With `KONAN_USE_INTERNAL_SERVER=1` the compiler would try to download xcross's local SDK paths as artifacts and get HTTP 404. Keeping the `super` call still declares the compiler's own LLVM dependency. |
 
 A class missing in some Kotlin/Native version is skipped, not fatal.
 
@@ -113,9 +113,9 @@ Measured on a 138-library Compose app: the first build spends about 10 minutes c
 
 The planner reads `unique_name` from each klib manifest, and detects changes cheaply by size and mtime of the klib file (or every file of an unpacked klib). On Windows, libraries whose names are not valid file names are left uncached.
 
-| Variable | Default | |
-|---|---|---|
-| `XCROSS_NO_KONAN_CACHE` | unset | `1` disables compiler caches, a way out if a cache build breaks. |
+| Variable                  | Default                        |                                                                   |
+| ------------------------- | ------------------------------ | ----------------------------------------------------------------- |
+| `XCROSS_NO_KONAN_CACHE`   | unset                          | `1` disables compiler caches, a way out if a cache build breaks.  |
 | `XCROSS_KONAN_CACHE_JOBS` | CPU count / 4, between 1 and 2 | Dependency caches built at once. Each `konanc` peaks near 3.5 GB. |
 
 On top of the caches, a stamp over the klibs and compiler arguments skips `konanc` entirely when nothing changed. See [Build and run](compose-run.md#why-it-is-fast).
@@ -132,11 +132,11 @@ check | Verify | version ≥ 21, `os.arch` matches
 
 xcross runs `java -XshowSettings:properties -version`, reads the major version and `os.arch`, and uses `java.home` as the JDK home. Gradle runs with that JDK's `bin` first on `PATH`.
 
-| Message | Fix |
-|---|---|
-| `Missing JDK 21+. Set JAVA_HOME to a JDK 21+ install or put java on PATH.` | Install a JDK 21 or newer. |
-| `Found java at ... but it is not Java 21+.` | Point `JAVA_HOME` at a newer JDK. |
-| `JDK architecture ... does not match Kotlin/Native host ...` | Use an x64 JDK on x64 hosts, so its JNI libraries load. |
+| Message                                                                    | Fix                                                     |
+| -------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `Missing JDK 21+. Set JAVA_HOME to a JDK 21+ install or put java on PATH.` | Install a JDK 21 or newer.                              |
+| `Found java at ... but it is not Java 21+.`                                | Point `JAVA_HOME` at a newer JDK.                       |
+| `JDK architecture ... does not match Kotlin/Native host ...`               | Use an x64 JDK on x64 hosts, so its JNI libraries load. |
 
 ## Host support
 

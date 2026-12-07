@@ -23,11 +23,11 @@ settings | Replaceable | `tools.OpenAppleMacrosServer` points at your own build.
 
 The server implements these Apple-only modules, and xcross registers every module it serves:
 
-| Module | Covers |
-|---|---|
-| `SwiftUIMacros` | SwiftUI's macros, including the `State` macros staged sources rely on |
-| `PreviewsMacros` | `#Preview`, including UIKit and widget previews |
-| `FoundationModelsMacros` | The FoundationModels framework's macros |
+| Module                   | Covers                                                                |
+| ------------------------ | --------------------------------------------------------------------- |
+| `SwiftUIMacros`          | SwiftUI's macros, including the `State` macros staged sources rely on |
+| `PreviewsMacros`         | `#Preview`, including UIKit and widget previews                       |
+| `FoundationModelsMacros` | The FoundationModels framework's macros                               |
 
 The open-source macros that come with the Swift toolchain itself (`SwiftMacros`, `ObservationMacros`, `FoundationMacros`) keep coming from your toolchain. xcross puts the toolchain's plugin directory first, so those win, and the server answers only the Apple modules.
 

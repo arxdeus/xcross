@@ -89,13 +89,13 @@ On Linux and Windows, `setup`, `sdk install` and the doctors require Swift 6.4 o
 
 Release archives ship `bin/xcrun` next to `bin/xcross`. Flutter's native-assets hooks (`native_toolchain_c`) and SwiftPM call `xcrun` as on a Mac, from a sanitized environment, and the shim answers them from the Darwin SDK and the resolved LLVM.
 
-| Probe | Answer |
-|---|---|
-| `xcrun --version` | `xcrun version 72.` |
-| `xcrun --sdk iphoneos --show-sdk-path` | The installed iPhoneOS SDK. `iphonesimulator` likewise. |
-| `xcrun --sdk macosx --show-sdk-path` | An existing empty directory, so probes for SDKs the build does not use stay quiet. |
-| `xcrun --show-sdk-version`, `--show-sdk-platform-path` | From the installed SDK. |
-| `xcrun --find <tool>` / `xcrun <tool> …` | `clang`, `clang++` → Darwin clang. `ld` → `ld64.lld`. `ar` → `llvm-ar` beside that clang. `lipo`, `install_name_tool`, `strip` → `llvm-*`. `otool` → `llvm-otool`, else `llvm-objdump`. Other names → `llvm-<name>` lookup. |
+| Probe                                                  | Answer                                                                                                                                                                                                                      |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `xcrun --version`                                      | `xcrun version 72.`                                                                                                                                                                                                         |
+| `xcrun --sdk iphoneos --show-sdk-path`                 | The installed iPhoneOS SDK. `iphonesimulator` likewise.                                                                                                                                                                     |
+| `xcrun --sdk macosx --show-sdk-path`                   | An existing empty directory, so probes for SDKs the build does not use stay quiet.                                                                                                                                          |
+| `xcrun --show-sdk-version`, `--show-sdk-platform-path` | From the installed SDK.                                                                                                                                                                                                     |
+| `xcrun --find <tool>` / `xcrun <tool> …`               | `clang`, `clang++` → Darwin clang. `ld` → `ld64.lld`. `ar` → `llvm-ar` beside that clang. `lipo`, `install_name_tool`, `strip` → `llvm-*`. `otool` → `llvm-otool`, else `llvm-objdump`. Other names → `llvm-<name>` lookup. |
 
 Arguments after the tool name belong to the tool, even when they look like xcrun options. The last `--sdk` wins, as with real xcrun. Without an SDK the shim answers `xcrun: no Darwin SDK installed` and asks you to run `xcross sdk install`.
 
@@ -106,14 +106,14 @@ Arguments after the tool name belong to the tool, even when they look like xcrun
 
 For native assets and SwiftPM builds xcross writes a small directory of Apple-named tools and puts it first on the child `PATH`. Each shim re-enters xcross, which forwards to the real tool recorded in a `<shim>.path` sidecar or in its `XCROSS_APPLE_TOOL_*` variable.
 
-| Shim | Variable | Forwards to |
-|---|---|---|
-| `clang`, `clang++`, `cc` | `XCROSS_APPLE_TOOL_CLANG`, `_CLANGXX`, `_CC` | Darwin clang (`cc` is the host compiler for build tools) |
-| `ld` | `XCROSS_APPLE_TOOL_LD` | `ld64.lld` |
-| `ar`, `libtool` | `XCROSS_APPLE_TOOL_AR`, `_LIBTOOL` | `llvm-ar`, `llvm-libtool-darwin` |
-| `strip` | `XCROSS_APPLE_TOOL_STRIP` | `llvm-strip`. GNU strip on Linux cannot read Mach-O (`file format not recognized`). |
-| `dsymutil` | `XCROSS_APPLE_TOOL_DSYMUTIL` | `dsymutil`, or a silent no-op when the LLVM install has none |
-| `plutil` | | A built-in subset, e.g. setting `MinimumOSVersion` like `plutil -replace` |
+| Shim                     | Variable                                     | Forwards to                                                                         |
+| ------------------------ | -------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `clang`, `clang++`, `cc` | `XCROSS_APPLE_TOOL_CLANG`, `_CLANGXX`, `_CC` | Darwin clang (`cc` is the host compiler for build tools)                            |
+| `ld`                     | `XCROSS_APPLE_TOOL_LD`                       | `ld64.lld`                                                                          |
+| `ar`, `libtool`          | `XCROSS_APPLE_TOOL_AR`, `_LIBTOOL`           | `llvm-ar`, `llvm-libtool-darwin`                                                    |
+| `strip`                  | `XCROSS_APPLE_TOOL_STRIP`                    | `llvm-strip`. GNU strip on Linux cannot read Mach-O (`file format not recognized`). |
+| `dsymutil`               | `XCROSS_APPLE_TOOL_DSYMUTIL`                 | `dsymutil`, or a silent no-op when the LLVM install has none                        |
+| `plutil`                 |                                              | A built-in subset, e.g. setting `MinimumOSVersion` like `plutil -replace`           |
 
 A missing mapping fails loudly with `error: missing trusted tool mapping <VARIABLE>` instead of falling back to whatever is on `PATH`.
 

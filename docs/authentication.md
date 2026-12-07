@@ -218,27 +218,27 @@ xcross auth clean
 
 It deletes only authentication and signing material under the xcross config directory, leaving unrelated state such as the update-check cache:
 
-| Removed | What it is |
-|---|---|
-| `appstoreconnect.json` | saved API key IDs and `.p8` path |
-| `grandslam-session.json` | sealed Apple ID session |
-| `anisette-state.json` | Omnisette provisioning state |
-| `local.key` | key file that seals the session |
-| `adi/` | leftover ADI libraries from older releases |
-| `signing/` | every certificate, private key and profile xcross minted |
+| Removed                  | What it is                                               |
+| ------------------------ | -------------------------------------------------------- |
+| `appstoreconnect.json`   | saved API key IDs and `.p8` path                         |
+| `grandslam-session.json` | sealed Apple ID session                                  |
+| `anisette-state.json`    | Omnisette provisioning state                             |
+| `local.key`              | key file that seals the session                          |
+| `adi/`                   | leftover ADI libraries from older releases               |
+| `signing/`               | every certificate, private key and profile xcross minted |
 
 `xcross auth clean` takes no options. `xcross auth clear` was renamed and now fails with a pointer to `clean`.
 
 ## Flags
 
-| Flag | |
-|---|---|
-| `--apple-id <email>` | Apple ID login. Prompted if omitted. |
-| `--password` | Apple ID password. Prompted (hidden) if omitted. |
+| Flag                   |                                                                  |
+| ---------------------- | ---------------------------------------------------------------- |
+| `--apple-id <email>`   | Apple ID login. Prompted if omitted.                             |
+| `--password`           | Apple ID password. Prompted (hidden) if omitted.                 |
 | `--anisette-url <url>` | Omnisette server for Apple ID login. Env: `XCROSS_ANISETTE_URL`. |
-| `--issuer-id` | App Store Connect Issuer ID. |
-| `--key-id` | App Store Connect Key ID. |
-| `--private-key` | Path to `AuthKey_<keyId>.p8`. |
+| `--issuer-id`          | App Store Connect Issuer ID.                                     |
+| `--key-id`             | App Store Connect Key ID.                                        |
+| `--private-key`        | Path to `AuthKey_<keyId>.p8`.                                    |
 
 Key flags and `--apple-id` are mutually exclusive.
 

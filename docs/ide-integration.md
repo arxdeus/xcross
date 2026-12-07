@@ -79,10 +79,10 @@ When xcross has a config, `env` also gets `XCROSS_CONFIG` and `FLUTTER_ROOT`, th
 
 And the settings:
 
-| Setting | Value |
-|---|---|
+| Setting                     | Value                                                                              |
+| --------------------------- | ---------------------------------------------------------------------------------- |
 | `dart.customFlutterDapPath` | `.vscode/xcross_dap.dart` (Dart-Code starts the shim instead of Flutter's adapter) |
-| `dart.promptToRunIfErrors` | `false` |
+| `dart.promptToRunIfErrors`  | `false`                                                                            |
 
 <details>
 <summary>How the merge treats your files</summary>

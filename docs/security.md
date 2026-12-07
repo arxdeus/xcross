@@ -18,14 +18,14 @@ alert | No silent scripts | Setup scripts show source and SHA-256 and wait for `
 
 Everything lives under the config directory: `%APPDATA%\xcross` on Windows, `$XDG_CONFIG_HOME/xcross` or `~/.config/xcross` on Linux and macOS. See [Configuration](configuration.md#where-it-lives).
 
-| File | Holds | Protection |
-|---|---|---|
-| `local.key` | 32 random bytes, generated on first use | owner-only (mode 600) |
-| `grandslam-session.json` | Apple ID session tokens | sealed with `LocalCipher`, owner-only |
-| `anisette-state.json` | anisette identity (`localUserUid`, provisioning state) | owner-only, not sealed |
-| `appstoreconnect.json` | `issuerId`, `keyId`, `privateKeyPath` | owner-only, not sealed |
-| `signing/<account>/identity/` | development certificate and its private key | owner-only |
-| `signing/<account>/profiles/` | provisioning profiles, one directory per bundle id | on disk |
+| File                          | Holds                                                  | Protection                            |
+| ----------------------------- | ------------------------------------------------------ | ------------------------------------- |
+| `local.key`                   | 32 random bytes, generated on first use                | owner-only (mode 600)                 |
+| `grandslam-session.json`      | Apple ID session tokens                                | sealed with `LocalCipher`, owner-only |
+| `anisette-state.json`         | anisette identity (`localUserUid`, provisioning state) | owner-only, not sealed                |
+| `appstoreconnect.json`        | `issuerId`, `keyId`, `privateKeyPath`                  | owner-only, not sealed                |
+| `signing/<account>/identity/` | development certificate and its private key            | owner-only                            |
+| `signing/<account>/profiles/` | provisioning profiles, one directory per bundle id     | on disk                               |
 
 Your Apple ID password is never stored. The App Store Connect `.p8` stays where you keep it. xcross only records its path.
 
@@ -165,17 +165,17 @@ SwiftPM dependency resolution runs Git with prompts disabled (`GIT_TERMINAL_PROM
 
 ## Network endpoints
 
-| Endpoint | When |
-|---|---|
-| `gsa.apple.com` | Apple ID sign-in and two-factor (`/grandslam/GsService2`, `/auth/verify/...`) |
-| `developerservices2.apple.com` | certificates, devices, App IDs, profiles with an Apple ID |
-| `api.appstoreconnect.apple.com` | the same with an App Store Connect API key |
-| `mac-ani.jkcoxson.com` or your `--anisette-url` | anisette headers for Apple ID sign-in |
-| `storage.googleapis.com` | Flutter engine artifacts |
-| `github.com`, `api.github.com`, `raw.githubusercontent.com` | xcross releases, `gen_snapshot`, setup manifest and scripts |
-| `repo.maven.apache.org` | Kotlin/Native prebuilts |
-| SwiftPM package hosts | the dependencies your `Package.swift` and `Package.resolved` name |
-| your iPhone | install, tunnel and debug traffic, over USB or the local network |
+| Endpoint                                                    | When                                                                          |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `gsa.apple.com`                                             | Apple ID sign-in and two-factor (`/grandslam/GsService2`, `/auth/verify/...`) |
+| `developerservices2.apple.com`                              | certificates, devices, App IDs, profiles with an Apple ID                     |
+| `api.appstoreconnect.apple.com`                             | the same with an App Store Connect API key                                    |
+| `mac-ani.jkcoxson.com` or your `--anisette-url`             | anisette headers for Apple ID sign-in                                         |
+| `storage.googleapis.com`                                    | Flutter engine artifacts                                                      |
+| `github.com`, `api.github.com`, `raw.githubusercontent.com` | xcross releases, `gen_snapshot`, setup manifest and scripts                   |
+| `repo.maven.apache.org`                                     | Kotlin/Native prebuilts                                                       |
+| SwiftPM package hosts                                       | the dependencies your `Package.swift` and `Package.resolved` name             |
+| your iPhone                                                 | install, tunnel and debug traffic, over USB or the local network              |
 
 Apple traffic uses a client that adds Apple Inc. Root and Apple Root CA G3 to the trusted roots. Once engine artifacts, toolchains and profiles are cached, a run needs no network. See [Working offline](authentication.md#working-offline).
 

@@ -89,15 +89,15 @@ play | Marker present | xcross starts `xcross flutter run --target <program> ...
 
 Because unmarked sessions fall through to Flutter's own adapter, xcross can own `dart.customFlutterDapPath` without breaking your other Flutter launch configs (desktop, web, Android).
 
-| Launch config field | Used as |
-|---|---|
-| `program` | `--target` (made relative to `cwd`). |
-| `cwd` | Working directory. Also exported as `PWD`, so SwiftPM manifests that read it resolve against the project. |
-| `args` | Appended to `flutter run`. Put `--udid`, `--wifi`, `--profile` or `--release` here. |
-| `env` | Forwarded to the child process, plus the `XCROSS` marker. |
+| Launch config field | Used as                                                                                                   |
+| ------------------- | --------------------------------------------------------------------------------------------------------- |
+| `program`           | `--target` (made relative to `cwd`).                                                                      |
+| `cwd`               | Working directory. Also exported as `PWD`, so SwiftPM manifests that read it resolve against the project. |
+| `args`              | Appended to `flutter run`. Put `--udid`, `--wifi`, `--profile` or `--release` here.                       |
+| `env`               | Forwarded to the child process, plus the `XCROSS` marker.                                                 |
 
-| Flag | |
-|---|---|
+| Flag     |                                                                          |
+| -------- | ------------------------------------------------------------------------ |
 | `--test` | Always route to Flutter's test adapter (`flutter debug-adapter --test`). |
 
 <details>

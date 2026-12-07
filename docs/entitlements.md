@@ -65,24 +65,24 @@ Enabled the ASSOCIATED_DOMAINS capability on com.example.app
 
 A profile only grants what the App ID has enabled. xcross maps each declared key to a capability type and switches it on first. Presence of the key is what matters, values are ignored: an empty `associated-domains` array still needs the capability.
 
-| Entitlement key | App ID capability |
-|---|---|
-| `aps-environment` | `PUSH_NOTIFICATIONS` |
-| `com.apple.developer.applesignin` | `APPLE_ID_AUTH` |
-| `com.apple.developer.associated-domains` | `ASSOCIATED_DOMAINS` |
-| `com.apple.security.application-groups` | `APP_GROUPS` |
-| `com.apple.developer.in-app-payments` | `APPLE_PAY` |
-| `com.apple.developer.healthkit` | `HEALTHKIT` |
-| `com.apple.developer.homekit` | `HOMEKIT` |
-| `com.apple.developer.icloud-container-identifiers` | `ICLOUD` |
-| `com.apple.developer.ubiquity-kvstore-identifier` | `ICLOUD` |
-| `com.apple.developer.game-center` | `GAME_CENTER` |
-| `com.apple.developer.networking.wifi-info` | `ACCESS_WIFI_INFORMATION` |
-| `com.apple.developer.siri` | `SIRIKIT` |
-| `com.apple.developer.pass-type-identifiers` | `WALLET` |
-| `com.apple.developer.networking.multipath` | `MULTIPATH` |
-| `com.apple.developer.networking.networkextension` | `NETWORK_EXTENSIONS` |
-| `com.apple.developer.nfc.readersession.formats` | `NFC_TAG_READING` |
+| Entitlement key                                    | App ID capability         |
+| -------------------------------------------------- | ------------------------- |
+| `aps-environment`                                  | `PUSH_NOTIFICATIONS`      |
+| `com.apple.developer.applesignin`                  | `APPLE_ID_AUTH`           |
+| `com.apple.developer.associated-domains`           | `ASSOCIATED_DOMAINS`      |
+| `com.apple.security.application-groups`            | `APP_GROUPS`              |
+| `com.apple.developer.in-app-payments`              | `APPLE_PAY`               |
+| `com.apple.developer.healthkit`                    | `HEALTHKIT`               |
+| `com.apple.developer.homekit`                      | `HOMEKIT`                 |
+| `com.apple.developer.icloud-container-identifiers` | `ICLOUD`                  |
+| `com.apple.developer.ubiquity-kvstore-identifier`  | `ICLOUD`                  |
+| `com.apple.developer.game-center`                  | `GAME_CENTER`             |
+| `com.apple.developer.networking.wifi-info`         | `ACCESS_WIFI_INFORMATION` |
+| `com.apple.developer.siri`                         | `SIRIKIT`                 |
+| `com.apple.developer.pass-type-identifiers`        | `WALLET`                  |
+| `com.apple.developer.networking.multipath`         | `MULTIPATH`               |
+| `com.apple.developer.networking.networkextension`  | `NETWORK_EXTENSIONS`      |
+| `com.apple.developer.nfc.readersession.formats`    | `NFC_TAG_READING`         |
 
 Keys that are not capabilities are skipped on purpose: `application-identifier`, `com.apple.developer.team-identifier`, `get-task-allow`, `keychain-access-groups` and `beta-reports-active` come from the profile itself, and Apple rejects requests to "enable" them.
 
@@ -111,12 +111,12 @@ A plist xcross cannot parse is treated as "nothing declared" rather than failing
 <details>
 <summary>Merge rules: who wins, the file or the profile</summary>
 
-| Case | Result |
-|---|---|
-| Profile-owned key (`application-identifier`, `get-task-allow`, …) | profile value, always |
-| Profile grants a wildcard (`*` or `("*")`) | your declared value |
-| Profile grants a concrete value | profile value, for example `aps-environment` = `development` |
-| Profile does not grant the key | left out |
+| Case                                                              | Result                                                       |
+| ----------------------------------------------------------------- | ------------------------------------------------------------ |
+| Profile-owned key (`application-identifier`, `get-task-allow`, …) | profile value, always                                        |
+| Profile grants a wildcard (`*` or `("*")`)                        | your declared value                                          |
+| Profile grants a concrete value                                   | profile value, for example `aps-environment` = `development` |
+| Profile does not grant the key                                    | left out                                                     |
 
 The wildcard rule matters for associated domains. A development profile grants `*`, and signing that verbatim leaves the app declaring a literal `*`. iOS then cannot match the host an `ASWebAuthenticationSession` waits for, and the flow dies instantly with "Login was cancelled".
 

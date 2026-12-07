@@ -59,11 +59,11 @@ xcross sdk clean   # remove the SDK and any leftover backup or staging copies
 
 ## Where it lives
 
-| Host | Path |
-|---|---|
-| Windows | `%APPDATA%\xcross\swift-sdks\xcross-darwin.artifactbundle` |
-| Linux | `${XDG_CONFIG_HOME:-~/.config}/xcross/swift-sdks/xcross-darwin.artifactbundle` |
-| macOS | `${XDG_CONFIG_HOME:-~/.config}/xcross/swift-sdks/xcross-darwin.artifactbundle` |
+| Host    | Path                                                                           |
+| ------- | ------------------------------------------------------------------------------ |
+| Windows | `%APPDATA%\xcross\swift-sdks\xcross-darwin.artifactbundle`                     |
+| Linux   | `${XDG_CONFIG_HOME:-~/.config}/xcross/swift-sdks/xcross-darwin.artifactbundle` |
+| macOS   | `${XDG_CONFIG_HOME:-~/.config}/xcross/swift-sdks/xcross-darwin.artifactbundle` |
 
 Set `roots.darwinSdk` in the [configuration](configuration.md) to use a bundle somewhere else, for example on a bigger disk.
 

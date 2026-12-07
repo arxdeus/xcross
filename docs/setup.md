@@ -32,11 +32,11 @@ xcross setup --manager winget   # or scoop, choco, direct
 xcross setup                    # Homebrew
 ```
 
-| Flag | |
-|---|---|
+| Flag               |                                                                                                     |
+| ------------------ | --------------------------------------------------------------------------------------------------- |
 | `--manager <name>` | Run that manifest entry. Defaults to the one available on this host, asking when there are several. |
-| `-y`, `--yes` | Run the setup script, and every installer it asks about, without confirmation. |
-| `--refresh-script` | Refresh the cached remote setup scripts without executing anything. |
+| `-y`, `--yes`      | Run the setup script, and every installer it asks about, without confirmation.                      |
+| `--refresh-script` | Refresh the cached remote setup scripts without executing anything.                                 |
 
 <div class="doc-screen">
   <div class="doc-screen-bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span> xcross setup</div>
@@ -130,15 +130,15 @@ Only absolute paths are accepted. `llvm` entries are appended to `toolchains.llv
 
 `direct.ps1` downloads vendor installers. Pin them with environment variables:
 
-| Variable | Effect |
-|---|---|
-| `XCROSS_SWIFT_VERSION` | Swift release, e.g. `6.4.0`. Default: latest. |
-| `XCROSS_SWIFT_SHA256` | Also require this SHA-256 (the Apple signature is always checked). |
-| `XCROSS_LLVM_VERSION` | LLVM release, e.g. `22.1.8`. Default: latest from llvm/llvm-project. |
-| `XCROSS_LLVM_SHA256` | Require this digest instead of GitHub's recorded one. |
-| `XCROSS_LLVM_DIR` | Install root. Default `Program Files\LLVM`. Used when another LLVM is already on `PATH`. |
-| `XCROSS_PYTHON_VERSION` | Python 3.13.x release, e.g. `3.13.16`. |
-| `XCROSS_SETUP_ONLY` | Comma list of `vs,swift,llvm,python`. Installs just those and skips pymobiledevice3 and the final check. |
+| Variable                | Effect                                                                                                   |
+| ----------------------- | -------------------------------------------------------------------------------------------------------- |
+| `XCROSS_SWIFT_VERSION`  | Swift release, e.g. `6.4.0`. Default: latest.                                                            |
+| `XCROSS_SWIFT_SHA256`   | Also require this SHA-256 (the Apple signature is always checked).                                       |
+| `XCROSS_LLVM_VERSION`   | LLVM release, e.g. `22.1.8`. Default: latest from llvm/llvm-project.                                     |
+| `XCROSS_LLVM_SHA256`    | Require this digest instead of GitHub's recorded one.                                                    |
+| `XCROSS_LLVM_DIR`       | Install root. Default `Program Files\LLVM`. Used when another LLVM is already on `PATH`.                 |
+| `XCROSS_PYTHON_VERSION` | Python 3.13.x release, e.g. `3.13.16`.                                                                   |
+| `XCROSS_SETUP_ONLY`     | Comma list of `vs,swift,llvm,python`. Installs just those and skips pymobiledevice3 and the final check. |
 
 ```powershell
 $env:XCROSS_SETUP_ONLY = 'llvm'; $env:XCROSS_LLVM_VERSION = '22.1.8'

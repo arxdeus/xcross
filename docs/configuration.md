@@ -22,9 +22,9 @@ First hit wins:
 `<config dir>/config.yml`
 ```
 
-| Host | Config dir |
-|---|---|
-| Windows | `%APPDATA%\xcross` |
+| Host          | Config dir                                      |
+| ------------- | ----------------------------------------------- |
+| Windows       | `%APPDATA%\xcross`                              |
 | Linux / macOS | `$XDG_CONFIG_HOME/xcross` or `~/.config/xcross` |
 
 ## Commands
@@ -89,31 +89,31 @@ Unknown keys are hard errors (`Unknown key $.roots.flutter`), so typos fail fast
 
 ### Every key
 
-| Key | Type | |
-|---|---|---|
-| `roots.darwinSdk` | path | Darwin SDK bundle |
-| `roots.flutterSdk` | path | Flutter SDK |
-| `roots.javaHome` | path | JDK for Compose |
-| `roots.konanData` | path | Kotlin/Native data dir |
-| `roots.xcross` | path | Launcher for self re-invocation |
-| `toolchains.swift` | dir | Swift `bin` directory |
-| `toolchains.llvm` | dir or list | LLVM `bin` directories |
-| `tools.<name>` | executable | Override one tool by name |
-| `environment.<NAME>` | string, or list for `PATH` | Allowlisted child environment |
-| `setup` | path or URL | One setup script, wins over the manifest |
-| `setup_managers` | path or URL | Replacement setup manifest |
-| `excluded_commands` | list | Commands to hide |
-| `ios_gen_snapshot.<version>.release` / `.profile` | executable | Pinned iOS AOT compiler |
+| Key                                               | Type                       |                                          |
+| ------------------------------------------------- | -------------------------- | ---------------------------------------- |
+| `roots.darwinSdk`                                 | path                       | Darwin SDK bundle                        |
+| `roots.flutterSdk`                                | path                       | Flutter SDK                              |
+| `roots.javaHome`                                  | path                       | JDK for Compose                          |
+| `roots.konanData`                                 | path                       | Kotlin/Native data dir                   |
+| `roots.xcross`                                    | path                       | Launcher for self re-invocation          |
+| `toolchains.swift`                                | dir                        | Swift `bin` directory                    |
+| `toolchains.llvm`                                 | dir or list                | LLVM `bin` directories                   |
+| `tools.<name>`                                    | executable                 | Override one tool by name                |
+| `environment.<NAME>`                              | string, or list for `PATH` | Allowlisted child environment            |
+| `setup`                                           | path or URL                | One setup script, wins over the manifest |
+| `setup_managers`                                  | path or URL                | Replacement setup manifest               |
+| `excluded_commands`                               | list                       | Commands to hide                         |
+| `ios_gen_snapshot.<version>.release` / `.profile` | executable                 | Pinned iOS AOT compiler                  |
 
 ### roots
 
-| Key | Used for |
-|---|---|
-| `darwinSdk` | Darwin SDK bundle |
-| `flutterSdk` | Flutter SDK, exported as `FLUTTER_ROOT` |
-| `javaHome` | JDK for Compose, exported as `JAVA_HOME` |
-| `konanData` | Kotlin/Native cache, exported as `KONAN_DATA_DIR` |
-| `xcross` | Launcher used when xcross or an IDE re-invokes itself |
+| Key          | Used for                                              |
+| ------------ | ----------------------------------------------------- |
+| `darwinSdk`  | Darwin SDK bundle                                     |
+| `flutterSdk` | Flutter SDK, exported as `FLUTTER_ROOT`               |
+| `javaHome`   | JDK for Compose, exported as `JAVA_HOME`              |
+| `konanData`  | Kotlin/Native cache, exported as `KONAN_DATA_DIR`     |
+| `xcross`     | Launcher used when xcross or an IDE re-invokes itself |
 
 ### toolchains, tools
 
@@ -157,11 +157,11 @@ bundle_id: prefixed
 ios_app_dir: app/iosApp        # Compose
 ```
 
-| Key | |
-|---|---|
-| `bundle_id` | `original` or `prefixed`. Saved on the first device run. See [App ID on first device run](cli.md#app-id-on-first-device-run) |
+| Key                |                                                                                                                                                                                                                                                                            |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bundle_id`        | `original` or `prefixed`. Saved on the first device run. See [App ID on first device run](cli.md#app-id-on-first-device-run)                                                                                                                                               |
 | `roots.flutterSdk` | Per-project Flutter SDK. Relative paths resolve against the project and symlinks are followed. Use it for FVM (`.fvm/flutter_sdk`) or puro (an absolute env path), which xcross does not detect in the next release (after 2.1.3) (2.1.3 still detects `.fvm/flutter_sdk`) |
-| `ios_app_dir` | Compose, in the next release (after 2.1.3): the iOS app folder, relative to the project root. Same as `--ios-app-dir`. A configured folder that does not exist fails the build |
+| `ios_app_dir`      | Compose, in the next release (after 2.1.3): the iOS app folder, relative to the project root. Same as `--ios-app-dir`. A configured folder that does not exist fails the build                                                                                             |
 
 ## Variables
 

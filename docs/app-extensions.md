@@ -59,12 +59,12 @@ Extension versions are forced to match the host app's, which iOS requires.
 
 ## Requirements
 
-* The extension's `PRODUCT_BUNDLE_IDENTIFIER` must be **nested under the app's**
+- The extension's `PRODUCT_BUNDLE_IDENTIFIER` must be **nested under the app's**
   (`com.example.app.Share-Extension` for `com.example.app`). Extensions that are
   not are skipped with a warning; iOS refuses to install them.
-* Extension sources must be **Swift**. An Objective-C extension target is
+- Extension sources must be **Swift**. An Objective-C extension target is
   skipped with a warning; the app still builds and installs without it.
-* Each extension consumes one App ID. A free Apple account is limited to
+- Each extension consumes one App ID. A free Apple account is limited to
   **10 App IDs per 7 days**, and an app with two extensions uses three.
 
 ## App Groups (sharing data with the app)
@@ -117,7 +117,7 @@ profile does not grant makes `installd` refuse the install outright:
 
 So when nothing is granted, xcross leaves the entitlement out, says so once,
 and the app still installs and runs without a shared container. And when a
-group *is* granted, it is used verbatim, including the runtime `AppGroupId`
+group _is_ granted, it is used verbatim, including the runtime `AppGroupId`
 key, which is what makes the API key workflow below possible at all.
 
 Each extension has its own profile, so xcross also checks every `.appex`
@@ -143,18 +143,18 @@ match. No source changes are needed.
 
 ### App Store Connect API keys
 
-An API key cannot *create* an App Group or attach one to an App ID. Every
+An API key cannot _create_ an App Group or attach one to an App ID. Every
 route was checked against a live key:
 
-| Route | Result |
-| --- | --- |
-| `GET /v1/appGroups`, `/v1/applicationGroups` | `404`: no such resource. Apple's own OpenAPI spec declares 966 paths and none mentions App Groups |
-| `POST /v1/bundleIdCapabilities` `APP_GROUPS` | `201`: the capability turns on, but nothing can be linked to it |
+| Route                                                            | Result                                                                                                     |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `GET /v1/appGroups`, `/v1/applicationGroups`                     | `404`: no such resource. Apple's own OpenAPI spec declares 966 paths and none mentions App Groups          |
+| `POST /v1/bundleIdCapabilities` `APP_GROUPS`                     | `201`: the capability turns on, but nothing can be linked to it                                            |
 | … with `settings[].key = APP_GROUP_IDENTIFIERS` (POST and PATCH) | `409`: only `ICLOUD_VERSION`, `DATA_PROTECTION_PERMISSION_LEVEL`, `APPLE_ID_AUTH_APP_CONSENT` are accepted |
-| `POST /v1/bundleIds` with a `group.` identifier | `201`, but it is an App ID, and no relationship links it as a group |
-| Profile issued with the capability on, no group | grants `com.apple.security.application-groups: []` |
-| Signing a real group against that profile | installd refuses: `0xe8008015` |
-| developerservices2 / portal hosts (which *do* expose App Groups) | `403`/`401` for API keys under every audience and header set tried |
+| `POST /v1/bundleIds` with a `group.` identifier                  | `201`, but it is an App ID, and no relationship links it as a group                                        |
+| Profile issued with the capability on, no group                  | grants `com.apple.security.application-groups: []`                                                         |
+| Signing a real group against that profile                        | installd refuses: `0xe8008015`                                                                             |
+| developerservices2 / portal hosts (which _do_ expose App Groups) | `403`/`401` for API keys under every audience and header set tried                                         |
 
 **But you can still use one.** xcross reads the group out of the issued
 profile rather than assuming, so a group attached to your App IDs by any other
@@ -200,13 +200,13 @@ profiles come from the modern endpoints, App Groups from these.
 Compiling `.storyboard` and `.xcassets` requires Apple's `ibtool` and `actool`,
 which are macOS-only and are not part of the Xcode SDK xcross extracts.
 
-* **Storyboards**: an extension's `NSExtensionMainStoryboard` is replaced with
+- **Storyboards**: an extension's `NSExtensionMainStoryboard` is replaced with
   the equivalent `NSExtensionPrincipalClass`, read from the storyboard's
   initial view controller. This is a documented, storyboard-free entry point,
   so extensions whose storyboard only instantiates a view controller (the
   normal case, and what `receive_sharing_intent` does) behave identically.
   An extension with real layout in its storyboard will lose that layout.
-* **Asset catalogs**: skipped with a warning. Images from an `.xcassets` inside
+- **Asset catalogs**: skipped with a warning. Images from an `.xcassets` inside
   an extension will not be available. The main app's asset catalogs, app icon
   and launch screen are handled separately, see [App resources](app-resources.md).
 

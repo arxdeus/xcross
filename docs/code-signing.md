@@ -145,13 +145,13 @@ Before install, xcross checks that the signed `Info.plist` carries the exact bun
 
 The signer handles xcross-generated thin arm64 Mach-O files. It injects `LC_CODE_SIGNATURE` into the load-command slack when missing, grows `__LINKEDIT` to cover the signature and writes a `CS_SuperBlob` with:
 
-| Slot | Content |
-|---|---|
-| Code directory | version `0x20400`, SHA-256 per 4 KiB page, exec-segment fields, `CS_EXECSEG_MAIN_BINARY` on executables, `CS_EXECSEG_ALLOW_UNSIGNED` when `get-task-allow` is set |
-| Special slots | `Info.plist` (-1), requirements (-2), resources (-3), entitlements (-5), DER entitlements (-7) |
-| Requirements | designated requirement: `identifier "<id>" and anchor apple generic and certificate leaf[subject.CN] = "<subject>" and certificate 1[field.1.2.840.113635.100.6.2.1] exists` |
-| Entitlements | XML and DER forms |
-| CMS | detached SignedData over the code directory, carrying the legacy 20-byte cdhash plist and full 32-byte `CDHashes2` |
+| Slot           | Content                                                                                                                                                                      |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Code directory | version `0x20400`, SHA-256 per 4 KiB page, exec-segment fields, `CS_EXECSEG_MAIN_BINARY` on executables, `CS_EXECSEG_ALLOW_UNSIGNED` when `get-task-allow` is set            |
+| Special slots  | `Info.plist` (-1), requirements (-2), resources (-3), entitlements (-5), DER entitlements (-7)                                                                               |
+| Requirements   | designated requirement: `identifier "<id>" and anchor apple generic and certificate leaf[subject.CN] = "<subject>" and certificate 1[field.1.2.840.113635.100.6.2.1] exists` |
+| Entitlements   | XML and DER forms                                                                                                                                                            |
+| CMS            | detached SignedData over the code directory, carrying the legacy 20-byte cdhash plist and full 32-byte `CDHashes2`                                                           |
 
 `CS_` blobs are big-endian inside the little-endian Mach-O.
 

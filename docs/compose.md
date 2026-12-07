@@ -88,13 +88,13 @@ Check your machine and project with `xcross compose doctor`. It lists every Comp
 
 ## Flags
 
-| Command | Useful flags |
-|---|---|
-| `compose build` | `--configuration debug\|release`, `--bundle-id`, `--app-name`, `--ipa`, `--framework`, `--sign`, `--entry`, `--ios-app-dir`, `--target-platform`, `-v` |
-| `compose run` | `-d` / `-u` device, `--usb`, `--wifi`, `--device-connection`, `--bundle-id`, `-a` app args, `--entry`, `--ios-app-dir`, `--watch`, `-v` |
-| `compose setup` | `--check`, `--force`, `-v` |
-| `compose doctor` | read-only readiness check |
-| `compose clean` | clear this project's xcross build output and Kotlin/Native caches |
+| Command          | Useful flags                                                                                                                                           |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `compose build`  | `--configuration debug\|release`, `--bundle-id`, `--app-name`, `--ipa`, `--framework`, `--sign`, `--entry`, `--ios-app-dir`, `--target-platform`, `-v` |
+| `compose run`    | `-d` / `-u` device, `--usb`, `--wifi`, `--device-connection`, `--bundle-id`, `-a` app args, `--entry`, `--ios-app-dir`, `--watch`, `-v`                |
+| `compose setup`  | `--check`, `--force`, `-v`                                                                                                                             |
+| `compose doctor` | read-only readiness check                                                                                                                              |
+| `compose clean`  | clear this project's xcross build output and Kotlin/Native caches                                                                                      |
 
 The App ID choice (original or `XCR-` prefixed) made on the first device run is saved in `xcross_project.yaml`. See [App ID on first device run](cli.md#app-id-on-first-device-run).
 

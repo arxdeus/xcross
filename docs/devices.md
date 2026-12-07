@@ -37,13 +37,13 @@ Run | xcross flutter run
 
 Every device command (`flutter run`, `flutter install`, `compose run`, and `build --sign`) shares the same selectors.
 
-| Flag | Meaning |
-|---|---|
-| `-u, --udid <UDID>` | Exact device UDID. Wins if both selectors are set. Dashes are optional. |
-| `-d, --device-id <id or name>` | Flutter-style: matches a UDID **or** the device name. |
-| `--usb` | Search USB-attached devices only. |
-| `--wifi` | Search Wi-Fi devices only. |
-| `--device-connection <mode>` | `attached`, `wireless` or `both` (default `both`). `--usb` and `--wifi` override it. |
+| Flag                           | Meaning                                                                              |
+| ------------------------------ | ------------------------------------------------------------------------------------ |
+| `-u, --udid <UDID>`            | Exact device UDID. Wins if both selectors are set. Dashes are optional.              |
+| `-d, --device-id <id or name>` | Flutter-style: matches a UDID **or** the device name.                                |
+| `--usb`                        | Search USB-attached devices only.                                                    |
+| `--wifi`                       | Search Wi-Fi devices only.                                                           |
+| `--device-connection <mode>`   | `attached`, `wireless` or `both` (default `both`). `--usb` and `--wifi` override it. |
 
 ```flow vertical
 smartphone | Selector given | must match exactly one device, else `No connected device matching "<selector>"`
@@ -97,12 +97,12 @@ xcross flutter install --profile
 xcross flutter install --app build/MyApp.app   # sign + install an existing bundle
 ```
 
-| Flag | |
-|---|---|
-| `--release` | Ahead-of-time compiled release app (default). |
-| `--profile` | Ahead-of-time compiled profile app. |
-| `--debug` | Debug (JIT) app. It cannot launch without a debugger attached. |
-| `--app <path>` | Install an existing `.app` instead of building the project. |
+| Flag           |                                                                |
+| -------------- | -------------------------------------------------------------- |
+| `--release`    | Ahead-of-time compiled release app (default).                  |
+| `--profile`    | Ahead-of-time compiled profile app.                            |
+| `--debug`      | Debug (JIT) app. It cannot launch without a debugger attached. |
+| `--app <path>` | Install an existing `.app` instead of building the project.    |
 
 Over USB the install goes straight through `usbmuxd` and **does not need `xcross tunnel`**. For a Wi-Fi device on Linux or Windows, the install is routed through the RSD tunnel (`apps install --tunnel <UDID>`), since `usbmuxd` cannot reach it.
 
@@ -158,11 +158,11 @@ Tunnel | `pymobiledevice3 mounter auto-mount --rsd <host> <port>` | Any phone wi
 
 How `run` reaches the device is picked automatically. `XCROSS_TUNNEL_MODE` forces one.
 
-| `XCROSS_TUNNEL_MODE` | Behaviour |
-|---|---|
-| `auto` (default) | Kernel tunnel via tunneld. Falls back to the userspace tunnel if it is unusable. |
-| `kernel` (alias `tunneld`) | Kernel tunnel only. Fails instead of falling back. |
-| `userspace` | Userspace tunnel over usbmux with loopback relays. Never touches tunneld or a TUN device. |
+| `XCROSS_TUNNEL_MODE`       | Behaviour                                                                                 |
+| -------------------------- | ----------------------------------------------------------------------------------------- |
+| `auto` (default)           | Kernel tunnel via tunneld. Falls back to the userspace tunnel if it is unusable.          |
+| `kernel` (alias `tunneld`) | Kernel tunnel only. Fails instead of falling back.                                        |
+| `userspace`                | Userspace tunnel over usbmux with loopback relays. Never touches tunneld or a TUN device. |
 
 The [tunnel page](tunnel.md) explains both in depth.
 

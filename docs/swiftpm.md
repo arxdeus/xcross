@@ -128,10 +128,10 @@ Compose follows the app target's `IPHONEOS_DEPLOYMENT_TARGET` when it is above 1
 
 A Swift module built for an older iOS links some runtime features through `@rpath`. xcross embeds those libraries in `.app/Frameworks` like Xcode's "Copy Swift Standard Libraries" step, taken from the Darwin SDK and thinned to the app's own slices:
 
-| Library | Needed below | From |
-|---|---|---|
+| Library                           | Needed below                            | From                |
+| --------------------------------- | --------------------------------------- | ------------------- |
 | `libswiftCompatibilitySpan.dylib` | iOS 26 (`Span`, swift-collections 1.2+) | `usr/lib/swift-6.2` |
-| `libswift_Concurrency.dylib` | iOS 15 | `usr/lib/swift-5.5` |
+| `libswift_Concurrency.dylib`      | iOS 15                                  | `usr/lib/swift-5.5` |
 
 > [!WARNING]
 > SDKs installed before back-deployment support lack these files. The build warns `The app links the Swift back-deployment libraries …, which the installed Darwin SDK does not carry` and the app crashes on older iOS. Re-run `xcross sdk install` once.
@@ -155,13 +155,13 @@ Windows cannot always create symlinks, so xcross probes whether directory juncti
 
 ## Knobs
 
-| Setting | Effect |
-|---|---|
-| `XCROSS_CACHE_DIR` | Move the whole xcross cache, including SwiftPM workspaces and the artifact store. |
-| `IPHONEOS_DEPLOYMENT_TARGET` | In your Xcode project. Raises the deployment target for every package. |
+| Setting                               | Effect                                                                                |
+| ------------------------------------- | ------------------------------------------------------------------------------------- |
+| `XCROSS_CACHE_DIR`                    | Move the whole xcross cache, including SwiftPM workspaces and the artifact store.     |
+| `IPHONEOS_DEPLOYMENT_TARGET`          | In your Xcode project. Raises the deployment target for every package.                |
 | `toolchains.llvm`, `toolchains.swift` | Which LLVM and Swift build the packages. See [Native toolchain](native-toolchain.md). |
-| `tools.OpenAppleMacrosServer` | Alternative [Swift macro](swift-macros.md) server. |
-| `xcross flutter clean` | Drop this project's SwiftPM workspace. |
+| `tools.OpenAppleMacrosServer`         | Alternative [Swift macro](swift-macros.md) server.                                    |
+| `xcross flutter clean`                | Drop this project's SwiftPM workspace.                                                |
 
 ## Troubleshooting
 

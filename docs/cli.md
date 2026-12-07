@@ -17,36 +17,36 @@ flutter | Flutter | `flutter run` · `build` · `install` · `precache` · `doct
 kotlin | Compose | `compose setup` · `build` · `run` · `doctor` · `clean`
 ```
 
-| Command | Does |
-|---|---|
-| `setup` | Install or verify host requirements |
-| `sdk install <Xcode.xip\|Xcode.app>` | Extract the Darwin SDK |
-| `sdk clean` | Remove the installed Darwin SDK and leftover install copies |
-| `auth` / `auth clean` | Save or remove Apple credentials |
-| `config` / `config show` / `config validate` | Edit, print, check [configuration](configuration.md) |
-| `tunnel [--wifi]` | Mount the DDI and start the iOS 17+ RSD tunnel |
-| `flutter run` | Build, sign, install, launch, hot reload |
-| `flutter build` | Build a `.app` or `.ipa` (debug, profile, release) |
-| `flutter install` | Build (release by default), sign and install, no debugger |
-| `flutter precache` | Fetch iOS engine artifacts and AOT compilers ahead of time |
-| `flutter doctor` / `compose doctor` | Read-only readiness check for that framework |
-| `flutter clean` / `compose clean` | Clear this project's xcross caches |
-| `compose setup` / `build` / `run` | Set up, build or run a Compose app |
-| `cache prune` | Trim unused Flutter engine and compiler caches |
-| `ide vscode` / `ide idea` | Wire up IDE debugging (Flutter) |
-| `update` | Verified self-update |
-| `completion` | Print a bash/zsh completion script |
+| Command                                      | Does                                                        |
+| -------------------------------------------- | ----------------------------------------------------------- |
+| `setup`                                      | Install or verify host requirements                         |
+| `sdk install <Xcode.xip\|Xcode.app>`         | Extract the Darwin SDK                                      |
+| `sdk clean`                                  | Remove the installed Darwin SDK and leftover install copies |
+| `auth` / `auth clean`                        | Save or remove Apple credentials                            |
+| `config` / `config show` / `config validate` | Edit, print, check [configuration](configuration.md)        |
+| `tunnel [--wifi]`                            | Mount the DDI and start the iOS 17+ RSD tunnel              |
+| `flutter run`                                | Build, sign, install, launch, hot reload                    |
+| `flutter build`                              | Build a `.app` or `.ipa` (debug, profile, release)          |
+| `flutter install`                            | Build (release by default), sign and install, no debugger   |
+| `flutter precache`                           | Fetch iOS engine artifacts and AOT compilers ahead of time  |
+| `flutter doctor` / `compose doctor`          | Read-only readiness check for that framework                |
+| `flutter clean` / `compose clean`            | Clear this project's xcross caches                          |
+| `compose setup` / `build` / `run`            | Set up, build or run a Compose app                          |
+| `cache prune`                                | Trim unused Flutter engine and compiler caches              |
+| `ide vscode` / `ide idea`                    | Wire up IDE debugging (Flutter)                             |
+| `update`                                     | Verified self-update                                        |
+| `completion`                                 | Print a bash/zsh completion script                          |
 
 > [!NOTE]
 > `flutter install`, the manifest-driven `setup` (`--manager`), `compose build`/`run` `--entry` and `--ios-app-dir`, and the `config validate` PATH warning ship in the next release (after 2.1.3). 2.1.3 and earlier do not have them.
 
 ## Global options
 
-| Flag | |
-|---|---|
+| Flag              |                                                   |
+| ----------------- | ------------------------------------------------- |
 | `-v`, `--verbose` | Verbose output (show every command and tool line) |
-| `--version` | Print the xcross version and exit |
-| `-h`, `--help` | Usage for any command |
+| `--version`       | Print the xcross version and exit                 |
+| `-h`, `--help`    | Usage for any command                             |
 
 Exit codes: `0` success, `64` usage error (bad flag or argument), `1` any other failure. User-facing failures print `error: <message>` without a Dart stack trace.
 
@@ -59,11 +59,11 @@ xcross setup --manager winget --yes
 
 Reads the [setup manifest](configuration.md#setup) (`setup/managers.yaml` from the release tag, so the first run needs network) and runs this host's script. Before any script runs, xcross prints its name, source URL and SHA-256 and waits for `y`. Swift must already be installed on Linux.
 
-| Flag | |
-|---|---|
+| Flag               |                                                                                                                                                                         |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--manager <name>` | Manifest entry to run. Defaults to the one available on this host, asking when there are several (`apt`, `dnf`, `pacman`, `brew`, `winget`, `scoop`, `choco`, `direct`) |
-| `-y`, `--yes` | Run the script and every installer it asks about without confirmation. Required without a terminal |
-| `--refresh-script` | Refresh the cached remote setup script without executing it |
+| `-y`, `--yes`      | Run the script and every installer it asks about without confirmation. Required without a terminal                                                                      |
+| `--refresh-script` | Refresh the cached remote setup script without executing it                                                                                                             |
 
 <details>
 <summary>What setup does on Linux</summary>
@@ -79,12 +79,12 @@ Reads the [setup manifest](configuration.md#setup) (`setup/managers.yaml` from t
 <details>
 <summary>What setup does on Windows</summary>
 
-| | `winget` | `scoop` | `choco` | `direct` |
-|---|---|---|---|---|
+|                | `winget`                                 | `scoop`          | `choco`                      | `direct`         |
+| -------------- | ---------------------------------------- | ---------------- | ---------------------------- | ---------------- |
 | VS Build Tools | `Microsoft.VisualStudio.2022.BuildTools` | vendor installer | `visualstudio2022buildtools` | vendor installer |
-| Swift | `Swift.Toolchain` | `main/swift` | vendor installer | vendor installer |
-| LLVM | `LLVM.LLVM` | `main/llvm` | `llvm` | GitHub release |
-| Python | `Python.Python.3.13` | `main/python` | `python313` | python.org |
+| Swift          | `Swift.Toolchain`                        | `main/swift`     | vendor installer             | vendor installer |
+| LLVM           | `LLVM.LLVM`                              | `main/llvm`      | `llvm`                       | GitHub release   |
+| Python         | `Python.Python.3.13`                     | `main/python`    | `python313`                  | python.org       |
 
 Vendor installers only run with a valid Microsoft or Apple Authenticode signature. Downloads are checked against the published SHA-256. Pin versions for `direct` with `XCROSS_SWIFT_VERSION`, `XCROSS_LLVM_VERSION`, `XCROSS_PYTHON_VERSION` (see [Environment variables](environment-variables.md)). Chocolatey needs an Administrator PowerShell, Scoop a normal one.
 
@@ -97,10 +97,10 @@ xcross sdk install <path-to-Xcode.xip|Xcode.app>
 xcross sdk clean
 ```
 
-| Subcommand | |
-|---|---|
+| Subcommand           |                                                                                                                            |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `sdk install <path>` | Extract a host-neutral Darwin Swift SDK, patched against the Swift toolchain currently selected. Replaces any previous SDK |
-| `sdk clean` | Remove the installed SDK plus backup or staging copies an interrupted install left behind |
+| `sdk clean`          | Remove the installed SDK plus backup or staging copies an interrupted install left behind                                  |
 
 No flags. Rerun `sdk install` after switching Swift toolchains. See [Darwin SDK](darwin-sdk.md).
 
@@ -112,16 +112,16 @@ xcross auth --issuer-id <uuid> --key-id <id> --private-key AuthKey_ABC123.p8
 xcross auth clean
 ```
 
-| Flag | |
-|---|---|
-| `--apple-id <email>` | Apple ID login. Prompted if omitted |
-| `--password` | Apple ID password. Prompted if omitted |
-| `--anisette-url <url>` | Omnisette server for Apple ID login. Default `https://mac-ani.jkcoxson.com`. Also `XCROSS_ANISETTE_URL` |
-| `--issuer-id` | App Store Connect API "Issuer ID" (one per team) |
-| `--key-id` | The API key's "Key ID" |
-| `--private-key` | Path to the downloaded `AuthKey_<keyId>.p8` |
+| Flag                           |                                                                                                                                                                    |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--apple-id <email>`           | Apple ID login. Prompted if omitted                                                                                                                                |
+| `--password`                   | Apple ID password. Prompted if omitted                                                                                                                             |
+| `--anisette-url <url>`         | Omnisette server for Apple ID login. Default `https://mac-ani.jkcoxson.com`. Also `XCROSS_ANISETTE_URL`                                                            |
+| `--issuer-id`                  | App Store Connect API "Issuer ID" (one per team)                                                                                                                   |
+| `--key-id`                     | The API key's "Key ID"                                                                                                                                             |
+| `--private-key`                | Path to the downloaded `AuthKey_<keyId>.p8`                                                                                                                        |
 | `--import-distribution <file>` | Import an Apple Distribution certificate and its unencrypted private key from one PEM (or a certificate with `--distribution-key`), using the saved API key's team |
-| `--distribution-key <file>` | Separate unencrypted PEM key when the certificate file (`.cer` or `.pem`) has none |
+| `--distribution-key <file>`    | Separate unencrypted PEM key when the certificate file (`.cer` or `.pem`) has none                                                                                 |
 
 `auth clean` takes no options. It deletes the saved key, the Apple ID session and its attestation state, and every certificate, key and profile xcross minted. The old `auth clear` fails with a pointer to it. See [Authentication](authentication.md).
 
@@ -155,8 +155,8 @@ xcross tunnel --wifi   # pair / reconnect wirelessly
 
 Mounts the Developer Disk Image and starts the iOS 17+ RSD tunnel. Needs `sudo` on Linux or an Administrator terminal on Windows. Run once per device reconnect.
 
-| Flag | |
-|---|---|
+| Flag     |                                                                                                              |
+| -------- | ------------------------------------------------------------------------------------------------------------ |
 | `--wifi` | Bootstrap pairing over USB when attached, otherwise reconnect a saved device or advertise pairing on iOS 27+ |
 
 See [Tunnel](tunnel.md) and [Run over Wi-Fi](wireless.md).
@@ -165,13 +165,13 @@ See [Tunnel](tunnel.md) and [Run over Wi-Fi](wireless.md).
 
 Shared by `flutter run`, `flutter install` and `compose run`.
 
-| Flag | Default | |
-|---|---|---|
-| `-d`, `--device-id` | | Device id or name |
-| `-u`, `--udid` | | Exact UDID, wins over `-d` |
-| `--usb` | | Search USB devices only |
-| `--wifi` | | Search Wi-Fi devices only |
-| `--device-connection` | `both` | `attached`, `wireless` or `both` |
+| Flag                  | Default |                                  |
+| --------------------- | ------- | -------------------------------- |
+| `-d`, `--device-id`   |         | Device id or name                |
+| `-u`, `--udid`        |         | Exact UDID, wins over `-d`       |
+| `--usb`               |         | Search USB devices only          |
+| `--wifi`              |         | Search Wi-Fi devices only        |
+| `--device-connection` | `both`  | `attached`, `wireless` or `both` |
 
 Without a selector you get a picker when several devices are connected. `flutter build --sign` and `compose build --sign` accept `-d` / `-u` to pick the device to sign for. There `-u` need not be connected.
 
@@ -184,29 +184,29 @@ xcross flutter build --release --ipa --flavor staging -t lib/main_staging.dart
 xcross flutter install            # release AOT, no debugger
 ```
 
-| Flag | `run` | `build` | `install` | |
-|---|---|---|---|---|
-| `-t`, `--target` | ✓ | ✓ | ✓ | Entry point (default `lib/main.dart`) |
-| `--flavor` | ✓ | ✓ | ✓ | App flavor, sets `FLUTTER_APP_FLAVOR` and picks the flavor's build configuration |
-| `-D`, `--dart-define` | ✓ | ✓ | ✓ | `KEY=VALUE`, repeatable |
-| `--dart-define-from-file` | ✓ | ✓ | ✓ | `.json` / `.env`, repeatable |
-| `--[no-]pub` | ✓ | ✓ | ✓ | `flutter pub get` first (on) |
-| `--debug` | ✓ default | ✓ default | ✓ | Debug build (JIT, hot reload). `install --debug` cannot launch without a debugger |
-| `--profile` | ✓ | ✓ | ✓ | Profile build, AOT-compiled for iPhone and iPad from Linux, Windows or macOS. Serves the VM Service for DevTools, no hot reload |
-| `--release` | ✓ | ✓ | ✓ default | Release build, AOT-compiled for iPhone and iPad from Linux, Windows or macOS. No hot reload |
-| `--route` | ✓ | | | Initial route |
-| `-a`, `--dart-entrypoint-args` | ✓ | | | Args for `main()`, repeatable |
-| `--build-name` | | ✓ | ✓ | `CFBundleShortVersionString` |
-| `--build-number` | | ✓ | ✓ | `CFBundleVersion` |
-| `--[no-]tree-shake-icons` | | ✓ | ✓ | Tree shake icon fonts in profile and release (on) |
-| `--split-debug-info <dir>` | | ✓ | ✓ | Write Dart debug symbols to a directory (profile, release) |
-| `--obfuscate` | | ✓ | ✓ | Obfuscate Dart symbols. Requires `--split-debug-info` |
-| `-i`, `--ipa` | | ✓ | | Output `.ipa` instead of `.app` |
-| `--target-platform` | | ✓ | | `iphone` (default, debug, profile and release) or `simulator` (arm64 Simulator app). Simulator builds are debug only, a Flutter engine limit. See [Build modes and targets](flutter-build.md#build-modes-and-targets) |
-| `--sign` | | ✓ | | Sign with the `xcross auth` account and a development profile for one device: `-u`, else `-d`, else the connected device |
-| `--export-method` | | ✓ | | `development` (default), `app-store` or `ad-hoc`. Distribution implies signing, needs an API key and rejects device selectors. App Store needs `--release`. See [Distribution](distribution.md) |
-| `--app <path.app>` | | | ✓ | Install an existing `.app` instead of building |
-| device flags | ✓ | `-d`, `-u` with `--sign` | ✓ | See [Device selection](#device-selection) |
+| Flag                           | `run`     | `build`                  | `install` |                                                                                                                                                                                                                       |
+| ------------------------------ | --------- | ------------------------ | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-t`, `--target`               | ✓         | ✓                        | ✓         | Entry point (default `lib/main.dart`)                                                                                                                                                                                 |
+| `--flavor`                     | ✓         | ✓                        | ✓         | App flavor, sets `FLUTTER_APP_FLAVOR` and picks the flavor's build configuration                                                                                                                                      |
+| `-D`, `--dart-define`          | ✓         | ✓                        | ✓         | `KEY=VALUE`, repeatable                                                                                                                                                                                               |
+| `--dart-define-from-file`      | ✓         | ✓                        | ✓         | `.json` / `.env`, repeatable                                                                                                                                                                                          |
+| `--[no-]pub`                   | ✓         | ✓                        | ✓         | `flutter pub get` first (on)                                                                                                                                                                                          |
+| `--debug`                      | ✓ default | ✓ default                | ✓         | Debug build (JIT, hot reload). `install --debug` cannot launch without a debugger                                                                                                                                     |
+| `--profile`                    | ✓         | ✓                        | ✓         | Profile build, AOT-compiled for iPhone and iPad from Linux, Windows or macOS. Serves the VM Service for DevTools, no hot reload                                                                                       |
+| `--release`                    | ✓         | ✓                        | ✓ default | Release build, AOT-compiled for iPhone and iPad from Linux, Windows or macOS. No hot reload                                                                                                                           |
+| `--route`                      | ✓         |                          |           | Initial route                                                                                                                                                                                                         |
+| `-a`, `--dart-entrypoint-args` | ✓         |                          |           | Args for `main()`, repeatable                                                                                                                                                                                         |
+| `--build-name`                 |           | ✓                        | ✓         | `CFBundleShortVersionString`                                                                                                                                                                                          |
+| `--build-number`               |           | ✓                        | ✓         | `CFBundleVersion`                                                                                                                                                                                                     |
+| `--[no-]tree-shake-icons`      |           | ✓                        | ✓         | Tree shake icon fonts in profile and release (on)                                                                                                                                                                     |
+| `--split-debug-info <dir>`     |           | ✓                        | ✓         | Write Dart debug symbols to a directory (profile, release)                                                                                                                                                            |
+| `--obfuscate`                  |           | ✓                        | ✓         | Obfuscate Dart symbols. Requires `--split-debug-info`                                                                                                                                                                 |
+| `-i`, `--ipa`                  |           | ✓                        |           | Output `.ipa` instead of `.app`                                                                                                                                                                                       |
+| `--target-platform`            |           | ✓                        |           | `iphone` (default, debug, profile and release) or `simulator` (arm64 Simulator app). Simulator builds are debug only, a Flutter engine limit. See [Build modes and targets](flutter-build.md#build-modes-and-targets) |
+| `--sign`                       |           | ✓                        |           | Sign with the `xcross auth` account and a development profile for one device: `-u`, else `-d`, else the connected device                                                                                              |
+| `--export-method`              |           | ✓                        |           | `development` (default), `app-store` or `ad-hoc`. Distribution implies signing, needs an API key and rejects device selectors. App Store needs `--release`. See [Distribution](distribution.md)                       |
+| `--app <path.app>`             |           |                          | ✓         | Install an existing `.app` instead of building                                                                                                                                                                        |
+| device flags                   | ✓         | `-d`, `-u` with `--sign` | ✓         | See [Device selection](#device-selection)                                                                                                                                                                             |
 
 Profile and release builds compile Dart ahead of time into native `App.framework` code on every host, the same way `flutter build ios --release` does on a Mac. See [Build modes and targets](flutter-build.md#build-modes-and-targets).
 
@@ -214,12 +214,12 @@ Profile and release builds compile Dart ahead of time into native `App.framework
 
 ### Other flutter subcommands
 
-| Subcommand | Flags | |
-|---|---|---|
+| Subcommand         | Flags                                                 |                                                                                                              |
+| ------------------ | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `flutter precache` | `--mode debug\|profile\|release\|all` (default `all`) | Download iOS engine artifacts and, for profile and release, the iOS AOT compiler for the current Flutter SDK |
-| `flutter doctor` | none | Read-only check of project, toolchain, Darwin SDK, auth and devices |
-| `flutter clean` | none | Clear this project's native asset, asset catalog and SwiftPM caches (device and simulator) |
-| `flutter dap` | hidden | Debug Adapter Protocol server, spawned by your IDE |
+| `flutter doctor`   | none                                                  | Read-only check of project, toolchain, Darwin SDK, auth and devices                                          |
+| `flutter clean`    | none                                                  | Clear this project's native asset, asset catalog and SwiftPM caches (device and simulator)                   |
+| `flutter dap`      | hidden                                                | Debug Adapter Protocol server, spawned by your IDE                                                           |
 
 ### App ID on first device run
 
@@ -249,40 +249,40 @@ xcross compose run --watch
 
 ### compose setup
 
-| Flag | |
-|---|---|
-| `--check` | Check prerequisites without installing anything |
-| `--force` | Refresh the Kotlin/Native cache atomically |
-| `-v`, `--verbose` | Full toolchain download and warm-up output |
+| Flag              |                                                 |
+| ----------------- | ----------------------------------------------- |
+| `--check`         | Check prerequisites without installing anything |
+| `--force`         | Refresh the Kotlin/Native cache atomically      |
+| `-v`, `--verbose` | Full toolchain download and warm-up output      |
 
 ### compose build
 
-| Flag | Default | |
-|---|---|---|
-| `--configuration` | `debug` | `debug` or `release` |
-| `--bundle-id` | | Override `CFBundleIdentifier` |
-| `--app-name` | | Override the iOS product name |
-| `--ipa` | | Output `.ipa` instead of `.app` |
-| `--framework` | | Build only the Kotlin/Native framework |
-| `--entry` | `auto` | `auto` (SwiftUI `@main` host when present, else the Kotlin `ComposeUIViewController`), `swift` or `kotlin` |
-| `--ios-app-dir <path>` | `ios_app_dir` setting, then `iosApp` | The iOS app folder, relative to the project root |
-| `--target-platform` | `iphone` | `iphone` or `simulator` (simulator needs a macOS host) |
-| `--sign` | | Sign for one device, like `flutter build --sign` |
-| `--export-method` | `development` | `app-store` or `ad-hoc` signs with a distribution identity. App Store needs `--configuration release`. Cannot combine distribution with `--framework` or device selectors |
-| `-d`, `-u` | | Device to sign for (with `--sign`) |
-| `-v`, `--verbose` | | Full Gradle, Kotlin/Native and linker output |
+| Flag                   | Default                              |                                                                                                                                                                           |
+| ---------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--configuration`      | `debug`                              | `debug` or `release`                                                                                                                                                      |
+| `--bundle-id`          |                                      | Override `CFBundleIdentifier`                                                                                                                                             |
+| `--app-name`           |                                      | Override the iOS product name                                                                                                                                             |
+| `--ipa`                |                                      | Output `.ipa` instead of `.app`                                                                                                                                           |
+| `--framework`          |                                      | Build only the Kotlin/Native framework                                                                                                                                    |
+| `--entry`              | `auto`                               | `auto` (SwiftUI `@main` host when present, else the Kotlin `ComposeUIViewController`), `swift` or `kotlin`                                                                |
+| `--ios-app-dir <path>` | `ios_app_dir` setting, then `iosApp` | The iOS app folder, relative to the project root                                                                                                                          |
+| `--target-platform`    | `iphone`                             | `iphone` or `simulator` (simulator needs a macOS host)                                                                                                                    |
+| `--sign`               |                                      | Sign for one device, like `flutter build --sign`                                                                                                                          |
+| `--export-method`      | `development`                        | `app-store` or `ad-hoc` signs with a distribution identity. App Store needs `--configuration release`. Cannot combine distribution with `--framework` or device selectors |
+| `-d`, `-u`             |                                      | Device to sign for (with `--sign`)                                                                                                                                        |
+| `-v`, `--verbose`      |                                      | Full Gradle, Kotlin/Native and linker output                                                                                                                              |
 
 ### compose run
 
-| Flag | Default | |
-|---|---|---|
-| device flags | | See [Device selection](#device-selection) |
-| `--bundle-id` | | Override `CFBundleIdentifier`. An App ID your team owns is signed as-is |
-| `-a`, `--app-argument` | | Args for `main()`, repeatable |
-| `--entry` | `auto` | As in `build` |
-| `--ios-app-dir <path>` | | As in `build` |
-| `--watch` | | Rebuild, reinstall and relaunch on `r`. A fast restart, not hot reload |
-| `-v`, `--verbose` | | Verbose output |
+| Flag                   | Default |                                                                         |
+| ---------------------- | ------- | ----------------------------------------------------------------------- |
+| device flags           |         | See [Device selection](#device-selection)                               |
+| `--bundle-id`          |         | Override `CFBundleIdentifier`. An App ID your team owns is signed as-is |
+| `-a`, `--app-argument` |         | Args for `main()`, repeatable                                           |
+| `--entry`              | `auto`  | As in `build`                                                           |
+| `--ios-app-dir <path>` |         | As in `build`                                                           |
+| `--watch`              |         | Rebuild, reinstall and relaunch on `r`. A fast restart, not hot reload  |
+| `-v`, `--verbose`      |         | Verbose output                                                          |
 
 `compose run` always builds the `debug` configuration. For a release build, use `compose build --configuration release`. Both configurations are compiled ahead of time to native code by Kotlin/Native. A Simulator app (`compose build --target-platform simulator`) needs a macOS host.
 
@@ -296,12 +296,12 @@ xcross upload build/xcross-ios/Runner.ipa
 
 Takes exactly one path to an `.ipa` file (not a directory). Sends an App Store-signed IPA to App Store Connect and wait for processing, using the saved API key. The app record must already exist. See [Distribution](distribution.md).
 
-| Flag | Default | |
-|---|---|---|
-| `--app-id <id>` | lookup by bundle id | App Store Connect app id (letters and digits only) |
-| `--[no-]wait` | on | Wait for Apple's processing verdict |
-| `--timeout <minutes>` | `30` | Processing timeout, a positive number |
-| `--dry-run` | off | Inspect the IPA and look up the app without uploading |
+| Flag                  | Default             |                                                       |
+| --------------------- | ------------------- | ----------------------------------------------------- |
+| `--app-id <id>`       | lookup by bundle id | App Store Connect app id (letters and digits only)    |
+| `--[no-]wait`         | on                  | Wait for Apple's processing verdict                   |
+| `--timeout <minutes>` | `30`                | Processing timeout, a positive number                 |
+| `--dry-run`           | off                 | Inspect the IPA and look up the app without uploading |
 
 ## cache
 
@@ -310,10 +310,10 @@ xcross cache prune --dry-run
 xcross cache prune --older-than 14
 ```
 
-| Flag | Default | |
-|---|---|---|
-| `--dry-run` | | List what would be removed |
-| `--older-than <days>` | `30` | Only remove entries unused this long. Entries for a Flutter SDK xcross can find are always kept |
+| Flag                  | Default |                                                                                                 |
+| --------------------- | ------- | ----------------------------------------------------------------------------------------------- |
+| `--dry-run`           |         | List what would be removed                                                                      |
+| `--older-than <days>` | `30`    | Only remove entries unused this long. Entries for a Flutter SDK xcross can find are always kept |
 
 See [Caching](caching.md).
 
@@ -334,12 +334,12 @@ xcross update --check
 xcross update --ref main
 ```
 
-| Flag | |
-|---|---|
-| `--check` | Report the target version or resolved ref without installing |
+| Flag          |                                                                |
+| ------------- | -------------------------------------------------------------- |
+| `--check`     | Report the target version or resolved ref without installing   |
 | `--ref <ref>` | Install a release tag, branch, or full 40-character commit SHA |
-| `--force` | Reinstall even if current |
-| `-y`, `--yes` | Skip the confirmation |
+| `--force`     | Reinstall even if current                                      |
+| `-y`, `--yes` | Skip the confirmation                                          |
 
 See [Updates](updates.md).
 
@@ -366,12 +366,12 @@ See [Shell completion](shell-completion.md).
 
 The common ones. The full list is in [Environment variables](environment-variables.md).
 
-| Variable | |
-|---|---|
-| `XCROSS_OFFLINE=1` | Skip Apple and sign from the cache. See [offline](authentication.md#working-offline) |
-| `XCROSS_BUNDLE_ID` | `original` or `prefixed` for this run |
-| `XCROSS_APP_GROUP` | App Group to use with an API key |
-| `XCROSS_ANISETTE_URL` | Omnisette server for Apple ID login |
-| `XCROSS_CONFIG` | Path to a [config file](configuration.md) |
-| `XCROSS_CACHE_DIR` | Root for the AOT compiler and SwiftPM caches |
-| `XCROSS_NO_UPDATE_CHECK=1` | Silence the new-release hint |
+| Variable                   |                                                                                      |
+| -------------------------- | ------------------------------------------------------------------------------------ |
+| `XCROSS_OFFLINE=1`         | Skip Apple and sign from the cache. See [offline](authentication.md#working-offline) |
+| `XCROSS_BUNDLE_ID`         | `original` or `prefixed` for this run                                                |
+| `XCROSS_APP_GROUP`         | App Group to use with an API key                                                     |
+| `XCROSS_ANISETTE_URL`      | Omnisette server for Apple ID login                                                  |
+| `XCROSS_CONFIG`            | Path to a [config file](configuration.md)                                            |
+| `XCROSS_CACHE_DIR`         | Root for the AOT compiler and SwiftPM caches                                         |
+| `XCROSS_NO_UPDATE_CHECK=1` | Silence the new-release hint                                                         |

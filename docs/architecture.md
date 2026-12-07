@@ -148,14 +148,14 @@ The Python tests guard the workflows themselves. `test_architecture_workflow.py`
 
 ## Packages
 
-| Package | Role |
-|---|---|
-| `cli_kit` | Host model, logging, spinners, TUI, process running, downloads |
-| `darwin_sdk_kit` | Xcode archive extraction, SDK bundles, `.tbd` patching, `ld64.lld` discovery |
-| `apple_developer_kit` | GrandSlam and anisette login, provisioning, codesign |
-| `dart_mobile_device` | `pymobiledevice3` wrappers, tunnels, port forwarding, gdb-remote |
-| `frontend_server_kit` | Incremental kernel compile, hot reload, expression evaluation |
-| `xcross` | CLI, Flutter packer, Compose packer, SwiftPM engine, DAP, `xcrun` |
+| Package               | Role                                                                         |
+| --------------------- | ---------------------------------------------------------------------------- |
+| `cli_kit`             | Host model, logging, spinners, TUI, process running, downloads               |
+| `darwin_sdk_kit`      | Xcode archive extraction, SDK bundles, `.tbd` patching, `ld64.lld` discovery |
+| `apple_developer_kit` | GrandSlam and anisette login, provisioning, codesign                         |
+| `dart_mobile_device`  | `pymobiledevice3` wrappers, tunnels, port forwarding, gdb-remote             |
+| `frontend_server_kit` | Incremental kernel compile, hot reload, expression evaluation                |
+| `xcross`              | CLI, Flutter packer, Compose packer, SwiftPM engine, DAP, `xcrun`            |
 
 The Open Apple Macros server is an external project ([xtool-org/OpenAppleMacros](https://github.com/xtool-org/OpenAppleMacros)) that release bundles ship prebuilt. Details per package: [Packages](packages.md).
 

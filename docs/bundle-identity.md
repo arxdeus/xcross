@@ -109,11 +109,11 @@ bundle_id: original # or prefixed
 
 Settings are read from `xcross_project.yaml` when it exists, even in a Flutter project, otherwise from the `xcross:` section of `pubspec.yaml`. A project with neither (a Compose app) gets a new `xcross_project.yaml`. Edits keep the rest of the file, comments included.
 
-| Key / variable | Values | |
-|---|---|---|
-| `bundle_id` | `original`, `prefixed` | saved choice, commit it |
-| `XCROSS_BUNDLE_ID` | `original`, `prefixed` | overrides for one run |
-| `--bundle-id` | any id | `compose build` / `compose run`: override `CFBundleIdentifier` |
+| Key / variable     | Values                 |                                                                |
+| ------------------ | ---------------------- | -------------------------------------------------------------- |
+| `bundle_id`        | `original`, `prefixed` | saved choice, commit it                                        |
+| `XCROSS_BUNDLE_ID` | `original`, `prefixed` | overrides for one run                                          |
+| `--bundle-id`      | any id                 | `compose build` / `compose run`: override `CFBundleIdentifier` |
 
 Anything else fails fast: `XCROSS_BUNDLE_ID must be "original" or "prefixed", not "…".`
 

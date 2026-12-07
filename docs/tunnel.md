@@ -65,10 +65,10 @@ Confirming sudo access - you may be asked for your password once
 
 ## Flags
 
-| Flag | |
-|---|---|
-| `--wifi` | Set up a wireless device: bootstrap pairing over USB when attached, otherwise reconnect a saved device or advertise pairing on iOS 27+. |
-| `-v, --verbose` | Global. Traces every `pymobiledevice3` command and the pairing protocol lines. |
+| Flag            |                                                                                                                                         |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `--wifi`        | Set up a wireless device: bootstrap pairing over USB when attached, otherwise reconnect a saved device or advertise pairing on iOS 27+. |
+| `-v, --verbose` | Global. Traces every `pymobiledevice3` command and the pairing protocol lines.                                                          |
 
 ## How it works
 
@@ -84,9 +84,9 @@ Start the lockdown tunnel | sudo pymobiledevice3 lockdown start-tunnel | Skipped
 
 The processes outlive the command. Their output goes to log files in the system temp directory:
 
-| File | Process |
-|---|---|
-| `xcross-tunneld.log` | `pymobiledevice3 remote tunneld` |
+| File                      | Process                                 |
+| ------------------------- | --------------------------------------- |
+| `xcross-tunneld.log`      | `pymobiledevice3 remote tunneld`        |
 | `xcross-start-tunnel.log` | `pymobiledevice3 lockdown start-tunnel` |
 
 <details>
@@ -154,10 +154,10 @@ archive | Tunnel up | mount the DDI over the RSD tunnel
 
 Wireless pairing lives apart from the USB trust record, as `remote_<UDID>.plist` in pymobiledevice3's home folder.
 
-| Host | Location |
-|---|---|
-| Windows, macOS | `~/.pymobiledevice3` |
-| Linux | `~/.pymobiledevice3` if it exists, else `$XDG_DATA_HOME/pymobiledevice3` (default `~/.local/share/pymobiledevice3`) |
+| Host           | Location                                                                                                            |
+| -------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Windows, macOS | `~/.pymobiledevice3`                                                                                                |
+| Linux          | `~/.pymobiledevice3` if it exists, else `$XDG_DATA_HOME/pymobiledevice3` (default `~/.local/share/pymobiledevice3`) |
 
 Delete a record to make xcross forget a phone. Remove the matching `xcross-...` entry on the phone too.
 

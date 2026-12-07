@@ -127,14 +127,14 @@ check | Resolved settings | `$(inherited)`, `$(VAR)` and `${VAR}` expanded
 
 Without an Xcode project, `Configuration/Config.xcconfig` alone is used.
 
-| Setting | Used for | Fallback |
-|---|---|---|
-| `PRODUCT_BUNDLE_IDENTIFIER` | `CFBundleIdentifier` | `com.example.<project>` (folder name, letters and digits only, lowercased, else `kmpapp`) |
-| `PRODUCT_NAME` | app name | the app target's name. With only `Config.xcconfig`: `TARGET_NAME`, else `Runner`. With no iOS settings, or a value that expands to nothing: the folder name's letters and digits joined by spaces, else `Kmp App` |
-| `MARKETING_VERSION` | short version | `1.0` |
-| `CURRENT_PROJECT_VERSION` | build number | `1` |
-| `INFOPLIST_FILE` | the app's `Info.plist` | none |
-| `TARGETED_DEVICE_FAMILY` and asset catalog settings | app assembly | none |
+| Setting                                             | Used for               | Fallback                                                                                                                                                                                                          |
+| --------------------------------------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PRODUCT_BUNDLE_IDENTIFIER`                         | `CFBundleIdentifier`   | `com.example.<project>` (folder name, letters and digits only, lowercased, else `kmpapp`)                                                                                                                         |
+| `PRODUCT_NAME`                                      | app name               | the app target's name. With only `Config.xcconfig`: `TARGET_NAME`, else `Runner`. With no iOS settings, or a value that expands to nothing: the folder name's letters and digits joined by spaces, else `Kmp App` |
+| `MARKETING_VERSION`                                 | short version          | `1.0`                                                                                                                                                                                                             |
+| `CURRENT_PROJECT_VERSION`                           | build number           | `1`                                                                                                                                                                                                               |
+| `INFOPLIST_FILE`                                    | the app's `Info.plist` | none                                                                                                                                                                                                              |
+| `TARGETED_DEVICE_FAMILY` and asset catalog settings | app assembly           | none                                                                                                                                                                                                              |
 
 Modifiers `:rfc1034identifier`, `:c99extidentifier`, `:lower` and `:upper` work as in Xcode. `--bundle-id` and `--app-name` override the result.
 
@@ -150,10 +150,10 @@ ios_app_dir: mobile/ios   # iOS app folder, relative to the project root
 bundle_id: original       # or prefixed: saved on the first device run
 ```
 
-| Key | Values | Set by |
-|---|---|---|
-| `ios_app_dir` | path | you |
-| `bundle_id` | `original` or `prefixed` | the first-run prompt, or you |
+| Key           | Values                   | Set by                       |
+| ------------- | ------------------------ | ---------------------------- |
+| `ios_app_dir` | path                     | you                          |
+| `bundle_id`   | `original` or `prefixed` | the first-run prompt, or you |
 
 `XCROSS_BUNDLE_ID=original|prefixed` overrides `bundle_id` for one run. See [App ID on first device run](cli.md#app-id-on-first-device-run) and [Bundle identity](bundle-identity.md).
 

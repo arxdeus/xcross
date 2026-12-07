@@ -50,12 +50,12 @@ xcross flutter build --release --split-debug-info build/symbols --obfuscate
 
 ### Outputs
 
-| Target | Path |
-|---|---|
-| Device (`--target-platform iphone`, default) | `build/xcross-ios/<app>.app` |
-| Simulator (`--target-platform simulator`) | `build/xcross-ios-simulator/<app>.app` |
-| With `--ipa` | `<app>.ipa` next to the `.app` |
-| Profile and release | dSYMs next to the `.app` |
+| Target                                       | Path                                   |
+| -------------------------------------------- | -------------------------------------- |
+| Device (`--target-platform iphone`, default) | `build/xcross-ios/<app>.app`           |
+| Simulator (`--target-platform simulator`)    | `build/xcross-ios-simulator/<app>.app` |
+| With `--ipa`                                 | `<app>.ipa` next to the `.app`         |
+| Profile and release                          | dSYMs next to the `.app`               |
 
 `<app>` is the `name:` from `pubspec.yaml`. The previous bundle is deleted before each build.
 
@@ -110,24 +110,24 @@ dSYM | no | yes | yes
 
 ### Flags
 
-| Flag | Default | |
-|---|---|---|
-| `-t, --target` | `lib/main.dart` | Entrypoint file. |
-| `--flavor` | | Flavor build configuration, sets `FLUTTER_APP_FLAVOR`. |
-| `-D, --dart-define` | | `KEY=VALUE`, repeatable. |
-| `--dart-define-from-file` | | `.json` or `.env`, repeatable. |
-| `--[no-]pub` | on | Run `flutter pub get` first. |
-| `--target-platform` | `iphone` | `iphone` or `simulator`. |
-| `--debug` / `--profile` / `--release` | debug | Build mode, only one. See [Build modes and targets](#build-modes-and-targets). |
-| `--build-name` | from pubspec | `CFBundleShortVersionString`. |
-| `--build-number` | from pubspec | `CFBundleVersion`. |
-| `--[no-]tree-shake-icons` | on | Keep only used icon glyphs. Profile and release. |
-| `--split-debug-info` | | Write Dart debug symbols to this directory. |
-| `--obfuscate` | | Obfuscate Dart symbols. Needs `--split-debug-info`. |
-| `-i, --ipa` | | Output a `.ipa` instead of a `.app`. |
-| `--sign` | | Sign with your `xcross auth` account. |
-| `-d, --device-id` | | Device to sign for, with `--sign`. |
-| `-u, --udid` | | UDID to sign for, with `--sign`. Wins over `-d`. |
+| Flag                                  | Default         |                                                                                |
+| ------------------------------------- | --------------- | ------------------------------------------------------------------------------ |
+| `-t, --target`                        | `lib/main.dart` | Entrypoint file.                                                               |
+| `--flavor`                            |                 | Flavor build configuration, sets `FLUTTER_APP_FLAVOR`.                         |
+| `-D, --dart-define`                   |                 | `KEY=VALUE`, repeatable.                                                       |
+| `--dart-define-from-file`             |                 | `.json` or `.env`, repeatable.                                                 |
+| `--[no-]pub`                          | on              | Run `flutter pub get` first.                                                   |
+| `--target-platform`                   | `iphone`        | `iphone` or `simulator`.                                                       |
+| `--debug` / `--profile` / `--release` | debug           | Build mode, only one. See [Build modes and targets](#build-modes-and-targets). |
+| `--build-name`                        | from pubspec    | `CFBundleShortVersionString`.                                                  |
+| `--build-number`                      | from pubspec    | `CFBundleVersion`.                                                             |
+| `--[no-]tree-shake-icons`             | on              | Keep only used icon glyphs. Profile and release.                               |
+| `--split-debug-info`                  |                 | Write Dart debug symbols to this directory.                                    |
+| `--obfuscate`                         |                 | Obfuscate Dart symbols. Needs `--split-debug-info`.                            |
+| `-i, --ipa`                           |                 | Output a `.ipa` instead of a `.app`.                                           |
+| `--sign`                              |                 | Sign with your `xcross auth` account.                                          |
+| `-d, --device-id`                     |                 | Device to sign for, with `--sign`.                                             |
+| `-u, --udid`                          |                 | UDID to sign for, with `--sign`. Wins over `-d`.                               |
 
 ## How a build works
 

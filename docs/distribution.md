@@ -19,12 +19,12 @@ play | TestFlight | finish compliance and testing setup
 
 ## How this differs from Flutter on a Mac
 
-| | `flutter build ios` / `flutter build ipa` | `xcross flutter build` |
-|---|---|---|
-| Signing | Xcode signs with the team, certificate and profile from the Xcode project settings (`ios/Runner.xcodeproj`) | xcross ignores the Xcode signing settings and provisions through the App Store Connect API key saved by `xcross auth` |
-| Default | `flutter build ipa` exports for the App Store (`--export-method app-store`) | Unsigned, unless `--sign` (development) or `--export-method app-store` / `ad-hoc` is given |
-| Bundle id | Taken from the Xcode project | The project's id for distribution. Development builds may use an `XCR-` prefixed id, see [Bundle identity](bundle-identity.md) |
-| Upload | Xcode, Transporter or `altool` on a Mac | `xcross upload`, on any host |
+|           | `flutter build ios` / `flutter build ipa`                                                                   | `xcross flutter build`                                                                                                         |
+| --------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Signing   | Xcode signs with the team, certificate and profile from the Xcode project settings (`ios/Runner.xcodeproj`) | xcross ignores the Xcode signing settings and provisions through the App Store Connect API key saved by `xcross auth`          |
+| Default   | `flutter build ipa` exports for the App Store (`--export-method app-store`)                                 | Unsigned, unless `--sign` (development) or `--export-method app-store` / `ad-hoc` is given                                     |
+| Bundle id | Taken from the Xcode project                                                                                | The project's id for distribution. Development builds may use an `XCR-` prefixed id, see [Bundle identity](bundle-identity.md) |
+| Upload    | Xcode, Transporter or `altool` on a Mac                                                                     | `xcross upload`, on any host                                                                                                   |
 
 `--export-method` takes `development` (the default), `app-store` or `ad-hoc`. Flutter's `enterprise` method is not supported.
 
@@ -64,12 +64,12 @@ xcross upload build/xcross-ios/Runner.ipa
 
 Use the path printed by your build, which may have a different app name. `xcross upload` looks up the App Store Connect app by bundle id, uploads the IPA through Apple's Build Uploads API and waits for the upload's processing verdict. Upload-processing errors fail the command. A `COMPLETE` upload is not a guarantee that the related build is ready in TestFlight.
 
-| Option | Default | Meaning |
-|---|---|---|
-| `--app-id <id>` | lookup by bundle id | App Store Connect app id (letters and digits only) |
-| `--no-wait` | wait | Return after committing the upload, before Apple's upload-processing verdict |
-| `--timeout <minutes>` | `30` | Maximum processing wait, a positive number |
-| `--dry-run` | off | Inspect the IPA and look up the app, without uploading |
+| Option                | Default             | Meaning                                                                      |
+| --------------------- | ------------------- | ---------------------------------------------------------------------------- |
+| `--app-id <id>`       | lookup by bundle id | App Store Connect app id (letters and digits only)                           |
+| `--no-wait`           | wait                | Return after committing the upload, before Apple's upload-processing verdict |
+| `--timeout <minutes>` | `30`                | Maximum processing wait, a positive number                                   |
+| `--dry-run`           | off                 | Inspect the IPA and look up the app, without uploading                       |
 
 After upload acceptance, check the related build's processing status in App Store Connect. Finish export compliance and assign testers in TestFlight. External testing can require Beta App Review. If `ITSAppUsesNonExemptEncryption` is absent, the command prints a reminder to answer the export-compliance questions. Set that key only according to the encryption your app actually uses.
 

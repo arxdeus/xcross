@@ -158,21 +158,21 @@ The keys work immediately. Until hot reload is ready, `r` answers `hot reload is
 
 ## Flags
 
-| Flag | Default | |
-|---|---|---|
-| `-t, --target` | `lib/main.dart` | Entrypoint file. |
-| `--flavor` | | Custom app flavor, sets `FLUTTER_APP_FLAVOR`. |
-| `-D, --dart-define` | | `KEY=VALUE`, repeatable. |
-| `--dart-define-from-file` | | `.json` or `.env` file, repeatable. |
-| `--[no-]pub` | on | Run `flutter pub get` first. |
-| `--debug` / `--profile` / `--release` | debug | Build mode. |
-| `-d, --device-id` | | Device id or name, flutter-style. |
-| `-u, --udid` | | Device UDID. Wins over `-d`. |
-| `--usb` / `--wifi` | | Search one transport only. |
-| `--device-connection` | `both` | `attached`, `wireless` or `both`. |
-| `--route` | | Initial route on launch. |
-| `-a, --dart-entrypoint-args` | | Arguments to `main()`, repeatable. |
-| `-v, --verbose` | | Verbose output, including timings and the plugin registration log. |
+| Flag                                  | Default         |                                                                    |
+| ------------------------------------- | --------------- | ------------------------------------------------------------------ |
+| `-t, --target`                        | `lib/main.dart` | Entrypoint file.                                                   |
+| `--flavor`                            |                 | Custom app flavor, sets `FLUTTER_APP_FLAVOR`.                      |
+| `-D, --dart-define`                   |                 | `KEY=VALUE`, repeatable.                                           |
+| `--dart-define-from-file`             |                 | `.json` or `.env` file, repeatable.                                |
+| `--[no-]pub`                          | on              | Run `flutter pub get` first.                                       |
+| `--debug` / `--profile` / `--release` | debug           | Build mode.                                                        |
+| `-d, --device-id`                     |                 | Device id or name, flutter-style.                                  |
+| `-u, --udid`                          |                 | Device UDID. Wins over `-d`.                                       |
+| `--usb` / `--wifi`                    |                 | Search one transport only.                                         |
+| `--device-connection`                 | `both`          | `attached`, `wireless` or `both`.                                  |
+| `--route`                             |                 | Initial route on launch.                                           |
+| `-a, --dart-entrypoint-args`          |                 | Arguments to `main()`, repeatable.                                 |
+| `-v, --verbose`                       |                 | Verbose output, including timings and the plugin registration log. |
 
 ## Limits
 

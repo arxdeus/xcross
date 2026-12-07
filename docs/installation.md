@@ -36,10 +36,10 @@ Verify | xcross flutter doctor | Or `xcross compose doctor` in a Gradle project.
 
 ## Where it goes
 
-| Host | Location | Override |
-|---|---|---|
+| Host    | Location                    | Override                  |
+| ------- | --------------------------- | ------------------------- |
 | Windows | `%LOCALAPPDATA%\xcross\bin` | `$env:XCROSS_INSTALL_DIR` |
-| Linux | `/usr/local/bin/xcross` | `INSTALL_DIR` |
+| Linux   | `/usr/local/bin/xcross`     | `INSTALL_DIR`             |
 
 Pin a version with `XCROSS_VERSION=v2.1.3` on either host. Profile and release (AOT) Flutter builds need 2.0.3 or later, so don't pin anything older.
 

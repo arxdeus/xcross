@@ -61,20 +61,20 @@ Without `--sign`, the output is unsigned: `Wrote unsigned <path> (use --sign, xc
 
 ### compose build flags
 
-| Flag | Default | |
-|---|---|---|
-| `--configuration` | `debug` | `debug` or `release`. Both produce AOT-compiled native code. Release adds `-opt` (optimized) and skips the debug-only compiler caches. |
-| `--bundle-id` | from the Xcode project | Override `CFBundleIdentifier`. |
-| `--app-name` | from the Xcode project | Override the iOS product name. |
-| `--ipa` | off | Output a `.ipa` instead of a `.app` when the project produces an app. |
-| `--framework` | off | Build only the Kotlin/Native framework, whatever entry the project has. |
-| `--sign` | off | Sign for one device. iPhone builds only, not with `--framework`. |
-| `-d`, `--device-id` | | Connected device id or name to sign for (with `--sign`). |
-| `-u`, `--udid` | | Device UDID to sign for. Wins if both selectors are set. |
-| `--entry` | `auto` | `auto`, `swift` or `kotlin`. See [entry points](compose-project.md#choosing-the-entry-point). |
-| `--ios-app-dir` | `ios_app_dir`, then `iosApp` | The iOS app folder. See [the iOS app folder](compose-project.md#the-ios-app-folder). |
-| `--target-platform` | `iphone` | `iphone` or `simulator`. Simulator builds need a macOS host (`Compose iOS simulator builds are supported only on macOS.`). |
-| `-v`, `--verbose` | off | Full Gradle, Kotlin/Native and linker output. |
+| Flag                | Default                      |                                                                                                                                        |
+| ------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `--configuration`   | `debug`                      | `debug` or `release`. Both produce AOT-compiled native code. Release adds `-opt` (optimized) and skips the debug-only compiler caches. |
+| `--bundle-id`       | from the Xcode project       | Override `CFBundleIdentifier`.                                                                                                         |
+| `--app-name`        | from the Xcode project       | Override the iOS product name.                                                                                                         |
+| `--ipa`             | off                          | Output a `.ipa` instead of a `.app` when the project produces an app.                                                                  |
+| `--framework`       | off                          | Build only the Kotlin/Native framework, whatever entry the project has.                                                                |
+| `--sign`            | off                          | Sign for one device. iPhone builds only, not with `--framework`.                                                                       |
+| `-d`, `--device-id` |                              | Connected device id or name to sign for (with `--sign`).                                                                               |
+| `-u`, `--udid`      |                              | Device UDID to sign for. Wins if both selectors are set.                                                                               |
+| `--entry`           | `auto`                       | `auto`, `swift` or `kotlin`. See [entry points](compose-project.md#choosing-the-entry-point).                                          |
+| `--ios-app-dir`     | `ios_app_dir`, then `iosApp` | The iOS app folder. See [the iOS app folder](compose-project.md#the-ios-app-folder).                                                   |
+| `--target-platform` | `iphone`                     | `iphone` or `simulator`. Simulator builds need a macOS host (`Compose iOS simulator builds are supported only on macOS.`).             |
+| `-v`, `--verbose`   | off                          | Full Gradle, Kotlin/Native and linker output.                                                                                          |
 
 ## Run
 
@@ -86,18 +86,18 @@ Run | xcross compose run -d "My iPhone" | First run asks for the App ID form and
 Iterate | xcross compose run --watch | Press `r` after edits, `q` to quit.
 ```
 
-| Flag | Default | |
-|---|---|---|
-| `-d`, `--device-id` | | Target device id or name (flutter-style). |
-| `-u`, `--udid` | | Target device UDID. |
-| `--usb` / `--wifi` | | Search USB or Wi-Fi devices only. |
-| `--device-connection` | `both` | `attached`, `wireless` or `both`. |
-| `--bundle-id` | from the Xcode project | An App ID your team already owns is signed as-is, keeping Sign in with Apple, passkeys and push. |
-| `-a`, `--app-argument` | | Argument passed to the app, repeatable. |
-| `--entry` | `auto` | `auto`, `swift` or `kotlin`. |
-| `--ios-app-dir` | `ios_app_dir`, then `iosApp` | The iOS app folder. |
-| `--watch` | off | Rebuild, reinstall and relaunch on `r`. |
-| `-v`, `--verbose` | off | Verbose output. |
+| Flag                   | Default                      |                                                                                                  |
+| ---------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------ |
+| `-d`, `--device-id`    |                              | Target device id or name (flutter-style).                                                        |
+| `-u`, `--udid`         |                              | Target device UDID.                                                                              |
+| `--usb` / `--wifi`     |                              | Search USB or Wi-Fi devices only.                                                                |
+| `--device-connection`  | `both`                       | `attached`, `wireless` or `both`.                                                                |
+| `--bundle-id`          | from the Xcode project       | An App ID your team already owns is signed as-is, keeping Sign in with Apple, passkeys and push. |
+| `-a`, `--app-argument` |                              | Argument passed to the app, repeatable.                                                          |
+| `--entry`              | `auto`                       | `auto`, `swift` or `kotlin`.                                                                     |
+| `--ios-app-dir`        | `ios_app_dir`, then `iosApp` | The iOS app folder.                                                                              |
+| `--watch`              | off                          | Rebuild, reinstall and relaunch on `r`.                                                          |
+| `-v`, `--verbose`      | off                          | Verbose output.                                                                                  |
 
 `compose run` always builds the `debug` configuration (still AOT native code, with compiler caches for fast rebuilds). For an optimized app, use `xcross compose build --configuration release --ipa --sign`.
 
@@ -127,12 +127,12 @@ Changed 2 files - rebuilding
 
 Files are compared by content hash, not mtime. Mtime is unreliable on virtiofs and WSL mounts and across the Gradle daemon's own writes, and a false "changed" costs a full Kotlin/Native rebuild.
 
-| Watched | |
-|---|---|
-| `.kt`, `.kts` | Kotlin sources and Gradle scripts. A dependency bump changes the framework without touching a `.kt` file. |
-| `.klib`, `.toml`, `.properties` | Libraries, version catalogs, Gradle properties. |
-| SwiftUI host `.swift` files | Only those the host build compiles. |
-| `project.pbxproj`, `Package.resolved` | The host's Swift packages. |
+| Watched                               |                                                                                                           |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `.kt`, `.kts`                         | Kotlin sources and Gradle scripts. A dependency bump changes the framework without touching a `.kt` file. |
+| `.klib`, `.toml`, `.properties`       | Libraries, version catalogs, Gradle properties.                                                           |
+| SwiftUI host `.swift` files           | Only those the host build compiles.                                                                       |
+| `project.pbxproj`, `Package.resolved` | The host's Swift packages.                                                                                |
 
 Skipped folders: `build`, `.gradle`, `.git`, `.idea`, `.kotlin`, `DerivedData`.
 

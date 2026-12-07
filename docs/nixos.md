@@ -89,17 +89,17 @@ merged attribute set.
 
 Inspect it with `cat "$XCROSS_CONFIG"` (JSON, which is valid YAML). It sets:
 
-| Key | Default | Why |
-|---|---|---|
-| `roots.xcross` | `<xcross>/bin/xcross` | IDE run configurations, the DAP server and nested runs re-launch this path. It must be the wrapper, not the unwrapped binary under `libexec/`. |
-| `roots.flutterSdk` | `flutter` | |
-| `roots.javaHome` | `jdk.home` | Only when `jdk` is given. |
-| `tools.flutter` | `<flutter>/bin/flutter` | |
-| `tools.xcrun` | `<xcross>/bin/xcrun` | Otherwise resolved beside the running binary, which is the unwrapped copy. |
-| `toolchains.swift` | the Swift toolchain | |
-| `toolchains.llvm` | Swift's clang/lld, LLVM, LLD | Swift's own clang comes first: it is unwrapped and can target iOS. |
-| `environment` | `SWIFT_EXEC`, `SWIFT_EXEC_MANIFEST`, `CC`, `CXX`, `FLUTTER_ROOT` | Pins the compilers so an ambient (cc-wrapper) clang is never picked for Apple targets. |
-| `excluded_commands` | `config`, `setup`, `update` | These modify host packages, the config file or the installation, all of which Nix owns. |
+| Key                 | Default                                                          | Why                                                                                                                                            |
+| ------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `roots.xcross`      | `<xcross>/bin/xcross`                                            | IDE run configurations, the DAP server and nested runs re-launch this path. It must be the wrapper, not the unwrapped binary under `libexec/`. |
+| `roots.flutterSdk`  | `flutter`                                                        |                                                                                                                                                |
+| `roots.javaHome`    | `jdk.home`                                                       | Only when `jdk` is given.                                                                                                                      |
+| `tools.flutter`     | `<flutter>/bin/flutter`                                          |                                                                                                                                                |
+| `tools.xcrun`       | `<xcross>/bin/xcrun`                                             | Otherwise resolved beside the running binary, which is the unwrapped copy.                                                                     |
+| `toolchains.swift`  | the Swift toolchain                                              |                                                                                                                                                |
+| `toolchains.llvm`   | Swift's clang/lld, LLVM, LLD                                     | Swift's own clang comes first: it is unwrapped and can target iOS.                                                                             |
+| `environment`       | `SWIFT_EXEC`, `SWIFT_EXEC_MANIFEST`, `CC`, `CXX`, `FLUTTER_ROOT` | Pins the compilers so an ambient (cc-wrapper) clang is never picked for Apple targets.                                                         |
+| `excluded_commands` | `config`, `setup`, `update`                                      | These modify host packages, the config file or the installation, all of which Nix owns.                                                        |
 
 Mutable data keeps the xcross defaults outside the store: the Darwin SDK under
 `${XDG_CONFIG_HOME:-~/.config}/xcross/swift-sdks`, caches under
@@ -144,14 +144,14 @@ xcross = xcross.packages.${system}.xcross.overrideAttrs { src = ./xcross-linux-x
 
 ## Other outputs
 
-| Output | Purpose |
-|---|---|
-| `packages.<system>.xcross` (`default`) | The wrapped CLI, for `nix run github:arxdeus/xcross` or `environment.systemPackages`. |
-| `packages.<system>.swiftToolchain` | The patched swift.org toolchain. |
-| `packages.<system>.pymobiledevice3` | pymobiledevice3, see `setup/nix/pymobiledevice3/README.md`. |
-| `overlays.default` | Adds `pkgs.xcross` (the CLI) and `pkgs.xcrossPackages`, the full scope built from your package set (`swiftToolchain`, `runtimePackages`, `mkXcrossShell`, `mkXcrossConfig`, `mkXcrossSettings`, ...), e.g. `pkgs.xcrossPackages.mkXcrossShell { flutter = pkgs.flutter; }`. |
-| `devShells.<system>.default` | `mkXcrossShell` with nixpkgs' Flutter and JDK 21. |
-| `devShells.<system>.contributor` | Dart, Swift, LLVM and build tools for working on xcross itself. |
+| Output                                 | Purpose                                                                                                                                                                                                                                                                     |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages.<system>.xcross` (`default`) | The wrapped CLI, for `nix run github:arxdeus/xcross` or `environment.systemPackages`.                                                                                                                                                                                       |
+| `packages.<system>.swiftToolchain`     | The patched swift.org toolchain.                                                                                                                                                                                                                                            |
+| `packages.<system>.pymobiledevice3`    | pymobiledevice3, see `setup/nix/pymobiledevice3/README.md`.                                                                                                                                                                                                                 |
+| `overlays.default`                     | Adds `pkgs.xcross` (the CLI) and `pkgs.xcrossPackages`, the full scope built from your package set (`swiftToolchain`, `runtimePackages`, `mkXcrossShell`, `mkXcrossConfig`, `mkXcrossSettings`, ...), e.g. `pkgs.xcrossPackages.mkXcrossShell { flutter = pkgs.flutter; }`. |
+| `devShells.<system>.default`           | `mkXcrossShell` with nixpkgs' Flutter and JDK 21.                                                                                                                                                                                                                           |
+| `devShells.<system>.contributor`       | Dart, Swift, LLVM and build tools for working on xcross itself.                                                                                                                                                                                                             |
 
 The xcross package on its own sets `SWIFT_EXEC`, `CC` and friends with
 `--set-default`, so `nix run` works without a configuration file, and an
