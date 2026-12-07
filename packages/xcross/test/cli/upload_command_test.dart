@@ -5,10 +5,14 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:apple_developer_kit/composition/apple_host.dart';
+import 'package:apple_developer_kit/host/shared/apple_host_services.dart';
 import 'package:apple_developer_kit/shared/appstoreconnect/asc_build_upload.dart';
 import 'package:archive/archive.dart';
 import 'package:args/command_runner.dart';
 import 'package:basic_utils/basic_utils.dart';
+import 'package:cli_kit/host/windows/windows_host.dart';
+import 'package:cli_kit/shared/process/process.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:propertylistserialization/propertylistserialization.dart';
@@ -18,6 +22,24 @@ import 'package:xcross/src/shared/errors/errors.dart';
 
 import '../log_fixture.dart';
 import 'runtime_fixture.dart';
+
+/// Host services for the machine running the test, so the real temporary
+/// paths the tests write (`C:\...` on Windows) resolve as absolute paths.
+AppleHostServices _nativeHostServices() {
+  if (!Platform.isWindows) return testRuntime().appleHostServices;
+  final host = WindowsHost();
+  return createWindowsAppleHostServices(
+    host,
+    runner: ProcessRunner(
+      host,
+      log: testLog(),
+      stdinStream: const Stream.empty(),
+      stdoutSink: testByteSink(),
+      stderrSink: testByteSink(),
+    ),
+    localeName: 'en_US',
+  );
+}
 
 void main() {
   late Directory tmp;
@@ -249,7 +271,7 @@ void main() {
       });
       final command = UploadCommand(
         log: logger,
-        hostServices: testRuntime().appleHostServices,
+        hostServices: _nativeHostServices(),
         createHttpClient: () => client,
         credentialsPath: credentialsPath,
         createUploader: (credentials, client) => AscBuildUploader(

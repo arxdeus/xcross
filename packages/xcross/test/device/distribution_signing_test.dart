@@ -124,23 +124,21 @@ void main() {
     );
 
     test('live beside the development identity, per method', () {
-      expect(identity.accountDir, '/cfg/signing/appstoreconnect-ISSUER');
+      const account = '/cfg/signing/appstoreconnect-ISSUER';
+      expect(identity.accountDir, account);
       expect(
         identity.distributionIdentityDir,
-        '/cfg/signing/appstoreconnect-ISSUER/distribution/identity',
+        p.join(account, 'distribution', 'identity'),
       );
       expect(
         identity.distributionProfilesDir(DistributionMethod.appStore),
-        '/cfg/signing/appstoreconnect-ISSUER/distribution/profiles/app-store',
+        p.join(account, 'distribution', 'profiles', 'app-store'),
       );
       expect(
         identity.distributionProfilesDir(DistributionMethod.adHoc),
-        '/cfg/signing/appstoreconnect-ISSUER/distribution/profiles/ad-hoc',
+        p.join(account, 'distribution', 'profiles', 'ad-hoc'),
       );
-      expect(
-        identity.profilesDir,
-        '/cfg/signing/appstoreconnect-ISSUER/profiles',
-      );
+      expect(identity.profilesDir, p.join(account, 'profiles'));
     });
   });
 

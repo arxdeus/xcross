@@ -126,9 +126,11 @@ function Install-Toolchain {
   if (-not $env:XCROSS_LLVM_DIR) { $env:XCROSS_LLVM_DIR = Join-Path $ciHome 'llvm' }
 
   # A config file switches xcross into declarative mode, so the directories
-  # setup records go to a scratch file.
+  # setup records go to a scratch file. xcross only records into an existing
+  # config, so seed an empty mapping.
   $setupConfig = Join-Path $ciHome 'setup-config.yaml'
-  Remove-Item $setupConfig -ErrorAction SilentlyContinue
+  New-Item -ItemType Directory -Force -Path $ciHome | Out-Null
+  Set-Content -Path $setupConfig -Value '{}' -Encoding ascii
   $env:XCROSS_CONFIG = $setupConfig
   try {
     & xcross setup --yes --manager direct

@@ -35,20 +35,22 @@ describe "xcross follow-ups" do
       expect(h.parse_llvm_dirs("llvm: /nope\n")).to eq([])
     end
 
-    it "runs setup with a fresh scratch XCROSS_CONFIG and prepends recorded dirs" do
+    it "runs setup with a freshly seeded scratch XCROSS_CONFIG and prepends recorded dirs" do
       FileUtils.mkdir_p(ci)
       File.write(h.setup_config_path, "stale")
       FileUtils.mkdir_p(File.join(ENV["HOME"], ".local", "bin"))
       seen = nil
       allow(Open3).to receive(:popen2e) do |env, *argv, **_o, &blk|
-        seen = [env, argv, File.exist?(h.setup_config_path)]
+        seen = [env, argv, File.exist?(h.setup_config_path) && File.read(h.setup_config_path)]
         File.write(env["XCROSS_CONFIG"], "toolchains:\n  llvm:\n    - /opt/llvm/bin\n") if argv[1] == "setup"
         blk.call(StringIO.new, StringIO.new("xcross 2.2.0\n"), double(value: XcrossSpecHelpers::FakeStatus.new(0)))
       end
       Fastlane::Actions::XcrossSetupAction.run(config(Fastlane::Actions::XcrossSetupAction, version: "preinstalled", host_setup: true, swift_version: "skip"))
       expect(seen[0]["XCROSS_CONFIG"]).to eq(h.setup_config_path)
       expect(seen[1]).to eq(%w[xcross setup --yes])
-      expect(seen[2]).to be(false)
+      # xcross only records into an existing config: an empty mapping, never
+      # the stale content of a previous run.
+      expect(seen[2]).to eq("{}\n")
       expect(ENV["PATH"].split(File::PATH_SEPARATOR).first(2)).to eq(["/opt/llvm/bin", File.join(ENV["HOME"], ".local", "bin")])
     end
   end

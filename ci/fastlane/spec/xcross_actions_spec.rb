@@ -98,7 +98,7 @@ describe Fastlane::Actions::XcrossSetupAction do
     FileUtils.mkdir_p(sdk)
     File.write(File.join(sdk, "info.json"), "{}")
     calls = stub_xcross(output: "xcross 2.2.0\n")
-    described_class.run(config(described_class, version: "preinstalled", host_setup: true, xcode_xip: "/nope.xip"))
+    described_class.run(config(described_class, version: "preinstalled", host_setup: true, swift_version: "skip", xcode_xip: "/nope.xip"))
     expect(calls.map { |c| c[:argv][1..-1] }).to eq([["--version"], %w[setup --yes]])
   end
 

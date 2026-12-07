@@ -141,7 +141,7 @@ final class AscBuildUploader {
       '/apps?filter[bundleId]=${Uri.encodeQueryComponent(bundleId)}'
           '&fields[apps]=bundleId&limit=200',
     );
-    for (final entry in (page['data'] as List?) ?? const []) {
+    for (final entry in (page['data'] as List<Object?>?) ?? const <Object?>[]) {
       if (entry case {
         'id': final String id,
         'attributes': {'bundleId': final String found},
@@ -463,7 +463,7 @@ final class AscUploadOperation {
       offset: offset,
       length: length,
       headers: {
-        for (final header in (json['requestHeaders'] as List?) ?? const [])
+        for (final header in (json['requestHeaders'] as List<Object?>?) ?? const <Object?>[])
           if (header case {
             'name': final String name,
             'value': final String value,

@@ -477,8 +477,10 @@ run_xcross_setup() {
 	manager="$1"
 	# A config file switches xcross into declarative mode, so the toolchain
 	# directories setup records go to a scratch file instead of the real one.
+	# xcross only records into an existing config, so seed an empty mapping.
 	setup_config="$XCROSS_CI_HOME/setup-config.yaml"
-	rm -f "$setup_config"
+	mkdir -p "$XCROSS_CI_HOME"
+	printf '{}\n' >"$setup_config"
 	group_start "xcross setup --yes${manager:+ --manager $manager}"
 	set -- setup --yes
 	[ -z "$manager" ] || set -- "$@" --manager "$manager"
@@ -728,8 +730,9 @@ cmd_auth() {
 		restore_signing_state "$XCROSS_SIGNING_STATE"
 	fi
 	if [ -n "$key_id$issuer_id$key$key_path" ]; then
-		[ -n "$key_id" ] && [ -n "$issuer_id" ] && [ -n "$key$key_path" ] ||
+		if [ -z "$key_id" ] || [ -z "$issuer_id" ] || [ -z "$key$key_path" ]; then
 			die 'App Store Connect auth needs a key id, an issuer id and a private key (content or path)'
+		fi
 		if [ -n "$key" ]; then
 			mkdir -p "$(secrets_dir)"
 			chmod 700 "$(secrets_dir)"

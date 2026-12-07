@@ -603,10 +603,11 @@ module Fastlane
 
       # Runs `xcross setup --yes` against a scratch config (any real config
       # switches xcross to declarative mode), then exports its toolchains.
+      # xcross only records into an existing config, so seed an empty mapping.
       def self.host_setup(bin)
         cfg = setup_config_path
         FileUtils.mkdir_p(File.dirname(cfg))
-        FileUtils.rm_f(cfg)
+        File.write(cfg, "{}\n")
         run([bin, "setup", "--yes"], env: { "XCROSS_CONFIG" => cfg })
         dirs = File.file?(cfg) ? parse_llvm_dirs(File.read(cfg)) : []
         local_bin = File.join(Dir.home, ".local", "bin")
