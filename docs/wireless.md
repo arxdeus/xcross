@@ -151,7 +151,7 @@ Hot reload, breakpoints (debug builds) | yes | yes
 Profile and release (AOT) runs | yes | yes
 ```
 
-Hot reload and breakpoints need a debug (JIT) build, on either transport. Profile and release builds are AOT-compiled and run the same over USB or Wi-Fi. See [Build modes](flutter-build.md#build-modes).
+Hot reload and breakpoints need a debug (JIT) build, on either transport. Profile and release builds are AOT-compiled and run the same over USB or Wi-Fi. See [Build modes](flutter-build.md#build-modes-and-targets).
 
 A phone in Wi-Fi power save can stall the RemoteXPC handshake. If hot reload reports `lost the connection to the app on the device`, unlock the phone and run again.
 

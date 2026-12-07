@@ -44,7 +44,7 @@ xcross flutter build --sign --udid 00008110-000A1B2C3D4E5F60
 xcross compose build --sign
 ```
 
-Signing does not depend on the build mode. A debug (JIT) build, a profile build and a release (AOT) build for a device are all signed the same way, from any host, and `--sign` combines with `--ipa`, so `xcross flutter build --release --ipa --sign` writes a signed release `.ipa`. Only simulator builds differ: they are ad-hoc signed and debug-only, see [Simulator signing](#simulator-signing) and [Build modes](flutter-build.md#build-modes).
+Signing does not depend on the build mode. A debug (JIT) build, a profile build and a release (AOT) build for a device are all signed the same way, from any host, and `--sign` combines with `--ipa`, so `xcross flutter build --release --ipa --sign` writes a signed release `.ipa`. Only simulator builds differ: they are ad-hoc signed and debug-only, see [Simulator signing](#simulator-signing) and [Build modes](flutter-build.md#build-modes-and-targets).
 
 > [!NOTE]
 > xcross only issues **development** profiles (`IOS_APP_DEVELOPMENT`), for installing on registered devices. It does not create App Store or Ad Hoc distribution profiles. For TestFlight or App Store upload, build an unsigned release `.ipa` and sign it in your own distribution pipeline.
@@ -190,7 +190,7 @@ Entitlements | from the profile | left out
 
 Simulator builds need no account or profile: they are always ad-hoc signed. Flutter simulator builds are signed in-process like device builds, on any host. Compose simulator builds run on macOS and sign with the system `codesign`: every framework and loose `Frameworks/*.dylib` (including Swift back-deployment libraries), then the app. Restricted entitlements are left out in both cases because the simulator refuses ad-hoc binaries that carry them.
 
-Flutter simulator builds are debug-only because Flutter's simulator engine is JIT in every mode, the same limit `flutter build ios --simulator` has on a Mac. Profile and release AOT builds target devices. See [Build modes](flutter-build.md#build-modes).
+Flutter simulator builds are debug-only because Flutter's simulator engine is JIT in every mode, the same limit `flutter build ios --simulator` has on a Mac. Profile and release AOT builds target devices. See [Build modes](flutter-build.md#build-modes-and-targets).
 
 ## Free vs paid teams
 
