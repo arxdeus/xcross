@@ -332,6 +332,7 @@ runs:
         XCROSS_SIGN: ${{ inputs.sign }}
         XCROSS_UDID: ${{ inputs.udid }}
         XCROSS_EXPORT_METHOD: ${{ inputs.export-method }}
+        XCROSS_UPLOAD: ${{ inputs.upload }}
         XCROSS_BUNDLE_ID_MODE: ${{ inputs.bundle-id-mode }}
         XCROSS_APP_GROUP: ${{ inputs.app-group }}
         XCROSS_OFFLINE: ${{ inputs.offline }}

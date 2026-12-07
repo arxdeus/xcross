@@ -798,17 +798,21 @@ parse_signed_bundle_id() {
 		sed -nE 's/.*Wrote .* \(signed as ([^)]+)\).*/\1/p' | tail -n 1
 }
 
+# newest_artifact <marker>: the newest bundle written after <marker>, so a
+# stale .ipa from an earlier build is never reported (or uploaded).
 newest_artifact() {
 	dir="build/xcross-ios"
 	[ "${XCROSS_TARGET_PLATFORM:-iphone}" != simulator ] || dir="build/xcross-ios-simulator"
 	# shellcheck disable=SC2012
-	ls -1td "$dir"/*.ipa "$dir"/*.app 2>/dev/null | head -n 1
+	candidate="$(ls -1td "$dir"/*.ipa "$dir"/*.app 2>/dev/null | head -n 1 || true)"
+	[ -n "$candidate" ] && [ "$candidate" -nt "$1" ] && printf '%s\n' "$candidate"
+	return 0
 }
 
 cmd_build() {
 	# A failed or invalid new build must not leave the previous IPA queued
 	# for a later explicit `upload` command.
-	rm -f "$XCROSS_CI_HOME/last-artifact"
+	rm -f "$XCROSS_CI_HOME/last-artifact" "$XCROSS_CI_HOME/last-export-method"
 	require_xcross
 	project="${XCROSS_PROJECT_DIR:-.}"
 	[ -d "$project" ] || die "project directory not found: $project"
@@ -836,6 +840,10 @@ cmd_build() {
 		;;
 	*) die "export-method must be development, app-store or ad-hoc (got $method)" ;;
 	esac
+	# Fail before a long build that App Store Connect would reject anyway.
+	if truthy "${XCROSS_UPLOAD:-false}" && [ "$method" != app-store ]; then
+		die "upload needs export-method app-store (got $method)"
+	fi
 
 	args=()
 	truthy "${XCROSS_VERBOSE:-false}" && args+=(--verbose)
@@ -927,6 +935,10 @@ cmd_build() {
 
 	mkdir -p "$XCROSS_CI_HOME"
 	log="$XCROSS_CI_HOME/build.log"
+	started="$XCROSS_CI_HOME/build.started"
+	: >"$started"
+	# Coarse mtime filesystems: make the artifact strictly newer.
+	sleep 1
 	# dart-define values often carry API keys: show their names only.
 	shown=""
 	redact_next=false
@@ -945,8 +957,8 @@ cmd_build() {
 
 	path="$(parse_output_path "$log")"
 	if [ -z "$path" ] || [ ! -e "$(posix_path "$path")" ]; then
-		path="$(newest_artifact)"
-		[ -n "$path" ] || die 'the build succeeded but no .app or .ipa was found under build/'
+		path="$(newest_artifact "$started")"
+		[ -n "$path" ] || die 'the build succeeded but wrote no new .app or .ipa under build/'
 		path="$(cd "$(dirname "$path")" && pwd)/$(basename "$path")"
 	fi
 	path="$(native_path "$(posix_path "$path")")"
@@ -958,6 +970,8 @@ cmd_build() {
 	esac
 	ci_set_output signed "$sign"
 	printf '%s\n' "$path" >"$XCROSS_CI_HOME/last-artifact"
+	printf '%s\n' "$method" >"$XCROSS_CI_HOME/last-export-method"
+	rm -f "$started"
 	ci_set_output export-method "$method"
 	ci_set_output framework "$framework"
 	[ -z "$bundle_id" ] || ci_set_output bundle-id "$bundle_id"
@@ -985,6 +999,17 @@ cmd_upload() {
 	if [ -z "$ipa" ] && [ -f "$XCROSS_CI_HOME/last-artifact" ]; then
 		ipa="$(cat "$XCROSS_CI_HOME/last-artifact")"
 	fi
+	# The .ipa the last build wrote (the action passes it explicitly too).
+	if [ -f "$XCROSS_CI_HOME/last-artifact" ] && [ "$ipa" = "$(cat "$XCROSS_CI_HOME/last-artifact")" ] &&
+		[ -f "$XCROSS_CI_HOME/last-export-method" ]; then
+		built_method="$(cat "$XCROSS_CI_HOME/last-export-method")"
+		[ "$built_method" = app-store ] ||
+			die "the .ipa was built with export-method $built_method; App Store Connect only accepts app-store builds"
+	fi
+	case "${XCROSS_UPLOAD_TIMEOUT:-}" in
+	'') ;;
+	*[!0-9]* | 0) die "upload-timeout must be a positive number of minutes (got $XCROSS_UPLOAD_TIMEOUT)" ;;
+	esac
 	[ -n "$ipa" ] || die 'upload needs an .ipa: run build first or set XCROSS_UPLOAD_IPA'
 	case "$ipa" in
 	*.ipa) ;;

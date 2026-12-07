@@ -25,6 +25,10 @@ module Fastlane
         ctx.delete(SharedValues::XCROSS_UPLOAD_ID)
         ipa = params[:ipa] || ctx[SharedValues::XCROSS_IPA_PATH] || ctx[SharedValues::IPA_OUTPUT_PATH]
         UI.user_error!("No .ipa to upload: pass ipa or run xcross_build with export_method app-store first") if h.blank?(ipa)
+        built_method = ctx[SharedValues::XCROSS_EXPORT_METHOD]
+        if params[:ipa].nil? && ipa == ctx[SharedValues::XCROSS_IPA_PATH] && built_method && built_method != "app-store"
+          UI.user_error!("The last xcross_build used export_method #{built_method}; App Store Connect only accepts app-store builds. Build with export_method: \"app-store\" or pass ipa")
+        end
         ipa = File.expand_path(ipa.to_s)
         UI.user_error!("ipa #{ipa} does not exist") unless File.file?(ipa)
         if !h.blank?(params[:timeout]) && params[:timeout].to_i <= 0

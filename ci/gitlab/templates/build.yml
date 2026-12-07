@@ -171,6 +171,7 @@ spec:
     XCROSS_SIGN: '$[[ inputs.sign ]]'
     XCROSS_UDID: $[[ inputs.udid ]]
     XCROSS_EXPORT_METHOD: $[[ inputs.export-method ]]
+    XCROSS_UPLOAD: '$[[ inputs.upload ]]'
     XCROSS_APP_STORE_APP_ID: $[[ inputs.app-store-app-id ]]
     XCROSS_UPLOAD_WAIT: '$[[ inputs.upload-wait ]]'
     XCROSS_UPLOAD_TIMEOUT: '$[[ inputs.upload-timeout ]]'
