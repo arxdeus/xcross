@@ -1,23 +1,20 @@
 <div align="center">
 
-# xcross
+<a href="https://xcross.sh">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="https://xcross.sh/readme-hero-light.png">
+    <img alt="xcross: Ship iOS apps without a Mac. Flutter and Compose Multiplatform on a real iPhone, from Windows or Linux." src="https://xcross.sh/readme-hero-dark.png" width="100%">
+  </picture>
+</a>
 
-[![Integration Tests](https://img.shields.io/github/actions/workflow/status/arxdeus/xcross/integration.yml?branch=main&style=flat-square&label=tests)](https://github.com/arxdeus/xcross/actions/workflows/integration.yml)
-[![Latest release](https://img.shields.io/github/v/release/arxdeus/xcross?style=flat-square&label=release)](https://github.com/arxdeus/xcross/releases)
-[![GitHub stars](https://img.shields.io/github/stars/arxdeus/xcross?style=flat-square&label=stars)](https://github.com/arxdeus/xcross/stargazers)
-[![Open issues](https://img.shields.io/github/issues/arxdeus/xcross?style=flat-square)](https://github.com/arxdeus/xcross/issues)
-![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-3C873A?style=flat-square)
-[![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg?style=flat-square)](https://www.gnu.org/licenses/agpl-3.0)
+[![Latest release](https://img.shields.io/github/v/release/arxdeus/xcross?style=flat-square&label=release&color=9dc3f6&labelColor=1b2330)](https://github.com/arxdeus/xcross/releases)
+[![Integration Tests](https://img.shields.io/github/actions/workflow/status/arxdeus/xcross/integration.yml?branch=main&style=flat-square&label=tests&labelColor=1b2330)](https://github.com/arxdeus/xcross/actions/workflows/integration.yml)
+[![GitHub stars](https://img.shields.io/github/stars/arxdeus/xcross?style=flat-square&label=stars&color=9dc3f6&labelColor=1b2330)](https://github.com/arxdeus/xcross/stargazers)
+[![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-9dc3f6?style=flat-square&labelColor=1b2330)](LICENSE)
 
-**Build, run, and hot-reload Flutter and Compose Multiplatform iOS apps natively from Windows or Linux.**
-
-No Mac. No Xcode. No WSL.
-
-[Watch the demo](https://youtu.be/L8xhsSMJ8fU) • [Install](#installation) • [Quick start](#quick-start) • [Commands](#command-reference) • [CI/CD](#cicd) • [Docs](#documentation) • [FAQ](#faq)
+[Website](https://xcross.sh) • [Demo video](https://youtu.be/L8xhsSMJ8fU) • [Install](#installation) • [Quick start](#quick-start) • [CI/CD](#cicd) • [Docs](#documentation) • [FAQ](#faq)
 
 </div>
-
----
 
 xcross builds your iOS app with the official Swift and LLVM toolchains, signs it with your Apple ID or an App Store Connect API key, installs it on a real iPhone, launches it, and gives you hot reload, all from a Windows or Linux machine (macOS works too). It is not a wrapper around `flutter build ios` or `xcodebuild`. See [How it works](docs/how-it-works.md).
 
