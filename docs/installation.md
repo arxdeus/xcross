@@ -55,6 +55,7 @@ $INSTALL_DIR/xcrun              # the xcrun shim native-asset hooks call
 ```text tab="Windows"
 %LOCALAPPDATA%\xcross\
   bin\xcross.exe                # AOT executable, finds ..\lib at runtime
+  bin\xcrun.exe                 # the xcrun shim native-asset hooks call
   lib\OpenAppleMacrosServer.exe # Swift macro server + Swift runtime DLLs
   THIRD_PARTY_LICENSES\
 ```
@@ -75,11 +76,11 @@ irm https://raw.githubusercontent.com/arxdeus/xcross/main/install.ps1 | iex
 
 ```steps
 Pick the asset | | Matches OS and CPU. Windows on ARM gets the ARM64 build even from emulated x64 PowerShell.
-Download | | The release archive and the ADI license notice from GitHub Releases.
-Check the archive | | It must contain `bin/xcross`, `bin/xcrun` and `lib/`.
+Download | | The release archive from GitHub Releases. On Linux, also the ADI license notice.
+Check the archive | | It must contain `bin/xcross` and `bin/xcrun` (`.exe` on Windows). Linux also requires `lib/`.
 Install and verify | | Runs `xcross --help` to prove the install works.
 PATH | | Adds the install directory to your shell profile (or user `PATH` on Windows).
-Report | | Lists missing prerequisites: Swift, LLVM (Clang 20+, `ld64.lld`), Flutter, Python 3. Hints only, never a failure.
+Report | | Lists missing prerequisites: Swift, LLVM (Clang 20+, plus `ld64.lld` on Linux), Flutter, Python 3. Hints only, never a failure.
 ```
 
 The installer never runs `xcross setup` itself.

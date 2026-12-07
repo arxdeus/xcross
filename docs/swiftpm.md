@@ -49,7 +49,7 @@ Every project gets a workspace keyed by the first 16 hex digits of the SHA-256 o
   gate-evidence-v2/           cached build identities and capability probes
 ```
 
-`<cache>` is `$XCROSS_CACHE_DIR` when set, else `${XDG_CACHE_HOME:-~/.cache}` on Linux and macOS and `%LOCALAPPDATA%` on Windows.
+`<cache>/xcross` is `${XDG_CACHE_HOME:-~/.cache}/xcross` on Linux and macOS and `%LOCALAPPDATA%\xcross` on Windows. When `XCROSS_CACHE_DIR` is set, it replaces `<cache>/xcross` entirely, so workspaces land in `$XCROSS_CACHE_DIR/swiftpm/`.
 
 ```sh
 xcross flutter clean     # this project's native-asset and SwiftPM build caches, device and simulator

@@ -70,6 +70,8 @@ xcross also reads `_LIBCPP_VERSION` from the SDK's libc++ headers. libc++ suppor
 clang 18 is older than the clang 19 the Darwin SDK libc++ headers require, so C++ sources will not compile. Install clang 19 or newer and put it on PATH, or set CC/CXX.
 ```
 
+So clang 19 is the hard floor for parsing those headers. `xcross setup` and the installers ask for clang 20, the recommended version (the `apt.sh` minimum), which is why [Requirements](requirements.md) lists clang 20+.
+
 Apple clang numbers its releases differently and always matches its own SDK, so it is never reported as too old.
 
 ## Swift

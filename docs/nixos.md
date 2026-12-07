@@ -134,7 +134,7 @@ xcross.lib.mkXcrossShell {
 ```
 
 To pin a different Flutter, pass any derivation that contains `bin/flutter`,
-for example `flutter = pkgs.flutter338;`.
+for example a versioned Flutter attribute from your nixpkgs.
 
 To try a local xcross build, override the package:
 
