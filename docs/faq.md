@@ -47,7 +47,7 @@ Pin your own compiler with `ios_gen_snapshot` in the [configuration](configurati
 <details>
 <summary>Can I build release or profile (AOT) for the Simulator?</summary>
 
-No, and neither can Flutter on a Mac. Flutter's simulator engines are JIT runtimes in every mode, and `flutter build ios --simulator --release` fails with "Release mode is not supported for simulators." xcross stops with the same message (`Profile|Release mode is not supported for simulators. Build for a device or use --debug.`). Use `--debug` for the Simulator, and build profile or release for a device. See [Build modes and targets](flutter-build.md#build-modes-and-targets).
+No, and neither can Flutter on a Mac. Flutter's simulator engines are JIT runtimes in every mode, and `flutter build ios --simulator --release` fails with "Release mode is not supported for simulators." xcross stops with the same error: `Release mode is not supported for simulators. Build for a device or use --debug.`. Use `--debug` for the Simulator, and build profile or release for a device. See [Build modes and targets](flutter-build.md#build-modes-and-targets).
 
 </details>
 

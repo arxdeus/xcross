@@ -101,7 +101,7 @@ When a Windows script downloads a vendor installer itself (`direct.ps1`, and the
 
 - **Visual Studio Build Tools** and **Swift** installers run only with a `Valid` Authenticode signature whose signer is Microsoft or Apple. Otherwise: `Refusing to run <name>: signature <status>, signer <subject>.`
 - **LLVM** and **Python** installers must match the SHA-256 that GitHub or python.org publishes. Python must also carry the Python Software Foundation signature.
-- `XCROSS_SWIFT_VERSION`, `XCROSS_LLVM_VERSION`, `XCROSS_PYTHON_VERSION` pin versions, each with an optional `*_SHA256`.
+- `XCROSS_SWIFT_VERSION`, `XCROSS_LLVM_VERSION` and `XCROSS_PYTHON_VERSION` pin versions. Swift and LLVM also take an optional `XCROSS_SWIFT_SHA256` / `XCROSS_LLVM_SHA256`. Python is always checked against python.org's published SHA-256.
 
 Installers that need elevation raise their own UAC prompt.
 
