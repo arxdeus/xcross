@@ -18,6 +18,7 @@ import 'package:xcross/src/composition/cli/cache_command.dart';
 import 'package:xcross/src/composition/cli/compose_command.dart';
 import 'package:xcross/src/composition/cli/doctor_sections.dart';
 import 'package:xcross/src/composition/cli/flutter_command.dart';
+import 'package:xcross/src/composition/cli/upload_command.dart';
 import 'package:xcross/src/composition/ios_target.dart';
 import 'package:xcross/src/composition/xcross_application.dart';
 import 'package:xcross/src/shared/cli/basic/auth_command.dart';
@@ -145,6 +146,11 @@ abstract final class XcrossCli {
         createHttpClient: runtime.createAppleHttpClient,
         log: runtime.log,
         hostServices: runtime.appleHostServices,
+      ),
+      UploadCommand(
+        log: runtime.log,
+        hostServices: runtime.appleHostServices,
+        createHttpClient: runtime.createAppleHttpClient,
       ),
       SdkCommand(runtime.sdkInstall),
       composeCacheCommand(runtime),
