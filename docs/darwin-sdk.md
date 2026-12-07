@@ -115,9 +115,9 @@ Xcode 27 SDKs list a new `arm64e.x1` slice in every `.tbd` text stub (`targets: 
 ## Swift pairing
 
 ```matrix
-Xcode SDK | Minimum Swift on Linux / Windows
-Xcode 26 | 6.4 (host floor)
-Xcode 27 | 6.4
+Check | Minimum Swift
+Host floor (Linux, Windows) | 6.4, for any SDK
+Xcode 27 SDK | 6.4, checked from the archive name and again from the extracted SDK
 ```
 
 The bundle carries Swift module interfaces that only the toolchain it was installed with can compile, so the identity of that toolchain is stamped into the bundle. `xcross flutter doctor` and `xcross compose doctor` compare it with the `swift` now on `PATH`. A version manager switch or distro upgrade is reported with:
