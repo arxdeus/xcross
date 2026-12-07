@@ -132,10 +132,16 @@ function Install-Toolchain {
   New-Item -ItemType Directory -Force -Path $ciHome | Out-Null
   Set-Content -Path $setupConfig -Value '{}' -Encoding ascii
   $env:XCROSS_CONFIG = $setupConfig
+  # xcross runs the setup script with Windows PowerShell 5.1. Inheriting
+  # pwsh's PSModulePath hides 5.1's built-in modules (Get-FileHash is not
+  # found), so let the child rebuild its default module path.
+  $savedModulePath = $env:PSModulePath
+  Remove-Item Env:PSModulePath -ErrorAction SilentlyContinue
   try {
     & xcross setup --yes --manager direct
     if ($LASTEXITCODE -ne 0) { throw "xcross setup failed: $LASTEXITCODE" }
   } finally {
+    $env:PSModulePath = $savedModulePath
     Remove-Item Env:XCROSS_CONFIG -ErrorAction SilentlyContinue
   }
 
