@@ -43,6 +43,111 @@ void main() {
     'attributes': {'identifier': identifier, 'name': identifier},
   };
 
+  test(
+    'development recovery excludes distribution and unknown certificate types across pages',
+    () async {
+      var calls = 0;
+      final client = AscClient(
+        credentials,
+        httpClient: MockClient((request) async {
+          calls++;
+          if (calls == 1) {
+            expect(
+              request.url.queryParameters['filter[certificateType]'],
+              'DEVELOPMENT,IOS_DEVELOPMENT',
+            );
+          }
+          return http.Response(
+            jsonEncode({
+              'data': [
+                for (final type
+                    in calls == 1
+                        ? [
+                            'DISTRIBUTION',
+                            'DEVELOPMENT',
+                            'IOS_DISTRIBUTION',
+                            'UNKNOWN',
+                          ]
+                        : ['IOS_DEVELOPMENT', 'MAC_APP_DISTRIBUTION'])
+                  {
+                    'id': type,
+                    'attributes': {'certificateType': type},
+                  },
+                {'id': 'missing-type', 'attributes': <String, Object?>{}},
+              ],
+              'links': {
+                'next': calls == 1
+                    ? 'https://api.appstoreconnect.apple.com/v1/certificates?cursor=2'
+                    : null,
+              },
+            }),
+            200,
+          );
+        }),
+      );
+      addTearDown(client.close);
+      expect(await client.listCertificateIds(), [
+        'DEVELOPMENT',
+        'IOS_DEVELOPMENT',
+      ]);
+      expect(calls, 2);
+    },
+  );
+
+  test('listDevices follows every page', () async {
+    var calls = 0;
+    final client = AscClient(
+      credentials,
+      httpClient: MockClient((request) async {
+        calls++;
+        return http.Response(
+          jsonEncode({
+            'data': [
+              {
+                'id': 'd$calls',
+                'attributes': {
+                  'udid': 'u$calls',
+                  'name': 'phone',
+                  'status': 'ENABLED',
+                  'deviceClass': 'IPHONE',
+                },
+              },
+            ],
+            'links': {
+              'next': calls < 3
+                  ? 'https://api.appstoreconnect.apple.com/v1/devices?cursor=${calls + 1}'
+                  : null,
+            },
+          }),
+          200,
+        );
+      }),
+    );
+    addTearDown(client.close);
+    expect((await client.listDevices()).map((d) => d.id), ['d1', 'd2', 'd3']);
+    expect(calls, 3);
+  });
+
+  test('pagination refuses to send credentials off origin', () async {
+    var calls = 0;
+    final client = AscClient(
+      credentials,
+      httpClient: MockClient((request) async {
+        calls++;
+        return http.Response(
+          jsonEncode({
+            'data': <Object?>[],
+            'links': {'next': 'https://example.com/v1/devices'},
+          }),
+          200,
+        );
+      }),
+    );
+    addTearDown(client.close);
+    await expectLater(client.listDevices(), throwsA(isA<AppleError>()));
+    expect(calls, 1);
+  });
+
   group('findBundleId', () {
     test('picks the exact match out of a prefix-matched page', () async {
       // Apple treats filter[identifier] as a prefix match, so an app's query

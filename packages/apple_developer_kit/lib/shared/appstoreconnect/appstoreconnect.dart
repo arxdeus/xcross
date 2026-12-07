@@ -218,7 +218,11 @@ final class AscProvisioning {
     final statePath = paths.join(identityDir, 'state.json');
     final profilePath = paths.join(outputDir, 'profile.mobileprovision');
 
-    var serialNumber = await _cachedSerialNumber(statePath, certPath, keyPath);
+    var serialNumber = await _cachedDistributionSerialNumber(
+      statePath,
+      certPath,
+      keyPath,
+    );
     if (serialNumber != null &&
         (await client.findCertificateIdsBySerial(serialNumber)).isEmpty) {
       onProgress?.call(
@@ -374,16 +378,18 @@ final class AscProvisioning {
     }
   }
 
-  /// Ad Hoc profiles carry every iOS-capable device on the team, the same
-  /// set a development profile gets.
+  /// Ad Hoc profiles carry every enabled, explicitly iOS-class device on the
+  /// team. Unknown classes/statuses are not safe distribution profile inputs.
   Future<List<String>> _adHocDeviceIds() async {
     final ids = [
       for (final device in await client.listDevices())
-        if (device.supportsIosApps) device.id,
+        if (const {'IPHONE', 'IPAD', 'IPOD'}.contains(device.deviceClass) &&
+            device.status == 'ENABLED')
+          device.id,
     ];
     if (ids.isEmpty) {
       throw const AppleError(
-        'An Ad Hoc profile needs at least one registered iOS device, and '
+        'An Ad Hoc profile needs at least one enabled registered iOS device, and '
         'this team has none. Register a device first, or use the App Store '
         'method.',
       );
@@ -756,8 +762,8 @@ final class AscProvisioning {
 
   /// xtool `DeveloperServicesFetchCertificateOperation.perform`: reuse the
   /// local identity when its serial is still on the team and unexpired;
-  /// otherwise revoke team certificates and create a new one. Returns the
-  /// certificate's serial number.
+  /// otherwise revoke development certificates and create a new one. Returns
+  /// the certificate's serial number.
   Future<String> _loadOrIssueIdentity({
     required String certPath,
     required String keyPath,
@@ -772,7 +778,7 @@ final class AscProvisioning {
         'Cached Development certificate serial $cached is '
         'gone from the team; revoking leftovers and re-issuing.',
       );
-      await _revokeAllCertificates(onProgress: onProgress);
+      await _revokeAllDevelopmentCertificates(onProgress: onProgress);
     }
     final serialNumber = await _issueAndPersistIdentity(
       certPath: certPath,
@@ -819,8 +825,8 @@ final class AscProvisioning {
     return serialNumber;
   }
 
-  /// Issues a Development certificate. On HTTP 409 (quota), revoke every
-  /// certificate on the team first — same as xtool's free-team
+  /// Issues a Development certificate. On HTTP 409 (quota), revoke development
+  /// certificates on the team first, as in xtool's free-team
   /// `replaceCertificates`.
   Future<AscCertificate> _issueDevelopmentCertificate(
     String csrPem, {
@@ -834,7 +840,10 @@ final class AscProvisioning {
       // revoking cannot clear; surface it rather than retrying pointlessly.
       final existing = await client.listCertificateIds();
       if (existing.isEmpty) rethrow;
-      await _revokeAllCertificates(knownIds: existing, onProgress: onProgress);
+      await _revokeAllDevelopmentCertificates(
+        knownIds: existing,
+        onProgress: onProgress,
+      );
       final certificate = await client.createDevelopmentCertificate(
         csrPem: csrPem,
       );
@@ -842,7 +851,7 @@ final class AscProvisioning {
     }
   }
 
-  Future<void> _revokeAllCertificates({
+  Future<void> _revokeAllDevelopmentCertificates({
     List<String>? knownIds,
     ProvisioningProgress? onProgress,
   }) async {
@@ -855,8 +864,40 @@ final class AscProvisioning {
     }
   }
 
-  /// Serial of the cached identity when [certPath]/[keyPath] exist and the
-  /// certificate isn't expired, else null.
+  /// Validate the actual cached distribution identity, not only its sidecar.
+  /// Invalid material is reissued through the non-revoking distribution path.
+  Future<String?> _cachedDistributionSerialNumber(
+    String statePath,
+    String certPath,
+    String keyPath,
+  ) async {
+    final serial = await _cachedSerialNumber(statePath, certPath, keyPath);
+    if (serial == null) return null;
+    try {
+      final fs = hostServices.host.fileSystem;
+      final pem = await fs.file(certPath).readAsString();
+      final certificate = parseCertificatePem(pem, certPath);
+      final key = parsePrivateKey(
+        await fs.file(keyPath).readAsString(),
+        keyPath,
+      );
+      final now = DateTime.now().toUtc();
+      if (!isDistributionCommonName(certificate.commonName) ||
+          certificate.publicKey?.modulus != key.modulus ||
+          certificate.publicKey?.publicExponent != key.publicExponent ||
+          certificate.notBefore == null ||
+          certificate.notAfter == null ||
+          now.isBefore(certificate.notBefore!) ||
+          !certificate.notAfter!.isAfter(now) ||
+          _serialNumberFromCertificatePem(pem) != serial) {
+        return null;
+      }
+      return serial;
+    } on Object {
+      return null;
+    }
+  }
+
   Future<String?> _cachedSerialNumber(
     String statePath,
     String certPath,

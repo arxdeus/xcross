@@ -74,7 +74,7 @@ void main() {
                 ).readAsStringSync(),
               )
               as Map;
-      expect(state['certificateSerialNumber'], 'DSERIAL1');
+      expect(state['certificateSerialNumber'], '01');
     },
   );
 
@@ -94,6 +94,26 @@ void main() {
           name: 'mac',
           status: 'ENABLED',
           deviceClass: 'MAC',
+        ),
+        AscDevice(
+          id: 'disabled',
+          udid: 'disabled',
+          name: 'disabled phone',
+          status: 'DISABLED',
+          deviceClass: 'IPHONE',
+        ),
+        AscDevice(
+          id: 'unknown',
+          udid: 'unknown',
+          name: 'unknown',
+          status: 'ENABLED',
+        ),
+        AscDevice(
+          id: 'unknown-status',
+          udid: 'unknown-status',
+          name: 'phone',
+          status: null,
+          deviceClass: 'IPHONE',
         ),
         AscDevice(
           id: 'd3',
@@ -143,6 +163,54 @@ void main() {
       expect(client.revoked, isEmpty);
     },
   );
+
+  for (final corruption in [
+    'development',
+    'key',
+    'serial',
+    'expiry',
+    'malformed',
+  ]) {
+    test(
+      'invalid cached $corruption identity is reissued without revocation',
+      () async {
+        final client = FakeDistributionClient();
+        await provision(client);
+        final dir = p.join(temp.path, 'distribution');
+        final stateFile = File(p.join(dir, 'state.json'));
+        final state = jsonDecode(stateFile.readAsStringSync()) as Map;
+        if (corruption == 'development' || corruption == 'expiry') {
+          final identity = _identity(
+            corruption == 'development'
+                ? 'Apple Development: Example (TEAM)'
+                : 'Apple Distribution: Example (TEAM)',
+            notBefore: corruption == 'expiry'
+                ? DateTime.utc(2000)
+                : DateTime.utc(2025),
+          );
+          File(
+            p.join(dir, 'cert.pem'),
+          ).writeAsStringSync(identity.certificatePem);
+          File(p.join(dir, 'key.pem')).writeAsStringSync(identity.pkcs1KeyPem);
+          state['certificateSerialNumber'] = identity.serial;
+          client.teamSerials[identity.serial] = 'impostor';
+        } else if (corruption == 'key') {
+          File(p.join(dir, 'key.pem')).writeAsStringSync(
+            _identity('Apple Distribution: Other (TEAM)').pkcs1KeyPem,
+          );
+        } else if (corruption == 'serial') {
+          state['certificateSerialNumber'] = 'BAD';
+          client.teamSerials['BAD'] = 'impostor';
+        } else {
+          File(p.join(dir, 'cert.pem')).writeAsStringSync('invalid PEM');
+        }
+        stateFile.writeAsStringSync(jsonEncode(state));
+        await provision(client);
+        expect(client.certificateCreations, 2);
+        expect(client.revoked, isEmpty);
+      },
+    );
+  }
 
   test('never revokes on a 409 and names the certificates in use', () async {
     final client = FakeDistributionClient(quotaFull: true);
@@ -361,7 +429,7 @@ void main() {
   String pkcs8KeyPem,
   String serial,
 })
-_identity(String commonName) {
+_identity(String commonName, {DateTime? notBefore}) {
   final pair = CryptoUtils.generateRSAKeyPair(keySize: 1024);
   final privateKey = pair.privateKey as RSAPrivateKey;
   final csr = X509Utils.generateRsaCsrPem(
@@ -373,7 +441,7 @@ _identity(String commonName) {
     privateKey,
     csr,
     3650,
-    notBefore: DateTime.utc(2029),
+    notBefore: notBefore ?? DateTime.utc(2025),
   );
   final der = CryptoUtils.getBytesFromPEMString(pem);
   final serial = X509Utils.x509CertificateFromPem(
@@ -431,11 +499,38 @@ final class FakeDistributionClient implements DistributionProvisioningClient {
       );
     }
     final id = 'dist-$certificateCreations';
-    final serial = 'DSERIAL$certificateCreations';
+    final serial = certificateCreations
+        .toRadixString(16)
+        .padLeft(2, '0')
+        .toUpperCase();
+    final issuer = CryptoUtils.generateRSAKeyPair(keySize: 1024);
+    final signingKey = issuer.privateKey as RSAPrivateKey;
+    final hex = X509Utils.csrFromPem(
+      csrPem,
+    ).certificationRequestInfo!.publicKeyInfo!.bytes!;
+    final publicKey = CryptoUtils.rsaPublicKeyFromDERBytes(
+      Uint8List.fromList([
+        for (var i = 0; i < hex.length; i += 2)
+          int.parse(hex.substring(i, i + 2), radix: 16),
+      ]),
+    );
+    final certificateCsr = X509Utils.generateRsaCsrPem(
+      {'CN': 'Apple Distribution: Example (TEAM)'},
+      signingKey,
+      publicKey,
+    );
+    final certificatePem = X509Utils.generateSelfSignedCertificate(
+      signingKey,
+      certificateCsr,
+      365,
+      serialNumber: '$certificateCreations',
+    );
     teamSerials[serial] = id;
     return AscCertificate(
       id: id,
-      certificateContentBase64: base64Encode([1, 2, 3]),
+      certificateContentBase64: base64Encode(
+        CryptoUtils.getBytesFromPEMString(certificatePem),
+      ),
       expirationDate: DateTime.now()
           .toUtc()
           .add(const Duration(days: 300))

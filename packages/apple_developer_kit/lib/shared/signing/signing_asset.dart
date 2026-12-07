@@ -204,6 +204,8 @@ class SigningAsset {
 
   /// Keys the profile owns outright: they identify the signature, and installd
   /// checks them against the profile, so the app's own file must not move them.
+  /// Distribution keychain groups are resolved separately against the grants
+  /// below, because a profile's prefix wildcard is not a valid signed group.
   static const _profileOwnedEntitlements = {
     'application-identifier',
     'com.apple.developer.team-identifier',
@@ -255,6 +257,47 @@ class SigningAsset {
   }) {
     final effective = Map<String, Object?>.from(granted);
     if (policy == EntitlementsPolicy.distribution) {
+      final groups = granted['keychain-access-groups'];
+      if (groups != null) {
+        final appId = granted['application-identifier'];
+        final requested = declared['keychain-access-groups'];
+        if (groups is! List ||
+            appId is! String ||
+            appId.contains('*') ||
+            (requested != null && requested is! List)) {
+          throw const AppleError(
+            'Invalid distribution keychain access groups.',
+          );
+        }
+        bool authorizes(String value) => groups.any((grant) {
+          if (grant is! String) return false;
+          if (grant == value) return true;
+          final star = grant.indexOf('*');
+          return star > 0 &&
+              star == grant.length - 1 &&
+              grant[star - 1] == '.' &&
+              value.startsWith(grant.substring(0, star));
+        });
+        final candidates = requested is List
+            ? requested
+            : [
+                for (final grant in groups)
+                  if (grant is String && grant.contains('*')) appId else grant,
+              ];
+        final resolved = <String>[];
+        for (final group in candidates) {
+          if (group is! String ||
+              group.isEmpty ||
+              group.contains('*') ||
+              !authorizes(group)) {
+            throw const AppleError(
+              'Unauthorized distribution keychain access group.',
+            );
+          }
+          if (!resolved.contains(group)) resolved.add(group);
+        }
+        effective['keychain-access-groups'] = resolved;
+      }
       effective.removeWhere(
         (key, value) =>
             !_profileOwnedEntitlements.contains(key) &&

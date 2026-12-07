@@ -26,8 +26,9 @@ final class AppleApiError extends AppleError {
 abstract interface class DevelopmentProvisioningClient {
   Future<AscCertificate> createDevelopmentCertificate({required String csrPem});
 
-  /// Resource ids of every certificate currently on the team (xtool lists
-  /// the unfiltered collection before deciding what to revoke).
+  /// Resource ids of development certificates eligible for quota recovery.
+  /// ASC restricts this to DEVELOPMENT / IOS_DEVELOPMENT. The legacy
+  /// DeveloperServices endpoint already returns its development collection.
   Future<List<String>> listCertificateIds();
 
   /// Resource ids of certificates whose `serialNumber` attribute equals
@@ -214,8 +215,16 @@ final class AscClient implements DistributionProvisioningClient {
   );
 
   @override
-  Future<List<String>> listCertificateIds() async =>
-      _ids(await _get('/certificates'));
+  Future<List<String>> listCertificateIds() async => [
+    for (final entry in await _allPages(
+      '/certificates?filter[certificateType]=DEVELOPMENT,IOS_DEVELOPMENT&limit=200',
+    ))
+      if (const {
+        'DEVELOPMENT',
+        'IOS_DEVELOPMENT',
+      }.contains((entry['attributes'] as Map?)?['certificateType']))
+        entry['id'] as String,
+  ];
 
   @override
   Future<List<String>> findCertificateIdsBySerial(String serialNumber) async =>
@@ -232,8 +241,8 @@ final class AscClient implements DistributionProvisioningClient {
 
   @override
   Future<List<AscDevice>> listDevices() async => [
-    for (final entry in (await _get('/devices'))['data'] as List)
-      AscDevice.fromJson((entry as Map).cast<String, dynamic>()),
+    for (final entry in await _allPages('/devices?limit=200'))
+      AscDevice.fromJson(entry),
   ];
 
   @override
@@ -409,6 +418,31 @@ final class AscClient implements DistributionProvisioningClient {
     'Authorization': 'Bearer ${await AscJwt.generate(credentials)}',
     'Content-Type': 'application/json',
   };
+
+  /// Follow Apple's links.next, but never send credentials to another origin.
+  Future<List<Map<String, dynamic>>> _allPages(String path) async {
+    final entries = <Map<String, dynamic>>[];
+    final seen = <String>{};
+    String? next = path;
+    while (next != null) {
+      final uri = Uri.parse('$_baseUrl/').resolve(
+        next.startsWith('/') && !next.startsWith('/v1/') ? '/v1$next' : next,
+      );
+      if (uri.scheme != 'https' ||
+          uri.host != 'api.appstoreconnect.apple.com' ||
+          uri.port != 443 ||
+          !uri.path.startsWith('/v1/')) {
+        throw const AppleError('Invalid App Store Connect pagination URL.');
+      }
+      if (!seen.add(uri.toString())) {
+        throw const AppleError('Repeated App Store Connect pagination URL.');
+      }
+      final page = _decode(await _http.get(uri, headers: await _headers()));
+      entries.addAll(_collection(page));
+      next = (page['links'] as Map?)?['next'] as String?;
+    }
+    return entries;
+  }
 
   Future<Map<String, dynamic>> _get(String path) async => _decode(
     await _http.get(Uri.parse('$_baseUrl$path'), headers: await _headers()),

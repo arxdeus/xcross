@@ -267,7 +267,7 @@ void main() {
           'com.apple.developer.icloud-container-identifiers': ['*'],
           'aps-environment': 'production',
           'beta-reports-active': true,
-          'keychain-access-groups': ['TESTPREFIX.*'],
+          'keychain-access-groups': ['TESTTEAM123.*'],
         },
       );
 
@@ -305,7 +305,7 @@ void main() {
       expect(distribution.entitlements['aps-environment'], 'production');
       expect(distribution.entitlements['beta-reports-active'], isTrue);
       expect(distribution.entitlements['keychain-access-groups'], [
-        'TESTPREFIX.*',
+        'TESTTEAM123.dev.xcross.test',
       ]);
       expect(
         distribution.entitlements['application-identifier'],
@@ -318,6 +318,48 @@ void main() {
         '*',
       ]);
     });
+  });
+
+  group('distribution keychain authorization', () {
+    for (final groups in <List<String>?>[
+      null,
+      ['TESTTEAM123.shared'],
+      ['TESTTEAM123.dev.xcross.test', 'TESTTEAM123.shared'],
+      ['OTHERTEAM.shared'],
+      ['TESTTEAM123.*'],
+    ]) {
+      test('resolves or rejects declared groups $groups', () async {
+        final paths = await _writeFixture(
+          temporaryDirectory,
+          'keychain-${groups.hashCode}',
+          privateKeyPem: privateKeyPem,
+          certificatePem: certificatePem,
+          developerCertificates: [certificateDer],
+          extraEntitlements: const {
+            'keychain-access-groups': ['TESTTEAM123.*', 'legacy.exact'],
+          },
+        );
+        final future = SigningAssetLoader(hostServices: testHostServices).load(
+          privateKeyPemPath: paths.key,
+          certificatePemPath: paths.certificate,
+          provisioningProfilePath: paths.profile,
+          entitlementsPolicy: EntitlementsPolicy.distribution,
+          declaredEntitlements: {'keychain-access-groups': ?groups},
+          now: now,
+          trustedRootCertificates: [certificateDer],
+        );
+        if (groups != null &&
+            groups.any((g) => g.contains('*') || g.startsWith('OTHERTEAM'))) {
+          await expectLater(future, throwsA(isA<AppleError>()));
+        } else {
+          final asset = await future;
+          expect(
+            asset.entitlements['keychain-access-groups'],
+            groups ?? ['TESTTEAM123.dev.xcross.test', 'legacy.exact'],
+          );
+        }
+      });
+    }
   });
 
   group('grantedAppGroups', () {
