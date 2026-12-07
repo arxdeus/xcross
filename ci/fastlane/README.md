@@ -112,7 +112,7 @@ Development-signed builds (`sign: true`) install only on devices registered to t
 |---|---|---|
 | `version` | `latest` | Release tag (`v2.2.0` or `2.2.0`), a major (`v2` / `2` = newest `v2.x.y`, via the GitHub API with `GH_TOKEN`/`GITHUB_TOKEN` when set), `latest`, or `preinstalled` to only check `xcross --version` |
 | `install_dir` | `~/.xcross-ci/xcross` | Extract here, `bin/` is prepended to `PATH` |
-| `host_setup` | `false` | Run `xcross setup --yes` with `XCROSS_CONFIG` pointed at a fresh scratch file (`~/.xcross-ci/setup-config.yaml`, since any real config switches xcross to declarative mode), then prepend the recorded `toolchains.llvm` dirs and `~/.local/bin` to `PATH` |
+| `host_setup` | `false` | Run `xcross setup --yes` with `XCROSS_CONFIG` pointed at a scratch file seeded with `{}` (`~/.xcross-ci/setup-config.yaml`: xcross only records toolchains into an existing config, and any real config switches xcross to declarative mode), then prepend the recorded `toolchains.llvm` dirs and `~/.local/bin` to `PATH` |
 | `swift_version` | `6.4.0` | Linux: if `swift --version` is not this release, download it from swift.org, verify the `.sig` with gpg against swift.org's keys, extract to `~/.xcross-ci/swift-<ver>` and prepend `usr/bin`. Ubuntu 22.04/24.04+, Debian 12/13, Fedora, RHEL/Rocky/Alma 9, Amazon Linux 2, x64 and arm64. Windows: exported as `XCROSS_SWIFT_VERSION` for `xcross setup`. macOS: ignored. `skip` disables |
 | `xcode_xip` | | Local path or https URL to an Xcode `.xip`, for `xcross sdk install`. Must start with `xar!`. Downloads are deleted afterwards |
 | `force_sdk` | `false` | Reinstall even when `<config>/swift-sdks/xcross-darwin.artifactbundle` exists |
@@ -178,7 +178,7 @@ Lane context after the build:
 | `XCROSS_EXPORT_METHOD` | `development`, `app-store` or `ad-hoc` |
 | `DSYM_OUTPUT_PATH` | A `*.dSYM` next to the output, when present |
 
-The path comes from xcross's `Wrote …` line, falling back to the newest artifact in `build/xcross-ios` (or `build/xcross-ios-simulator`). Exit code 64 from xcross means an unsupported option for that xcross version.
+The path comes from xcross's `Wrote …` line, falling back to the newest artifact in `build/xcross-ios` (or `build/xcross-ios-simulator`) written during this build; an older one left from an earlier build is never picked. Exit code 64 from xcross means an unsupported option for that xcross version.
 
 ## xcross_upload
 
@@ -186,10 +186,10 @@ Runs `xcross upload <ipa>`. The lane fails when xcross exits non-zero: the `.ipa
 
 | Option | Default | |
 |---|---|---|
-| `ipa` | `XCROSS_IPA_PATH` / `IPA_OUTPUT_PATH` | The signed `.ipa` |
+| `ipa` | `XCROSS_IPA_PATH` / `IPA_OUTPUT_PATH` | The signed `.ipa`. When it defaults to the `xcross_build` result, that build must have used `export_method: "app-store"` |
 | `app_id` | | `--app-id`. Env `XCROSS_APP_STORE_APP_ID`. Without it xcross looks the app up by bundle id |
 | `wait` | `true` | `false` adds `--no-wait` |
-| `timeout` | `30` | `--timeout`, minutes to wait for processing |
+| `timeout` | `30` | `--timeout`, minutes to wait for processing (a positive integer) |
 | `dry_run` | `false` | `--dry-run`: check the `.ipa` and find the app, upload nothing |
 | all `xcross_auth` options | | When given, authentication runs first. Otherwise, if xcross is not signed in yet, the lane context API key is used |
 

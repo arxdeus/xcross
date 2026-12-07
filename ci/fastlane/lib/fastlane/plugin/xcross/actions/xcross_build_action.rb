@@ -44,11 +44,12 @@ module Fastlane
         end
         UI.important(Helper::XcrossHelper::DISTRIBUTION_IDENTITY_WARNING) if distribution && !h.distribution_identity?
 
+        started = Time.now - 1
         output = h.run(argv, env: h.build_env(params), chdir: project_dir, display: h.redact_dart_defines(argv))
         parsed = h.parse_output(output)
         path = parsed[:path] && File.expand_path(parsed[:path], project_dir)
         unless path && File.exist?(path)
-          path = h.fallback_artifact(project_dir, ipa: params[:ipa] || distribution, simulator: params[:target_platform].to_s == "simulator")
+          path = h.fallback_artifact(project_dir, ipa: params[:ipa] || distribution, simulator: params[:target_platform].to_s == "simulator", since: started)
         end
         UI.user_error!("xcross finished but no build output was found") unless path
 

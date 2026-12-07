@@ -114,9 +114,9 @@ It holds a private key.
 | `sign` | `false` | Sign with a development profile |
 | `udid` | | Registered device to sign for, required with `sign` |
 | `export-method` | `development` | `app-store` signs for TestFlight and the App Store (needs `mode: release`), `ad-hoc` for every registered device. Both always sign an `.ipa` |
-| `upload` | `false` | Upload the `.ipa` to App Store Connect with `xcross upload` |
+| `upload` | `false` | Upload the `.ipa` to App Store Connect with `xcross upload`. Needs `export-method: app-store`; any other method fails before the build |
 | `app-store-app-id` | | App Store Connect app id, looked up from the bundle id when empty |
-| `upload-wait`, `upload-timeout` | `true`, `30` | Wait for App Store Connect processing, in minutes |
+| `upload-wait`, `upload-timeout` | `true`, `30` | Wait for App Store Connect processing; the timeout is a positive whole number of minutes |
 | `bundle-id-mode` | | `original` or `prefixed` App ID |
 | `app-group` | | Existing App Group for extensions |
 | `app-store-connect-key-id` | `$APP_STORE_CONNECT_KEY_ID` | |

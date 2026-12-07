@@ -278,10 +278,13 @@ module Fastlane
         result
       end
 
-      def self.fallback_artifact(project_dir, ipa:, simulator: false)
+      # Only bundles written after `since`, so an earlier build's .ipa is
+      # never reported or uploaded.
+      def self.fallback_artifact(project_dir, ipa:, simulator: false, since: nil)
         dir = File.join(project_dir, "build", simulator ? "xcross-ios-simulator" : "xcross-ios")
         candidates = Dir.glob(File.join(dir, "**", ipa ? "*.ipa" : "*.app"))
         candidates.reject! { |p| p.sub(dir, "").count("/") > 1 && p =~ /\.app\/.+\.app\z/ }
+        candidates.select! { |p| File.mtime(p) >= since } if since
         candidates.max_by { |p| File.mtime(p) }
       end
 
