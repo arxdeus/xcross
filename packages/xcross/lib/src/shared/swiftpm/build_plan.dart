@@ -81,6 +81,7 @@ final class SwiftPmBuildPlan<T extends PlatformHostInterface> {
     required String cacheRoot,
     required String swiftBuild,
     required Map<String, String> environment,
+    String? sdkPath,
   }) async {
     final driver = runner.host.paths.context.join(
       runner.host.paths.context.dirname(swiftBuild),
@@ -90,6 +91,7 @@ final class SwiftPmBuildPlan<T extends PlatformHostInterface> {
       cacheRoot: cacheRoot,
       swiftDriver: SwiftToolCommand(driver),
       swiftBuild: SwiftToolCommand(swiftBuild, hostPolicy.buildPrefix),
+      sdkPath: sdkPath,
       environment: environment,
     );
     return build.swiftBuildArguments;

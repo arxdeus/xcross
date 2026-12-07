@@ -383,6 +383,7 @@ final class ComposePacker<T extends PlatformHostInterface> {
     final server = await builder().macroServer(
       projectRoot: project.root,
       swiftc: toolchain.swiftc,
+      sdkPath: toolchain.darwinSdkPath,
       environment: runner.effectiveEnvironment,
     );
     return server.swiftcArguments;

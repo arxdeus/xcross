@@ -103,9 +103,12 @@ final class SwiftPmPackageBuilder<T extends PlatformHostInterface> {
   /// directory is the one passed alongside the server. A source fallback
   /// build uses the `swift build` beside it, so the server matches that
   /// toolchain, and shares the cache Flutter's SwiftPM builds use.
+  /// [sdkPath] is the `-sdk` the compile uses, whose platform may carry
+  /// Apple's own plugins for the modules the server does not implement.
   Future<OpenAppleMacrosBuild> macroServer({
     required String projectRoot,
     required String swiftc,
+    String? sdkPath,
     Map<String, String>? environment,
   }) {
     final paths = engine.host.paths;
@@ -117,6 +120,7 @@ final class SwiftPmPackageBuilder<T extends PlatformHostInterface> {
       cacheRoot: workspaceFor(projectRoot, environment: environment).cacheRoot,
       swiftDriver: SwiftToolCommand(swiftc),
       swiftBuild: SwiftToolCommand(swiftBuild, engine.hostPolicy.buildPrefix),
+      sdkPath: sdkPath,
       environment: environment,
     );
   }
