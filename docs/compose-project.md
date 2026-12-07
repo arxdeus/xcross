@@ -129,7 +129,7 @@ Without an Xcode project, `Configuration/Config.xcconfig` alone is used.
 
 | Setting | Used for | Fallback |
 |---|---|---|
-| `PRODUCT_BUNDLE_IDENTIFIER` | `CFBundleIdentifier` | `com.example.<project>` |
+| `PRODUCT_BUNDLE_IDENTIFIER` | `CFBundleIdentifier` | `com.example.<project>` (folder name, letters and digits only, lowercased, else `kmpapp`) |
 | `PRODUCT_NAME` | app name | target name, then the project folder name |
 | `MARKETING_VERSION` | short version | `1.0` |
 | `CURRENT_PROJECT_VERSION` | build number | `1` |
