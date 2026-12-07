@@ -48,7 +48,7 @@ q | Quit the session
 Ctrl-C | Stop
 ```
 
-Profile and release builds are ahead-of-time compiled. Their sessions say `this session has no in-place reload: press Ctrl-C and run again after changing sources.`
+Profile and release builds are ahead-of-time (AOT) compiled, see [Build modes and targets](flutter-build.md#build-modes-and-targets). Their sessions answer `r`/`R` with `hot reload is not supported in <mode> mode: press Ctrl-C and run again after changing sources.`
 
 ## How a session is wired
 
