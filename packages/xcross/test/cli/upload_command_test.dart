@@ -287,6 +287,9 @@ void main() {
       );
       final text = h.output.join('\n');
       expect(text, contains('UP1'));
+      expect(text, contains('upload complete'));
+      expect(text, contains('build processing and availability are separate'));
+      expect(text, isNot(contains(') processed')));
       expect(text, contains('/apps/APP1/testflight'));
       expect(text, contains('ITSAppUsesNonExemptEncryption'));
     });

@@ -46,7 +46,8 @@ final class AscBuildUploadPolled extends AscBuildUploadEvent {
 }
 
 /// Outcome of an upload. [state] is `COMPLETE` when Apple accepted the build
-/// after waiting, otherwise whatever Apple reported last.
+/// upload after waiting, otherwise whatever Apple reported last.
+/// This is not the related build's processingState or TestFlight readiness.
 @immutable
 final class AscBuildUploadResult {
   const AscBuildUploadResult({
@@ -62,7 +63,7 @@ final class AscBuildUploadResult {
   final List<String> infos;
 }
 
-/// Apple processed the build and rejected it.
+/// Apple rejected the build upload.
 final class AscBuildUploadFailed extends AppleError {
   AscBuildUploadFailed({
     required this.uploadId,
@@ -99,13 +100,14 @@ final class AscBuildUploadTimedOut extends AppleError {
 /// API replaces altool and Transporter, which only exist on macOS. The flow
 /// is create upload, reserve file (Apple answers with pre-signed part URLs),
 /// send parts, commit with an MD5 checksum, then optionally poll until Apple
-/// finishes processing.
+/// finishes processing the upload (not the related build).
 final class AscBuildUploader {
   AscBuildUploader(
     this.credentials, {
     required http.Client httpClient,
     this.pollInterval = const Duration(seconds: 10),
     this.maxPartAttempts = 4,
+    this.requestTimeout = const Duration(minutes: 2),
     this.retryDelay = const Duration(seconds: 2),
     Future<void> Function(Duration)? sleep,
     DateTime Function()? now,
@@ -120,6 +122,9 @@ final class AscBuildUploader {
   /// to the same range), so retrying a flaky network is safe, unlike the
   /// ASC POSTs, which would create a second upload record.
   final int maxPartAttempts;
+
+  /// Bounds both response headers and response body reads.
+  final Duration requestTimeout;
   final Duration retryDelay;
   final http.Client _http;
   final Future<void> Function(Duration) _sleep;
@@ -162,7 +167,11 @@ final class AscBuildUploader {
     Duration timeout = const Duration(minutes: 30),
     void Function(AscBuildUploadEvent event)? onEvent,
   }) async {
+    if (maxPartAttempts < 1 || requestTimeout <= Duration.zero) {
+      throw ArgumentError('Attempts and requestTimeout must be positive.');
+    }
     final size = await ipa.length();
+    if (size < 1) throw const AppleError('Cannot upload an empty IPA.');
     // Hashed before anything is created on Apple's side, so an unreadable
     // file never leaves an orphaned upload record behind.
     final checksum = (await md5.bind(ipa.openRead()).first).toString();
@@ -209,6 +218,27 @@ final class AscBuildUploader {
       throw const AppleError(
         'Unexpected response from App Store Connect: the file reservation '
         'has no upload operations.',
+      );
+    }
+
+    // Validate the entire plan before sending any bytes or committing it.
+    var end = 0;
+    final ordered = [...operations]
+      ..sort((a, b) => a.offset.compareTo(b.offset));
+    for (final operation in ordered) {
+      if (operation.offset != end ||
+          operation.length <= 0 ||
+          operation.offset + operation.length > size) {
+        throw const AppleError(
+          'Unexpected response from App Store Connect: upload ranges must '
+          'cover the file exactly once.',
+        );
+      }
+      end += operation.length;
+    }
+    if (end != size) {
+      throw const AppleError(
+        'Unexpected response from App Store Connect: incomplete upload ranges.',
       );
     }
 
@@ -310,17 +340,19 @@ final class AscBuildUploader {
         final request = http.Request(op.method, op.url)
           ..headers.addAll(op.headers)
           ..bodyBytes = bytes;
-        final response = await _http.send(request);
-        await response.stream.drain<void>();
-        final code = response.statusCode;
+        final code = await (() async {
+          final response = await _http.send(request);
+          await response.stream.drain<void>();
+          return response.statusCode;
+        })().timeout(requestTimeout);
         if (code >= 200 && code < 300) return;
         lastFailure = 'HTTP $code';
         // A 4xx other than a timeout or throttle will not get better.
         if (code >= 400 && code < 500 && code != 408 && code != 429) break;
-      } on http.ClientException catch (error) {
-        lastFailure = error.message;
-      } on SocketException catch (error) {
-        lastFailure = error.message;
+      } on http.ClientException {
+        lastFailure = 'network error';
+      } on SocketException {
+        lastFailure = 'network error';
       } on TimeoutException {
         lastFailure = 'timed out';
       }
@@ -342,7 +374,11 @@ final class AscBuildUploader {
         'Content-Type': 'application/json',
       });
     if (body != null) request.body = jsonEncode(body);
-    return _decode(await http.Response.fromStream(await _http.send(request)));
+    return _decode(
+      await (() async => await http.Response.fromStream(
+        await _http.send(request),
+      ))().timeout(requestTimeout),
+    );
   }
 
   /// Same decoding as `AscClient`: non-2xx becomes [AppleApiError] carrying
@@ -412,7 +448,7 @@ final class AscUploadOperation {
     final url = json['url'];
     final offset = json['offset'];
     final length = json['length'];
-    if (url is! String || offset is! num || length is! num) {
+    if (url is! String || offset is! int || length is! int) {
       throw const AppleError(
         'Unexpected response from App Store Connect: an upload operation is '
         'incomplete.',
@@ -421,8 +457,8 @@ final class AscUploadOperation {
     return AscUploadOperation(
       method: (json['method'] as String?) ?? 'PUT',
       url: Uri.parse(url),
-      offset: offset.toInt(),
-      length: length.toInt(),
+      offset: offset,
+      length: length,
       headers: {
         for (final header in (json['requestHeaders'] as List?) ?? const [])
           if (header case {

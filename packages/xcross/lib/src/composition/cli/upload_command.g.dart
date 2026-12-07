@@ -31,12 +31,12 @@ ArgParser _$populateUploadArgsParser(ArgParser parser) => parser
   ..addFlag(
     'wait',
     help:
-        'Wait until App Store Connect finishes processing the build and report its verdict.',
+        'Wait until App Store Connect finishes processing the upload and report its verdict.',
     defaultsTo: true,
   )
   ..addOption(
     'timeout',
-    help: 'How long --wait waits for processing before giving up.',
+    help: 'How long --wait waits for upload processing before giving up.',
     valueHelp: 'minutes',
     defaultsTo: '30',
   )

@@ -2,6 +2,7 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -50,6 +51,7 @@ void main() {
     'partNumber': part,
     'requestHeaders': [
       {'name': 'Content-Type', 'value': 'application/octet-stream'},
+      {'name': 'Authorization', 'value': 'Bearer should-not-leak'},
     ],
   };
 
@@ -249,6 +251,110 @@ void main() {
         f.client,
       ).upload(ipa: ipa, appId: 'APP1', version: '1', buildNumber: '1'),
       throwsA(isA<AppleError>()),
+    );
+  });
+
+  for (final (label, operations) in <(String, List<Map<String, dynamic>>)>[
+    ('gap', [op(0, 400, 1), op(500, 500, 2)]),
+    ('overlap', [op(0, 600, 1), op(500, 500, 2)]),
+    ('short plan', [op(0, 900, 1)]),
+    ('empty range', [op(0, 0, 1), op(0, 1000, 2)]),
+    (
+      'fractional range',
+      [
+        {...op(0, 1000, 1), 'offset': 0.5},
+      ],
+    ),
+  ]) {
+    test('rejects $label before sending any bytes', () async {
+      final f = fake(operations: operations);
+      await expectLater(
+        uploader(
+          f.client,
+        ).upload(ipa: ipa, appId: 'APP1', version: '1', buildNumber: '1'),
+        throwsA(isA<AppleError>()),
+      );
+      expect(f.log.where((r) => r.url.host == 'storage.example'), isEmpty);
+      expect(f.log.where((r) => r.method == 'PATCH'), isEmpty);
+    });
+  }
+
+  test('storage exceptions never expose signed URLs', () async {
+    final f = fake();
+    final client = MockClient((request) async {
+      if (request.url.host == 'storage.example') {
+        throw http.ClientException('failed at ${request.url}', request.url);
+      }
+      return await http.Response.fromStream(
+        await f.client.send(
+          http.Request(request.method, request.url)
+            ..headers.addAll(request.headers)
+            ..bodyBytes = request.bodyBytes,
+        ),
+      );
+    });
+    await expectLater(
+      uploader(
+        client,
+      ).upload(ipa: ipa, appId: 'APP1', version: '1', buildNumber: '1'),
+      throwsA(
+        isA<AppleError>().having(
+          (e) => e.message,
+          'message',
+          allOf(
+            contains('network error'),
+            isNot(contains('secret')),
+            isNot(contains('storage.example')),
+          ),
+        ),
+      ),
+    );
+  });
+
+  test('bounds a storage response body that never finishes', () async {
+    final f = fake();
+    final body = StreamController<List<int>>();
+    final client = MockClient.streaming((request, stream) async {
+      final bodyBytes = await stream.toBytes();
+      if (request.url.host == 'storage.example') {
+        return http.StreamedResponse(body.stream, 200);
+      }
+      return await f.client.send(
+        http.Request(request.method, request.url)
+          ..headers.addAll(request.headers)
+          ..bodyBytes = bodyBytes,
+      );
+    });
+    try {
+      await expectLater(
+        AscBuildUploader(
+          credentials,
+          httpClient: client,
+          maxPartAttempts: 1,
+          requestTimeout: const Duration(milliseconds: 20),
+        ).upload(ipa: ipa, appId: 'APP1', version: '1', buildNumber: '1'),
+        throwsA(
+          isA<AppleError>().having(
+            (e) => e.message,
+            'message',
+            contains('timed out'),
+          ),
+        ),
+      );
+    } finally {
+      await body.close();
+    }
+  });
+
+  test('bounds API response waits', () async {
+    final client = MockClient((_) => Completer<http.Response>().future);
+    await expectLater(
+      AscBuildUploader(
+        credentials,
+        httpClient: client,
+        requestTimeout: const Duration(milliseconds: 20),
+      ).upload(ipa: ipa, appId: 'APP1', version: '1', buildNumber: '1'),
+      throwsA(isA<TimeoutException>()),
     );
   });
 

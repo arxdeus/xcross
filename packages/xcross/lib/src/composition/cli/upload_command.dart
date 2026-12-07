@@ -37,7 +37,7 @@ final class UploadArgs {
   @CliOption(
     defaultsTo: true,
     help:
-        'Wait until App Store Connect finishes processing the build and '
+        'Wait until App Store Connect finishes processing the upload and '
         'report its verdict.',
   )
   late bool wait;
@@ -45,7 +45,7 @@ final class UploadArgs {
   @CliOption(
     defaultsTo: 30,
     valueHelp: 'minutes',
-    help: 'How long --wait waits for processing before giving up.',
+    help: 'How long --wait waits for upload processing before giving up.',
   )
   late int timeout;
 
@@ -199,7 +199,9 @@ final class UploadCommand extends ParsedCommand<UploadArgs, void> {
               case AscBuildUploadCommitted():
                 step?.done();
                 step = options.wait
-                    ? log.beginStep('Waiting for App Store Connect to process')
+                    ? log.beginStep(
+                        'Waiting for App Store Connect upload processing',
+                      )
                     : null;
               case AscBuildUploadPolled(:final state):
                 step?.log(state);
@@ -220,13 +222,13 @@ final class UploadCommand extends ParsedCommand<UploadArgs, void> {
       }
       log.logDone(
         options.wait
-            ? 'Build ${info.version} (${info.buildNumber}) processed'
+            ? 'Build ${info.version} (${info.buildNumber}) upload complete'
             : 'Build ${info.version} (${info.buildNumber}) uploaded, '
-                  'App Store Connect is processing it (${result.state})',
+                  'App Store Connect upload state: ${result.state}',
         'upload ${result.uploadId}',
       );
       log.logInfo(
-        'TestFlight',
+        'TestFlight (build processing and availability are separate)',
         'https://appstoreconnect.apple.com/apps/$appId/testflight/ios',
       );
     } on AscBuildUploadFailed catch (error) {
