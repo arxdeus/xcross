@@ -16,6 +16,13 @@ import 'package:xcross/src/shared/compose/swiftpm/host_package_link.dart';
 import 'package:xcross/src/shared/compose/toolchain/compose_toolchain.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 
+/// Compiler plugin arguments (`-plugin-path`, `-load-plugin-executable`)
+/// that let the Runner's `swiftc` expand Apple-only macros such as SwiftUI's
+/// `@State`, which no cross host has a plugin for.
+@internal
+typedef SwiftRunnerMacroPlugins<T extends PlatformHostInterface> =
+    Future<List<String>> Function(ComposeToolchain<T> toolchain);
+
 @internal
 typedef SwiftRunnerRunChecked =
     Future<void> Function(
@@ -40,15 +47,20 @@ const _iosMinimumVersion = composeMinimumIosVersion;
 
 @internal
 final class SwiftRunnerBuilder<T extends PlatformHostInterface> {
-  SwiftRunnerBuilder(this.runner) : _runChecked = runner.runTool;
+  SwiftRunnerBuilder(this.runner, {SwiftRunnerMacroPlugins<T>? macroPlugins})
+    : _runChecked = runner.runTool,
+      _macroPlugins = macroPlugins;
 
   const SwiftRunnerBuilder.withSeams(
     this.runner, {
     required SwiftRunnerRunChecked runChecked,
-  }) : _runChecked = runChecked;
+    SwiftRunnerMacroPlugins<T>? macroPlugins,
+  }) : _runChecked = runChecked,
+       _macroPlugins = macroPlugins;
 
   final ProcessRunner<T> runner;
   final SwiftRunnerRunChecked _runChecked;
+  final SwiftRunnerMacroPlugins<T>? _macroPlugins;
 
   Future<String> build({
     required KmpProject project,
@@ -87,6 +99,7 @@ final class SwiftRunnerBuilder<T extends PlatformHostInterface> {
       libraryName: toolchain.target.compilerRtName,
       files: runner.host.fileSystem,
     );
+    final macroPlugins = await _macroPlugins?.call(toolchain) ?? const [];
 
     final swiftc = ProcessInvocation.forHost(toolchain.host, toolchain.swiftc, [
       '-sdk',
@@ -110,6 +123,11 @@ final class SwiftRunnerBuilder<T extends PlatformHostInterface> {
       '-enable-cross-import-overlays',
       '-Xfrontend',
       '-disable-modules-validate-system-headers',
+      // The Darwin SDK's SwiftUI declares `@State` and friends as macros
+      // implemented by Apple's closed SwiftUIMacros plugin, which neither
+      // the SDK bundle nor a non-Xcode toolchain ships. Route those modules
+      // to the OpenAppleMacros server, as the SwiftPM builds do.
+      ...macroPlugins,
       '-Xcc',
       '-isysroot',
       '-Xcc',

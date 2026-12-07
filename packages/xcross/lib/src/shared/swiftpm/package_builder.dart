@@ -7,6 +7,7 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/swiftpm/build_driver.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
+import 'package:xcross/src/shared/swiftpm/open_apple_macros.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
 import 'package:xcross/src/shared/swiftpm/runtime.dart';
 import 'package:xcross/src/shared/swiftpm/swiftpm_workspace.dart';
@@ -92,6 +93,32 @@ final class SwiftPmPackageBuilder<T extends PlatformHostInterface> {
       packageIdentities: packageIdentities,
     );
     return result;
+  }
+
+  /// The OpenAppleMacros compiler plugin server for a `swiftc` invocation
+  /// that does not go through `swift build`, such as Compose's SwiftUI
+  /// Runner.
+  ///
+  /// [swiftc] is the compiler that will expand the macros: its own plugin
+  /// directory is the one passed alongside the server. A source fallback
+  /// build uses the `swift build` beside it, so the server matches that
+  /// toolchain, and shares the cache Flutter's SwiftPM builds use.
+  Future<OpenAppleMacrosBuild> macroServer({
+    required String projectRoot,
+    required String swiftc,
+    Map<String, String>? environment,
+  }) {
+    final paths = engine.host.paths;
+    final swiftBuild = paths.context.join(
+      paths.context.dirname(swiftc),
+      paths.executableName(engine.hostPolicy.buildTool),
+    );
+    return engine.macroServer.ensure(
+      cacheRoot: workspaceFor(projectRoot, environment: environment).cacheRoot,
+      swiftDriver: SwiftToolCommand(swiftc),
+      swiftBuild: SwiftToolCommand(swiftBuild, engine.hostPolicy.buildPrefix),
+      environment: environment,
+    );
   }
 
   /// Collects the products of an earlier build of [productName] without
