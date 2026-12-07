@@ -1,4 +1,4 @@
-## Unreleased
+## 2.2.1
 
 - Native distribution signing: `xcross flutter build --release --ipa --export-method app-store` and `xcross compose build --configuration release --ipa --export-method app-store` provision an Apple Distribution certificate and an App Store profile for the team's real bundle id, including separate profiles for extensions. `--export-method ad-hoc` covers every registered iOS device. Distribution identities are separate from development identities and are never revoked automatically. Import an existing certificate and private key with `xcross auth --import-distribution identity.pem`. `xcross upload <ipa>` sends a signed build to App Store Connect through its Build Uploads API and waits for processing, without Transporter or a Mac. The CI integrations add `export-method` and optional upload, and signing-state exports include distribution identities. These paths have automated tests but have not yet been validated against a live Apple account. See [Distribution](docs/distribution.md).
 
