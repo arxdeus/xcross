@@ -118,6 +118,7 @@ final class FlutterDebugBundler<T extends PlatformHostInterface> {
                 dart: engineCache.dart,
                 constFinder: engineCache.constFinder,
                 fontSubset: engineCache.fontSubset,
+                recordedUsesPath: kernel.recordedUsesPath(engineCache, appDill),
               )
             : null,
         precompiled: _precompiled,

@@ -46,6 +46,7 @@ dependencies:
   propertylistserialization: ^1.5.0
   pub_semver: ^2.2.1
   pure: ^1.0.0
+  record_use: ^1.1.1
   standard_message_codec: ^0.0.1+5
   vm_service: ^15.4.0
   web_socket_channel: ^3.0.3

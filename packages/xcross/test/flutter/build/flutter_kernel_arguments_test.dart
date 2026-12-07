@@ -156,6 +156,41 @@ void main() {
     ]);
   });
 
+  test('recorded icon usage is requested only for precompiled modes', () {
+    final source =
+        File(
+            p.join(
+              flutterRoot,
+              'packages',
+              'flutter_tools',
+              'lib',
+              'src',
+              'build_system',
+              'targets',
+              'icon_tree_shaker.dart',
+            ),
+          )
+          ..createSync(recursive: true)
+          ..writeAsStringSync("import 'package:record_use/record_use.dart';");
+
+    addTearDown(source.deleteSync);
+
+    for (final mode in [FlutterBuildMode.profile, FlutterBuildMode.release]) {
+      expect(
+        argumentsFor(mode),
+        contains('--recorded-uses=/recorded_uses.json'),
+        reason: mode.name,
+      );
+    }
+
+    expect(
+      argumentsFor(
+        FlutterBuildMode.debug,
+      ).where((argument) => argument.startsWith('--recorded-uses=')),
+      isEmpty,
+    );
+  });
+
   test('each mode keeps its own intermediates directory', () {
     expect(FlutterBuildMode.values.map((mode) => mode.intermediatesDirectory), [
       'xcross-flutter-debug',

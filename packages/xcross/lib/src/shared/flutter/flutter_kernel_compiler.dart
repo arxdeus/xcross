@@ -41,6 +41,18 @@ final class FlutterKernelCompiler<T extends PlatformHostInterface> {
   /// Debug compiles a hot-reloadable kernel; profile and release compile a
   /// whole-program AOT kernel for `gen_snapshot`.
   final FlutterBuildMode buildMode;
+
+  /// Recorded usages produced by the frontend compiler on Flutter SDKs
+  /// that use recorded icon data. The file lives beside the kernel snapshot
+  /// in the mode-specific scratch directory.
+  String? recordedUsesPath(IosEngineCache<T> engineCache, String appDill) {
+    if (!buildMode.isPrecompiled || !engineCache.usesRecordedIconData) {
+      return null;
+    }
+    final paths = runtime.host.paths.context;
+    return paths.join(paths.dirname(appDill), 'recorded_uses.json');
+  }
+
   Future<String> compile(IosEngineCache<T> engineCache) async {
     final compiler = _resolveKernelCompiler(engineCache);
     _validateKernelDependencies(compiler, engineCache);
@@ -101,6 +113,16 @@ final class FlutterKernelCompiler<T extends PlatformHostInterface> {
       throw FlutterBuildError(
         'FlutterDebugBundler: kernel snapshot did not produce $outputDill',
       );
+    }
+    final recordedUses = recordedUsesPath(engineCache, outputDill);
+    if (recordedUses != null) {
+      final file = runtime.host.fileSystem.file(recordedUses);
+      if (!file.existsSync() || file.lengthSync() == 0) {
+        throw FlutterBuildError(
+          'FlutterDebugBundler: kernel snapshot did not produce '
+          '$recordedUses',
+        );
+      }
     }
     return outputDill;
   }
@@ -240,6 +262,8 @@ final class FlutterKernelCompiler<T extends PlatformHostInterface> {
       '--track-widget-creation',
     '--packages', packageConfig,
     '--output-dill', outputDill,
+    if (recordedUsesPath(engineCache, outputDill) case final path?)
+      '--recorded-uses=$path',
     // All three go together: the generated registrant, the flutter library
     // that calls it, and the define naming which library to look in. Passing
     // fewer means the VM never runs the registrant.

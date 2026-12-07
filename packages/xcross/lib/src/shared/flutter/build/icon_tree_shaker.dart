@@ -7,11 +7,13 @@ import 'dart:convert';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
+import 'package:record_use/record_use.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 
-/// Subsets icon fonts to the glyphs the app references, like flutter_tools'
-/// `IconTreeShaker`: `const_finder` lists the constant `IconData` instances in
-/// the kernel, and `font-subset` keeps only their code points.
+/// Subsets icon fonts to the glyphs the app references.
+/// Older Flutter SDKs use const_finder to locate IconData in the kernel.
+/// Newer SDKs provide recorded usages from the frontend compiler.
+/// Both mechanisms use font-subset to retain the required glyphs.
 @internal
 final class IconTreeShaker<T extends PlatformHostInterface> {
   IconTreeShaker({
@@ -19,13 +21,25 @@ final class IconTreeShaker<T extends PlatformHostInterface> {
     required this.dart,
     required this.constFinder,
     required this.fontSubset,
+    this.recordedUsesPath,
   });
   final ProcessRunner<T> runner;
   final String dart;
   final String constFinder;
   final String fontSubset;
 
+  /// When present, use the frontend compiler's recorded usages rather than
+  /// invoking the legacy ConstFinder snapshot.
+  final String? recordedUsesPath;
+
   static const _iconDataLibrary = 'package:flutter/src/widgets/icon_data.dart';
+
+  /// Retain one glyph when a bundled framework icon font has no recorded
+  /// usages, matching flutter_tools' recorded-usage implementation.
+  static const _fallbackCodePoints = <String, int>{
+    'MaterialIcons': 57415,
+    'packages/cupertino_icons/CupertinoIcons': 62418,
+  };
 
   /// Subset every icon font in [fontManifest] that [appDill] references, in
   /// place under [assetsDir].
@@ -35,6 +49,18 @@ final class IconTreeShaker<T extends PlatformHostInterface> {
     required List<Map<String, Object?>> fontManifest,
   }) async {
     final iconData = await findConstants(appDill);
+
+    if (recordedUsesPath != null) {
+      for (final entry in fontManifest) {
+        final family = entry['family'];
+        if (family is! String) continue;
+        final fallback = _fallbackCodePoints[family];
+        if (fallback != null) {
+          iconData.putIfAbsent(family, () => [fallback]);
+        }
+      }
+    }
+
     final fonts = iconFonts(fontManifest, iconData.keys.toSet());
     if (fonts.length != iconData.length) {
       runner.log.logStatus(
@@ -57,10 +83,14 @@ final class IconTreeShaker<T extends PlatformHostInterface> {
     }
   }
 
-  /// Family key (`Family` or `packages/<package>/Family`) to the code points
-  /// of every constant `IconData` in [appDill].
+  /// Family keys and referenced IconData code points, discovered through
+  /// recorded usages or the legacy kernel-based ConstFinder.
   @visibleForTesting
   Future<Map<String, List<int>>> findConstants(String appDill) async {
+    if (recordedUsesPath case final path?) {
+      return _findRecordedConstants(path);
+    }
+
     final result = await runner.run(dart, [
       constFinder,
       '--kernel-file',
@@ -116,6 +146,93 @@ final class IconTreeShaker<T extends PlatformHostInterface> {
       (constants[key] ??= []).add(codePoint.round());
     }
     return constants;
+  }
+
+  Map<String, List<int>> _findRecordedConstants(String path) {
+    final file = runner.host.fileSystem.file(path);
+    if (!file.existsSync() || file.lengthSync() == 0) {
+      throw FlutterBuildError(
+        'Missing or empty recorded icon usage file: $path',
+      );
+    }
+
+    final Recordings recordings;
+    try {
+      final decoded = jsonDecode(file.readAsStringSync());
+      if (decoded is! Map<String, Object?>) {
+        throw const FormatException('Expected a top level JSON object.');
+      }
+      recordings = Recordings.fromJson(decoded);
+    } on Object catch (error) {
+      throw FlutterBuildError('Invalid recorded icon usage in $path: $error');
+    }
+
+    final constants = <String, List<int>>{};
+
+    for (final entry in recordings.instances.entries) {
+      if (!_isIconDataDefinition(entry.key)) continue;
+
+      for (final reference in entry.value) {
+        final fields = _recordedIconFields(reference);
+        final codePoint = fields['codePoint'];
+        final family = fields['fontFamily'];
+        final package = fields['fontPackage'];
+
+        if (codePoint is! IntConstant) {
+          throw FlutterBuildError(
+            'Invalid recorded IconData: expected an integer codePoint.',
+          );
+        }
+
+        // IconData without a font family may refer to a system font,
+        // rather than a font bundled with the application.
+        if (family is! StringConstant) continue;
+
+        final key = package is StringConstant
+            ? 'packages/${package.value}/${family.value}'
+            : family.value;
+
+        (constants[key] ??= []).add(codePoint.value);
+      }
+    }
+
+    return constants;
+  }
+
+  bool _isIconDataDefinition(DefinitionWithInstances definition) {
+    if (definition is Class) {
+      return definition.name == 'IconData' &&
+          definition.library.uri == _iconDataLibrary;
+    }
+
+    final name = definition.toString();
+    const qualifiedName = '$_iconDataLibrary::IconData';
+    return name == qualifiedName || name.startsWith('$qualifiedName.');
+  }
+
+  Map<String, Constant> _recordedIconFields(InstanceReference reference) {
+    if (reference case InstanceConstantReference(
+      instanceConstant: InstanceConstant(:final fields),
+    )) {
+      return fields;
+    }
+
+    if (reference is InstanceCreationReference &&
+        reference.positionalArguments.every((arg) => arg is Constant) &&
+        reference.namedArguments.values.every((arg) => arg is Constant)) {
+      return {
+        if (reference.positionalArguments.isNotEmpty)
+          'codePoint': reference.positionalArguments.first as Constant,
+        for (final entry in reference.namedArguments.entries)
+          entry.key: entry.value as Constant,
+      };
+    }
+
+    throw FlutterBuildError(
+      'This application cannot tree shake icon fonts. It has non-constant '
+      'instances of IconData. Avoid non-constant invocations of IconData '
+      'or try to build again with --no-tree-shake-icons.',
+    );
   }
 
   /// Family key to the asset key of its only font file, for [families].

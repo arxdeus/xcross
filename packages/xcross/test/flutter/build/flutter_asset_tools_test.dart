@@ -13,6 +13,7 @@ import 'package:cli_kit/host/linux/linux_host.dart';
 import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:path/path.dart' as p;
+import 'package:record_use/record_use.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/errors/build_error.dart';
 import 'package:xcross/src/shared/flutter/build/icon_tree_shaker.dart';
@@ -128,8 +129,9 @@ printf 'spirv' > "$spirv"
       flutterRoot = p.join(tmp.path, 'flutter');
       assets = p.join(tmp.path, 'flutter_assets');
       Directory(p.join(tmp.path, '.dart_tool')).createSync();
-      File(p.join(tmp.path, '.dart_tool', 'package_config.json'))
-          .writeAsStringSync('{"configVersion":2,"packages":[]}');
+      File(
+        p.join(tmp.path, '.dart_tool', 'package_config.json'),
+      ).writeAsStringSync('{"configVersion":2,"packages":[]}');
     });
 
     void frameworkShader(String layer, String name) {
@@ -216,24 +218,26 @@ flutter:
   shaders:
     - shaders/blur.frag
 ''');
-        File(p.join(tmp.path, '.dart_tool', 'package_config.json'))
-            .writeAsStringSync(
-              jsonEncode({
-                'configVersion': 2,
-                'packages': [
-                  {
-                    'name': 'effects',
-                    'rootUri': package.uri.toString(),
-                    'packageUri': 'lib/',
-                  },
-                ],
-              }),
-            );
+        File(
+          p.join(tmp.path, '.dart_tool', 'package_config.json'),
+        ).writeAsStringSync(
+          jsonEncode({
+            'configVersion': 2,
+            'packages': [
+              {
+                'name': 'effects',
+                'rootUri': package.uri.toString(),
+                'packageUri': 'lib/',
+              },
+            ],
+          }),
+        );
         File(p.join(tmp.path, 'shaders', 'glow.frag'))
           ..createSync(recursive: true)
           ..writeAsStringSync('glow');
-        File(p.join(tmp.path, 'shaders', 'dark.frag'))
-            .writeAsStringSync('dark');
+        File(
+          p.join(tmp.path, 'shaders', 'dark.frag'),
+        ).writeAsStringSync('dark');
         File(p.join(tmp.path, 'shaders', 'web.frag')).writeAsStringSync('web');
         File(p.join(tmp.path, 'pubspec.yaml')).writeAsStringSync('''
 name: demo
@@ -474,11 +478,50 @@ printf '%s|%s\n' "$*" "$codepoints" >> "$(dirname "$0")/font-subset.log"
 printf 'subset' > "$1"
 ''');
 
-    IconTreeShaker<LinuxHost> shaker({required String dart}) => IconTreeShaker(
+    IconTreeShaker<LinuxHost> shaker({
+      required String dart,
+      String? recordedUsesPath,
+    }) => IconTreeShaker(
       runner: runner,
       dart: dart,
       constFinder: '/engine/const_finder.dart.snapshot',
       fontSubset: fontSubset(),
+      recordedUsesPath: recordedUsesPath,
+    );
+
+    const iconDataClass = Class(
+      'IconData',
+      Library('package:flutter/src/widgets/icon_data.dart'),
+    );
+
+    const loadingUnit = LoadingUnit('root');
+
+    String writeRecordings(
+      Map<DefinitionWithInstances, List<InstanceReference>> instances,
+    ) {
+      final file = File(p.join(tmp.path, 'recorded_uses.json'))
+        ..writeAsStringSync(
+          jsonEncode(Recordings(calls: {}, instances: instances).toJson()),
+        );
+      return file.path;
+    }
+
+    InstanceConstantReference recordedIcon(
+      int codePoint, {
+      String? family,
+      String? package,
+    }) => InstanceConstantReference(
+      instanceConstant: InstanceConstant(
+        definition: iconDataClass,
+        fields: {
+          'codePoint': IntConstant(codePoint),
+          'fontFamily': family == null
+              ? const NullConstant()
+              : StringConstant(family),
+          if (package != null) 'fontPackage': StringConstant(package),
+        },
+      ),
+      loadingUnit: loadingUnit,
     );
 
     test('maps constant IconData to font family keys', () async {
@@ -528,8 +571,9 @@ printf 'subset' > "$1"
 
     test('reports a failing const_finder', () async {
       await expectLater(
-        shaker(dart: script('dart', 'echo boom >&2\nexit 3\n'))
-            .findConstants('/app.dill'),
+        shaker(
+          dart: script('dart', 'echo boom >&2\nexit 3\n'),
+        ).findConstants('/app.dill'),
         throwsA(
           isA<XcrossBuildError>().having(
             (e) => e.toString(),
@@ -539,6 +583,197 @@ printf 'subset' > "$1"
         ),
       );
     });
+
+    test(
+      'maps recorded IconData instances and constructor arguments',
+      () async {
+        const unrelatedClass = Class(
+          'IconData',
+          Library('package:unrelated/icons.dart'),
+        );
+
+        final recording = writeRecordings({
+          iconDataClass: [
+            recordedIcon(58019, family: 'MaterialIcons'),
+            recordedIcon(
+              61440,
+              family: 'CupertinoIcons',
+              package: 'cupertino_icons',
+            ),
+            recordedIcon(1),
+            const InstanceCreationReference(
+              definition: iconDataClass,
+              loadingUnit: loadingUnit,
+              positionalArguments: [IntConstant(57490)],
+              namedArguments: {'fontFamily': StringConstant('MaterialIcons')},
+            ),
+          ],
+          unrelatedClass: [
+            const InstanceCreationReference(
+              definition: unrelatedClass,
+              loadingUnit: loadingUnit,
+              positionalArguments: [NonConstant()],
+              namedArguments: {},
+            ),
+          ],
+        });
+
+        final constants = await shaker(
+          dart: '/unused',
+          recordedUsesPath: recording,
+        ).findConstants('/app.dill');
+
+        expect(constants, {
+          'MaterialIcons': [58019, 57490],
+          'packages/cupertino_icons/CupertinoIcons': [61440],
+        });
+      },
+    );
+
+    test('rejects non-constant recorded IconData usages', () async {
+      const references = <InstanceReference>[
+        InstanceCreationReference(
+          definition: iconDataClass,
+          loadingUnit: loadingUnit,
+          positionalArguments: [NonConstant()],
+          namedArguments: {},
+        ),
+        InstanceCreationReference(
+          definition: iconDataClass,
+          loadingUnit: loadingUnit,
+          positionalArguments: [IntConstant(58019)],
+          namedArguments: {'fontFamily': NonConstant()},
+        ),
+        ConstructorTearoffReference(
+          definition: iconDataClass,
+          loadingUnit: loadingUnit,
+        ),
+      ];
+
+      for (final reference in references) {
+        final recording = writeRecordings({
+          iconDataClass: [reference],
+        });
+
+        await expectLater(
+          shaker(
+            dart: '/unused',
+            recordedUsesPath: recording,
+          ).findConstants('/app.dill'),
+          throwsA(
+            isA<XcrossBuildError>().having(
+              (e) => e.toString(),
+              'message',
+              allOf(
+                contains('non-constant'),
+                contains('--no-tree-shake-icons'),
+              ),
+            ),
+          ),
+        );
+      }
+    });
+
+    test('rejects missing and empty recorded usage files', () async {
+      final file = File(p.join(tmp.path, 'recorded_uses.json'));
+
+      for (final createEmptyFile in [false, true]) {
+        if (createEmptyFile) file.createSync();
+
+        await expectLater(
+          shaker(
+            dart: '/unused',
+            recordedUsesPath: file.path,
+          ).findConstants('/app.dill'),
+          throwsA(
+            isA<XcrossBuildError>().having(
+              (e) => e.toString(),
+              'message',
+              contains('Missing or empty recorded icon usage'),
+            ),
+          ),
+        );
+      }
+    });
+
+    test('rejects malformed recorded usage data', () async {
+      final file = File(p.join(tmp.path, 'recorded_uses.json'));
+
+      for (final content in ['{invalid', '[]']) {
+        file.writeAsStringSync(content);
+
+        await expectLater(
+          shaker(
+            dart: '/unused',
+            recordedUsesPath: file.path,
+          ).findConstants('/app.dill'),
+          throwsA(
+            isA<XcrossBuildError>().having(
+              (e) => e.toString(),
+              'message',
+              contains('Invalid recorded icon usage'),
+            ),
+          ),
+        );
+      }
+    });
+
+    test(
+      'subsets recorded icon fonts and retains unused framework fallbacks',
+      () async {
+        final assets = Directory(p.join(tmp.path, 'assets'))..createSync();
+
+        final material = File(p.join(assets.path, 'MaterialIcons.otf'))
+          ..writeAsBytesSync(List<int>.filled(4096, 7));
+
+        final cupertino = File(p.join(assets.path, 'CupertinoIcons.ttf'))
+          ..writeAsBytesSync(List<int>.filled(4096, 7));
+
+        final body = File(p.join(assets.path, 'Body.ttf'))
+          ..writeAsBytesSync(List<int>.filled(64, 1));
+
+        final recording = writeRecordings({
+          iconDataClass: [recordedIcon(58019, family: 'MaterialIcons')],
+        });
+
+        await shaker(dart: '/unused', recordedUsesPath: recording).shake(
+          assetsDir: assets.path,
+          appDill: '/app.dill',
+          fontManifest: [
+            {
+              'family': 'MaterialIcons',
+              'fonts': [
+                {'asset': 'MaterialIcons.otf'},
+              ],
+            },
+            {
+              'family': 'packages/cupertino_icons/CupertinoIcons',
+              'fonts': [
+                {'asset': 'CupertinoIcons.ttf'},
+              ],
+            },
+            {
+              'family': 'Body',
+              'fonts': [
+                {'asset': 'Body.ttf'},
+              ],
+            },
+          ],
+        );
+
+        expect(material.readAsStringSync(), 'subset');
+        expect(cupertino.readAsStringSync(), 'subset');
+        expect(body.lengthSync(), 64);
+
+        expect(
+          File(p.join(tmp.path, 'tools', 'font-subset.log')).readAsLinesSync(),
+          [
+            '${material.path}.subset ${material.path}|58019',
+            '${cupertino.path}.subset ${cupertino.path}|62418',
+          ],
+        );
+      },
+    );
 
     test('selects only single-file families the app references', () {
       expect(

@@ -391,6 +391,108 @@ void main() {
       },
     );
   }
+  test(
+    testOn: '!windows',
+    'recorded icon usage requires font-subset but not const_finder',
+    () async {
+      final engine = cache(mode: FlutterBuildMode.release);
+      final sdkHost = p.join(
+        flutterRoot,
+        'bin',
+        'cache',
+        'artifacts',
+        'engine',
+        engine.hostEngineCacheDirectory,
+      );
+
+      final source =
+          File(
+              p.join(
+                flutterRoot,
+                'packages',
+                'flutter_tools',
+                'lib',
+                'src',
+                'build_system',
+                'targets',
+                'icon_tree_shaker.dart',
+              ),
+            )
+            ..createSync(recursive: true)
+            ..writeAsStringSync("import 'package:record_use/record_use.dart';");
+
+      File(p.join(flutterRoot, 'bin', 'cache', 'font-subset.stamp'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('engine-hash');
+
+      final fontSubset = File(p.join(sdkHost, 'font-subset'))
+        ..createSync(recursive: true);
+
+      expect(engine.usesRecordedIconData, isTrue);
+      expect(engine.fontSubset, fontSubset.path);
+
+      // Must not attempt a download when const_finder is absent.
+      await engine.ensureFontSubsetAvailable();
+
+      // A stale const_finder left behind by an SDK upgrade must not affect
+      // capability detection.
+      final constFinder = File(p.join(sdkHost, 'const_finder.dart.snapshot'))
+        ..createSync();
+
+      expect(engine.usesRecordedIconData, isTrue);
+      await engine.ensureFontSubsetAvailable();
+
+      // Older SDKs still require both artifacts.
+      source.writeAsStringSync('// Legacy ConstFinder implementation.');
+      expect(engine.usesRecordedIconData, isFalse);
+      expect(engine.fontSubset, fontSubset.path);
+
+      constFinder.deleteSync();
+      expect(engine.fontSubset, isNot(fontSubset.path));
+    },
+  );
+
+  test(
+    testOn: '!windows',
+    'recorded icon usage does not reuse stale font-subset artifacts',
+    () {
+      final engine = cache(mode: FlutterBuildMode.release);
+
+      File(
+          p.join(
+            flutterRoot,
+            'packages',
+            'flutter_tools',
+            'lib',
+            'src',
+            'build_system',
+            'targets',
+            'icon_tree_shaker.dart',
+          ),
+        )
+        ..createSync(recursive: true)
+        ..writeAsStringSync("import 'package:record_use/record_use.dart';");
+
+      File(p.join(flutterRoot, 'bin', 'cache', 'font-subset.stamp'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('old-engine-hash');
+
+      final sdkFontSubset = File(
+        p.join(
+          flutterRoot,
+          'bin',
+          'cache',
+          'artifacts',
+          'engine',
+          engine.hostEngineCacheDirectory,
+          'font-subset',
+        ),
+      )..createSync(recursive: true);
+
+      expect(engine.usesRecordedIconData, isTrue);
+      expect(engine.fontSubset, isNot(sdkFontSubset.path));
+    },
+  );
   test('rejects unsupported host architectures early', () {
     final unsupported = WindowsHost(architecture: 'ia32');
     expect(

@@ -285,6 +285,30 @@ final class IosEngineCache<T extends PlatformHostInterface> {
   /// `shader_lib` include directory shipped next to [impellerc].
   String get shaderLib => host.paths.context.join(_hostEngineDir, 'shader_lib');
 
+  /// Whether this Flutter SDK records icon usage during kernel compilation
+  /// instead of finding IconData constants with const_finder.
+  ///
+  /// Inspect the installed flutter_tools implementation rather than the
+  /// framework version or cached snapshots, which can survive SDK upgrades.
+  bool get usesRecordedIconData {
+    final source = host.fileSystem.file(
+      host.paths.context.joinAll([
+        flutterRoot,
+        'packages',
+        'flutter_tools',
+        'lib',
+        'src',
+        'build_system',
+        'targets',
+        'icon_tree_shaker.dart',
+      ]),
+    );
+    return source.existsSync() &&
+        source.readAsStringSync().contains(
+          'package:record_use/record_use.dart',
+        );
+  }
+
   /// Host `font-subset`, from the host `font-subset.zip`.
   String get fontSubset => host.paths.context.join(
     _fontSubsetDir,
@@ -332,7 +356,18 @@ final class IosEngineCache<T extends PlatformHostInterface> {
     return host.paths.context.join(_userEngineRoot, hostArtifactPlatform);
   }
 
-  /// Directory holding `font-subset` and `const_finder.dart.snapshot`.
+  List<String> get _fontSubsetArtifacts => [
+    host.paths.executableName('font-subset'),
+    if (!usesRecordedIconData) 'const_finder.dart.snapshot',
+  ];
+
+  bool _hasFontSubsetArtifacts(String directory) => _fontSubsetArtifacts.every(
+    (name) => host.fileSystem
+        .file(host.paths.context.join(directory, name))
+        .existsSync(),
+  );
+
+  /// Directory holding font-subset and, on older Flutter SDKs, const_finder.
   ///
   /// flutter_tools keeps them in the host engine directory and records the
   /// engine in `font-subset.stamp`. xcross's own copy lives in a separate
@@ -344,14 +379,7 @@ final class IosEngineCache<T extends PlatformHostInterface> {
     );
     final hasFontSubset =
         _matchesEngine(_readStamp('font-subset')) &&
-        [
-          host.paths.executableName('font-subset'),
-          'const_finder.dart.snapshot',
-        ].every(
-          (name) => host.fileSystem
-              .file(host.paths.context.join(flutterSdkDirectory, name))
-              .existsSync(),
-        );
+        _hasFontSubsetArtifacts(flutterSdkDirectory);
     if (hasFontSubset) return flutterSdkDirectory;
 
     return host.paths.context.join(
@@ -460,13 +488,10 @@ final class IosEngineCache<T extends PlatformHostInterface> {
     }
   }
 
-  /// Make sure `font-subset` and `const_finder` are present, downloading the
-  /// host `font-subset.zip` if needed. Only icon tree shaking needs them.
+  /// Make sure the required icon tree-shaking tools are present, downloading
+  /// the host `font-subset.zip` if needed.
   Future<void> ensureFontSubsetAvailable() async {
-    final present =
-        host.fileSystem.file(fontSubset).existsSync() &&
-        host.fileSystem.file(constFinder).existsSync();
-    if (present) return;
+    if (_hasFontSubsetArtifacts(_fontSubsetDir)) return;
     final url =
         '$flutterArtifactBaseUrl/$engineHash/$hostArtifactPlatform/font-subset.zip';
     log.logTrace('downloading Flutter font-subset from $url');
