@@ -4,8 +4,8 @@
 
 name: xcross iOS build
 description: >-
-  Build and sign Flutter and Compose Multiplatform iOS apps (.ipa / .app)
-  on Linux and Windows runners with xcross. No Mac, no Xcode.
+  Build and sign Flutter and Compose iOS apps (.ipa/.app) on Linux and
+  Windows runners. No Mac, no Xcode.
 author: arxdeus
 
 branding:
