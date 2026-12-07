@@ -56,6 +56,12 @@ void main() {
     () async {
       final client = FakeDistributionClient(bundleExists: false);
       final paths = await provision(client, bundleId: 'com.example.real');
+      if (!Platform.isWindows) {
+        expect(
+          FileStat.statSync(paths.privateKeyPemPath).modeString(),
+          endsWith('rw-------'),
+        );
+      }
 
       expect(client.registeredBundleIdentifier, 'com.example.real');
       expect(client.createdProfileType, 'IOS_APP_STORE');
@@ -346,6 +352,12 @@ void main() {
         File(imported.privateKeyPemPath).readAsStringSync(),
         contains('BEGIN RSA PRIVATE KEY'),
       );
+      if (!Platform.isWindows) {
+        expect(
+          FileStat.statSync(imported.privateKeyPemPath).modeString(),
+          endsWith('rw-------'),
+        );
+      }
       final state =
           jsonDecode(File(p.join(dir, 'state.json')).readAsStringSync()) as Map;
       expect(state['certificateSerialNumber'], identity.serial);
