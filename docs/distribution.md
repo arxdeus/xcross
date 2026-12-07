@@ -66,9 +66,9 @@ Use the path printed by your build, which may have a different app name. `xcross
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--app-id <id>` | lookup by bundle id | Numeric App Store Connect app id |
+| `--app-id <id>` | lookup by bundle id | App Store Connect app id (letters and digits only) |
 | `--no-wait` | wait | Return after committing the upload, before Apple's upload-processing verdict |
-| `--timeout <minutes>` | `30` | Maximum processing wait |
+| `--timeout <minutes>` | `30` | Maximum processing wait, a positive number |
 | `--dry-run` | off | Inspect the IPA and look up the app, without uploading |
 
 After upload acceptance, check the related build's processing status in App Store Connect. Finish export compliance and assign testers in TestFlight. External testing can require Beta App Review. If `ITSAppUsesNonExemptEncryption` is absent, the command prints a reminder to answer the export-compliance questions. Set that key only according to the encryption your app actually uses.
@@ -128,7 +128,7 @@ Do one distribution build locally, then export the saved identity:
 bash ci/xcross-ci.sh export-signing-state > signing-state.b64
 ```
 
-Store the contents as a secret and delete the local file. The archive includes distribution and development identities, not the profiles. Profiles are reissued on each online build. Without this secret, each fresh runner issues another certificate until the team reaches Apple's quota.
+Store the contents as a secret and delete the local file. In every integration, upload requires the `app-store` export method and fails at the start otherwise, and it uploads only the `.ipa` written by the current build. The archive includes distribution and development identities, not the profiles. Profiles are reissued on each online build. Without this secret, each fresh runner issues another certificate until the team reaches Apple's quota.
 
 ```yaml tab="GitHub Actions"
 - uses: arxdeus/xcross@v2

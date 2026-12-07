@@ -294,13 +294,13 @@ xcross compose run --watch
 xcross upload build/xcross-ios/Runner.ipa
 ```
 
-Send an App Store-signed IPA to App Store Connect and wait for processing, using the saved API key. The app record must already exist. See [Distribution](distribution.md).
+Takes exactly one path to an `.ipa` file (not a directory). Sends an App Store-signed IPA to App Store Connect and wait for processing, using the saved API key. The app record must already exist. See [Distribution](distribution.md).
 
 | Flag | Default | |
 |---|---|---|
-| `--app-id <id>` | lookup by bundle id | Numeric App Store Connect app id |
+| `--app-id <id>` | lookup by bundle id | App Store Connect app id (letters and digits only) |
 | `--[no-]wait` | on | Wait for Apple's processing verdict |
-| `--timeout <minutes>` | `30` | Processing timeout |
+| `--timeout <minutes>` | `30` | Processing timeout, a positive number |
 | `--dry-run` | off | Inspect the IPA and look up the app without uploading |
 
 ## cache

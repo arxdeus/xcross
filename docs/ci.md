@@ -22,7 +22,7 @@ package | Build | `.ipa` / `.app`
 GitHub and GitLab share one driver, [`ci/xcross-ci.sh`](../ci/xcross-ci.sh), so they behave the same. Every step is an `xcross` command you can also run by hand.
 
 > [!IMPORTANT]
-> `sign: true` uses a **development** profile. Set `export-method: app-store` to sign a release IPA for TestFlight, and `upload: true` to send it to App Store Connect. No device UDID is needed. Save the distribution identity as a secret so fresh runners do not issue a new certificate every time. See [Distribution](distribution.md#ci).
+> `sign: true` uses a **development** profile. Set `export-method: app-store` to sign a release IPA for TestFlight, and `upload: true` to send it to App Store Connect. `upload` requires `export-method: app-store` and uses only the `.ipa` written by the current build, never a stale one. No device UDID is needed. Save the distribution identity as a secret so fresh runners do not issue a new certificate every time. See [Distribution](distribution.md#ci).
 
 ## What every pipeline needs
 
@@ -111,10 +111,10 @@ The integrations ship with xcross itself, starting with the release after 2.2.0.
 | `sign` | `false` | Sign with a development profile |
 | `udid` | | Device to sign for, required with `sign` |
 | `export-method` | `development` | `app-store` (needs `mode: release`) or `ad-hoc` sign with a distribution identity and always package an `.ipa`. No `udid` |
-| `upload` | `false` | Run `xcross upload` on the `.ipa` after the build |
+| `upload` | `false` | Run `xcross upload` on the `.ipa` the build just wrote. Requires `export-method: app-store`, otherwise the run fails at the start |
 | `app-store-app-id` | | App Store Connect app id for upload, looked up from the bundle id when empty |
 | `upload-wait` | `true` | Wait for Apple's upload-processing verdict and fail on its errors |
-| `upload-timeout` | `30` | Minutes to wait for processing |
+| `upload-timeout` | `30` | Minutes to wait for processing, a positive whole number |
 | `app-store-connect-key-id`, `-issuer-id`, `-private-key` | | API key. The key as PEM or base64 |
 | `app-store-connect-private-key-path` | | Path to the `.p8` instead of its contents |
 | `signing-state` | | Saved identity, see [Signing identity](#signing-identity) |
