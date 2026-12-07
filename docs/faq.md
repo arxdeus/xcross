@@ -135,7 +135,7 @@ Yes, Windows ARM64 and Linux arm64 for Flutter. Compose needs an x64 host becaus
 <details>
 <summary>Can I use it in CI?</summary>
 
-Yes, for building and signing. The official [GitHub Action, GitLab component and fastlane plugin](ci.md) install xcross, the toolchain and a cached Darwin SDK, then build. Signing on CI needs an App Store Connect API key, `-u <UDID>` and your [saved signing identity](ci.md#signing-identity), and you should commit the `bundle_id` saved by your first local run. Builds need no device: `xcross flutter build` and `compose build` produce unsigned output, and `xcross flutter precache` fills the caches into the image. The update hint is off when `CI` is set. If the image regenerates its machine id, set `XCROSS_SESSION_BINDING=key-only`. Running on a device still needs a connected phone, and the tunnel an elevated shell.
+Yes, for building and signing. The official [GitHub Action, GitLab component and fastlane plugin](ci.md) install xcross, the toolchain and a cached Darwin SDK, then build. Signing on CI needs an App Store Connect API key and your [saved signing identity](ci.md#signing-identity). Development signing also needs `-u <UDID>` and a saved `bundle_id` choice. For TestFlight, use `--export-method app-store` without a device selector and `xcross upload` after the build. See [Distribution](distribution.md). Builds need no device: `xcross flutter build` and `compose build` produce unsigned output, and `xcross flutter precache` fills the caches into the image. The update hint is off when `CI` is set. If the image regenerates its machine id, set `XCROSS_SESSION_BINDING=key-only`. Running on a device still needs a connected phone, and the tunnel an elevated shell.
 
 </details>
 

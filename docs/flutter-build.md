@@ -6,7 +6,7 @@ description: Produce a Flutter iOS .app or .ipa in debug, profile or release on 
 `xcross flutter build` turns a Flutter project into an iOS `.app` or `.ipa` without Xcode. `xcross flutter install` puts a standalone build on a phone. `precache` and `clean` manage what those builds download and keep.
 
 ```cards
-package | build | Debug, profile or release `.app`, optionally an `.ipa`. Unsigned unless `--sign`. | #build
+package | build | Debug, profile or release `.app`, optionally an `.ipa`. Unsigned unless `--sign` or a distribution `--export-method`. | #build
 download | install | Build (release by default), sign and install a standalone app. | #install
 archive | precache | Fetch engine artifacts and AOT compilers ahead of time. | #precache
 refresh | clean | Drop the project's native asset and SwiftPM caches. | #clean
@@ -63,7 +63,7 @@ The `.ipa` is packaged in pure Dart as `Payload/<app>.app`, zipped. Symlinks are
 
 ### Signing
 
-A plain `build` writes an **unsigned** bundle. Three ways to sign it:
+A plain `build` writes an **unsigned** bundle. For TestFlight use `xcross flutter build --release --ipa --export-method app-store`, then `xcross upload <ipa>`. See [Distribution](distribution.md). For development, sign during the build or install:
 
 ```cards
 key | --sign | Sign now with your `xcross auth` account and a development profile for one device. | code-signing.md

@@ -3,7 +3,7 @@ title: CI/CD
 description: Build and sign iOS apps on Linux and Windows CI runners with the official xcross GitHub Action, GitLab CI/CD component and fastlane plugin.
 ---
 
-xcross ships three official CI integrations. Each one installs a verified xcross release and the toolchain, extracts the Darwin SDK once and caches it, signs in, and runs `xcross flutter build` or `xcross compose build`. The output is a `.ipa` or `.app`, unsigned or signed with a development profile.
+xcross ships three official CI integrations. Each one installs a verified xcross release and the toolchain, extracts the Darwin SDK once and caches it, signs in, and runs `xcross flutter build` or `xcross compose build`. The output is a `.ipa` or `.app`, unsigned, development-signed or distribution-signed. An App Store IPA can also be uploaded to TestFlight.
 
 ```cards
 code | GitHub Action | `uses: arxdeus/xcross@v2`, Linux and Windows runners. | #github-actions
@@ -22,7 +22,7 @@ package | Build | `.ipa` / `.app`
 GitHub and GitLab share one driver, [`ci/xcross-ci.sh`](../ci/xcross-ci.sh), so they behave the same. Every step is an `xcross` command you can also run by hand.
 
 > [!IMPORTANT]
-> xcross issues **development** profiles only. A signed build installs on the devices registered on your team (the profile lists all of them), which suits internal testing. For TestFlight or the App Store, build unsigned and sign the `.ipa` in your distribution pipeline. See [Code signing](code-signing.md).
+> `sign: true` uses a **development** profile. Set `export-method: app-store` to sign a release IPA for TestFlight, and `upload: true` to send it to App Store Connect. No device UDID is needed. Save the distribution identity as a secret so fresh runners do not issue a new certificate every time. See [Distribution](distribution.md#ci).
 
 ## What every pipeline needs
 
@@ -30,10 +30,10 @@ GitHub and GitLab share one driver, [`ci/xcross-ci.sh`](../ci/xcross-ci.sh), so 
 |---|---|
 | Xcode `.xip` URL | The Darwin SDK is extracted from it on the first run, then restored from the cache. Download links come from [xcodereleases.com](https://xcodereleases.com). Keep it secret: the Apple license forbids redistributing Xcode or the SDK, so caches stay private to your project. |
 | App Store Connect API key | Key id, issuer id and the `AuthKey_<id>.p8` contents. Only for signing. See [Authentication](authentication.md#app-store-connect-api-key). |
-| Signing state | Your saved development certificate. Only for signing, and strongly recommended. See [below](#signing-identity). |
-| Device UDID | The registered device the profile is issued for. CI has no attached phone, so `--sign` needs `-u`. |
+| Signing state | Your saved development or distribution certificate and private key. Strongly recommended for signing. See [below](#signing-identity). |
+| Device UDID | Only for development signing: CI has no attached phone, so `--sign` needs `-u`. Distribution needs no device selector. |
 
-Commit the `bundle_id` xcross saved in `pubspec.yaml` (or `xcross_project.yaml`) on your first local run, or set `bundle-id-mode`. CI is never asked and otherwise falls back to the `XCR-` prefixed App ID. See [Bundle identity](bundle-identity.md).
+For development signing, commit the `bundle_id` xcross saved in `pubspec.yaml` (or `xcross_project.yaml`) on your first local run, or set `bundle-id-mode`. Distribution always keeps the original bundle id. CI is never asked and otherwise falls back to the `XCR-` prefixed App ID. See [Bundle identity](bundle-identity.md).
 
 ## Signing identity
 
@@ -193,17 +193,18 @@ end
 | `xcross_build` | `xcross flutter build` / `compose build`. Sets `XCROSS_OUTPUT_PATH`, `XCROSS_IPA_PATH`, `IPA_OUTPUT_PATH`, `DSYM_OUTPUT_PATH` and `XCROSS_SIGNED_BUNDLE_ID` |
 | `xcross_export_signing_state` | Packs the identity for a CI secret, run locally |
 | `xcross_cleanup` | `xcross auth clean` and deletes the key files, for `after_all` and `error` |
+| `xcross_upload` | Uploads `IPA_OUTPUT_PATH` to App Store Connect and waits for processing |
 
-For the App Store, build unsigned with xcross and re-sign on a Mac:
+For TestFlight, sign and upload without a Mac:
 
 ```ruby
 lane :beta do
-  xcross_build(configuration: "release", build_number: ENV["BUILD_NUMBER"])
-  resign(signing_identity: "Apple Distribution: Example (TEAMID)",
-         provisioning_profile: "AppStore.mobileprovision")
-  upload_to_testflight
+  xcross_build(mode: "release", export_method: "app-store", build_number: ENV["BUILD_NUMBER"])
+  xcross_upload
 end
 ```
+
+Restore the saved distribution identity through `xcross_auth` first, and call `xcross_cleanup` in `after_all` and `error`. See [Distribution](distribution.md#ci).
 
 The plugin source and every option are in [`ci/fastlane`](../ci/fastlane/README.md).
 

@@ -47,7 +47,7 @@ xcross compose build --sign
 Signing does not depend on the build mode. A debug (JIT) build, a profile build and a release (AOT) build for a device are all signed the same way, from any host, and `--sign` combines with `--ipa`, so `xcross flutter build --release --ipa --sign` writes a signed release `.ipa`. Only simulator builds differ: they are ad-hoc signed and debug-only, see [Simulator signing](#simulator-signing) and [Build modes](flutter-build.md#build-modes-and-targets).
 
 > [!NOTE]
-> xcross only issues **development** profiles (`IOS_APP_DEVELOPMENT`), for installing on registered devices. It does not create App Store or Ad Hoc distribution profiles. For TestFlight or App Store upload, build an unsigned release `.ipa` and sign it in your own distribution pipeline.
+> `--sign` uses a **development** profile (`IOS_APP_DEVELOPMENT`), for registered devices. For TestFlight or the App Store, use a release build with `--export-method app-store`; for direct distribution to registered devices use `--export-method ad-hoc`. These use a separate Apple Distribution identity and require an App Store Connect API key. See [Distribution](distribution.md).
 
 <div class="doc-screen">
   <div class="doc-screen-bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span> xcross flutter run</div>

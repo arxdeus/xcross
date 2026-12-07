@@ -120,6 +120,8 @@ xcross auth clean
 | `--issuer-id` | App Store Connect API "Issuer ID" (one per team) |
 | `--key-id` | The API key's "Key ID" |
 | `--private-key` | Path to the downloaded `AuthKey_<keyId>.p8` |
+| `--import-distribution <file>` | Import an Apple Distribution certificate and its private key from PEM, using the saved API key's team |
+| `--distribution-key <file>` | Separate unencrypted PEM key when importing a DER `.cer` |
 
 `auth clean` takes no options. It deletes the saved key, the Apple ID session and its attestation state, and every certificate, key and profile xcross minted. The old `auth clear` fails with a pointer to it. See [Authentication](authentication.md).
 
@@ -202,12 +204,13 @@ xcross flutter install            # release AOT, no debugger
 | `-i`, `--ipa` | | ✓ | | Output `.ipa` instead of `.app` |
 | `--target-platform` | | ✓ | | `iphone` (default, debug, profile and release) or `simulator` (arm64 Simulator app). Simulator builds are debug only, a Flutter engine limit. See [Build modes and targets](flutter-build.md#build-modes-and-targets) |
 | `--sign` | | ✓ | | Sign with the `xcross auth` account and a development profile for one device: `-u`, else `-d`, else the connected device |
+| `--export-method` | | ✓ | | `development` (default), `app-store` or `ad-hoc`. Distribution implies signing, needs an API key and rejects device selectors. App Store needs `--release`. See [Distribution](distribution.md) |
 | `--app <path.app>` | | | ✓ | Install an existing `.app` instead of building |
 | device flags | ✓ | `-d`, `-u` with `--sign` | ✓ | See [Device selection](#device-selection) |
 
 Profile and release builds compile Dart ahead of time into native `App.framework` code on every host, the same way `flutter build ios --release` does on a Mac. See [Build modes and targets](flutter-build.md#build-modes-and-targets).
 
-`flutter build` output is unsigned unless `--sign` is given. A signed bundle installs only on that device. `flutter install` over USB installs through `usbmuxd` and needs no `xcross tunnel`. See [Flutter run](flutter-run.md) and [Flutter build](flutter-build.md).
+`flutter build` output is unsigned unless `--sign` or a distribution `--export-method` is given. Development profiles cover the team's registered devices, while `--export-method app-store` is for TestFlight and the App Store. `flutter install` over USB installs through `usbmuxd` and needs no `xcross tunnel`. See [Flutter run](flutter-run.md) and [Flutter build](flutter-build.md).
 
 ### Other flutter subcommands
 
@@ -265,6 +268,7 @@ xcross compose run --watch
 | `--ios-app-dir <path>` | `ios_app_dir` setting, then `iosApp` | The iOS app folder, relative to the project root |
 | `--target-platform` | `iphone` | `iphone` or `simulator` (simulator needs a macOS host) |
 | `--sign` | | Sign for one device, like `flutter build --sign` |
+| `--export-method` | `development` | `app-store` or `ad-hoc` signs with a distribution identity. App Store needs `--configuration release`. Cannot combine distribution with `--framework` or device selectors |
 | `-d`, `-u` | | Device to sign for (with `--sign`) |
 | `-v`, `--verbose` | | Full Gradle, Kotlin/Native and linker output |
 
@@ -283,6 +287,21 @@ xcross compose run --watch
 `compose run` always builds the `debug` configuration. For a release build, use `compose build --configuration release`. Both configurations are compiled ahead of time to native code by Kotlin/Native. A Simulator app (`compose build --target-platform simulator`) needs a macOS host.
 
 `compose doctor` and `compose clean` take no flags. See [Compose Multiplatform](compose.md).
+
+## upload
+
+```sh
+xcross upload build/xcross-ios/Runner.ipa
+```
+
+Send an App Store-signed IPA to App Store Connect and wait for processing, using the saved API key. The app record must already exist. See [Distribution](distribution.md).
+
+| Flag | Default | |
+|---|---|---|
+| `--app-id <id>` | lookup by bundle id | Numeric App Store Connect app id |
+| `--[no-]wait` | on | Wait for Apple's processing verdict |
+| `--timeout <minutes>` | `30` | Processing timeout |
+| `--dry-run` | off | Inspect the IPA and look up the app without uploading |
 
 ## cache
 

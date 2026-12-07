@@ -120,6 +120,8 @@
           label: Provisioning
         - hash: free-vs-paid-teams
           label: Free vs paid teams
+    - slug: distribution
+      label: TestFlight and App Store
     - slug: bundle-identity
       label: Bundle identity
     - slug: entitlements
