@@ -77,7 +77,7 @@ VM Service, DevTools | yes | yes | no
 Log line | `debug/JIT, hot reload` | `profile/AOT` | `release/AOT`
 ```
 
-In profile and release, `r` and `R` answer with `hot reload is not supported in profile mode: press Ctrl-C and run again after changing sources.` AOT builds need the iOS `gen_snapshot`. See [AOT compiler](flutter-build.md#the-aot-compiler).
+In profile and release, `r` and `R` answer with `hot reload is not supported in <mode> mode: press Ctrl-C and run again after changing sources.` (with `profile` or `release` as the mode) AOT builds need the iOS `gen_snapshot`. See [AOT compiler](flutter-build.md#the-aot-compiler).
 
 > [!NOTE]
 > If the `frontend_server` snapshot is missing from the engine cache, a debug run still launches. xcross warns `frontend_server snapshot missing at <path>; hot reload disabled.` and the log line reads `debug/JIT, attached via CoreDevice`. Run `xcross flutter precache` to fetch the artifacts.
