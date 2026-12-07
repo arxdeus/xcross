@@ -5,6 +5,9 @@ description: Install Swift, LLVM and the device tools on Windows, Linux or macOS
 
 `xcross setup` installs the host requirements with your own package manager. It picks a script from a small manifest, shows you exactly what it is about to run, and only runs it after you say yes.
 
+> [!NOTE]
+> The manifest-driven `setup` described here (`setup/managers.yaml`, `--manager`) ships in the next release (after 2.1.3). 2.1.3 and earlier install requirements with package managers built into xcross.
+
 ```flow
 download | managers.yaml | from the release tag
 eye | Pick a manager | winget, apt, brew, ...
