@@ -59,7 +59,7 @@ The scan skips:
 - nested Swift packages (folders with their own `Package.swift`)
 
 > [!IMPORTANT]
-> Two `@main` App files at the same depth fail the build: `Keep one @main, add the app .xcodeproj so its app target decides, or pass --ios-app-dir.` Without this rule, a package checkout such as `lottie-spm` inside the app folder was compiled as the app.
+> Two `@main` App files at the same depth fail the build: ``Found multiple SwiftUI `@main` App files in <dir>: ... Keep one `@main`, add the app .xcodeproj so its app target decides, or pass --ios-app-dir.`` Without this rule, a package checkout such as `lottie-spm` inside the app folder was compiled as the app.
 
 ## Swift import scanning
 

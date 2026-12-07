@@ -44,7 +44,7 @@ For SwiftPM builds the same pair is forwarded with `-Xswiftc`. The compiler star
 
 ```flow vertical
 settings | `tools.OpenAppleMacrosServer` | used when configured, and must exist
-package | `lib/` next to xcross | the server a release archive ships
+package | `<prefix>/lib/` beside `bin/xcross` | the server a release archive ships
 refresh | Build from source | pinned revision, cached per toolchain
 ```
 
@@ -86,7 +86,7 @@ A configured path that does not exist fails the build with `Configured OpenApple
 <details>
 <summary>Swift reports an external macro implementation it cannot find</summary>
 
-The compiler could not reach the server. Check that `lib/OpenAppleMacrosServer` exists next to the xcross binary (reinstall or `xcross update` if not), or that `tools.OpenAppleMacrosServer` points at a working build.
+The compiler could not reach the server. Check that `lib/OpenAppleMacrosServer` (`.exe` on Windows) exists in the install prefix, beside the `bin/` folder that holds `xcross` (reinstall or `xcross update` if not), or that `tools.OpenAppleMacrosServer` points at a working build.
 
 </details>
 
