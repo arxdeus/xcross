@@ -419,7 +419,12 @@ final class AscBuildUploader {
     return data.cast<String, dynamic>();
   }
 
-  static String _id(Map<String, dynamic> json) => _data(json)['id'] as String;
+  static String _id(Map<String, dynamic> json) => switch (_data(json)['id']) {
+    final String id when id.isNotEmpty => id,
+    _ => throw const AppleError(
+      'Unexpected response from App Store Connect: missing id.',
+    ),
+  };
 
   static Map<String, dynamic> _attributes(Map<String, dynamic> json) =>
       ((_data(json)['attributes'] as Map?) ?? const {}).cast<String, dynamic>();
@@ -451,7 +456,12 @@ final class AscUploadOperation {
     final url = json['url'];
     final offset = json['offset'];
     final length = json['length'];
-    if (url is! String || offset is! int || length is! int) {
+    final uri = url is String ? Uri.tryParse(url) : null;
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host.isEmpty ||
+        offset is! int ||
+        length is! int) {
       throw const AppleError(
         'Unexpected response from App Store Connect: an upload operation is '
         'incomplete.',
@@ -459,11 +469,12 @@ final class AscUploadOperation {
     }
     return AscUploadOperation(
       method: (json['method'] as String?) ?? 'PUT',
-      url: Uri.parse(url),
+      url: uri,
       offset: offset,
       length: length,
       headers: {
-        for (final header in (json['requestHeaders'] as List<Object?>?) ?? const <Object?>[])
+        for (final header
+            in (json['requestHeaders'] as List<Object?>?) ?? const <Object?>[])
           if (header case {
             'name': final String name,
             'value': final String value,
