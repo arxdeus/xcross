@@ -113,6 +113,10 @@ It holds a private key.
 | `target-platform` | `iphone` | `iphone` or `simulator` |
 | `sign` | `false` | Sign with a development profile |
 | `udid` | | Registered device to sign for, required with `sign` |
+| `export-method` | `development` | `app-store` signs for TestFlight and the App Store (needs `mode: release`), `ad-hoc` for every registered device. Both always sign an `.ipa` |
+| `upload` | `false` | Upload the `.ipa` to App Store Connect with `xcross upload` |
+| `app-store-app-id` | | App Store Connect app id, looked up from the bundle id when empty |
+| `upload-wait`, `upload-timeout` | `true`, `30` | Wait for App Store Connect processing, in minutes |
 | `bundle-id-mode` | | `original` or `prefixed` App ID |
 | `app-group` | | Existing App Group for extensions |
 | `app-store-connect-key-id` | `$APP_STORE_CONNECT_KEY_ID` | |
@@ -151,6 +155,8 @@ Later jobs that `needs` the build job get:
 | `XCROSS_OUTPUT_DSYM_PATH` | dSYM, profile and release |
 | `XCROSS_OUTPUT_SIGNED` | `true` or `false` |
 | `XCROSS_OUTPUT_BUNDLE_ID` | Bundle id it was signed as |
+| `XCROSS_OUTPUT_EXPORT_METHOD` | `development`, `app-store` or `ad-hoc` |
+| `XCROSS_OUTPUT_UPLOAD_ID` | App Store Connect upload id, with `upload` |
 | `XCROSS_OUTPUT_XCROSS_VERSION` | xcross release used |
 
 ## Supply chain
@@ -161,12 +167,28 @@ reproducible pipelines pin `xcross-version` to a full tag such as `v2.3.0`
 rather than `latest`, and pin `include: remote:` with `integrity:`
 (GitLab 17.9+).
 
-## What signing means here
+## TestFlight and the App Store
 
-xcross issues **development** profiles only: the app installs on devices
-registered on your team (the profile lists all of them). For TestFlight or the
-App Store, build unsigned (`sign: false`) and sign the `.ipa` with your
-distribution pipeline, for example fastlane `resign` on macOS.
+```yaml
+include:
+  - component: $CI_SERVER_FQDN/arxdeus/xcross-ci/build@~latest
+    inputs:
+      export-method: app-store
+      build-number: $CI_PIPELINE_IID
+      upload: true
+```
+
+`export-method: app-store` signs with an Apple Distribution certificate and an
+App Store profile for your real bundle id, and `upload: true` sends the `.ipa`
+to TestFlight. The app record must already exist in App Store Connect, and
+every upload needs a new build number. Save the distribution certificate in
+`XCROSS_CI_SIGNING_STATE` (export it after one local
+`xcross flutter build --release --ipa --export-method app-store`): Apple allows
+only a few per team and xcross never revokes them. See
+[Distribution](https://xcross.sh/docs/distribution).
+
+Without `export-method`, `sign: true` signs with a development profile that
+installs on the devices registered on your team.
 
 ## Publishing (maintainers)
 

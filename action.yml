@@ -46,6 +46,31 @@ inputs:
     description: UDID of a registered device to sign for. Required with sign, since CI has no attached device.
     required: false
     default: ''
+  export-method:
+    description: >-
+      development (sign and udid decide), app-store (Apple Distribution
+      certificate and App Store profile, for TestFlight and the App Store;
+      needs mode release) or ad-hoc (every registered device). app-store and
+      ad-hoc always sign and package an .ipa, and need App Store Connect
+      credentials.
+    required: false
+    default: development
+  upload:
+    description: Upload the .ipa to App Store Connect (TestFlight) with xcross upload after the build.
+    required: false
+    default: 'false'
+  app-store-app-id:
+    description: App Store Connect app id for upload. Looked up from the bundle id when empty.
+    required: false
+    default: ''
+  upload-wait:
+    description: Wait until App Store Connect has processed the upload, and fail on its errors.
+    required: false
+    default: 'true'
+  upload-timeout:
+    description: Minutes upload-wait waits for processing.
+    required: false
+    default: '30'
   app-store-connect-key-id:
     description: App Store Connect API key id.
     required: false
@@ -65,9 +90,9 @@ inputs:
   signing-state:
     description: >-
       Base64 .tar.gz from `xcross-ci.sh export-signing-state`, holding the
-      development certificate (and optionally a key-only Apple ID session).
-      Strongly recommended with sign: without it every run issues a new
-      certificate. Pass it from a secret.
+      development and distribution certificates (and optionally a key-only
+      Apple ID session). Strongly recommended with sign or export-method:
+      without it every run issues a new certificate. Pass it from a secret.
     required: false
     default: ''
   bundle-id-mode:
@@ -205,6 +230,12 @@ outputs:
   bundle-id:
     description: Bundle id the app was signed as.
     value: ${{ steps.build.outputs.bundle-id }}
+  export-method:
+    description: development, app-store or ad-hoc.
+    value: ${{ steps.build.outputs.export-method }}
+  upload-id:
+    description: App Store Connect build upload id, when upload is true.
+    value: ${{ steps.upload.outputs.upload-id }}
   framework:
     description: flutter or compose.
     value: ${{ steps.build.outputs.framework }}
@@ -300,6 +331,7 @@ runs:
         XCROSS_TARGET_PLATFORM: ${{ inputs.target-platform }}
         XCROSS_SIGN: ${{ inputs.sign }}
         XCROSS_UDID: ${{ inputs.udid }}
+        XCROSS_EXPORT_METHOD: ${{ inputs.export-method }}
         XCROSS_BUNDLE_ID_MODE: ${{ inputs.bundle-id-mode }}
         XCROSS_APP_GROUP: ${{ inputs.app-group }}
         XCROSS_OFFLINE: ${{ inputs.offline }}
@@ -320,6 +352,18 @@ runs:
         XCROSS_VERBOSE: ${{ inputs.verbose }}
         XCROSS_EXTRA_ARGS: ${{ inputs.extra-args }}
       run: bash "$GITHUB_ACTION_PATH/ci/xcross-ci.sh" build
+
+    - name: Upload to App Store Connect
+      id: upload
+      if: inputs.upload == 'true'
+      shell: bash
+      env:
+        XCROSS_UPLOAD_IPA: ${{ steps.build.outputs.ipa-path }}
+        XCROSS_APP_STORE_APP_ID: ${{ inputs.app-store-app-id }}
+        XCROSS_UPLOAD_WAIT: ${{ inputs.upload-wait }}
+        XCROSS_UPLOAD_TIMEOUT: ${{ inputs.upload-timeout }}
+        XCROSS_VERBOSE: ${{ inputs.verbose }}
+      run: bash "$GITHUB_ACTION_PATH/ci/xcross-ci.sh" upload
 
     - name: Remove credentials
       if: always()

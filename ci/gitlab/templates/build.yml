@@ -43,6 +43,28 @@ spec:
     udid:
       description: Registered device UDID to sign for (CI has no attached device).
       default: ''
+    export-method:
+      description: >-
+        development, app-store (TestFlight and the App Store, needs mode
+        release) or ad-hoc. app-store and ad-hoc always sign an .ipa and need
+        App Store Connect credentials.
+      default: development
+      options: [development, app-store, ad-hoc]
+    upload:
+      description: Upload the .ipa to App Store Connect (TestFlight) after the build.
+      type: boolean
+      default: false
+    app-store-app-id:
+      description: App Store Connect app id for upload. Looked up from the bundle id when empty.
+      default: ''
+    upload-wait:
+      description: Wait until App Store Connect has processed the upload, and fail on its errors.
+      type: boolean
+      default: true
+    upload-timeout:
+      description: Minutes upload-wait waits for processing.
+      type: number
+      default: 30
     bundle-id-mode:
       description: original or prefixed App ID. Empty keeps the saved choice, else prefixed.
       default: ''
@@ -148,6 +170,10 @@ spec:
     XCROSS_TARGET_PLATFORM: $[[ inputs.target-platform ]]
     XCROSS_SIGN: '$[[ inputs.sign ]]'
     XCROSS_UDID: $[[ inputs.udid ]]
+    XCROSS_EXPORT_METHOD: $[[ inputs.export-method ]]
+    XCROSS_APP_STORE_APP_ID: $[[ inputs.app-store-app-id ]]
+    XCROSS_UPLOAD_WAIT: '$[[ inputs.upload-wait ]]'
+    XCROSS_UPLOAD_TIMEOUT: '$[[ inputs.upload-timeout ]]'
     XCROSS_BUNDLE_ID_MODE: $[[ inputs.bundle-id-mode ]]
     XCROSS_APP_GROUP: $[[ inputs.app-group ]]
     XCROSS_TARGET: $[[ inputs.target ]]
@@ -217,6 +243,7 @@ spec:
     - bash "$XCROSS_CI_DIR/xcross-ci.sh" auth
     - . "$XCROSS_CI_HOME/env.sh"
     - bash "$XCROSS_CI_DIR/xcross-ci.sh" build
+    - if [ '$[[ inputs.upload ]]' = true ]; then bash "$XCROSS_CI_DIR/xcross-ci.sh" upload; fi
     - cat "$XCROSS_CI_OUTPUTS"
   after_script:
     - |

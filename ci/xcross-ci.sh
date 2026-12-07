@@ -15,6 +15,7 @@
 #   darwin-sdk         `xcross sdk install` from an Xcode .xip, unless cached
 #   auth               restore a signing state, sign in with an API key
 #   build              `xcross flutter|compose build`, report the artifact
+#   upload             `xcross upload`: send the signed .ipa to TestFlight
 #   cleanup            sign out and delete every secret the job wrote
 #   export-signing-state  run locally: pack the signing identity for a secret
 #
@@ -56,6 +57,7 @@ Commands and the environment variables they read:
                       XCROSS_ASC_PRIVATE_KEY_PATH, XCROSS_SIGNING_STATE
   build               XCROSS_FRAMEWORK (auto | flutter | compose),
                       XCROSS_PROJECT_DIR, XCROSS_MODE, XCROSS_IPA, XCROSS_SIGN,
+                      XCROSS_EXPORT_METHOD (development | app-store | ad-hoc),
                       XCROSS_UDID, XCROSS_DEVICE_ID, XCROSS_TARGET_PLATFORM,
                       XCROSS_TARGET, XCROSS_FLAVOR, XCROSS_BUILD_NAME,
                       XCROSS_BUILD_NUMBER, XCROSS_DART_DEFINES,
@@ -65,6 +67,9 @@ Commands and the environment variables they read:
                       XCROSS_IOS_APP_DIR, XCROSS_BUNDLE_ID_MODE,
                       XCROSS_APP_GROUP, XCROSS_OFFLINE, XCROSS_VERBOSE,
                       XCROSS_EXTRA_ARGS
+  upload              XCROSS_UPLOAD_IPA (default: the .ipa the last build
+                      wrote), XCROSS_APP_STORE_APP_ID, XCROSS_UPLOAD_WAIT,
+                      XCROSS_UPLOAD_TIMEOUT (minutes), XCROSS_VERBOSE
   cleanup             (no inputs)
   export-signing-state  XCROSS_EXPORT_OUTPUT (file, default: stdout)
 
@@ -809,6 +814,22 @@ cmd_build() {
 	truthy "${XCROSS_SIGN:-false}" && sign=true
 	ipa=false
 	truthy "${XCROSS_IPA:-true}" && ipa=true
+	method="${XCROSS_EXPORT_METHOD:-development}"
+	case "$method" in
+	'' | development) method=development ;;
+	app-store | ad-hoc)
+		# Distribution builds are always signed, for every registered device
+		# (ad-hoc) or none (app-store), and only ship as an .ipa.
+		sign=true
+		ipa=true
+		[ "$platform" = iphone ] || die "export-method $method applies to iphone builds only"
+		[ -z "${XCROSS_UDID:-}${XCROSS_DEVICE_ID:-}" ] ||
+			die "udid and device-id do not apply to export-method $method"
+		[ "$method" != app-store ] || [ "$mode" = release ] ||
+			die "export-method app-store needs mode release (got $mode)"
+		;;
+	*) die "export-method must be development, app-store or ad-hoc (got $method)" ;;
+	esac
 
 	args=()
 	truthy "${XCROSS_VERBOSE:-false}" && args+=(--verbose)
@@ -860,7 +881,12 @@ cmd_build() {
 	*) die "target-platform must be iphone or simulator (got $platform)" ;;
 	esac
 	[ "$ipa" = false ] || args+=(--ipa)
-	if [ "$sign" = true ]; then
+	if [ "$method" != development ]; then
+		args+=(--export-method "$method")
+		if [ -z "$(ls "$(config_dir)"/signing/*/distribution/identity/cert.pem 2>/dev/null || true)" ]; then
+			warn 'Signing for distribution without a saved distribution identity: xcross will issue a new Apple Distribution certificate in this run. Apple allows only a few per team and xcross never revokes them, so a few runs like this fill the team up. Save the identity once with `xcross-ci.sh export-signing-state` and pass it as signing-state. See https://xcross.sh/docs/distribution#ci'
+		fi
+	elif [ "$sign" = true ]; then
 		[ "$platform" = iphone ] || die 'sign applies to iphone builds only'
 		[ -n "${XCROSS_UDID:-}${XCROSS_DEVICE_ID:-}" ] ||
 			die 'sign needs udid: CI has no attached device, so name the registered device to sign for'
@@ -925,6 +951,8 @@ cmd_build() {
 	*.app) ci_set_output app-path "$path" ;;
 	esac
 	ci_set_output signed "$sign"
+	printf '%s\n' "$path" >"$XCROSS_CI_HOME/last-artifact"
+	ci_set_output export-method "$method"
 	ci_set_output framework "$framework"
 	[ -z "$bundle_id" ] || ci_set_output bundle-id "$bundle_id"
 	# shellcheck disable=SC2012
@@ -936,8 +964,44 @@ cmd_build() {
 			printf '| | |\n|---|---|\n'
 			printf '| Artifact | `%s` |\n' "$path"
 			printf '| Mode | %s |\n' "$mode"
-			printf '| Signed | %s |\n' "$([ "$sign" = true ] && printf 'yes, %s' "${bundle_id:-development}" || echo no)"
+			printf '| Signed | %s |\n' "$([ "$sign" = true ] && printf '%s, %s' "$method" "${bundle_id:-$method}" || echo no)"
 		} >>"$GITHUB_STEP_SUMMARY"
+	fi
+}
+
+# ---------------------------------------------------------------------------
+# upload
+# ---------------------------------------------------------------------------
+
+cmd_upload() {
+	require_xcross
+	ipa="${XCROSS_UPLOAD_IPA:-}"
+	if [ -z "$ipa" ] && [ -f "$XCROSS_CI_HOME/last-artifact" ]; then
+		ipa="$(cat "$XCROSS_CI_HOME/last-artifact")"
+	fi
+	[ -n "$ipa" ] || die 'upload needs an .ipa: run build first or set XCROSS_UPLOAD_IPA'
+	case "$ipa" in
+	*.ipa) ;;
+	*) die "upload needs an .ipa, not $ipa (build with ipa: true)" ;;
+	esac
+	[ -f "$(posix_path "$ipa")" ] || die "no such .ipa: $ipa"
+	args=()
+	truthy "${XCROSS_VERBOSE:-false}" && args+=(--verbose)
+	args+=(upload "$ipa")
+	[ -z "${XCROSS_APP_STORE_APP_ID:-}" ] || args+=(--app-id "$XCROSS_APP_STORE_APP_ID")
+	truthy "${XCROSS_UPLOAD_WAIT:-true}" || args+=(--no-wait)
+	[ -z "${XCROSS_UPLOAD_TIMEOUT:-}" ] || args+=(--timeout "$XCROSS_UPLOAD_TIMEOUT")
+	export NO_COLOR=1
+	mkdir -p "$XCROSS_CI_HOME"
+	log="$XCROSS_CI_HOME/upload.log"
+	info "xcross ${args[*]}"
+	status=0
+	"$(xcross_exe)" "${args[@]}" 2>&1 | tee "$log" || status=$?
+	[ "$status" -eq 0 ] || die "xcross upload failed ($status)"
+	upload_id="$(sed 's/\x1b\[[0-9;]*m//g' "$log" | sed -n 's/.*Upload id[[:space:]]*\([^[:space:]]*\).*/\1/p' | tail -n 1)"
+	[ -z "$upload_id" ] || ci_set_output upload-id "$upload_id"
+	if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+		printf '\nUploaded `%s` to App Store Connect%s.\n' "$(basename "$ipa")" "${upload_id:+ (upload $upload_id)}" >>"$GITHUB_STEP_SUMMARY"
 	fi
 }
 
@@ -955,7 +1019,7 @@ cmd_cleanup() {
 		rm -rf "$config/signing" "$config/appstoreconnect.json" "$config/grandslam-session.json" \
 			"$config/local.key" "$config/anisette-state.json"
 	fi
-	rm -rf "$(secrets_dir)" "$XCROSS_CI_HOME/build.log" "$XCROSS_CI_HOME/Xcode.xip"
+	rm -rf "$(secrets_dir)" "$XCROSS_CI_HOME/build.log" "$XCROSS_CI_HOME/upload.log" "$XCROSS_CI_HOME/Xcode.xip"
 	info 'Removed credentials written by this job'
 }
 
@@ -964,7 +1028,8 @@ cmd_export_signing_state() {
 	[ -d "$config" ] || die "no xcross config directory at $config"
 	cd "$config"
 	set --
-	for dir in signing/*/identity; do
+	# Identities only: profiles are cheap to re-issue and expire anyway.
+	for dir in signing/*/identity signing/*/distribution/identity; do
 		[ -f "$dir/cert.pem" ] && set -- "$@" "$dir"
 	done
 	[ "$#" -gt 0 ] || die "no signing identity under $config/signing. Run one signed build first (xcross flutter build --sign -u <UDID>) with the account CI will use."
@@ -1002,6 +1067,7 @@ main() {
 	darwin-sdk) cmd_darwin_sdk "$@" ;;
 	auth) cmd_auth "$@" ;;
 	build) cmd_build "$@" ;;
+	upload) cmd_upload "$@" ;;
 	cleanup) cmd_cleanup "$@" ;;
 	export-signing-state) cmd_export_signing_state "$@" ;;
 	-h | --help | help) usage ;;

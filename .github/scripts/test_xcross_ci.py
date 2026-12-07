@@ -35,6 +35,9 @@ FAKE_XCROSS = textwrap.dedent(
         sdk="$XDG_CONFIG_HOME/xcross/swift-sdks/xcross-darwin.artifactbundle"
         mkdir -p "$sdk" && echo '{}' > "$sdk/info.json" && echo '{}' > "$sdk/swift-sdk.json"
         exit 0 ;;
+      upload)
+        printf '\033[2m›\033[0m  Upload id     0f1e2d3c-aaaa-bbbb\n'
+        exit "${FAKE_EXIT:-0}" ;;
     esac
     for arg in "$@"; do
       case "$arg" in
@@ -46,7 +49,7 @@ FAKE_XCROSS = textwrap.dedent(
           else
             target="$out/My App.app"
           fi
-          if printf '%s\\n' "$@" | grep -qx -- --sign; then
+          if printf '%s\\n' "$@" | grep -qxE -- '--sign|--export-method'; then
             printf '\\033[32m✓\\033[0m Wrote %s (signed as XCR-TEAM.com.example.app)  1.2s\\n' "$target"
           else
             printf '✓ Wrote unsigned %s (use --sign, xcross flutter run, or an external re-signer)\\n' "$target"
@@ -174,6 +177,61 @@ class BuildTest(DriverTest):
         self.assertTrue(outputs["path"].endswith("My App.ipa"))
         # No signing identity was restored, so the job warns about quota.
         self.assertIn("development certificate", result.stdout + result.stderr)
+
+    def test_app_store_export_signs_without_a_device(self):
+        result = self.run_driver("build", XCROSS_EXPORT_METHOD="app-store", XCROSS_IPA="false")
+        call = self.calls()[0]
+        self.assertIn("flutter build --release --target-platform iphone --ipa --export-method app-store", call)
+        self.assertNotIn("--sign", call)
+        self.assertNotIn("--udid", call)
+        outputs = self.outputs()
+        self.assertEqual(outputs["signed"], "true")
+        self.assertEqual(outputs["export-method"], "app-store")
+        self.assertIn("Apple Distribution certificate", result.stdout + result.stderr)
+
+    def test_app_store_export_rejects_debug_and_devices(self):
+        for extra in (
+            {"XCROSS_MODE": "debug"},
+            {"XCROSS_UDID": "00008110-000A1B2C3D4E5F60"},
+            {"XCROSS_TARGET_PLATFORM": "simulator"},
+            {"XCROSS_EXPORT_METHOD": "enterprise"},
+        ):
+            env = {"XCROSS_EXPORT_METHOD": "app-store", **extra}
+            result = self.run_driver("build", check=False, **env)
+            self.assertNotEqual(result.returncode, 0, extra)
+        self.assertEqual(self.calls(), [])
+
+    def test_ad_hoc_export_allows_profile_builds(self):
+        self.run_driver("build", XCROSS_EXPORT_METHOD="ad-hoc", XCROSS_MODE="profile")
+        self.assertIn("--profile --target-platform iphone --ipa --export-method ad-hoc", self.calls()[0])
+
+    def test_upload_sends_the_built_ipa(self):
+        self.run_driver("build", XCROSS_EXPORT_METHOD="app-store")
+        self.run_driver(
+            "upload",
+            XCROSS_APP_STORE_APP_ID="123456789",
+            XCROSS_UPLOAD_WAIT="false",
+            XCROSS_UPLOAD_TIMEOUT="45",
+        )
+        call = self.calls()[-1]
+        self.assertTrue(call.startswith("upload "), call)
+        self.assertTrue(call.endswith("My App.ipa --app-id 123456789 --no-wait --timeout 45"), call)
+        self.assertEqual(self.outputs()["upload-id"], "0f1e2d3c-aaaa-bbbb")
+
+    def test_upload_needs_an_ipa(self):
+        result = self.run_driver("upload", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("run build first", result.stderr)
+        self.run_driver("build", XCROSS_IPA="false")
+        result = self.run_driver("upload", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("needs an .ipa", result.stderr)
+
+    def test_failed_upload_fails_the_step(self):
+        self.run_driver("build", XCROSS_EXPORT_METHOD="app-store")
+        result = self.run_driver("upload", check=False, FAKE_EXIT="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("xcross upload failed", result.stderr)
 
     def test_sign_requires_udid(self):
         result = self.run_driver("build", check=False, XCROSS_SIGN="true")
@@ -384,12 +442,18 @@ class AuthTest(DriverTest):
         self.run_driver("auth", XCROSS_SIGNING_STATE=self.state(self.identity()))
         (self.config_home / "xcross/signing/ISSUER/profiles/com.x").mkdir(parents=True)
         (self.config_home / "xcross/signing/ISSUER/profiles/com.x/profile.mobileprovision").write_text("p")
+        distribution = self.config_home / "xcross/signing/ISSUER/distribution"
+        (distribution / "identity").mkdir(parents=True)
+        (distribution / "identity/cert.pem").write_text("c")
+        (distribution / "profiles/app-store/com.x").mkdir(parents=True)
+        (distribution / "profiles/app-store/com.x/profile.mobileprovision").write_text("p")
         exported = self.run_driver("export-signing-state").stdout.strip()
         with tarfile.open(fileobj=io.BytesIO(base64.b64decode(exported))) as archive:
             names = sorted(n for n in archive.getnames() if not archive.getmember(n).isdir())
         self.assertEqual(
             names,
             [
+                "signing/ISSUER/distribution/identity/cert.pem",
                 "signing/ISSUER/identity/cert.pem",
                 "signing/ISSUER/identity/key.pem",
                 "signing/ISSUER/identity/state.json",
