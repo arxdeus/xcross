@@ -285,13 +285,14 @@ void main() {
       if (request.url.host == 'storage.example') {
         throw http.ClientException('failed at ${request.url}', request.url);
       }
-      return await http.Response.fromStream(
+      final response = await http.Response.fromStream(
         await f.client.send(
           http.Request(request.method, request.url)
             ..headers.addAll(request.headers)
             ..bodyBytes = request.bodyBytes,
         ),
       );
+      return response;
     });
     await expectLater(
       uploader(
@@ -319,11 +320,12 @@ void main() {
       if (request.url.host == 'storage.example') {
         return http.StreamedResponse(body.stream, 200);
       }
-      return await f.client.send(
+      final response = await f.client.send(
         http.Request(request.method, request.url)
           ..headers.addAll(request.headers)
           ..bodyBytes = bodyBytes,
       );
+      return response;
     });
     try {
       await expectLater(

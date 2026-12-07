@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:apple_developer_kit/composition/apple_host.dart';
 import 'package:apple_developer_kit/shared/appstoreconnect/distribution_method.dart';
+import 'package:apple_developer_kit/shared/errors/errors.dart';
 import 'package:cli_kit/host/macos/macos_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
@@ -33,6 +34,89 @@ final class FixedDistributionSessions implements DistributionSessionProvider {
 }
 
 void main() {
+  group('distribution profile binding', () {
+    Map<String, Object?> profile({
+      String appId = 'PREFIX.com.example.app',
+      bool debug = false,
+      bool enterprise = false,
+      Object? devices,
+    }) => {
+      'ApplicationIdentifierPrefix': ['PREFIX'],
+      'Entitlements': {
+        'application-identifier': appId,
+        'get-task-allow': debug,
+      },
+      if (enterprise) 'ProvisionsAllDevices': true,
+      'ProvisionedDevices': ?devices,
+    };
+
+    void validate(Map<String, Object?> value, DistributionMethod method) =>
+        validateDistributionProfile(
+          profile: value,
+          bundleId: 'com.example.app',
+          method: method,
+        );
+
+    test('accepts exact App Store and Ad Hoc profiles', () {
+      validate(profile(), DistributionMethod.appStore);
+      validate(profile(devices: ['DEVICE']), DistributionMethod.adHoc);
+    });
+
+    for (final appId in [
+      'PREFIX.com.example.other',
+      'PREFIX.com.example.*',
+      'OTHER.com.example.app',
+    ]) {
+      test('rejects mismatched application identifier $appId', () {
+        expect(
+          () => validate(profile(appId: appId), DistributionMethod.appStore),
+          throwsA(isA<AppleError>()),
+        );
+      });
+    }
+
+    for (final method in DistributionMethod.values) {
+      test('rejects development and enterprise for ${method.name}', () {
+        expect(
+          () => validate(profile(debug: true, devices: ['DEVICE']), method),
+          throwsA(isA<AppleError>()),
+        );
+        expect(
+          () => validate(profile(enterprise: true), method),
+          throwsA(isA<AppleError>()),
+        );
+      });
+    }
+
+    test('App Store rejects device lists even if empty', () {
+      for (final devices in [
+        <Object?>[],
+        ['DEVICE'],
+      ]) {
+        expect(
+          () =>
+              validate(profile(devices: devices), DistributionMethod.appStore),
+          throwsA(isA<AppleError>()),
+        );
+      }
+    });
+
+    test('Ad Hoc requires a nonempty valid device list', () {
+      for (final devices in [
+        null,
+        <Object?>[],
+        [''],
+        [123],
+        'DEVICE',
+      ]) {
+        expect(
+          () => validate(profile(devices: devices), DistributionMethod.adHoc),
+          throwsA(isA<AppleError>()),
+        );
+      }
+    });
+  });
+
   group('distribution paths', () {
     const identity = SigningIdentity(
       identityId: 'ISSUER',

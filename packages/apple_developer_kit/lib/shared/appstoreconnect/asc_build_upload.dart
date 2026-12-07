@@ -375,9 +375,12 @@ final class AscBuildUploader {
       });
     if (body != null) request.body = jsonEncode(body);
     return _decode(
-      await (() async => await http.Response.fromStream(
-        await _http.send(request),
-      ))().timeout(requestTimeout),
+      await (() async {
+        final response = await http.Response.fromStream(
+          await _http.send(request),
+        );
+        return response;
+      })().timeout(requestTimeout),
     );
   }
 

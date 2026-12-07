@@ -28,6 +28,51 @@ String distributionMethodLabel(DistributionMethod method) => switch (method) {
   DistributionMethod.adHoc => 'Ad Hoc',
 };
 
+/// Cache directories are not proof that a profile belongs to this export.
+/// Validate the signed profile itself, including when provisioning is offline.
+@internal
+@visibleForTesting
+void validateDistributionProfile({
+  required Map<String, Object?> profile,
+  required String bundleId,
+  required DistributionMethod method,
+}) {
+  final entitlements = profile['Entitlements'];
+  final prefixes = profile['ApplicationIdentifierPrefix'];
+  final appId = entitlements is Map
+      ? entitlements['application-identifier']
+      : null;
+  if (prefixes is! List ||
+      !prefixes.any(
+        (prefix) =>
+            prefix is String &&
+            prefix.isNotEmpty &&
+            appId == '$prefix.$bundleId',
+      )) {
+    throw AppleError(
+      'Distribution profile must authorize the exact bundle id "$bundleId"; '
+      'it authorizes "$appId".',
+    );
+  }
+  final devices = profile['ProvisionedDevices'];
+  final validDevices = switch (method) {
+    DistributionMethod.appStore => !profile.containsKey('ProvisionedDevices'),
+    DistributionMethod.adHoc =>
+      devices is List &&
+          devices.isNotEmpty &&
+          devices.every((device) => device is String && device.isNotEmpty),
+  };
+  if (!validDevices ||
+      profile['ProvisionsAllDevices'] == true ||
+      entitlements is! Map ||
+      entitlements['get-task-allow'] != false) {
+    throw AppleError(
+      'Cached profile is not an ${distributionMethodLabel(method)} '
+      'distribution profile. Refresh the profile for this export method.',
+    );
+  }
+}
+
 /// Signs a built `.app` with an Apple Distribution certificate and an App
 /// Store or Ad Hoc profile (`build --export-method app-store|ad-hoc`).
 ///
@@ -270,7 +315,7 @@ final class DistributionSigner {
       profilePath = provisioned.profilePath;
     }
     try {
-      return await SigningAssetLoader(hostServices: hostServices).load(
+      final asset = await SigningAssetLoader(hostServices: hostServices).load(
         privateKeyPemPath: keyPath,
         certificatePemPath: certificatePath,
         provisioningProfilePath: profilePath,
@@ -280,6 +325,12 @@ final class DistributionSigner {
         },
         entitlementsPolicy: EntitlementsPolicy.distribution,
       );
+      validateDistributionProfile(
+        profile: asset.profile,
+        bundleId: bundleId,
+        method: method,
+      );
+      return asset;
     } on AppleError catch (error) {
       throw XcrossError(
         'The ${distributionMethodLabel(method)} signing material for '
