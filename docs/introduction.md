@@ -18,11 +18,11 @@ It is not a wrapper around `flutter build ios` or `xcodebuild`. It reimplements 
 
 ```matrix
 Feature | Flutter | Compose
-Build `.app` / `.ipa` | yes: debug JIT, profile and release AOT | yes
+Build `.app` / `.ipa` for devices | yes: debug (JIT), profile and release (AOT), from every host | yes
 Install + launch on device | yes | yes
 Reload loop | yes: hot reload `r` / `R` | partial: fast restart `--watch`
 Breakpoints + DevTools | yes: VS Code, JetBrains | partial: native attach, no Kotlin DAP yet
-Simulator builds | yes: debug only | yes: macOS hosts only
+Simulator builds | yes: debug, as with Flutter on a Mac | yes: macOS hosts only
 USB and Wi-Fi | yes | yes
 Free Apple ID signing | yes | yes
 Offline runs after the first | yes | yes
@@ -123,7 +123,7 @@ shield | Security | Credentials, verification and network endpoints. | security.
 ## Limits
 
 > [!IMPORTANT]
-> Launching needs **iOS 17+** on the device. Flutter simulator builds are debug (JIT) only because Flutter's simulator engines are JIT-only. Profile and release (AOT) builds target devices.
+> Flutter debug (JIT), profile and release (AOT) builds for devices work on Linux, Windows and macOS. Launching needs **iOS 17+** on the device. The Simulator target builds in debug only, a Flutter limitation: Flutter ships JIT-only simulator engines and its own `flutter build ios --simulator --release` refuses too. See [Build modes and targets](flutter-build.md#build-modes-and-targets).
 
 > [!NOTE]
 > On Linux and Windows, Flutter AOT uses a `gen_snapshot` from [xcross_gen_snapshot](https://github.com/arxdeus/xcross_gen_snapshot) releases, checked against the engine revision and two SHA-256 digests before use. On macOS xcross uses Flutter's own.

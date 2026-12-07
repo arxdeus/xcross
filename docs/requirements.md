@@ -69,7 +69,7 @@ No need to sign in to either. Reconnect the iPhone and tap **Trust This Computer
 ## Device
 
 ```cards
-smartphone | Physical iPhone | No Simulator support.
+smartphone | Physical iPhone | Required to run apps. Simulator `.app` builds are build-only, Flutter in debug. See [flutter build](flutter-build.md#build-modes-and-targets).
 check | iOS 17 or later | Required for the CoreDevice launch path.
 usb | USB or Wi-Fi | Wi-Fi after a one-time pairing. See [wireless](wireless.md).
 ```

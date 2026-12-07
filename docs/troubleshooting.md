@@ -240,7 +240,9 @@ On Linux and Windows xcross downloads the iOS `gen_snapshot` that [xcross_gen_sn
 xcross flutter precache --mode release
 ```
 
-A manifest written for a newer xcross asks you to run `xcross update`. Simulator builds are always debug, since Flutter's simulator engines are JIT-only.
+AOT applies to device builds. A profile or release build for `--target-platform simulator` stops earlier with "mode is not supported for simulators", as in Flutter itself. See [Build modes and targets](flutter-build.md#build-modes-and-targets).
+
+A manifest written for a newer xcross asks you to run `xcross update`.
 
 </details>
 
