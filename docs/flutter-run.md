@@ -15,7 +15,7 @@ refresh | Hot reload | `r` and `R` in the terminal
 
 ```cards
 zap | Debug (JIT) | The default. Hot reload and hot restart, DevTools, debugger. | hot-reload.md
-cpu | Profile and release (AOT) | `--profile` or `--release` run machine code, without hot reload. | flutter-build.md
+cpu | Profile and release (AOT) | `--profile` or `--release` run AOT machine code, without hot reload. | flutter-build.md#build-modes-and-targets
 smartphone | Any device | USB or Wi-Fi, by name, id or UDID. Several devices give a picker. | devices.md
 settings | Flutter flags | `--flavor`, `-t`, `--dart-define`, `--dart-define-from-file`, `--route`. | #flags
 ```
@@ -67,7 +67,7 @@ xcross flutter run --wifi
 
 ## Build modes
 
-Pick at most one of `--debug`, `--profile`, `--release`. Passing two fails with `Choose only one of --debug, --profile or --release.`
+Debug runs JIT with hot reload. `--profile` and `--release` run AOT-compiled machine code on the device, from any host. Pick at most one of `--debug`, `--profile`, `--release`. Passing two fails with `Choose only one of --debug, --profile or --release.`
 
 ```matrix
  | Debug (default) | Profile | Release
@@ -77,7 +77,7 @@ VM Service, DevTools | yes | yes | no
 Log line | `debug/JIT, hot reload` | `profile/AOT` | `release/AOT`
 ```
 
-In profile and release, `r` and `R` answer with `hot reload is not supported in <mode> mode: press Ctrl-C and run again after changing sources.` (with `profile` or `release` as the mode) AOT builds need the iOS `gen_snapshot`. See [AOT compiler](flutter-build.md#the-aot-compiler).
+In profile and release, `r` and `R` answer with `hot reload is not supported in <mode> mode: press Ctrl-C and run again after changing sources.` (with `profile` or `release` as the mode). AOT builds need the iOS `gen_snapshot`, see [AOT compiler](flutter-build.md#the-aot-compiler). The full mode and target matrix is in [Build modes and targets](flutter-build.md#build-modes-and-targets).
 
 > [!NOTE]
 > If the `frontend_server` snapshot is missing from the engine cache, a debug run still launches. xcross warns `frontend_server snapshot missing at <path>; hot reload disabled.` and the log line reads `debug/JIT, attached via CoreDevice`. Run `xcross flutter precache` to fetch the artifacts.
@@ -180,7 +180,7 @@ The keys work immediately. Until hot reload is ready, `r` answers `hot reload is
 > Your project's `ios/Runner/AppDelegate.swift` and `SceneDelegate.swift` are **not compiled**. xcross builds its own Objective-C `FlutterAppDelegate` runner. Put native setup in a SwiftPM plugin or initialize from Dart. See [Flutter plugins](flutter-plugins.md#limits).
 
 - A wireless session dies when the phone locks or leaves the network. xcross warns `lost the connection to the app on the device` and hot reload is gone for that session. Unlock and run again.
-- `--profile` and `--release` builds target devices only. The simulator builds debug only.
+- `run` targets devices only. Profile and release AOT runs work on any device from any host. Simulators are a build target and debug only, as in Flutter itself, see [Build modes and targets](flutter-build.md#build-modes-and-targets).
 
 ## Troubleshooting
 

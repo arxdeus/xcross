@@ -76,19 +76,33 @@ wrench | External re-signer | Hand the unsigned `.ipa` to your own pipeline.
 - `--device-id and --udid require --sign.`
 - `--sign applies to iphone builds only.`
 
-### Build modes
+## Build modes and targets
+
+xcross builds Flutter iOS apps in all three Flutter modes. On a **device** (`--target-platform iphone`, the default), debug runs JIT and profile and release are ahead-of-time (AOT) compiled to machine code, from Linux, Windows and macOS hosts alike (x64 and arm64, since xcross 2.0.3). The **simulator** target is debug only, exactly as with `flutter build ios` on a Mac.
+
+```matrix
+Target | Debug (default) | Profile | Release
+Device, Linux host | JIT | AOT | AOT
+Device, Windows host | JIT | AOT | AOT
+Device, macOS host | JIT | AOT | AOT
+Simulator, any host | JIT | not supported (Flutter) | not supported (Flutter)
+```
 
 ```matrix
  | Debug (default) | Profile | Release
 Dart code | JIT kernel in `kernel_blob.bin` | AOT `App.framework/App` | AOT `App.framework/App`
 Hot reload via `run` | yes | no | no
-Simulator | yes | no | no
+VM Service, DevTools | yes | yes | no
 `--tree-shake-icons` | ignored | on by default | on by default
 `--split-debug-info`, `--obfuscate` | rejected | yes | yes
 dSYM | no | yes | yes
 ```
 
-Profile and release on the simulator fail with `Profile mode is not supported for simulators. Build for a device or use --debug.` `--obfuscate` without `--split-debug-info` fails with `--obfuscate can only be used in combination with --split-debug-info.`
+`xcross flutter build --release`, `xcross flutter run --profile` or `--release`, and `xcross flutter install` (release by default) all produce AOT apps. The compiler comes from the Flutter engine on macOS and from a verified `xcross_gen_snapshot` download on Linux and Windows, see [The AOT compiler](#the-aot-compiler).
+
+**Why the simulator is debug only.** This is a Flutter engine limit, not an xcross one. In the `ios-profile` and `ios-release` engine artifacts, only the device slice of `Flutter.xcframework` is an AOT runtime. The `ios-arm64_x86_64-simulator` slice is a JIT runtime in every mode, so it cannot run an AOT snapshot. Flutter's own `flutter build ios --simulator --release` stops with `Release mode is not supported for simulators.` xcross mirrors that check: profile and release simulator builds fail with `Profile mode is not supported for simulators. Build for a device or use --debug.` (or `Release mode ...`).
+
+`--obfuscate` without `--split-debug-info` fails with `--obfuscate can only be used in combination with --split-debug-info.`
 
 ### Versions
 
@@ -104,7 +118,7 @@ Profile and release on the simulator fail with `Profile mode is not supported fo
 | `--dart-define-from-file` | | `.json` or `.env`, repeatable. |
 | `--[no-]pub` | on | Run `flutter pub get` first. |
 | `--target-platform` | `iphone` | `iphone` or `simulator`. |
-| `--debug` / `--profile` / `--release` | debug | Build mode, only one. |
+| `--debug` / `--profile` / `--release` | debug | Build mode, only one. See [Build modes and targets](#build-modes-and-targets). |
 | `--build-name` | from pubspec | `CFBundleShortVersionString`. |
 | `--build-number` | from pubspec | `CFBundleVersion`. |
 | `--[no-]tree-shake-icons` | on | Keep only used icon glyphs. Profile and release. |
