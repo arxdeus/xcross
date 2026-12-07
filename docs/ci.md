@@ -188,10 +188,11 @@ end
 
 | Action | Does |
 |---|---|
-| `xcross_setup` | Installs a verified xcross release, optionally runs `xcross setup --yes` and `xcross sdk install` |
+| `xcross_setup` | Installs a verified xcross release and, on Linux, the pinned Swift. Optionally runs `xcross setup --yes` and `xcross sdk install` |
 | `xcross_auth` | `xcross auth` with an API key: the `app_store_connect_api_key` lane value, a key JSON file, or explicit options. Restores a `signing_state` |
 | `xcross_build` | `xcross flutter build` / `compose build`. Sets `XCROSS_OUTPUT_PATH`, `XCROSS_IPA_PATH`, `IPA_OUTPUT_PATH`, `DSYM_OUTPUT_PATH` and `XCROSS_SIGNED_BUNDLE_ID` |
 | `xcross_export_signing_state` | Packs the identity for a CI secret, run locally |
+| `xcross_cleanup` | `xcross auth clean` and deletes the key files, for `after_all` and `error` |
 
 For the App Store, build unsigned with xcross and re-sign on a Mac:
 
