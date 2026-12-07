@@ -356,6 +356,23 @@ void main() {
       );
     });
 
+    test('rejects a malformed --app-id before any request', () async {
+      final h = harness(apps: [app]);
+      await expectLater(
+        h.runner.run(['upload', ipa(), '--app-id', '../apps']),
+        throwsA(isA<UsageException>()),
+      );
+      expect(h.log, isEmpty);
+    });
+
+    test('requires exactly one ipa path', () async {
+      final h = harness(apps: [app]);
+      await expectLater(
+        h.runner.run(['upload']),
+        throwsA(isA<UsageException>()),
+      );
+    });
+
     test('fails clearly without an API key', () async {
       File(credentialsPath).deleteSync();
       final h = harness(apps: [app]);

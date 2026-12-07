@@ -259,7 +259,9 @@ final class AuthCommand extends ParsedCommand<AuthArgs, void> {
 
   Future<void> _importDistribution() async {
     final others = _authOptionNames
-        .take(6)
+        .where(
+          (name) => name != 'import-distribution' && name != 'distribution-key',
+        )
         .where(argResults!.wasParsed)
         .toList();
     if (others.isNotEmpty) {

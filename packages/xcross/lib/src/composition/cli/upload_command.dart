@@ -132,15 +132,32 @@ final class UploadCommand extends ParsedCommand<UploadArgs, void> {
   Future<void> run() async {
     final rest = argResults!.rest;
     if (rest.length != 1) {
-      throw XcrossError('Expected exactly one .ipa path.\nUsage: $invocation');
+      usageException(
+        rest.isEmpty
+            ? 'Missing the .ipa path.'
+            : 'Expected exactly one .ipa path, got ${rest.length}.',
+      );
     }
     final options = this.options;
     if (options.timeout <= 0) {
-      throw XcrossError('--timeout must be a positive number of minutes.');
+      usageException('--timeout must be a positive number of minutes.');
+    }
+    final appIdOption = options.appId?.trim();
+    if (options.appId != null &&
+        (appIdOption!.isEmpty ||
+            !RegExp(r'^[A-Za-z0-9]+$').hasMatch(appIdOption))) {
+      usageException(
+        '--app-id must be the numeric App Store Connect app id, got '
+        '"${options.appId}".',
+      );
     }
     final ipa = hostServices.host.fileSystem.file(rest.single);
     if (!ipa.existsSync()) {
-      throw XcrossError('No such file: ${ipa.path}');
+      throw XcrossError(
+        hostServices.host.fileSystem.directory(rest.single).existsSync()
+            ? '${ipa.path} is a directory; pass the .ipa file.'
+            : 'No such file: ${ipa.path}',
+      );
     }
 
     final info = inspectIpa(ipa.path);
@@ -158,7 +175,7 @@ final class UploadCommand extends ParsedCommand<UploadArgs, void> {
     try {
       final uploader = createUploader(credentials, client);
       final appId =
-          options.appId ??
+          appIdOption ??
           await log.logStep(
             'Looking up ${info.bundleId} in App Store Connect',
             () => uploader.findAppId(info.bundleId),
@@ -193,7 +210,9 @@ final class UploadCommand extends ParsedCommand<UploadArgs, void> {
             switch (event) {
               case AscBuildUploadCreated(:final uploadId):
                 log.logInfo('Upload id', uploadId);
-                step = log.beginStep('Uploading ${ipa.uri.pathSegments.last}');
+                step = log.beginStep(
+                  'Uploading ${hostServices.host.paths.context.basename(ipa.path)}',
+                );
               case AscBuildUploadPartSent(:final completed, :final total):
                 step?.log('part $completed/$total sent');
               case AscBuildUploadCommitted():
