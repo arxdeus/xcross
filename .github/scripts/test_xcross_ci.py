@@ -227,6 +227,15 @@ class BuildTest(DriverTest):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("needs an .ipa", result.stderr)
 
+    def test_failed_build_clears_previous_upload_artifact(self):
+        self.run_driver("build", XCROSS_EXPORT_METHOD="app-store")
+        failed = self.run_driver("build", check=False, FAKE_EXIT="1")
+        self.assertNotEqual(failed.returncode, 0)
+        result = self.run_driver("upload", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("run build first", result.stderr)
+        self.assertFalse(any(call.startswith("upload ") for call in self.calls()))
+
     def test_failed_upload_fails_the_step(self):
         self.run_driver("build", XCROSS_EXPORT_METHOD="app-store")
         result = self.run_driver("upload", check=False, FAKE_EXIT="1")

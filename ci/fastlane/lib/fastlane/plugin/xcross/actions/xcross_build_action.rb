@@ -22,6 +22,13 @@ module Fastlane
 
       def self.run(params)
         h = Helper::XcrossHelper
+        # A later .app-only build or a failed build must never leave the old
+        # IPA selected for xcross_upload.
+        ctx = Actions.lane_context
+        %i[XCROSS_OUTPUT_PATH XCROSS_IPA_PATH XCROSS_APP_PATH XCROSS_SIGNED_BUNDLE_ID
+           XCROSS_EXPORT_METHOD IPA_OUTPUT_PATH DSYM_OUTPUT_PATH].each { |key| ctx.delete(key) }
+        ENV.delete("IPA_OUTPUT_PATH")
+        ENV.delete("DSYM_OUTPUT_PATH")
         project_dir = File.expand_path(params[:project_dir] || ".")
         UI.user_error!("project_dir #{project_dir} does not exist") unless File.directory?(project_dir)
         framework = params[:framework].to_s

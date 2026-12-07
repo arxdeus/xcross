@@ -803,6 +803,9 @@ newest_artifact() {
 }
 
 cmd_build() {
+	# A failed or invalid new build must not leave the previous IPA queued
+	# for a later explicit `upload` command.
+	rm -f "$XCROSS_CI_HOME/last-artifact"
 	require_xcross
 	project="${XCROSS_PROJECT_DIR:-.}"
 	[ -d "$project" ] || die "project directory not found: $project"

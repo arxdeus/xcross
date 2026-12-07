@@ -26,6 +26,31 @@ describe "distribution builds" do
     end
   end
 
+  it "clears a previous IPA before an app-only build" do
+    ctx[sv::XCROSS_IPA_PATH] = ipa
+    ctx[sv::IPA_OUTPUT_PATH] = ipa
+    ctx[sv::XCROSS_SIGNED_BUNDLE_ID] = "old.app"
+    ENV["IPA_OUTPUT_PATH"] = ipa
+    app = File.join(project, "build", "xcross-ios", "Runner.app")
+    FileUtils.mkdir_p(app)
+    stub_xcross(output: "Wrote unsigned #{app} (use --sign)\n")
+    action.run(config(action, project_dir: project, ipa: false))
+    expect(ctx[sv::XCROSS_IPA_PATH]).to be_nil
+    expect(ctx[sv::IPA_OUTPUT_PATH]).to be_nil
+    expect(ctx[sv::XCROSS_SIGNED_BUNDLE_ID]).to be_nil
+    expect(ENV["IPA_OUTPUT_PATH"]).to be_nil
+    expect(ctx[sv::XCROSS_APP_PATH]).to eq(app)
+  end
+
+  it "clears a previous IPA even when validation fails" do
+    ctx[sv::XCROSS_IPA_PATH] = ipa
+    ctx[sv::IPA_OUTPUT_PATH] = ipa
+    expect { action.run(config(action, project_dir: File.join(project, "missing"))) }
+      .to raise_error(FastlaneCore::Interface::FastlaneError, /does not exist/)
+    expect(ctx[sv::XCROSS_IPA_PATH]).to be_nil
+    expect(ctx[sv::IPA_OUTPUT_PATH]).to be_nil
+  end
+
   it "keeps development the default and supports explicit development" do
     expect(config(action, {}).fetch(:export_method)).to eq("development")
     expect(h.build_args({ sign: true, udid: "U" }, "flutter")).to include("--sign", "-u", "U")

@@ -145,7 +145,7 @@ include:
 lane :beta do
   xcross_setup(xcode_xip: ENV.fetch('XCODE_XIP_URL'))
   xcross_auth(signing_state: ENV.fetch('XCROSS_SIGNING_STATE'))
-  xcross_build(mode: 'release', export_method: 'app-store', build_number: ENV.fetch('BUILD_NUMBER'))
+  xcross_build(configuration: 'release', export_method: 'app-store', build_number: ENV.fetch('BUILD_NUMBER'))
   xcross_upload
 end
 

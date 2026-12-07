@@ -199,7 +199,7 @@ For TestFlight, sign and upload without a Mac:
 
 ```ruby
 lane :beta do
-  xcross_build(mode: "release", export_method: "app-store", build_number: ENV["BUILD_NUMBER"])
+  xcross_build(configuration: "release", export_method: "app-store", build_number: ENV["BUILD_NUMBER"])
   xcross_upload
 end
 ```
