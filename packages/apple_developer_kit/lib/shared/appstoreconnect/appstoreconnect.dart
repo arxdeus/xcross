@@ -246,18 +246,6 @@ final class AscProvisioning {
       onProgress: onProgress,
     );
 
-    for (final profile in await client.listProfilesForBundle(
-      bundleIdResource.id,
-    )) {
-      final sameMethod =
-          profile.profileType == null ||
-          profile.profileType == method.profileType;
-      if (!sameMethod || !profile.name.startsWith(method.profileNamePrefix)) {
-        continue;
-      }
-      await client.deleteProfile(profile.id);
-    }
-
     final certificateIds = await _teamCertificateIds(serialNumber);
     final deviceIds = method.usesDevices
         ? await _adHocDeviceIds()
@@ -270,6 +258,20 @@ final class AscProvisioning {
       certificateResourceIds: certificateIds,
       deviceResourceIds: deviceIds,
     );
+    // Stale xcross profiles of this method go only after the replacement
+    // exists, so a failed create never leaves the team without one.
+    for (final stale in await client.listProfilesForBundle(
+      bundleIdResource.id,
+    )) {
+      final sameMethod =
+          stale.profileType == null || stale.profileType == method.profileType;
+      if (stale.id == profile.id ||
+          !sameMethod ||
+          !stale.name.startsWith(method.profileNamePrefix)) {
+        continue;
+      }
+      await client.deleteProfile(stale.id);
+    }
     await hostServices.host.fileSystem
         .file(profilePath)
         .writeAsBytes(base64.decode(profile.profileContentBase64));
@@ -499,7 +501,11 @@ final class AscProvisioning {
       );
     }
     final effectiveNow = (now ?? DateTime.now()).toUtc();
-    final expiry = certificate.notAfter!.toUtc();
+    final notAfter = certificate.notAfter;
+    if (notAfter == null) {
+      throw AppleError('Certificate "$commonName" has no expiry date.');
+    }
+    final expiry = notAfter.toUtc();
     if (!expiry.isAfter(effectiveNow)) {
       throw AppleError(
         'Certificate "$commonName" expired at ${expiry.toIso8601String()}.',

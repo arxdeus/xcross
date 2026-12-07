@@ -265,6 +265,18 @@ void main() {
         {...op(0, 1000, 1), 'offset': 0.5},
       ],
     ),
+    (
+      'a plain http part URL',
+      [
+        {...op(0, 1000, 1), 'url': 'http://storage.example/part1'},
+      ],
+    ),
+    (
+      'a part URL without host',
+      [
+        {...op(0, 1000, 1), 'url': 'https:///part1'},
+      ],
+    ),
   ]) {
     test('rejects $label before sending any bytes', () async {
       final f = fake(operations: operations);

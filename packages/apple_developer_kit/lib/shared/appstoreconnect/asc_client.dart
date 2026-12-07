@@ -183,11 +183,9 @@ final class AscClient implements DistributionProvisioningClient {
 
   @override
   Future<List<AscCertificateInfo>> listDistributionCertificates() async => [
-    for (final entry in _collection(
-      await _get(
-        '/certificates?filter[certificateType]=DISTRIBUTION,IOS_DISTRIBUTION'
-        '&limit=200',
-      ),
+    for (final entry in await _allPages(
+      '/certificates?filter[certificateType]=DISTRIBUTION,IOS_DISTRIBUTION'
+      '&limit=200',
     ))
       AscCertificateInfo.fromJson(entry),
   ];

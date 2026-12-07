@@ -279,6 +279,19 @@ void main() {
     expect(client.deletedProfiles, ['old-store']);
   });
 
+  test('keeps the old profile when creating its replacement fails', () async {
+    final client = FakeDistributionClient(profileCreationFails: true)
+      ..profiles.add(
+        const AscProfileRef(
+          id: 'old-store',
+          name: 'xcross App Store 1',
+          profileType: 'IOS_APP_STORE',
+        ),
+      );
+    await expectLater(provision(client), throwsA(isA<AppleApiError>()));
+    expect(client.deletedProfiles, isEmpty);
+  });
+
   test('refuses a client that cannot provision distribution', () async {
     final provisioning = AscProvisioning(
       hostServices: testHostServices,
@@ -469,7 +482,10 @@ final class FakeDistributionClient implements DistributionProvisioningClient {
     this.bundleExists = true,
     this.bundleOwnedElsewhere = false,
     this.quotaFull = false,
+    this.profileCreationFails = false,
   });
+
+  final bool profileCreationFails;
 
   final bool bundleExists;
   final bool bundleOwnedElsewhere;
@@ -557,6 +573,9 @@ final class FakeDistributionClient implements DistributionProvisioningClient {
     required List<String> certificateResourceIds,
     List<String> deviceResourceIds = const [],
   }) async {
+    if (profileCreationFails) {
+      throw const AppleApiError(500, 'Profile creation failed.');
+    }
     createdProfileName = name;
     createdProfileType = profileType;
     createdDeviceIds = deviceResourceIds;
