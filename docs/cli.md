@@ -1,61 +1,75 @@
 ---
 title: CLI reference
-description: Every xcross command and flag for Flutter and Compose Multiplatform, taken from the CLI source.
+description: Every xcross command, subcommand and flag for Flutter and Compose Multiplatform, taken straight from the CLI source.
 ---
 
-`xcross <command> [subcommand] [options]`. Add `--help` at any level. `-v` / `--verbose` works everywhere.
+`xcross <command> [subcommand] [options]`. Add `--help` at any level. `-v` / `--verbose` works everywhere and shows every command and tool line.
 
 > [!IMPORTANT]
-> **Coming from 1.x?** In 2.0 `xcross doctor` became `flutter doctor` / `compose doctor`, `xcross clean` became `flutter clean` / `compose clean` / `sdk clean`, and `auth clear` became `auth clean`.
+> **Coming from 1.x?** In 2.0 `xcross doctor` became `flutter doctor` / `compose doctor`, `xcross clean` became `flutter clean` / `compose clean` / `sdk clean`, and `auth clear` became `auth clean`. In the current release `auth --adi-library-dir` is gone: Apple ID sign-in always uses remote anisette.
 
 ## At a glance
 
 ```cards
-settings | Machine | `setup` · `sdk install` · `sdk clean` · `auth` · `config` · `update`
+settings | Machine | `setup` · `sdk install` · `sdk clean` · `auth` · `config` · `cache prune` · `update` · `completion`
 wifi | Device | `tunnel` · `tunnel --wifi`
-flutter | Flutter | `flutter run` · `flutter build` · `flutter doctor` · `flutter clean` · `ide`
-kotlin | Compose | `compose setup` · `compose build` · `compose run` · `compose doctor` · `compose clean`
+flutter | Flutter | `flutter run` · `build` · `install` · `precache` · `doctor` · `clean` · `ide`
+kotlin | Compose | `compose setup` · `build` · `run` · `doctor` · `clean`
 ```
 
 | Command | Does |
 |---|---|
-| `setup` | Install or verify host tools |
-| `sdk install <Xcode.xip>` | Extract the Darwin SDK |
-| `sdk clean` | Remove the installed Darwin SDK |
+| `setup` | Install or verify host requirements |
+| `sdk install <Xcode.xip\|Xcode.app>` | Extract the Darwin SDK |
+| `sdk clean` | Remove the installed Darwin SDK and leftover install copies |
 | `auth` / `auth clean` | Save or remove Apple credentials |
-| `config` / `show` / `validate` | Edit, print, check [configuration](configuration.md) |
-| `tunnel [--wifi]` | Mount DDI + start the iOS 17+ RSD tunnel |
-| `flutter run` / `build` | Run or build a Flutter app |
+| `config` / `config show` / `config validate` | Edit, print, check [configuration](configuration.md) |
+| `tunnel [--wifi]` | Mount the DDI and start the iOS 17+ RSD tunnel |
+| `flutter run` | Build, sign, install, launch, hot reload |
+| `flutter build` | Build a `.app` or `.ipa` (debug, profile, release) |
+| `flutter install` | Build (release by default), sign and install, no debugger |
+| `flutter precache` | Fetch iOS engine artifacts and AOT compilers ahead of time |
 | `flutter doctor` / `compose doctor` | Read-only readiness check for that framework |
 | `flutter clean` / `compose clean` | Clear this project's xcross caches |
 | `compose setup` / `build` / `run` | Set up, build or run a Compose app |
-| `ide vscode` / `idea` | Wire up IDE debugging (Flutter) |
+| `cache prune` | Trim unused Flutter engine and compiler caches |
+| `ide vscode` / `ide idea` | Wire up IDE debugging (Flutter) |
 | `update` | Verified self-update |
 | `completion` | Print a bash/zsh completion script |
+
+## Global options
+
+| Flag | |
+|---|---|
+| `-v`, `--verbose` | Verbose output (show every command and tool line) |
+| `--version` | Print the xcross version and exit |
+| `-h`, `--help` | Usage for any command |
+
+Exit codes: `0` success, `64` usage error (bad flag or argument), `1` any other failure. User-facing failures print `error: <message>` without a Dart stack trace.
 
 ## setup
 
 ```sh
 xcross setup
+xcross setup --manager winget --yes
 ```
 
-Idempotent. On Linux it installs LLVM, device utilities and `pymobiledevice3` through apt, dnf or pacman (Homebrew on macOS), and needs Swift on `PATH` first. On Windows it runs a setup script for winget, Scoop or Chocolatey (or `direct.ps1`, which downloads signed vendor installers), asking before each package: VS Build Tools, Swift, LLVM, Python.
-
-Before any script runs, xcross prints its name, source URL and SHA-256 and waits for `y`.
+Reads the [setup manifest](configuration.md#setup) (`setup/managers.yaml` from the release tag, so the first run needs network) and runs this host's script. Before any script runs, xcross prints its name, source URL and SHA-256 and waits for `y`. Swift must already be installed on Linux.
 
 | Flag | |
 |---|---|
-| `--manager <name>` | Windows: pick `winget`, `scoop`, `choco` or `direct` (asks when several are installed) |
-| `-y`, `--yes` | Accept the script and every installer prompt |
-| `--refresh-script` | Re-download a configured [setup script](configuration.md#setup) without running it |
+| `--manager <name>` | Manifest entry to run. Defaults to the one available on this host, asking when there are several (`apt`, `dnf`, `pacman`, `brew`, `winget`, `scoop`, `choco`, `direct`) |
+| `-y`, `--yes` | Run the script and every installer it asks about without confirmation. Required without a terminal |
+| `--refresh-script` | Refresh the cached remote setup script without executing it |
 
 <details>
 <summary>What setup does on Linux</summary>
 
 - Detects `apt-get`, `dnf` or `pacman`, prompting if several exist.
 - Installs `clang`, `lld`, `llvm`, Python, `usbmuxd`, `usbip` and Swift's build dependencies.
-- Probes `ld64.lld` for the broken selector-stub bug and symlinks a newer `ld64.lld-<N>` into `/usr/local/bin` if needed.
+- Rejects a `PATH` `ld64.lld` that cannot link for iOS and installs lld 19+ instead.
 - Installs `pymobiledevice3` through `pipx`.
+- Reports off-`PATH` tool directories back to xcross, which records them under `toolchains`.
 
 </details>
 
@@ -69,34 +83,52 @@ Before any script runs, xcross prints its name, source URL and SHA-256 and waits
 | LLVM | `LLVM.LLVM` | `main/llvm` | `llvm` | GitHub release |
 | Python | `Python.Python.3.13` | `main/python` | `python313` | python.org |
 
-Vendor installers only run with a valid Microsoft or Apple Authenticode signature. Downloads are checked against the published SHA-256. Pin versions for `direct` with `XCROSS_SWIFT_VERSION`, `XCROSS_LLVM_VERSION`, `XCROSS_PYTHON_VERSION`. When another LLVM is already on `PATH`, the pinned LLVM goes into `XCROSS_LLVM_DIR`. Chocolatey needs an Administrator PowerShell, Scoop a normal one.
+Vendor installers only run with a valid Microsoft or Apple Authenticode signature. Downloads are checked against the published SHA-256. Pin versions for `direct` with `XCROSS_SWIFT_VERSION`, `XCROSS_LLVM_VERSION`, `XCROSS_PYTHON_VERSION` (see [Environment variables](environment-variables.md)). Chocolatey needs an Administrator PowerShell, Scoop a normal one.
 
 </details>
 
-## sdk install
+## sdk
 
 ```sh
-xcross sdk install <path-to-Xcode.xip>   # or an Xcode.app on macOS
-xcross sdk clean                         # remove it, plus leftover backup/staging copies
+xcross sdk install <path-to-Xcode.xip|Xcode.app>
+xcross sdk clean
 ```
 
-No flags. Replaces any previous SDK. See [Darwin SDK](darwin-sdk.md).
+| Subcommand | |
+|---|---|
+| `sdk install <path>` | Extract a host-neutral Darwin Swift SDK, patched against the Swift toolchain currently selected. Replaces any previous SDK |
+| `sdk clean` | Remove the installed SDK plus backup or staging copies an interrupted install left behind |
+
+No flags. Rerun `sdk install` after switching Swift toolchains. See [Darwin SDK](darwin-sdk.md).
 
 ## auth
 
 ```sh
 xcross auth --apple-id you@example.com
-xcross auth --issuer-id <uuid> --key-id <id> --private-key AuthKey.p8
+xcross auth --issuer-id <uuid> --key-id <id> --private-key AuthKey_ABC123.p8
 xcross auth clean
 ```
 
 | Flag | |
 |---|---|
-| `--apple-id`, `--password` | Apple ID login (prompted if omitted) |
-| `--issuer-id`, `--key-id`, `--private-key` | App Store Connect API key |
-| `--adi-library-dir` | ADI libraries for hosts other than x64 / ARM64 |
+| `--apple-id <email>` | Apple ID login. Prompted if omitted |
+| `--password` | Apple ID password. Prompted if omitted |
+| `--anisette-url <url>` | Omnisette server for Apple ID login. Default `https://mac-ani.jkcoxson.com`. Also `XCROSS_ANISETTE_URL` |
+| `--issuer-id` | App Store Connect API "Issuer ID" (one per team) |
+| `--key-id` | The API key's "Key ID" |
+| `--private-key` | Path to the downloaded `AuthKey_<keyId>.p8` |
 
-`auth clean` deletes the saved key, the Apple ID session and every certificate, key and profile xcross minted. The old `auth clear` spelling fails with a pointer to the new one.
+`auth clean` takes no options. It deletes the saved key, the Apple ID session and its attestation state, and every certificate, key and profile xcross minted. The old `auth clear` fails with a pointer to it. See [Authentication](authentication.md).
+
+## config
+
+```sh
+xcross config            # interactive TUI editor, needs a TTY
+xcross config show       # print the path and normalized YAML
+xcross config validate   # check every path, non-zero on failure
+```
+
+No flags. `validate` also warns when an `environment.PATH` entry shadows the `clang`, `clang++` or `ld64.lld` that `flutter doctor` selects. See [Configuration](configuration.md).
 
 ## doctor
 
@@ -105,9 +137,9 @@ xcross flutter doctor   # in a Flutter project
 xcross compose doctor   # in a Gradle project
 ```
 
-Read-only. Each checks only what its own framework needs: the project, its toolchain, the Darwin SDK, then the shared deployment checks (device tools, auth, connected iOS versions). Output is grouped into project, toolchain and deployment sections, each headed by its worst status. Missing project or device context is a warning. A failed requirement exits non-zero.
+Read-only, no flags. Each checks only what its own framework needs: the project, its toolchain, the Darwin SDK, then the shared deployment checks (device tools, auth, connected iOS versions). Output is grouped into project, toolchain and deployment sections, each headed by its worst status. Missing project or device context is a warning. A failed requirement exits non-zero.
 
-`compose doctor` lists every Compose requirement on its own row (Kotlin/Native, JDK 21+, Gradle, `swiftc`, `clang`, `ld64.lld`). A missing Kotlin/Native download is only a warning, since the first build fetches it.
+`flutter doctor` also reports, for profile and release, whether an AOT compiler is shipped, cached, pinned, published or missing. `compose doctor` lists every Compose requirement on its own row (Kotlin/Native, JDK 21+, Gradle, `swiftc`, `clang`, `ld64.lld`, Swift imports). A missing Kotlin/Native download is only a warning, since the first build fetches it.
 
 ## tunnel
 
@@ -116,42 +148,70 @@ xcross tunnel          # USB
 xcross tunnel --wifi   # pair / reconnect wirelessly
 ```
 
-Needs `sudo` or Administrator. Run once per device reconnect. See [Run over Wi-Fi](wireless.md).
-
-## Device selection
-
-Shared by `flutter run` and `compose run`.
+Mounts the Developer Disk Image and starts the iOS 17+ RSD tunnel. Needs `sudo` on Linux or an Administrator terminal on Windows. Run once per device reconnect.
 
 | Flag | |
 |---|---|
-| `-d`, `--device-id` | Device id or name |
-| `-u`, `--udid` | Exact UDID, wins over `-d` |
-| `--usb` / `--wifi` | Search one transport only |
-| `--device-connection` | `attached` · `wireless` · `both` (default) |
+| `--wifi` | Bootstrap pairing over USB when attached, otherwise reconnect a saved device or advertise pairing on iOS 27+ |
+
+See [Tunnel](tunnel.md) and [Run over Wi-Fi](wireless.md).
+
+## Device selection
+
+Shared by `flutter run`, `flutter install` and `compose run`.
+
+| Flag | Default | |
+|---|---|---|
+| `-d`, `--device-id` | | Device id or name |
+| `-u`, `--udid` | | Exact UDID, wins over `-d` |
+| `--usb` | | Search USB devices only |
+| `--wifi` | | Search Wi-Fi devices only |
+| `--device-connection` | `both` | `attached`, `wireless` or `both` |
+
+Without a selector you get a picker when several devices are connected. `flutter build --sign` and `compose build --sign` accept `-d` / `-u` to pick the device to sign for. There `-u` need not be connected.
 
 ## flutter
 
 ```sh
 xcross flutter run
 xcross flutter run -u <UDID> -D API_URL=https://staging.example.com
-xcross flutter build -i --flavor staging -t lib/main_staging.dart
+xcross flutter build --release --ipa --flavor staging -t lib/main_staging.dart
+xcross flutter install            # release AOT, no debugger
 ```
 
-| Flag | `run` | `build` | |
-|---|---|---|---|
-| `-t`, `--target` | ✓ | ✓ | Entry point (default `lib/main.dart`) |
-| `--flavor` | ✓ | ✓ | App flavor |
-| `-D`, `--dart-define` | ✓ | ✓ | `KEY=VALUE`, repeatable |
-| `--dart-define-from-file` | ✓ | ✓ | `.json` / `.env`, repeatable |
-| `--[no-]pub` | ✓ | ✓ | `flutter pub get` first (on) |
-| `--route` | ✓ | | Initial route |
-| `-a`, `--dart-entrypoint-args` | ✓ | | Args for `main()` |
-| `--build-name`, `--build-number` | | ✓ | Version strings |
-| `-i`, `--ipa` | | ✓ | Output `.ipa` instead of `.app` |
-| `--target-platform` | | ✓ | `iphone` (default) or `simulator` (arm64 Simulator app, verified on macOS ARM64, no `--ipa`) |
-| `--[no-]tree-shake-icons` | | ✓ | Tree shake icon fonts (on) |
+| Flag | `run` | `build` | `install` | |
+|---|---|---|---|---|
+| `-t`, `--target` | ✓ | ✓ | ✓ | Entry point (default `lib/main.dart`) |
+| `--flavor` | ✓ | ✓ | ✓ | App flavor, sets `FLUTTER_APP_FLAVOR` and picks the flavor's build configuration |
+| `-D`, `--dart-define` | ✓ | ✓ | ✓ | `KEY=VALUE`, repeatable |
+| `--dart-define-from-file` | ✓ | ✓ | ✓ | `.json` / `.env`, repeatable |
+| `--[no-]pub` | ✓ | ✓ | ✓ | `flutter pub get` first (on) |
+| `--debug` | ✓ default | ✓ default | ✓ | JIT build. `install --debug` cannot launch without a debugger |
+| `--profile` | ✓ | ✓ | ✓ | AOT profile build, devices only, no hot reload |
+| `--release` | ✓ | ✓ | ✓ default | AOT release build, devices only, no hot reload |
+| `--route` | ✓ | | | Initial route |
+| `-a`, `--dart-entrypoint-args` | ✓ | | | Args for `main()`, repeatable |
+| `--build-name` | | ✓ | ✓ | `CFBundleShortVersionString` |
+| `--build-number` | | ✓ | ✓ | `CFBundleVersion` |
+| `--[no-]tree-shake-icons` | | ✓ | ✓ | Tree shake icon fonts in profile and release (on) |
+| `--split-debug-info <dir>` | | ✓ | ✓ | Write Dart debug symbols to a directory (profile, release) |
+| `--obfuscate` | | ✓ | ✓ | Obfuscate Dart symbols. Requires `--split-debug-info` |
+| `-i`, `--ipa` | | ✓ | | Output `.ipa` instead of `.app` |
+| `--target-platform` | | ✓ | | `iphone` (default) or `simulator` (arm64 Simulator app, debug only) |
+| `--sign` | | ✓ | | Sign with the `xcross auth` account and a development profile for one device: `-u`, else `-d`, else the connected device |
+| `--app <path.app>` | | | ✓ | Install an existing `.app` instead of building |
+| device flags | ✓ | `-d`, `-u` with `--sign` | ✓ | See [Device selection](#device-selection) |
 
-Always debug (JIT). Shaders are compiled with the host `impellerc`, like `flutter build`. `flutter dap` is internal, spawned by your IDE.
+`flutter build` output is unsigned unless `--sign` is given. A signed bundle installs only on that device. `flutter install` over USB installs through `usbmuxd` and needs no `xcross tunnel`. See [Flutter run](flutter-run.md) and [Flutter build](flutter-build.md).
+
+### Other flutter subcommands
+
+| Subcommand | Flags | |
+|---|---|---|
+| `flutter precache` | `--mode debug\|profile\|release\|all` (default `all`) | Download iOS engine artifacts and, for profile and release, the iOS AOT compiler for the current Flutter SDK |
+| `flutter doctor` | none | Read-only check of project, toolchain, Darwin SDK, auth and devices |
+| `flutter clean` | none | Clear this project's native asset, asset catalog and SwiftPM caches (device and simulator) |
+| `flutter dap` | hidden | Debug Adapter Protocol server, spawned by your IDE |
 
 ### App ID on first device run
 
@@ -169,55 +229,93 @@ xcross:
   bundle_id: original # or prefixed
 ```
 
-Precedence: `XCROSS_BUNDLE_ID=original|prefixed` for one run, then the saved `bundle_id`, then an App ID the team already has, then the question. CI and IDE sessions can't be asked: they use the saved value, else fall back to prefixed.
+Precedence: `XCROSS_BUNDLE_ID=original|prefixed` for one run, then the saved `bundle_id`, then an App ID the team already has, then the question. CI and IDE sessions can't be asked: they use the saved value, else fall back to prefixed. See [Bundle identity](bundle-identity.md).
 
 ## compose
 
 ```sh
 xcross compose setup
-xcross compose build --ipa
+xcross compose build --ipa --configuration release
 xcross compose run --watch
 ```
 
-| Command | Flags |
-|---|---|
-| `compose setup` | `--check` (verify only), `--force` (refresh Kotlin/Native cache) |
-| `compose build` | `--configuration debug\|release`, `--bundle-id`, `--app-name`, `--ipa`, `--target-platform iphone\|simulator` (simulator needs a macOS host) |
-| `compose run` | device flags, `--bundle-id`, `-a` app args, `--watch` |
-| `compose doctor` | read-only readiness check |
-| `compose clean` | clear this project's xcross build output and Kotlin/Native caches |
+### compose setup
 
-See [Compose Multiplatform](compose.md).
+| Flag | |
+|---|---|
+| `--check` | Check prerequisites without installing anything |
+| `--force` | Refresh the Kotlin/Native cache atomically |
+| `-v`, `--verbose` | Full toolchain download and warm-up output |
+
+### compose build
+
+| Flag | Default | |
+|---|---|---|
+| `--configuration` | `debug` | `debug` or `release` |
+| `--bundle-id` | | Override `CFBundleIdentifier` |
+| `--app-name` | | Override the iOS product name |
+| `--ipa` | | Output `.ipa` instead of `.app` |
+| `--framework` | | Build only the Kotlin/Native framework |
+| `--entry` | `auto` | `auto` (SwiftUI `@main` host when present, else the Kotlin `ComposeUIViewController`), `swift` or `kotlin` |
+| `--ios-app-dir <path>` | `ios_app_dir` setting, then `iosApp` | The iOS app folder, relative to the project root |
+| `--target-platform` | `iphone` | `iphone` or `simulator` (simulator needs a macOS host) |
+| `--sign` | | Sign for one device, like `flutter build --sign` |
+| `-d`, `-u` | | Device to sign for (with `--sign`) |
+| `-v`, `--verbose` | | Full Gradle, Kotlin/Native and linker output |
+
+### compose run
+
+| Flag | Default | |
+|---|---|---|
+| device flags | | See [Device selection](#device-selection) |
+| `--bundle-id` | | Override `CFBundleIdentifier`. An App ID your team owns is signed as-is |
+| `-a`, `--app-argument` | | Args for `main()`, repeatable |
+| `--entry` | `auto` | As in `build` |
+| `--ios-app-dir <path>` | | As in `build` |
+| `--watch` | | Rebuild, reinstall and relaunch on `r`. A fast restart, not hot reload |
+| `-v`, `--verbose` | | Verbose output |
+
+`compose doctor` and `compose clean` take no flags. See [Compose Multiplatform](compose.md).
+
+## cache
+
+```sh
+xcross cache prune --dry-run
+xcross cache prune --older-than 14
+```
+
+| Flag | Default | |
+|---|---|---|
+| `--dry-run` | | List what would be removed |
+| `--older-than <days>` | `30` | Only remove entries unused this long. Entries for a Flutter SDK xcross can find are always kept |
+
+See [Caching](caching.md).
 
 ## ide
 
 ```sh
-xcross ide vscode
-xcross ide idea
+xcross ide vscode   # upsert .vscode/* for Run & Debug and Hot Reload
+xcross ide idea     # JetBrains DAP run configuration (needs LSP4IJ)
 ```
 
 No flags. See [IDE integration](ide-integration.md).
-
-## config
-
-```sh
-xcross config            # TUI editor
-xcross config show
-xcross config validate
-```
 
 ## update
 
 ```sh
 xcross update
+xcross update --check
+xcross update --ref main
 ```
 
 | Flag | |
 |---|---|
-| `--check` | Report the target version only |
-| `--ref <ref>` | Install a tag, branch or commit |
+| `--check` | Report the target version or resolved ref without installing |
+| `--ref <ref>` | Install a release tag, branch, or full 40-character commit SHA |
 | `--force` | Reinstall even if current |
 | `-y`, `--yes` | Skip the confirmation |
+
+See [Updates](updates.md).
 
 ## clean
 
@@ -225,22 +323,29 @@ xcross update
 xcross flutter clean   # this project's native asset + SwiftPM caches (device and simulator)
 xcross compose clean   # this project's xcross build output + Kotlin/Native caches
 xcross sdk clean       # the installed Darwin SDK
+xcross auth clean      # credentials and signing material
 ```
 
-Shared caches and unrelated build output are left alone.
+Shared caches and unrelated build output are left alone. For shared Flutter caches use `cache prune`.
 
 ## completion
 
 ```sh
-xcross completion >> ~/.zshrc
+xcross completion >> ~/.zshrc   # or ~/.bashrc
 ```
 
+See [Shell completion](shell-completion.md).
+
 ## Environment
+
+The common ones. The full list is in [Environment variables](environment-variables.md).
 
 | Variable | |
 |---|---|
 | `XCROSS_OFFLINE=1` | Skip Apple and sign from the cache. See [offline](authentication.md#working-offline) |
 | `XCROSS_BUNDLE_ID` | `original` or `prefixed` for this run |
 | `XCROSS_APP_GROUP` | App Group to use with an API key |
+| `XCROSS_ANISETTE_URL` | Omnisette server for Apple ID login |
 | `XCROSS_CONFIG` | Path to a [config file](configuration.md) |
+| `XCROSS_CACHE_DIR` | Root for the AOT compiler and SwiftPM caches |
 | `XCROSS_NO_UPDATE_CHECK=1` | Silence the new-release hint |
