@@ -189,9 +189,9 @@ xcross flutter install            # release AOT, no debugger
 | `-D`, `--dart-define` | ✓ | ✓ | ✓ | `KEY=VALUE`, repeatable |
 | `--dart-define-from-file` | ✓ | ✓ | ✓ | `.json` / `.env`, repeatable |
 | `--[no-]pub` | ✓ | ✓ | ✓ | `flutter pub get` first (on) |
-| `--debug` | ✓ default | ✓ default | ✓ | JIT build. `install --debug` cannot launch without a debugger |
-| `--profile` | ✓ | ✓ | ✓ | AOT profile build, devices only, no hot reload |
-| `--release` | ✓ | ✓ | ✓ default | AOT release build, devices only, no hot reload |
+| `--debug` | ✓ default | ✓ default | ✓ | Debug build (JIT, hot reload). `install --debug` cannot launch without a debugger |
+| `--profile` | ✓ | ✓ | ✓ | Profile build, AOT-compiled for iPhone and iPad from Linux, Windows or macOS. Serves the VM Service for DevTools, no hot reload |
+| `--release` | ✓ | ✓ | ✓ default | Release build, AOT-compiled for iPhone and iPad from Linux, Windows or macOS. No hot reload |
 | `--route` | ✓ | | | Initial route |
 | `-a`, `--dart-entrypoint-args` | ✓ | | | Args for `main()`, repeatable |
 | `--build-name` | | ✓ | ✓ | `CFBundleShortVersionString` |
@@ -200,10 +200,12 @@ xcross flutter install            # release AOT, no debugger
 | `--split-debug-info <dir>` | | ✓ | ✓ | Write Dart debug symbols to a directory (profile, release) |
 | `--obfuscate` | | ✓ | ✓ | Obfuscate Dart symbols. Requires `--split-debug-info` |
 | `-i`, `--ipa` | | ✓ | | Output `.ipa` instead of `.app` |
-| `--target-platform` | | ✓ | | `iphone` (default) or `simulator` (arm64 Simulator app, debug only) |
+| `--target-platform` | | ✓ | | `iphone` (default, debug, profile and release) or `simulator` (arm64 Simulator app). Simulator builds are debug only, a Flutter engine limit. See [Build modes and targets](flutter-build.md#build-modes-and-targets) |
 | `--sign` | | ✓ | | Sign with the `xcross auth` account and a development profile for one device: `-u`, else `-d`, else the connected device |
 | `--app <path.app>` | | | ✓ | Install an existing `.app` instead of building |
 | device flags | ✓ | `-d`, `-u` with `--sign` | ✓ | See [Device selection](#device-selection) |
+
+Profile and release builds compile Dart ahead of time into native `App.framework` code on every host, the same way `flutter build ios --release` does on a Mac. See [Build modes and targets](flutter-build.md#build-modes-and-targets).
 
 `flutter build` output is unsigned unless `--sign` is given. A signed bundle installs only on that device. `flutter install` over USB installs through `usbmuxd` and needs no `xcross tunnel`. See [Flutter run](flutter-run.md) and [Flutter build](flutter-build.md).
 
