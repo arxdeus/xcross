@@ -147,8 +147,11 @@ shield | Elevated shell | `sudo` or Administrator for the tunnel.
  | USB | Wi-Fi
 Install without `xcross tunnel` | yes | no: needs the RSD tunnel
 Userspace tunnel fallback | yes | no
-Hot reload, breakpoints | yes | yes
+Hot reload, breakpoints (debug builds) | yes | yes
+Profile and release (AOT) runs | yes | yes
 ```
+
+Hot reload and breakpoints need a debug (JIT) build, on either transport. Profile and release builds are AOT-compiled and run the same over USB or Wi-Fi. See [Build modes](flutter-build.md#build-modes).
 
 A phone in Wi-Fi power save can stall the RemoteXPC handshake. If hot reload reports `lost the connection to the app on the device`, unlock the phone and run again.
 

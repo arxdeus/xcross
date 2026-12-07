@@ -44,6 +44,11 @@ xcross flutter build --sign --udid 00008110-000A1B2C3D4E5F60
 xcross compose build --sign
 ```
 
+Signing does not depend on the build mode. A debug (JIT) build, a profile build and a release (AOT) build for a device are all signed the same way, from any host, and `--sign` combines with `--ipa`, so `xcross flutter build --release --ipa --sign` writes a signed release `.ipa`. Only simulator builds differ: they are ad-hoc signed and debug-only, see [Simulator signing](#simulator-signing) and [Build modes](flutter-build.md#build-modes).
+
+> [!NOTE]
+> xcross only issues **development** profiles (`IOS_APP_DEVELOPMENT`), for installing on registered devices. It does not create App Store or Ad Hoc distribution profiles. For TestFlight or App Store upload, build an unsigned release `.ipa` and sign it in your own distribution pipeline.
+
 <div class="doc-screen">
   <div class="doc-screen-bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span> xcross flutter run</div>
 
@@ -170,19 +175,22 @@ See [Entitlements](entitlements.md) for how those grants get onto the profile.
 
 Device builds without `--sign` still get an **ad-hoc** signature (`codesign -s -` equivalent): a code directory flagged `CS_ADHOC`, no team, an empty requirement set and an empty CMS wrapper, but real entitlement blobs. It needs no certificate, so it runs on any host.
 
-That is how `xcross flutter build --ipa` keeps the project's `CODE_SIGN_ENTITLEMENTS` for re-signers that preserve binary entitlements (Sideloadly, AltStore, zsign, fastlane `resign`). At device run time xcross reads the same entitlements back out of the ad-hoc signature, so no private key ships inside an unsigned `.ipa`.
+That is how `xcross flutter build --ipa` (debug, profile or release) keeps the project's `CODE_SIGN_ENTITLEMENTS` for re-signers that preserve binary entitlements (Sideloadly, AltStore, zsign, fastlane `resign`). At device run time xcross reads the same entitlements back out of the ad-hoc signature, so no private key ships inside an unsigned `.ipa`.
 
 ## Simulator signing
 
 ```matrix
  | Device | Simulator
-Who signs | in-process signer | `/usr/bin/codesign --force --sign - --timestamp=none`
-Host | any | macOS only
+Build modes | all (Flutter: debug, profile, release) | Flutter: debug only
+Who signs | in-process signer | ad-hoc (Flutter: in-process, Compose: `/usr/bin/codesign --force --sign - --timestamp=none`)
+Host | any | Flutter: any, Compose: macOS only
 Profile | development profile | none, ad-hoc
 Entitlements | from the profile | left out
 ```
 
-Simulator builds run on macOS and sign ad-hoc with the system `codesign`: every framework and loose `Frameworks/*.dylib` (including Swift back-deployment libraries), then the app. Restricted entitlements are left out because the simulator refuses ad-hoc binaries that carry them.
+Simulator builds need no account or profile: they are always ad-hoc signed. Flutter simulator builds are signed in-process like device builds, on any host. Compose simulator builds run on macOS and sign with the system `codesign`: every framework and loose `Frameworks/*.dylib` (including Swift back-deployment libraries), then the app. Restricted entitlements are left out in both cases because the simulator refuses ad-hoc binaries that carry them.
+
+Flutter simulator builds are debug-only because Flutter's simulator engine is JIT in every mode, the same limit `flutter build ios --simulator` has on a Mac. Profile and release AOT builds target devices. See [Build modes](flutter-build.md#build-modes).
 
 ## Free vs paid teams
 
