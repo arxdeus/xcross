@@ -5,6 +5,9 @@ description: Ship the app icon, launch screen, asset catalogs, nibs and Info.pli
 
 xcross reproduces Xcode's `actool` and `ibtool` steps in pure Dart. A bundle built on Windows or Linux carries the same app icon, launch screen, named images and colors, nibs and bundle metadata a native build does, and passes App Store Connect validation without post-processing.
 
+> [!NOTE]
+> Asset catalogs, app icons, the launch screen and nibs are compiled since xcross 2.1.0. The actool-identical `Assets.car` layout described below (name-hash identifiers, `BITMAPKEYS`, 32-byte rows, LZFSE chunks under 768 KiB, the wider image format list and per-asset skipping) ships in the next release (after 2.1.3). It is what makes App Store Connect validation and the TestFlight icon pass. 2.1.3 and earlier write an older layout.
+
 ```flow
 layers | `.xcassets` | image, color, icon sets
 archive | `Assets.car` | LZFSE renditions, actool layout
@@ -42,7 +45,7 @@ GIF, BMP, TIFF, WebP, TGA, ICO | yes
 HEIC, AVIF, PDF, SVG | left out, warning names the file
 ```
 
-An undecodable image only drops itself, not the rest of the catalog:
+An undecodable image only drops itself, not the rest of the catalog (in the next release, after 2.1.3):
 
 ```text
 Asset catalog Assets.xcassets: skipping …; xcross compiles image, color and app icon sets only.

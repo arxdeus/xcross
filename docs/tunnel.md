@@ -27,7 +27,7 @@ check | Device ready | DDI mounted, RSD tunnel up
 usb | Once per reconnect | After plugging the phone in, rebooting it, or rebooting the host.
 refresh | Idempotent | Every step checks first and reuses what is already running.
 play | Optional for run | `run` repairs a missing tunnel itself, but `xcross tunnel` avoids the wait and sudo prompt mid-build.
-download | Not for USB install | `xcross flutter install` over USB uses usbmuxd and skips the tunnel.
+download | Not for USB install | `xcross flutter install` (next release, after 2.1.3) over USB uses usbmuxd and skips the tunnel.
 ```
 
 ## Usage

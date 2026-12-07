@@ -153,7 +153,7 @@ On an app's first device build, xcross asks whether to register the original bun
 
 ## Remote Anisette
 
-Apple's GrandSlam login expects **Mac**-matching machine attestation (anisette). Since Apple started rejecting Android-identifying clients (`-80046`), `xcross auth` always uses a remote [Omnisette](https://github.com/SideStore/omnisette-server) **v3** server that synthesizes Mac anisette. The default is `https://mac-ani.jkcoxson.com`.
+Apple's GrandSlam login expects **Mac**-matching machine attestation (anisette). Since Apple started rejecting Android-identifying clients (`-80046`), `xcross auth` uses a remote [Omnisette](https://github.com/SideStore/omnisette-server) **v3** server that synthesizes Mac anisette. The default is `https://mac-ani.jkcoxson.com`. Omnisette has been the default since 2.0.9, and in the next release (after 2.1.3) it is the only option.
 
 ```flow
 key | Apple GSA | wants Mac anisette identity
@@ -200,7 +200,7 @@ That Omnisette server looks unreachable. Try another from https://xcross.sh/docs
 
 ## ADI libraries
 
-Local Android ADI anisette is **removed**, along with the `--adi-library-dir` option of `xcross auth`. Apple's GSA rejects Android-identifying clients (`-80046`), so Omnisette is the only path.
+In the next release (after 2.1.3), local Android ADI anisette is **removed**, along with the `--adi-library-dir` option of `xcross auth`. 2.1.3 and earlier still accept `--adi-library-dir`. Apple's GSA rejects Android-identifying clients (`-80046`), so Omnisette is the only path.
 
 A session saved with local ADI stops working with:
 
