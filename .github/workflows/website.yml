@@ -8,7 +8,8 @@ name: Publish website
 #
 # release.yml calls this workflow after a tag has been built, attested and
 # published as a GitHub release, so the site always documents the latest
-# released xcross. It can also be run by hand to republish any ref.
+# released xcross. It can also be run by hand to publish docs/ from any branch, tag or
+# commit SHA (full or short).
 #
 # The built site is force-pushed to the `gh-pages` branch of this repository,
 # which GitHub Pages serves on the `xcross.sh` custom domain.
@@ -24,7 +25,7 @@ on:
   workflow_call:
     inputs:
       ref:
-        description: Tag or ref of this repository whose docs/ to publish.
+        description: Branch, tag or commit SHA (full or short) of this repository whose docs/ to publish.
         type: string
         required: true
     secrets:
@@ -33,7 +34,7 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: Tag or ref whose docs/ to publish (default - latest release).
+        description: Branch, tag or commit SHA (full or short) whose docs/ to publish (default - latest release).
         type: string
         required: false
       website_ref:
@@ -59,7 +60,31 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-          ref: ${{ inputs.ref || github.ref }}
+          fetch-depth: ${{ inputs.ref && '0' || '1' }}
+
+      - name: Check out requested ref
+        if: inputs.ref != ''
+        env:
+          REQUESTED_REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          # Accept a branch, tag or full/short commit SHA. The full fetch above
+          # makes every branch (as origin/<name>), tag and reachable commit
+          # resolvable; a full SHA outside any ref is fetched explicitly.
+          sha=""
+          for cand in "$REQUESTED_REF" "origin/$REQUESTED_REF" "refs/tags/$REQUESTED_REF"; do
+            if sha=$(git rev-parse -q --verify "${cand}^{commit}" 2>/dev/null); then break; fi
+            sha=""
+          done
+          if [ -z "$sha" ] && git fetch -q --no-tags origin "$REQUESTED_REF" 2>/dev/null; then
+            sha=$(git rev-parse -q --verify "FETCH_HEAD^{commit}" || true)
+          fi
+          if [ -z "$sha" ]; then
+            echo "::error::'$REQUESTED_REF' is not a branch, tag or commit of $GITHUB_REPOSITORY"
+            exit 1
+          fi
+          git checkout -q --detach "$sha"
+          echo "Checking docs/ at $REQUESTED_REF ($sha)"
 
       - name: Validate docs/
         run: |
@@ -82,22 +107,64 @@ jobs:
       SITE_URL: https://xcross.sh
       PAGES_BRANCH: gh-pages
     steps:
+      - name: Checkout docs
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          # Full history and tags so any branch, tag or short SHA resolves.
+          fetch-depth: 0
+          path: xcross
+          sparse-checkout: docs
+
       - name: Resolve docs ref
         id: ref
+        working-directory: xcross
         env:
-          REQUESTED_REF: ${{ inputs.ref }}
+          INPUT_REF: ${{ inputs.ref }}
         run: |
           set -euo pipefail
-          ref="$REQUESTED_REF"
-          if [ -z "$ref" ]; then
-            ref=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          REQUESTED_REF="$INPUT_REF"
+          if [ -z "$REQUESTED_REF" ]; then
+            REQUESTED_REF=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
           fi
-          echo "ref=$ref" >>"$GITHUB_OUTPUT"
+          # Accept a branch, tag or full/short commit SHA. The full fetch above
+          # makes every branch (as origin/<name>), tag and reachable commit
+          # resolvable; a full SHA outside any ref is fetched explicitly.
+          sha=""
+          for cand in "$REQUESTED_REF" "origin/$REQUESTED_REF" "refs/tags/$REQUESTED_REF"; do
+            if sha=$(git rev-parse -q --verify "${cand}^{commit}" 2>/dev/null); then break; fi
+            sha=""
+          done
+          if [ -z "$sha" ] && git fetch -q --no-tags origin "$REQUESTED_REF" 2>/dev/null; then
+            sha=$(git rev-parse -q --verify "FETCH_HEAD^{commit}" || true)
+          fi
+          if [ -z "$sha" ]; then
+            echo "::error::'$REQUESTED_REF' is not a branch, tag or commit of $GITHUB_REPOSITORY"
+            exit 1
+          fi
+          git checkout -q --detach "$sha"
+          short=$(git rev-parse --short "$sha")
+          # Human-readable label: the tag name for tags, otherwise the
+          # nearest tag description or short SHA (branch names and SHAs).
+          if git show-ref -q --verify "refs/tags/$REQUESTED_REF"; then
+            label="$REQUESTED_REF"
+          elif git show-ref -q --verify "refs/remotes/origin/$REQUESTED_REF"; then
+            label="$REQUESTED_REF@$short"
+          else
+            label=$(git describe --tags --always "$sha")
+          fi
+          {
+            echo "ref=$REQUESTED_REF"
+            echo "sha=$sha"
+            echo "label=$label"
+          } >>"$GITHUB_OUTPUT"
           # Pin the version badge to the published release instead of
           # whatever the releases API reports as latest at build time.
-          if name=$(gh release view "$ref" --repo "$GITHUB_REPOSITORY" --json name --jq .name 2>/dev/null); then
-            echo "version=$ref" >>"$GITHUB_OUTPUT"
-            if [ "$name" != "$ref" ]; then
+          # Only tags can have a release; branches and SHAs get no version.
+          if git show-ref -q --verify "refs/tags/$REQUESTED_REF" &&
+            name=$(gh release view "$REQUESTED_REF" --repo "$GITHUB_REPOSITORY" --json name --jq .name 2>/dev/null); then
+            echo "version=$REQUESTED_REF" >>"$GITHUB_OUTPUT"
+            if [ "$name" != "$REQUESTED_REF" ]; then
               {
                 echo 'release_name<<RELEASE_NAME_EOF'
                 echo "$name"
@@ -105,15 +172,7 @@ jobs:
               } >>"$GITHUB_OUTPUT"
             fi
           fi
-          echo "Publishing docs from $GITHUB_REPOSITORY@$ref"
-
-      - name: Checkout docs
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-          ref: ${{ steps.ref.outputs.ref }}
-          path: xcross
-          sparse-checkout: docs
+          echo "Publishing docs from $GITHUB_REPOSITORY@$label ($sha)"
 
       - name: Checkout website skeleton
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -155,7 +214,7 @@ jobs:
       - name: Publish to gh-pages
         working-directory: website/dist
         env:
-          DOCS_REF: ${{ steps.ref.outputs.ref }}
+          DOCS_REF: ${{ steps.ref.outputs.label }}
         run: |
           set -euo pipefail
           # The custom domain lives in CNAME: a deploy without it would
