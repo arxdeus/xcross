@@ -74,7 +74,7 @@ Hosts that regenerate their machine id on every run can't open sessions sealed o
 xcross auth clean
 ```
 
-Deletes the saved App Store Connect key, the Apple ID session and its machine attestation state, and every certificate, private key and provisioning profile xcross minted. It also removes ADI libraries left over from older versions. See [Authentication](authentication.md).
+Deletes `appstoreconnect.json` (the `.p8` itself stays where you keep it), the Apple ID session, its anisette state, the `local.key` sealing key, and the whole `signing/` directory with every certificate, private key and provisioning profile xcross minted. Unrelated state in the config directory, such as the update-check cache, stays. It also removes the `adi/` directory of ADI libraries left over from older versions. See [Authentication](authentication.md).
 
 ## Anisette and third parties
 

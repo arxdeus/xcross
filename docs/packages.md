@@ -121,7 +121,7 @@ Failures raise `FrontendServerException`. Dependencies: `async`, `cli_kit`, `pac
 
 ## xcross
 
-> Build, run, and hot-reload Flutter iOS apps natively from Linux and Windows with official Swift and LLVM toolchains.
+> Build, run, and hot-reload Flutter iOS apps natively from Linux and Windows with official Swift and LLVM toolchains. The same CLI also builds Compose Multiplatform iOS apps.
 
 ```flow vertical
 code | `bin/xcross.dart`, `bin/xcrun.dart` | thin entry points
