@@ -125,13 +125,13 @@ Unknown keys are hard errors (`Unknown key $.roots.flutter`), so typos fail fast
 
 Allowlist only: `PATH` · `CC` · `CXX` · `SWIFT_EXEC` · `SWIFT_EXEC_MANIFEST` · `JAVA_HOME` · `FLUTTER_ROOT` · `KONAN_DATA_DIR` · `LIBRARY_PATH` · `C_INCLUDE_PATH` · `CPLUS_INCLUDE_PATH`. `PATH` entries are **prepended**.
 
-Some tool names worth knowing: `flutter`, `swift`, `clang`, `clang++`, `ld64.lld`, `llvm-ar`, and `pymobiledevice3` (xcross no longer installs it at runtime, so point this at an existing binary if `xcross setup` did not install one).
+Some tool names worth knowing: `flutter`, `swift`, `clang`, `clang++`, `ld64.lld`, `llvm-ar`, and `pymobiledevice3` (from the next release after 2.1.3, xcross no longer installs it at runtime, so point this at an existing binary if `xcross setup` did not install one).
 
 ### setup
 
 A local path or URL. Replaces the manifest-driven `xcross setup` with one script. Remote scripts must be `https`, or `http` on loopback (`localhost`, `127.0.0.1`, `::1`). They are cached by SHA-256, and `xcross update` refreshes them. Before running, xcross prints the script's name, source and SHA-256 and asks. `--yes` skips the prompt and is required without a terminal.
 
-`setup_managers` (in the next release (after 2.1.3), absolute path or URL) replaces the default manifest, `setup/managers.yaml` fetched from the xcross release tag. Each entry names the hosts it serves, a command to detect it, its script and an optional `interpreter`. A script can report tool directories (`llvm=<dir>`, `swift=<dir>`) through `XCROSS_SETUP_RESULT`, which xcross records under `toolchains`.
+`setup_managers` (absolute path or URL, in the next release after 2.1.3) replaces the default manifest, `setup/managers.yaml` fetched from the xcross release tag. Each entry names the hosts it serves, a command to detect it, its script and an optional `interpreter`. A script can report tool directories (`llvm=<dir>`, `swift=<dir>`) through `XCROSS_SETUP_RESULT`, which xcross records under `toolchains`.
 
 ### ios_gen_snapshot
 

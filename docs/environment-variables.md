@@ -97,7 +97,7 @@ Read by `install.sh`, `install.ps1` and the [setup](cli.md#setup) scripts, not b
 | `XCROSS_SWIFT_SHA256`, `XCROSS_LLVM_SHA256` | pinned | Windows `direct` setup: expected digests for overridden versions |
 | `XCROSS_LLVM_DIR` | | Where the pinned LLVM goes when another LLVM is already on `PATH` |
 | `XCROSS_SETUP_ASSUME_YES` | | Set to `1` by `xcross setup --yes` for the script |
-| `XCROSS_SETUP_RESULT` | | File a setup script writes `llvm=<dir>`, `swift=<dir>` lines to, recorded under `toolchains` |
+| `XCROSS_SETUP_RESULT` | | In the next release (after 2.1.3): file a setup script writes `llvm=<dir>`, `swift=<dir>` lines to, recorded under `toolchains` |
 
 <details>
 <summary>Internal variables you should not set</summary>
