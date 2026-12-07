@@ -148,6 +148,10 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: npm run build
 
+      - name: Check links
+        working-directory: website
+        run: node scripts/check-links.mjs
+
       - name: Publish to gh-pages
         working-directory: website/dist
         env:
