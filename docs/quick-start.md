@@ -30,7 +30,7 @@ xcross flutter doctor
 xcross compose doctor
 ```
 
-Read-only, from your project root. Checks the project, toolchain, SDK, auth and devices, grouped by section. Fix anything red.
+Read-only, from your project root. Checks the project, toolchain, SDK, auth and devices, grouped by section. Fix anything red. Every check is explained in [flutter doctor](flutter-doctor.md).
 
 ## 3. Connect and run
 
@@ -43,6 +43,8 @@ Run with hot reload | xcross flutter run
 Start the tunnel (once per reconnect) | xcross tunnel | Admin PowerShell on Windows, `sudo` on Linux. Add `--wifi` for [wireless](wireless.md).
 Run with the restart loop | xcross compose run --watch
 ```
+
+The first build downloads the engine artifacts for your Flutter version and compiles any [SwiftPM plugins](flutter-plugins.md), so it takes longer than the ones after it. Plugins that only ship a CocoaPods podspec are skipped with a warning.
 
 ## While it runs
 
@@ -60,13 +62,30 @@ q | Quit
 > [!TIP]
 > Several iPhones? You get a picker. In CI, pass `-u <UDID>`.
 
+How `r` and `R` work under the hood: [Hot reload](hot-reload.md).
+
 On the first device run xcross asks whether to register the **original** bundle id or an `XCR-` prefixed one, and saves the answer as `bundle_id` in your project. Commit it so CI and IDE runs agree. See [App ID on first device run](cli.md#app-id-on-first-device-run).
 
 After that first online run, the app keeps signing and installing without a network. See [Working offline](authentication.md#working-offline).
 
+## 4. Ship a build (optional)
+
+```sh tab="Flutter"
+xcross flutter install                    # release AOT, stays on the phone
+xcross flutter build --release --ipa      # unsigned .ipa in build/xcross-ios/
+```
+
+```sh tab="Compose"
+xcross compose build
+```
+
+Profile and release builds need the iOS AOT compiler. `xcross flutter precache` fetches it ahead of time. See [flutter build](flutter-build.md).
+
 ## Next
 
 ```cards
+play | flutter run | Flavors, defines, devices, build modes. | flutter-run.md
+package | flutter build | `.app`, `.ipa`, install, precache, clean. | flutter-build.md
 code | IDE debugging | F5, breakpoints, DevTools. | ide-integration.md
 wifi | Go wireless | Pair once, drop the cable. | wireless.md
 kotlin | Compose guide | Watch mode, caching, limits. | compose.md
