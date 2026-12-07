@@ -77,10 +77,11 @@ abstract final class AscPayloads {
     required String bundleIdResourceId,
     required List<String> certificateResourceIds,
     required List<String> deviceResourceIds,
+    String profileType = 'IOS_APP_DEVELOPMENT',
   }) => {
     'data': {
       'type': 'profiles',
-      'attributes': {'name': name, 'profileType': 'IOS_APP_DEVELOPMENT'},
+      'attributes': {'name': name, 'profileType': profileType},
       'relationships': {
         'bundleId': {
           'data': {'type': 'bundleIds', 'id': bundleIdResourceId},
@@ -91,11 +92,15 @@ abstract final class AscPayloads {
               {'type': 'certificates', 'id': id},
           ],
         },
-        'devices': {
-          'data': [
-            for (final id in deviceResourceIds) {'type': 'devices', 'id': id},
-          ],
-        },
+        // An App Store profile carries no devices: the relationship is left
+        // out rather than sent empty, matching what Apple documents for it.
+        if (deviceResourceIds.isNotEmpty ||
+            profileType == 'IOS_APP_DEVELOPMENT')
+          'devices': {
+            'data': [
+              for (final id in deviceResourceIds) {'type': 'devices', 'id': id},
+            ],
+          },
       },
     },
   };

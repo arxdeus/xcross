@@ -283,6 +283,71 @@ void main() {
       ]);
     });
 
+    test(
+      '--export-method app-store signs a release build, then packages',
+      () async {
+        final writes = <String>[];
+        final command = ComposeBuildCommand.withSeams(
+          log: testLog(),
+          packOperation:
+              ({
+                required options,
+                required requireRunnableApp,
+                required targetPlatform,
+              }) async => const PackResult(
+                outputPath: 'build/Demo.app',
+                bundleId: 'dev.example.demo',
+              ),
+          packageIpa: (appPath) async {
+            writes.add('ipa:$appPath');
+            return 'build/Demo.ipa';
+          },
+          sign: _unexpectedSign,
+          signDistribution:
+              ({required appPath, required bundleId, required method}) async {
+                writes.add('dist:${method.cliName}:$appPath:$bundleId');
+                return bundleId;
+              },
+          logDone: writes.add,
+        );
+        final runner = CommandRunner<void>('xcross', 'test')
+          ..addCommand(command);
+
+        await runner.run([
+          'build',
+          '--configuration',
+          'release',
+          '--ipa',
+          '--export-method',
+          'app-store',
+        ]);
+
+        expect(writes, [
+          'dist:app-store:build/Demo.app:dev.example.demo',
+          'ipa:build/Demo.app',
+          'Wrote build/Demo.ipa (signed as dev.example.demo)',
+        ]);
+      },
+    );
+
+    for (final flags in [
+      ['--export-method', 'app-store'],
+      ['--export-method', 'ad-hoc', '-u', '00008030-001A2B3C4D5E6F70'],
+      ['--export-method', 'ad-hoc', '--framework'],
+      ['--export-method', 'ad-hoc', '--target-platform', 'simulator'],
+    ]) {
+      test('rejects distribution flags $flags', () async {
+        final runner = CommandRunner<void>('xcross', 'test')
+          ..addCommand(
+            ComposeBuildCommand(testRuntime(), testApplication().pymd),
+          );
+        await expectLater(
+          runner.run(['build', ...flags]),
+          throwsA(isA<UsageException>()),
+        );
+      });
+    }
+
     test('rejects a malformed UDID before building', () async {
       final runner = CommandRunner<void>(
         'xcross',

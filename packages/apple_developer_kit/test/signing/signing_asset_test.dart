@@ -253,6 +253,115 @@ void main() {
     });
   });
 
+  group('distribution entitlements policy', () {
+    test('drops undeclared wildcards and keeps the rest verbatim', () async {
+      final paths = await _writeFixture(
+        temporaryDirectory,
+        'distribution-policy',
+        privateKeyPem: privateKeyPem,
+        certificatePem: certificatePem,
+        developerCertificates: [certificateDer],
+        extraEntitlements: const {
+          'com.apple.developer.associated-domains': '*',
+          'com.apple.developer.applesignin': ['*'],
+          'com.apple.developer.icloud-container-identifiers': ['*'],
+          'aps-environment': 'production',
+          'beta-reports-active': true,
+          'keychain-access-groups': ['TESTTEAM123.*'],
+        },
+      );
+
+      Future<SigningAsset> load(EntitlementsPolicy policy) =>
+          SigningAssetLoader(hostServices: testHostServices).load(
+            privateKeyPemPath: paths.key,
+            certificatePemPath: paths.certificate,
+            provisioningProfilePath: paths.profile,
+            declaredEntitlements: const {
+              'com.apple.developer.associated-domains': ['applinks:x.com'],
+              'aps-environment': 'development',
+            },
+            entitlementsPolicy: policy,
+            now: now,
+            trustedRootCertificates: [certificateDer],
+          );
+
+      final distribution = await load(EntitlementsPolicy.distribution);
+      expect(
+        distribution.entitlements['com.apple.developer.associated-domains'],
+        ['applinks:x.com'],
+      );
+      expect(
+        distribution.entitlements.containsKey(
+          'com.apple.developer.applesignin',
+        ),
+        isFalse,
+      );
+      expect(
+        distribution.entitlements.containsKey(
+          'com.apple.developer.icloud-container-identifiers',
+        ),
+        isFalse,
+      );
+      expect(distribution.entitlements['aps-environment'], 'production');
+      expect(distribution.entitlements['beta-reports-active'], isTrue);
+      expect(distribution.entitlements['keychain-access-groups'], [
+        'TESTTEAM123.dev.xcross.test',
+      ]);
+      expect(
+        distribution.entitlements['application-identifier'],
+        'TESTTEAM123.dev.xcross.test',
+      );
+
+      // The default keeps today's development behaviour.
+      final development = await load(EntitlementsPolicy.development);
+      expect(development.entitlements['com.apple.developer.applesignin'], [
+        '*',
+      ]);
+    });
+  });
+
+  group('distribution keychain authorization', () {
+    for (final groups in <List<String>?>[
+      null,
+      ['TESTTEAM123.shared'],
+      ['TESTTEAM123.dev.xcross.test', 'TESTTEAM123.shared'],
+      ['OTHERTEAM.shared'],
+      ['TESTTEAM123.*'],
+    ]) {
+      test('resolves or rejects declared groups $groups', () async {
+        final paths = await _writeFixture(
+          temporaryDirectory,
+          'keychain-${groups.hashCode}',
+          privateKeyPem: privateKeyPem,
+          certificatePem: certificatePem,
+          developerCertificates: [certificateDer],
+          extraEntitlements: const {
+            'keychain-access-groups': ['TESTTEAM123.*', 'legacy.exact'],
+          },
+        );
+        final future = SigningAssetLoader(hostServices: testHostServices).load(
+          privateKeyPemPath: paths.key,
+          certificatePemPath: paths.certificate,
+          provisioningProfilePath: paths.profile,
+          entitlementsPolicy: EntitlementsPolicy.distribution,
+          declaredEntitlements: {'keychain-access-groups': ?groups},
+          now: now,
+          trustedRootCertificates: [certificateDer],
+        );
+        if (groups != null &&
+            groups.any((g) => g.contains('*') || g.startsWith('OTHERTEAM'))) {
+          await expectLater(future, throwsA(isA<AppleError>()));
+        } else {
+          final asset = await future;
+          expect(
+            asset.entitlements['keychain-access-groups'],
+            groups ?? ['TESTTEAM123.dev.xcross.test', 'legacy.exact'],
+          );
+        }
+      });
+    }
+  });
+
   group('grantedAppGroups', () {
     // Only the profile decides what iOS accepts. An App ID with the App
     // Groups capability enabled but no group attached yields an empty array,

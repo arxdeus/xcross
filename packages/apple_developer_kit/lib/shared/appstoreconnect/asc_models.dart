@@ -195,4 +195,51 @@ final class AscProfileRef {
   final String? profileType;
 
   bool get isDevelopment => profileType == 'IOS_APP_DEVELOPMENT';
+
+  /// `IOS_APP_STORE`: the profile TestFlight and App Store uploads use.
+  bool get isAppStore => profileType == 'IOS_APP_STORE';
+
+  /// `IOS_APP_ADHOC`: distribution-signed, limited to registered devices.
+  bool get isAdHoc => profileType == 'IOS_APP_ADHOC';
+}
+
+/// A certificate as listed on the team, without its content.
+///
+/// Distribution provisioning never revokes, so when Apple's per-team quota is
+/// full it has to tell the user which certificates hold the slots; this is
+/// the information that message needs.
+@immutable
+final class AscCertificateInfo {
+  const AscCertificateInfo({
+    required this.id,
+    required this.name,
+    required this.certificateType,
+    this.serialNumber,
+    this.expirationDate,
+  });
+
+  factory AscCertificateInfo.fromJson(Map<String, dynamic> json) {
+    final attributes = _attributesOf(json);
+    return AscCertificateInfo(
+      id: json['id'] as String,
+      name:
+          attributes['displayName'] as String? ??
+          attributes['name'] as String? ??
+          '',
+      certificateType: attributes['certificateType'] as String? ?? '',
+      serialNumber: attributes['serialNumber'] as String?,
+      expirationDate: attributes['expirationDate'] as String?,
+    );
+  }
+
+  /// The certificate's App Store Connect resource id.
+  final String id;
+
+  /// Human-readable name, e.g. `Apple Distribution: Example Ltd (TEAM123)`.
+  final String name;
+
+  /// e.g. `DISTRIBUTION` (Apple Distribution) or `IOS_DISTRIBUTION`.
+  final String certificateType;
+  final String? serialNumber;
+  final String? expirationDate;
 }

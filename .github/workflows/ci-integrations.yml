@@ -1,0 +1,203 @@
+name: CI integrations
+
+# Checks the official GitHub Action (action.yml), the GitLab component
+# (ci/gitlab), their shared driver (ci/xcross-ci.sh) and the fastlane plugin
+# (ci/fastlane). Driver unit tests run with the other .github/scripts tests in
+# the Architecture workflow.
+
+on:
+  push:
+    branches: [main]
+    # Path filters are not evaluated for tags, so every release tag runs
+    # publish-gem.
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+    paths:
+      - action.yml
+      - ci/**
+      - .github/workflows/ci-integrations.yml
+      - .github/scripts/test_xcross_ci.py
+      - .github/scripts/test_ci_integrations.py
+  pull_request:
+    paths:
+      - action.yml
+      - ci/**
+      - .github/workflows/ci-integrations.yml
+      - .github/scripts/test_xcross_ci.py
+      - .github/scripts/test_ci_integrations.py
+  workflow_dispatch:
+    inputs:
+      end_to_end:
+        description: Also build examples/flutter_example through the local action with the warmed Darwin SDK cache.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint driver and templates
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: shellcheck
+        run: shellcheck ci/xcross-ci.sh
+      - name: Parse the PowerShell half
+        shell: pwsh
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path ci/xcross-ci.ps1), [ref]$null, [ref]$errors) | Out-Null
+          if ($errors) { $errors | ForEach-Object { Write-Error $_ }; exit 1 }
+      - name: Parse YAML
+        run: |
+          python3 - <<'EOF'
+          import yaml
+          yaml.safe_load(open("action.yml"))
+          yaml.safe_load(open("ci/gitlab/.gitlab-ci.yml"))
+          header, job = yaml.safe_load_all(open("ci/gitlab/templates/build.yml"))
+          assert "inputs" in header["spec"], "component spec has no inputs"
+          print("YAML OK")
+          EOF
+      - name: Driver and template tests
+        run: python3 -m unittest -v test_xcross_ci test_ci_integrations
+        working-directory: .github/scripts
+
+  fastlane:
+    name: fastlane plugin
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: ci/fastlane
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Install gems
+        env:
+          BUNDLE_PATH: vendor/bundle
+        run: |
+          ruby --version
+          sudo gem install bundler --no-document
+          bundle install --jobs 4
+      - name: rspec
+        env:
+          BUNDLE_PATH: vendor/bundle
+        run: bundle exec rspec
+      - name: Build the gem
+        run: gem build fastlane-plugin-xcross.gemspec
+
+  driver:
+    name: Driver on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      # The release and toolchain steps of the action, against the real
+      # release assets, Swift downloads and setup scripts.
+      - name: install-xcross
+        shell: bash
+        env:
+          XCROSS_CI_HOME: ${{ runner.temp }}/xcross-ci
+          XCROSS_VERSION: latest
+          XCROSS_VERIFY_ATTESTATION: 'true'
+          GH_TOKEN: ${{ github.token }}
+        run: bash ci/xcross-ci.sh install-xcross
+      - name: install-toolchain
+        shell: bash
+        env:
+          XCROSS_CI_HOME: ${{ runner.temp }}/xcross-ci
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash ci/xcross-ci.sh install-toolchain
+      - name: Toolchain is usable in later steps
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcross --version
+          swift --version
+          for tool in clang clang++ llvm-ar ld64.lld; do command -v "$tool"; done
+      - name: sdk-cache-key
+        shell: bash
+        env:
+          XCROSS_CI_HOME: ${{ runner.temp }}/xcross-ci
+          XCROSS_XCODE_XIP: https://example.invalid/Xcode_27.0.xip?token=secret
+        run: bash ci/xcross-ci.sh sdk-cache-key
+
+  action:
+    name: Action end to end
+    if: github.event_name == 'workflow_dispatch' && inputs.end_to_end
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      FLUTTER_VERSION: 3.47.2
+      # Same path as the Warm Darwin SDK cache workflow saved, so the
+      # action's restore finds that cache.
+      XDG_CONFIG_HOME: /home/runner/.config
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          submodules: true
+      - name: Install Flutter
+        run: |
+          git clone --depth 1 --branch "$FLUTTER_VERSION" \
+            https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Build through the action
+        id: xcross
+        uses: ./
+        with:
+          working-directory: examples/flutter_example
+          mode: release
+          sdk-cache-key: xcross-darwin-linux-x64
+      - name: Check the outputs
+        env:
+          IPA: ${{ steps.xcross.outputs.ipa-path }}
+          SIGNED: ${{ steps.xcross.outputs.signed }}
+        run: |
+          set -euo pipefail
+          test -f "$IPA"
+          test "$SIGNED" = false
+          unzip -l "$IPA" | grep -q 'Payload/.*\.app/'
+
+  publish-gem:
+    name: Publish fastlane-plugin-xcross
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: fastlane
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: ci/fastlane
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Push the gem when its version is new
+        env:
+          GEM_HOST_API_KEY: ${{ secrets.RUBYGEMS_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$GEM_HOST_API_KEY" ]; then
+            echo "::notice::RUBYGEMS_API_KEY is not set; skipping the gem release"
+            exit 0
+          fi
+          version="$(ruby -Ilib -e 'require "fastlane/plugin/xcross/version"; print Fastlane::Xcross::VERSION')"
+          if gem list --remote --exact fastlane-plugin-xcross --all | grep -q "[( ]${version}[,)]"; then
+            echo "fastlane-plugin-xcross $version is already on rubygems.org"
+            exit 0
+          fi
+          gem build fastlane-plugin-xcross.gemspec
+          gem push "fastlane-plugin-xcross-$version.gem"

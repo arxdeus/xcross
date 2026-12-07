@@ -9,13 +9,16 @@ library;
 
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:apple_developer_kit/host/shared/apple_host_services.dart';
 import 'package:apple_developer_kit/shared/appstoreconnect/asc_client.dart';
 import 'package:apple_developer_kit/shared/appstoreconnect/asc_models.dart';
+import 'package:apple_developer_kit/shared/appstoreconnect/distribution_method.dart';
 import 'package:apple_developer_kit/shared/appstoreconnect/provisioning_identifiers.dart';
 import 'package:apple_developer_kit/shared/errors/errors.dart';
 import 'package:apple_developer_kit/src/shared/appstoreconnect/asc_csr.dart';
+import 'package:apple_developer_kit/src/shared/signing/x509.dart';
 import 'package:basic_utils/basic_utils.dart';
 import 'package:meta/meta.dart';
 
@@ -32,6 +35,37 @@ final class DevelopmentIdentityPaths {
   final String certificatePemPath;
   final String privateKeyPemPath;
   final String profilePath;
+}
+
+/// Where a provisioning flow left the signer's three files. The same shape
+/// serves development and distribution; the name just reads better at
+/// distribution call sites.
+typedef SigningIdentityPaths = DevelopmentIdentityPaths;
+
+/// What [AscProvisioning.importDistributionIdentity] stored.
+@immutable
+final class ImportedDistributionIdentity {
+  const ImportedDistributionIdentity({
+    required this.certificatePemPath,
+    required this.privateKeyPemPath,
+    required this.commonName,
+    required this.serialNumber,
+    required this.expirationDate,
+    this.certificateId,
+  });
+
+  final String certificatePemPath;
+  final String privateKeyPemPath;
+
+  /// e.g. `Apple Distribution: Example Ltd (TEAM123456)`.
+  final String commonName;
+
+  /// Uppercase hex, the form App Store Connect filters on.
+  final String serialNumber;
+  final DateTime expirationDate;
+
+  /// The team-side resource id, when a client was given to look it up.
+  final String? certificateId;
 }
 
 /// Progress notes for actions the user should know about, such as revoking a
@@ -141,6 +175,412 @@ final class AscProvisioning {
       privateKeyPemPath: keyPath,
       profilePath: profilePath,
     );
+  }
+
+  /// Provisions distribution signing for [bundleId]: an Apple Distribution
+  /// identity in [identityDir] and a fresh [method] profile in [outputDir].
+  ///
+  /// Unlike development this never revokes a certificate, under any
+  /// condition. A distribution certificate belongs to the team's release
+  /// pipeline, Apple caps them per team (usually three), and revoking one
+  /// silently breaks every build and CI secret that holds its key. So:
+  /// a cached identity whose serial is still on the team and unexpired is
+  /// reused; otherwise a new certificate is issued; and when the quota is
+  /// full the user is told which certificates hold it and how to proceed.
+  ///
+  /// [bundleId] is used verbatim: App Store builds need the App ID the team
+  /// ships, not an xcross-qualified stand-in.
+  Future<SigningIdentityPaths> provisionDistributionIdentity({
+    required String bundleId,
+    required DistributionMethod method,
+    required String outputDir,
+    required String identityDir,
+    Set<String> capabilities = const {},
+    ProvisioningProgress? onProgress,
+  }) async {
+    final distributionClient = switch (client) {
+      final DistributionProvisioningClient distribution => distribution,
+      _ => throw const AppleError(
+        'Distribution signing needs an App Store Connect API key. An Apple ID '
+        'session can only provision development signing.',
+      ),
+    };
+    await Future.wait([
+      hostServices.host.fileSystem.directory(outputDir).create(recursive: true),
+      hostServices.host.fileSystem
+          .directory(identityDir)
+          .create(recursive: true),
+    ]);
+
+    final paths = hostServices.host.paths.context;
+    final certPath = paths.join(identityDir, 'cert.pem');
+    final keyPath = paths.join(identityDir, 'key.pem');
+    final statePath = paths.join(identityDir, 'state.json');
+    final profilePath = paths.join(outputDir, 'profile.mobileprovision');
+
+    var serialNumber = await _cachedDistributionSerialNumber(
+      statePath,
+      certPath,
+      keyPath,
+    );
+    if (serialNumber != null &&
+        (await client.findCertificateIdsBySerial(serialNumber)).isEmpty) {
+      onProgress?.call(
+        'Cached distribution certificate serial $serialNumber is gone from '
+        'the team; issuing a new one.',
+      );
+      serialNumber = null;
+    }
+    serialNumber ??= await _issueDistributionIdentity(
+      distributionClient,
+      certPath: certPath,
+      keyPath: keyPath,
+      statePath: statePath,
+    );
+
+    final bundleIdResource = await _findOrRegisterOwnedBundleId(bundleId);
+    await _ensureCapabilities(
+      bundleId: bundleId,
+      bundleIdResource: bundleIdResource,
+      capabilities: capabilities,
+      onProgress: onProgress,
+    );
+
+    final certificateIds = await _teamCertificateIds(serialNumber);
+    final deviceIds = method.usesDevices
+        ? await _adHocDeviceIds()
+        : const <String>[];
+    final profile = await distributionClient.createProfileOfType(
+      name:
+          '${method.profileNamePrefix}${DateTime.now().microsecondsSinceEpoch}',
+      profileType: method.profileType,
+      bundleIdResourceId: bundleIdResource.id,
+      certificateResourceIds: certificateIds,
+      deviceResourceIds: deviceIds,
+    );
+    // Stale xcross profiles of this method go only after the replacement
+    // exists, so a failed create never leaves the team without one.
+    for (final stale in await client.listProfilesForBundle(
+      bundleIdResource.id,
+    )) {
+      final sameMethod =
+          stale.profileType == null || stale.profileType == method.profileType;
+      if (stale.id == profile.id ||
+          !sameMethod ||
+          !stale.name.startsWith(method.profileNamePrefix)) {
+        continue;
+      }
+      await client.deleteProfile(stale.id);
+    }
+    await hostServices.host.fileSystem
+        .file(profilePath)
+        .writeAsBytes(base64.decode(profile.profileContentBase64));
+
+    return SigningIdentityPaths(
+      certificatePemPath: certPath,
+      privateKeyPemPath: keyPath,
+      profilePath: profilePath,
+    );
+  }
+
+  Future<String> _issueDistributionIdentity(
+    DistributionProvisioningClient distributionClient, {
+    required String certPath,
+    required String keyPath,
+    required String statePath,
+  }) async {
+    final csr = AscCsr.generate(commonName: 'xcross Distribution');
+    final AscCertificate certificate;
+    try {
+      certificate = await distributionClient.createDistributionCertificate(
+        csrPem: csr.csrPem,
+      );
+    } on AppleApiError catch (error) {
+      if (error.statusCode != 409) rethrow;
+      throw AppleError(
+        await _distributionQuotaMessage(distributionClient, error),
+      );
+    }
+    final certificatePem = wrapDerAsPem(certificate.certificateContentBase64);
+    await hostServices.host.fileSystem
+        .file(certPath)
+        .writeAsString(certificatePem);
+    await AscCsr.writePrivateKeyPem(
+      keyPath,
+      AscCsr.privateKeyToPem(csr.privateKey),
+      hostServices: hostServices,
+    );
+    final serialNumber =
+        certificate.serialNumber ??
+        _serialNumberFromCertificatePem(certificatePem);
+    await _writeState(
+      statePath,
+      certificateId: certificate.id,
+      serialNumber: serialNumber,
+      expirationDate: certificate.expirationDate,
+    );
+    return serialNumber;
+  }
+
+  static Future<String> _distributionQuotaMessage(
+    DistributionProvisioningClient distributionClient,
+    AppleApiError error,
+  ) async {
+    final List<AscCertificateInfo> existing;
+    try {
+      existing = await distributionClient.listDistributionCertificates();
+    } on Object {
+      return _quotaAdvice(error.message, const []);
+    }
+    return _quotaAdvice(error.message, existing);
+  }
+
+  static String _quotaAdvice(String reason, List<AscCertificateInfo> existing) {
+    final message = StringBuffer(
+      'Apple refused a new Apple Distribution certificate: $reason\n'
+      'xcross never revokes distribution certificates, because they belong '
+      "to the team's release pipeline.\n",
+    );
+    if (existing.isNotEmpty) {
+      message.writeln('Distribution certificates on the team:');
+      for (final certificate in existing) {
+        message.writeln(
+          '  - ${certificate.name.isEmpty ? '(unnamed)' : certificate.name} '
+          '(id ${certificate.id}, expires '
+          '${certificate.expirationDate ?? 'unknown'})',
+        );
+      }
+    }
+    message.write(
+      'Either revoke one at developer.apple.com, or import an existing '
+      'certificate and its private key: '
+      'xcross auth --import-distribution <identity.pem>',
+    );
+    return message.toString();
+  }
+
+  /// Finds or registers exactly [bundleId]. Registration failing with a
+  /// conflict means another team owns the identifier, and no profile this
+  /// team issues could ever sign it for the App Store.
+  Future<AscBundleId> _findOrRegisterOwnedBundleId(String bundleId) async {
+    final existing = await client.findBundleId(bundleId);
+    if (existing != null) return existing;
+    try {
+      return await client.registerBundleId(
+        identifier: bundleId,
+        name: ProvisioningIdentifiers.appName(bundleId),
+      );
+    } on AppleApiError catch (error) {
+      if (error.statusCode != 409) rethrow;
+      throw AppleError(
+        'Could not register the App ID $bundleId: ${error.message}\n'
+        'App Store builds need an App ID this team owns. The identifier is '
+        'probably registered by another team; use a bundle id your team owns.',
+      );
+    }
+  }
+
+  /// Ad Hoc profiles carry every enabled, explicitly iOS-class device on the
+  /// team. Unknown classes/statuses are not safe distribution profile inputs.
+  Future<List<String>> _adHocDeviceIds() async {
+    final ids = [
+      for (final device in await client.listDevices())
+        if (const {'IPHONE', 'IPAD', 'IPOD'}.contains(device.deviceClass) &&
+            device.status == 'ENABLED')
+          device.id,
+    ];
+    if (ids.isEmpty) {
+      throw const AppleError(
+        'An Ad Hoc profile needs at least one enabled registered iOS device, and '
+        'this team has none. Register a device first, or use the App Store '
+        'method.',
+      );
+    }
+    return ids;
+  }
+
+  Future<void> _writeState(
+    String statePath, {
+    required String? certificateId,
+    required String serialNumber,
+    required String? expirationDate,
+  }) => hostServices.host.fileSystem
+      .file(statePath)
+      .writeAsString(
+        jsonEncode({
+          'certificateId': certificateId,
+          'certificateSerialNumber': serialNumber,
+          'certificateExpirationDate': expirationDate,
+        }),
+      );
+
+  /// Imports an existing Apple Distribution identity into [identityDir], so
+  /// a team at its certificate quota can reuse the one its pipeline holds.
+  ///
+  /// [pem] is what `openssl pkcs12 -in identity.p12 -nodes` prints: a
+  /// CERTIFICATE block and a `RSA PRIVATE KEY` (PKCS#1) or `PRIVATE KEY`
+  /// (PKCS#8) block, possibly with `Bag Attributes` noise and CA
+  /// certificates around them. Alternatively pass the certificate as DER
+  /// ([certificateDer], an Apple `.cer`) and the key as [privateKeyPem].
+  ///
+  /// The key must match the certificate, the certificate must be an Apple
+  /// Distribution or iPhone Distribution one, and it must be unexpired. With
+  /// a [lookupClient] the serial must also still be on the team, and its
+  /// resource id is recorded.
+  Future<ImportedDistributionIdentity> importDistributionIdentity({
+    required String identityDir,
+    String? pem,
+    Uint8List? certificateDer,
+    String? privateKeyPem,
+    DevelopmentProvisioningClient? lookupClient,
+    DateTime? now,
+  }) async {
+    final blocks = [
+      for (final text in [?pem, ?privateKeyPem]) ..._pemBlocks(text),
+    ];
+    if (blocks.any((block) => block.label == 'ENCRYPTED PRIVATE KEY')) {
+      throw const AppleError(
+        'The private key is encrypted. Export it without a passphrase, e.g. '
+        'openssl pkcs12 -in identity.p12 -nodes -out identity.pem',
+      );
+    }
+    final keyBlocks = [
+      for (final block in blocks)
+        if (block.label == 'PRIVATE KEY' || block.label == 'RSA PRIVATE KEY')
+          block,
+    ];
+    if (keyBlocks.length != 1) {
+      throw AppleError(
+        keyBlocks.isEmpty
+            ? 'No private key found. Expected a "PRIVATE KEY" or '
+                  '"RSA PRIVATE KEY" PEM block.'
+            : 'Found ${keyBlocks.length} private keys; import one identity '
+                  'at a time.',
+      );
+    }
+    final keyPem = keyBlocks.single.text;
+    final privateKey = parsePrivateKey(keyPem, 'imported private key');
+
+    final certificateDers = [
+      ?certificateDer,
+      for (final block in blocks)
+        if (block.label == 'CERTIFICATE') base64.decode(block.body),
+    ];
+    if (certificateDers.isEmpty) {
+      throw const AppleError('No certificate found to import.');
+    }
+    // openssl may print the CA chain too; the leaf is the one the key fits.
+    ParsedCertificate? certificate;
+    String? certificatePem;
+    for (final der in certificateDers) {
+      final candidatePem = wrapDerAsPem(base64.encode(der));
+      final ParsedCertificate candidate;
+      try {
+        candidate = parseCertificatePem(candidatePem, 'imported certificate');
+      } on AppleError {
+        continue;
+      }
+      if (candidate.publicKey?.modulus == privateKey.modulus &&
+          candidate.publicKey?.publicExponent == privateKey.publicExponent) {
+        certificate = candidate;
+        certificatePem = candidatePem;
+        break;
+      }
+    }
+    if (certificate == null || certificatePem == null) {
+      throw const AppleError(
+        'The private key does not match the certificate being imported.',
+      );
+    }
+
+    final commonName = certificate.commonName;
+    if (!isDistributionCommonName(commonName)) {
+      throw AppleError(
+        '"$commonName" is not a distribution certificate. Import an Apple '
+        'Distribution (or iPhone Distribution) certificate.',
+      );
+    }
+    final effectiveNow = (now ?? DateTime.now()).toUtc();
+    final notAfter = certificate.notAfter;
+    if (notAfter == null) {
+      throw AppleError('Certificate "$commonName" has no expiry date.');
+    }
+    final expiry = notAfter.toUtc();
+    if (!expiry.isAfter(effectiveNow)) {
+      throw AppleError(
+        'Certificate "$commonName" expired at ${expiry.toIso8601String()}.',
+      );
+    }
+
+    final serialNumber = _serialNumberFromCertificatePem(certificatePem);
+    String? certificateId;
+    if (lookupClient != null) {
+      final ids = await lookupClient.findCertificateIdsBySerial(serialNumber);
+      if (ids.isEmpty) {
+        throw AppleError(
+          'Certificate "$commonName" (serial $serialNumber) is not on this '
+          'team; it may have been revoked or belong to another team.',
+        );
+      }
+      certificateId = ids.first;
+    }
+
+    final fileSystem = hostServices.host.fileSystem;
+    await fileSystem.directory(identityDir).create(recursive: true);
+    final paths = hostServices.host.paths.context;
+    final certPath = paths.join(identityDir, 'cert.pem');
+    final keyPath = paths.join(identityDir, 'key.pem');
+    await fileSystem.file(certPath).writeAsString(certificatePem);
+    await AscCsr.writePrivateKeyPem(
+      keyPath,
+      keyPem,
+      hostServices: hostServices,
+    );
+    await _writeState(
+      paths.join(identityDir, 'state.json'),
+      certificateId: certificateId,
+      serialNumber: serialNumber,
+      expirationDate: expiry.toIso8601String(),
+    );
+    return ImportedDistributionIdentity(
+      certificatePemPath: certPath,
+      privateKeyPemPath: keyPath,
+      commonName: commonName,
+      serialNumber: serialNumber,
+      expirationDate: expiry,
+      certificateId: certificateId,
+    );
+  }
+
+  /// Whether [commonName] names a distribution signing certificate:
+  /// `Apple Distribution: ...` (current) or `iPhone Distribution: ...`
+  /// (pre-2019). Development ones read `Apple Development` / `iPhone
+  /// Developer`.
+  static bool isDistributionCommonName(String commonName) =>
+      commonName.startsWith('Apple Distribution:') ||
+      commonName.startsWith('iPhone Distribution:');
+
+  static Iterable<({String label, String body, String text})> _pemBlocks(
+    String text,
+  ) sync* {
+    final pattern = RegExp(
+      r'-----BEGIN ([A-Z0-9 ]+)-----([\s\S]*?)-----END \1-----',
+    );
+    for (final match in pattern.allMatches(text)) {
+      final body = match.group(2)!.replaceAll(RegExp(r'\s'), '');
+      final label = match.group(1)!;
+      final lines = [
+        for (var i = 0; i < body.length; i += 64)
+          body.substring(i, min(i + 64, body.length)),
+      ];
+      yield (
+        label: label,
+        body: body,
+        text:
+            '-----BEGIN $label-----\n${lines.join('\n')}\n'
+            '-----END $label-----\n',
+      );
+    }
   }
 
   Future<void> _findOrRegisterDevice(String udid) async {
@@ -301,7 +741,7 @@ final class AscProvisioning {
     final ids = await client.findCertificateIdsBySerial(serialNumber);
     if (ids.isEmpty) {
       throw AppleError(
-        'Development certificate serial $serialNumber is not on '
+        'Signing certificate serial $serialNumber is not on '
         'the team after issuance. Run xcross auth again, or revoke stale '
         'certificates at developer.apple.com.',
       );
@@ -328,8 +768,8 @@ final class AscProvisioning {
 
   /// xtool `DeveloperServicesFetchCertificateOperation.perform`: reuse the
   /// local identity when its serial is still on the team and unexpired;
-  /// otherwise revoke team certificates and create a new one. Returns the
-  /// certificate's serial number.
+  /// otherwise revoke development certificates and create a new one. Returns
+  /// the certificate's serial number.
   Future<String> _loadOrIssueIdentity({
     required String certPath,
     required String keyPath,
@@ -344,7 +784,7 @@ final class AscProvisioning {
         'Cached Development certificate serial $cached is '
         'gone from the team; revoking leftovers and re-issuing.',
       );
-      await _revokeAllCertificates(onProgress: onProgress);
+      await _revokeAllDevelopmentCertificates(onProgress: onProgress);
     }
     final serialNumber = await _issueAndPersistIdentity(
       certPath: certPath,
@@ -391,8 +831,8 @@ final class AscProvisioning {
     return serialNumber;
   }
 
-  /// Issues a Development certificate. On HTTP 409 (quota), revoke every
-  /// certificate on the team first — same as xtool's free-team
+  /// Issues a Development certificate. On HTTP 409 (quota), revoke development
+  /// certificates on the team first, as in xtool's free-team
   /// `replaceCertificates`.
   Future<AscCertificate> _issueDevelopmentCertificate(
     String csrPem, {
@@ -406,7 +846,10 @@ final class AscProvisioning {
       // revoking cannot clear; surface it rather than retrying pointlessly.
       final existing = await client.listCertificateIds();
       if (existing.isEmpty) rethrow;
-      await _revokeAllCertificates(knownIds: existing, onProgress: onProgress);
+      await _revokeAllDevelopmentCertificates(
+        knownIds: existing,
+        onProgress: onProgress,
+      );
       final certificate = await client.createDevelopmentCertificate(
         csrPem: csrPem,
       );
@@ -414,7 +857,7 @@ final class AscProvisioning {
     }
   }
 
-  Future<void> _revokeAllCertificates({
+  Future<void> _revokeAllDevelopmentCertificates({
     List<String>? knownIds,
     ProvisioningProgress? onProgress,
   }) async {
@@ -427,8 +870,40 @@ final class AscProvisioning {
     }
   }
 
-  /// Serial of the cached identity when [certPath]/[keyPath] exist and the
-  /// certificate isn't expired, else null.
+  /// Validate the actual cached distribution identity, not only its sidecar.
+  /// Invalid material is reissued through the non-revoking distribution path.
+  Future<String?> _cachedDistributionSerialNumber(
+    String statePath,
+    String certPath,
+    String keyPath,
+  ) async {
+    final serial = await _cachedSerialNumber(statePath, certPath, keyPath);
+    if (serial == null) return null;
+    try {
+      final fs = hostServices.host.fileSystem;
+      final pem = await fs.file(certPath).readAsString();
+      final certificate = parseCertificatePem(pem, certPath);
+      final key = parsePrivateKey(
+        await fs.file(keyPath).readAsString(),
+        keyPath,
+      );
+      final now = DateTime.now().toUtc();
+      if (!isDistributionCommonName(certificate.commonName) ||
+          certificate.publicKey?.modulus != key.modulus ||
+          certificate.publicKey?.publicExponent != key.publicExponent ||
+          certificate.notBefore == null ||
+          certificate.notAfter == null ||
+          now.isBefore(certificate.notBefore!) ||
+          !certificate.notAfter!.isAfter(now) ||
+          _serialNumberFromCertificatePem(pem) != serial) {
+        return null;
+      }
+      return serial;
+    } on Object {
+      return null;
+    }
+  }
+
   Future<String?> _cachedSerialNumber(
     String statePath,
     String certPath,

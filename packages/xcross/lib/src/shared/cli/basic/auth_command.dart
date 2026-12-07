@@ -5,11 +5,16 @@
 @internal
 library;
 
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:apple_developer_kit/host/shared/apple_host_services.dart';
+import 'package:apple_developer_kit/shared/appstoreconnect/appstoreconnect.dart';
+import 'package:apple_developer_kit/shared/appstoreconnect/asc_client.dart';
 import 'package:apple_developer_kit/shared/appstoreconnect/asc_config.dart';
 import 'package:apple_developer_kit/shared/appstoreconnect/developer_services_team_discovery_client.dart';
+import 'package:apple_developer_kit/shared/errors/errors.dart';
 import 'package:apple_developer_kit/shared/grandslam/anisette/anisette_provider.dart';
 import 'package:apple_developer_kit/shared/grandslam/anisette/omnisette_provider.dart';
 import 'package:apple_developer_kit/shared/grandslam/app_token_exchange.dart';
@@ -21,6 +26,7 @@ import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/auth/signing_availability.dart';
+import 'package:xcross/src/shared/auth/signing_session.dart';
 import 'package:xcross/src/shared/cli/command_prompt.dart';
 import 'package:xcross/src/shared/cli/internal/parsed_command.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
@@ -70,6 +76,25 @@ final class AuthArgs {
   late String? anisetteUrl;
 
   late bool anisetteUrlWasParsed;
+
+  @CliOption(
+    valueHelp: 'file',
+    help:
+        'Import an existing Apple Distribution identity for the saved App '
+        'Store Connect key: a PEM with the certificate and its unencrypted '
+        'private key, or a certificate (.cer/.pem) with --distribution-key.',
+  )
+  late String? importDistribution;
+
+  late bool importDistributionWasParsed;
+
+  @CliOption(
+    valueHelp: 'file',
+    help: 'Unencrypted PEM private key for --import-distribution.',
+  )
+  late String? distributionKey;
+
+  late bool distributionKeyWasParsed;
 }
 
 const _authOptionNames = [
@@ -79,6 +104,8 @@ const _authOptionNames = [
   'apple-id',
   'password',
   'anisette-url',
+  'import-distribution',
+  'distribution-key',
 ];
 
 /// `xcross auth` — save credentials for the native (no-Swift) signing
@@ -107,19 +134,20 @@ final class AuthCommand extends ParsedCommand<AuthArgs, void> {
 
   @override
   String get description =>
-      'Save App Store Connect API key credentials or sign in with Apple ID '
-      'for the native (no-Swift) signing pipeline.';
+      'Save Apple credentials or import an Apple Distribution identity for '
+      'the native (no-Swift) signing pipeline.';
 
   @override
   String get invocation =>
       'xcross auth [arguments]\n'
+      '       xcross auth --import-distribution <identity.pem>\n'
       '       xcross auth clean';
 
   @override
   String get usageFooter =>
       '\n"xcross auth clean" signs out: it deletes the saved App Store Connect '
       'key, the Apple ID session and its machine attestation state, and every '
-      'certificate, private key, and provisioning profile xcross minted.';
+      'certificate, private key, and provisioning profile xcross cached or imported.';
 
   @override
   Future<void> run() {
@@ -136,6 +164,10 @@ final class AuthCommand extends ParsedCommand<AuthArgs, void> {
       );
     }
 
+    if (options.importDistributionWasParsed ||
+        options.distributionKeyWasParsed) {
+      return _importDistribution();
+    }
     final usesAscKey =
         options.issuerIdWasParsed ||
         options.keyIdWasParsed ||
@@ -174,6 +206,14 @@ final class AuthCommand extends ParsedCommand<AuthArgs, void> {
     }
 
     final configDirectory = hostServices.configDirectory;
+    if (hasDistributionIdentity(configDirectory)) {
+      log.logWarn(
+        'This also deletes the private key of your Apple Distribution '
+        "certificate. The certificate stays valid on Apple's side, but "
+        'xcross cannot sign with it again without that key: keep a backup, '
+        'or re-import it later with xcross auth --import-distribution.',
+      );
+    }
     final removed = await deleteAuthArtifacts(configDirectory);
     for (final name in removed) {
       log.logInfo('Removed', name);
@@ -187,6 +227,119 @@ final class AuthCommand extends ParsedCommand<AuthArgs, void> {
       'Signed out. Run xcross auth to sign in again.',
       configDirectory,
     );
+  }
+
+  /// Whether any account under `signing/` holds a distribution private key,
+  /// which, unlike a development key, cannot be cheaply re-minted: Apple caps
+  /// distribution certificates per team.
+  @visibleForTesting
+  bool hasDistributionIdentity(String configDirectory) {
+    final files = hostServices.host.fileSystem;
+    final paths = hostServices.host.paths.context;
+    final signing = files.directory(
+      SigningSession.signingRoot(configDirectory),
+    );
+    if (!signing.existsSync()) return false;
+    return signing.listSync().whereType<Directory>().any(
+      (account) => files
+          .file(
+            paths.join(
+              SigningSession.signingRoot(configDirectory),
+              paths.basename(account.path),
+              'distribution',
+              'identity',
+              'key.pem',
+            ),
+          )
+          .existsSync(),
+    );
+  }
+
+  // ---------------------------------------------------- distribution import
+
+  Future<void> _importDistribution() async {
+    final others = _authOptionNames
+        .where(
+          (name) => name != 'import-distribution' && name != 'distribution-key',
+        )
+        .where(argResults!.wasParsed)
+        .toList();
+    if (others.isNotEmpty) {
+      throw XcrossError(
+        '--import-distribution cannot be combined with --${others.first}.',
+      );
+    }
+    final source = options.importDistribution?.trim();
+    if (!_present(source)) {
+      throw XcrossError(
+        '--distribution-key needs --import-distribution <certificate>.',
+      );
+    }
+    final files = hostServices.host.fileSystem;
+    final paths = hostServices.host.paths.context;
+    final configPath = AscCredentials.defaultConfigPath(
+      hostServices: hostServices,
+    );
+    if (!files.file(configPath).existsSync()) {
+      throw XcrossError(
+        'Importing a distribution identity needs the App Store Connect API '
+        'key of its team. Save it first with:\n'
+        '    xcross auth --issuer-id <id> --key-id <id> '
+        '--private-key <path-to-AuthKey_XXXX.p8>',
+      );
+    }
+    final credentials = await AscCredentialsLoader(
+      hostServices: hostServices,
+    ).load(path: configPath);
+
+    Uint8List readBytes(String path) {
+      final file = files.file(paths.absolute(path));
+      if (!file.existsSync()) throw XcrossError('No file found at "$path".');
+      return file.readAsBytesSync();
+    }
+
+    final bytes = readBytes(source!);
+    // A `.cer` from developer.apple.com is DER; anything else is PEM text.
+    final isPem = latin1.decode(bytes).contains('-----BEGIN');
+    final keyPath = options.distributionKey?.trim();
+    if (options.distributionKeyWasParsed && !_present(keyPath)) {
+      throw XcrossError('--distribution-key requires a file path.');
+    }
+    final keyPem = _present(keyPath) ? utf8.decode(readBytes(keyPath!)) : null;
+
+    final identityDir = SigningIdentity(
+      identityId: credentials.issuerId,
+      identityDir: SigningSession.identityDirFor(
+        paths.dirname(configPath),
+        'appstoreconnect-${credentials.issuerId}',
+      ),
+    ).distributionIdentityDir;
+    final client = AscClient(credentials, httpClient: createHttpClient());
+    final ImportedDistributionIdentity imported;
+    try {
+      imported = await log.logStep(
+        'Checking the certificate with App Store Connect',
+        () => AscProvisioning(hostServices: hostServices, client: client)
+            .importDistributionIdentity(
+              identityDir: identityDir,
+              pem: isPem ? utf8.decode(bytes) : null,
+              certificateDer: isPem ? null : bytes,
+              privateKeyPem: keyPem,
+              lookupClient: client,
+            ),
+      );
+    } on AppleError catch (error) {
+      throw XcrossError('Could not import the distribution identity: $error');
+    } finally {
+      client.close();
+    }
+    log.logInfo('Identity', imported.commonName);
+    log.logInfo('Serial', imported.serialNumber);
+    log.logInfo(
+      'Expires',
+      imported.expirationDate.toIso8601String().split('T').first,
+    );
+    log.logDone('Distribution identity saved to $identityDir');
   }
 
   /// Deletes every [authArtifacts] entry that exists under [configDirectory],

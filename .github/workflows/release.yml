@@ -440,6 +440,43 @@ jobs:
             --title "$(cat title.txt)" \
             --notes-file notes.md
 
+      # `uses: arxdeus/xcross@v2` (action.yml) follows the newest v2 release.
+      # Pre-releases (v2.3.0-beta.1) leave the major tag alone.
+      # GITHUB_TOKEN may not move a ref across commits that change
+      # .github/workflows (no `workflows` permission). ACTION_TAG_TOKEN, a
+      # token with contents and workflows write, avoids that; without it a
+      # refusal is a warning, since the release itself is already out.
+      - name: Move the major tag of the GitHub Action
+        continue-on-error: true
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ secrets.ACTION_TAG_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^v([0-9]+)\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Not a final release tag; leaving the major tag alone"
+            exit 0
+          fi
+          major="v${BASH_REMATCH[1]}"
+          # A patch for an older minor (v2.2.5 after v2.3.0) must not move
+          # the major tag backwards.
+          newest="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$major." --jq '.[].ref' |
+            sed 's|^refs/tags/||' | grep -E "^$major\.[0-9]+\.[0-9]+$" | sort -V | tail -n 1)"
+          if [[ -n "$newest" && "$newest" != "$RELEASE_TAG" ]]; then
+            echo "$newest is newer than $RELEASE_TAG; leaving $major alone"
+            exit 0
+          fi
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$major" >/dev/null 2>&1; then
+            update=(-X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$major" -f sha="$GITHUB_SHA" -F force=true)
+          else
+            update=(-X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$major" -f sha="$GITHUB_SHA")
+          fi
+          if ! gh api "${update[@]}" >/dev/null; then
+            echo "::warning::Could not move $major to $RELEASE_TAG. Set an ACTION_TAG_TOKEN secret with contents and workflows write, or move the tag by hand."
+            exit 1
+          fi
+          echo "$major -> $GITHUB_SHA ($RELEASE_TAG)"
+
   # Runs only once everything above succeeded: binaries built and attested,
   # the GitHub release published for the pushed tag. Rebuilds xcross.sh from
   # the website skeleton (arxdeus/xcross_website) plus docs/ at this tag.

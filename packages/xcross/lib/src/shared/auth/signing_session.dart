@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import 'package:apple_developer_kit/shared/appstoreconnect/asc_client.dart';
+import 'package:apple_developer_kit/shared/appstoreconnect/distribution_method.dart';
 import 'package:apple_developer_kit/shared/grandslam/anisette/anisette_provider.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
@@ -53,5 +54,21 @@ final class SigningIdentity {
   final String identityDir;
 
   /// `<signing-root>/<account>/profiles`, one directory per signed bundle id.
-  String get profilesDir => p.join(p.dirname(identityDir), 'profiles');
+  String get profilesDir => p.join(accountDir, 'profiles');
+
+  /// `<signing-root>/<account>`, the parent of every subtree for one team.
+  String get accountDir => p.dirname(identityDir);
+
+  /// `<account>/distribution/identity`, the Apple Distribution certificate
+  /// and key. Kept apart from the development identity because Apple caps
+  /// distribution certificates per team and xcross never revokes one, so
+  /// this pair must survive anything done to the development identity.
+  String get distributionIdentityDir =>
+      p.join(accountDir, 'distribution', 'identity');
+
+  /// `<account>/distribution/profiles/<method>`, one directory per bundle id.
+  /// Per method, because an App Store and an Ad Hoc profile for the same
+  /// App ID coexist and must not overwrite each other.
+  String distributionProfilesDir(DistributionMethod method) =>
+      p.join(accountDir, 'distribution', 'profiles', method.cliName);
 }

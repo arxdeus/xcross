@@ -258,3 +258,81 @@ final class SigningSessionResolver implements SigningSessionProvider {
     return createOmnisetteProvider(url);
   }
 }
+
+/// The App Store Connect account distribution signing uses. [client] is null
+/// when [SigningSessionResolver.offlineEnvVar] is set, in which case only
+/// the cached distribution identity and profiles may be used.
+@internal
+@immutable
+final class DistributionSession {
+  const DistributionSession({required this.identity, required this.client});
+
+  final SigningIdentity identity;
+  final DistributionProvisioningClient? client;
+}
+
+@internal
+abstract interface class DistributionSessionProvider {
+  Future<DistributionSession> resolve();
+}
+
+/// Resolves the saved App Store Connect API key for distribution signing.
+///
+/// Unlike [SigningSessionResolver] this never considers an Apple ID session:
+/// Apple only lets API keys create Apple Distribution certificates and App
+/// Store profiles, so falling back to an Apple ID could never succeed.
+@internal
+final class DistributionSessionResolver implements DistributionSessionProvider {
+  const DistributionSessionResolver({
+    required this.hostServices,
+    required this.httpClients,
+  });
+  final AppleHostServices hostServices;
+  final SigningHttpClientFactory httpClients;
+
+  /// Shown whenever distribution signing has no API key to work with.
+  static const missingKeyMessage =
+      'Distribution signing (--export-method app-store or ad-hoc) needs an '
+      'App Store Connect API key; an Apple ID session can only sign for '
+      'development. Save one with:\n'
+      '    xcross auth --issuer-id <id> --key-id <id> '
+      '--private-key <path-to-AuthKey_XXXX.p8>';
+
+  @override
+  Future<DistributionSession> resolve() async {
+    final configPath = AscCredentials.defaultConfigPath(
+      hostServices: hostServices,
+    );
+    if (!hostServices.host.fileSystem.file(configPath).existsSync()) {
+      throw XcrossError(missingKeyMessage);
+    }
+    final configDirectory = hostServices.host.paths.context.dirname(configPath);
+    final AscCredentials credentials;
+    try {
+      credentials = await AscCredentialsLoader(
+        hostServices: hostServices,
+      ).load(path: configPath);
+    } on Object catch (error) {
+      throw XcrossError(
+        'The saved App Store Connect credentials cannot be read: $error\n'
+        '$missingKeyMessage',
+      );
+    }
+    final identity = SigningIdentity(
+      identityId: credentials.issuerId,
+      identityDir: SigningSession.identityDirFor(
+        configDirectory,
+        'appstoreconnect-${credentials.issuerId}',
+      ),
+    );
+    final offline = hostServices.host.environment.values.containsKey(
+      SigningSessionResolver.offlineEnvVar,
+    );
+    return DistributionSession(
+      identity: identity,
+      client: offline
+          ? null
+          : AscClient(credentials, httpClient: httpClients.create()),
+    );
+  }
+}

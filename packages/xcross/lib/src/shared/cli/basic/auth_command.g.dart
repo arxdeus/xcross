@@ -17,7 +17,11 @@ AuthArgs _$parseAuthArgsResult(ArgResults result) => AuthArgs()
   ..appleIdWasParsed = result.wasParsed('apple-id')
   ..password = result['password'] as String?
   ..anisetteUrl = result['anisette-url'] as String?
-  ..anisetteUrlWasParsed = result.wasParsed('anisette-url');
+  ..anisetteUrlWasParsed = result.wasParsed('anisette-url')
+  ..importDistribution = result['import-distribution'] as String?
+  ..importDistributionWasParsed = result.wasParsed('import-distribution')
+  ..distributionKey = result['distribution-key'] as String?
+  ..distributionKeyWasParsed = result.wasParsed('distribution-key');
 
 ArgParser _$populateAuthArgsParser(ArgParser parser) => parser
   ..addOption(
@@ -46,6 +50,17 @@ ArgParser _$populateAuthArgsParser(ArgParser parser) => parser
     help:
         'Omnisette Mac-anisette server for Apple ID login. Defaults to https://mac-ani.jkcoxson.com. Any omnisette-server v3 deployment works (self-hosted or public). Can also be set with XCROSS_ANISETTE_URL.',
     valueHelp: 'url',
+  )
+  ..addOption(
+    'import-distribution',
+    help:
+        'Import an existing Apple Distribution identity for the saved App Store Connect key: a PEM with the certificate and its unencrypted private key, or a certificate (.cer/.pem) with --distribution-key.',
+    valueHelp: 'file',
+  )
+  ..addOption(
+    'distribution-key',
+    help: 'Unencrypted PEM private key for --import-distribution.',
+    valueHelp: 'file',
   );
 
 final _$parserForAuthArgs = _$populateAuthArgsParser(ArgParser());

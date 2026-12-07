@@ -5,6 +5,7 @@
 @internal
 library;
 
+import 'package:apple_developer_kit/shared/appstoreconnect/distribution_method.dart';
 import 'package:build_cli_annotations/build_cli_annotations.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:dart_mobile_device/target/iphone/device/pymd/pymd.dart';
@@ -31,6 +32,14 @@ typedef FlutterBuildSign =
       required String appPath,
       required String bundleId,
       required String projectRoot,
+    });
+
+@internal
+typedef FlutterBuildDistributionSign =
+    Future<String> Function({
+      required String appPath,
+      required String bundleId,
+      required DistributionMethod method,
     });
 
 @internal
@@ -163,18 +172,30 @@ final class FlutterBuildArgs extends CommonFlutterArgs {
         'connected. Wins if both selectors are set.',
   )
   late String? udid;
+
+  @CliOption(
+    defaultsTo: 'development',
+    allowed: exportMethodNames,
+    help:
+        'How the app will be distributed. app-store and ad-hoc sign with an '
+        'Apple Distribution certificate and the real bundle id, using the App '
+        'Store Connect key saved by "xcross auth" (implies --sign; no device). '
+        'app-store needs --release.',
+  )
+  late String exportMethod;
 }
 
 /// `xcross flutter build` — build a Flutter iOS `.app` (optionally ipa).
 ///
-/// `build` produces an unsigned bundle unless `--sign` is given; otherwise
-/// signing happens when `xcross flutter run` installs it.
+/// `build` produces an unsigned bundle unless `--sign` or a distribution
+/// `--export-method` is given. Otherwise signing happens on install.
 @internal
 final class FlutterBuildCommand<T extends PlatformHostInterface>
     extends ParsedCommand<FlutterBuildArgs, void> {
   FlutterBuildCommand(this.runtime, this.pymd)
     : _packOverride = null,
       _signOverride = null,
+      _distributionSignOverride = null,
       _ipaOverride = null;
 
   /// Replaces the build, signing and IPA packaging, so tests can observe the
@@ -186,8 +207,10 @@ final class FlutterBuildCommand<T extends PlatformHostInterface>
     required FlutterBuildPack pack,
     required FlutterBuildSign sign,
     required FlutterBuildIpa packageIpa,
+    FlutterBuildDistributionSign? signDistribution,
   }) : _packOverride = pack,
        _signOverride = sign,
+       _distributionSignOverride = signDistribution,
        _ipaOverride = packageIpa;
   @override
   ArgParser populateOptions(ArgParser parser) =>
@@ -200,6 +223,7 @@ final class FlutterBuildCommand<T extends PlatformHostInterface>
   final Pymd pymd;
   final FlutterBuildPack? _packOverride;
   final FlutterBuildSign? _signOverride;
+  final FlutterBuildDistributionSign? _distributionSignOverride;
   final FlutterBuildIpa? _ipaOverride;
   @override
   String get name => 'build';
@@ -215,12 +239,23 @@ final class FlutterBuildCommand<T extends PlatformHostInterface>
       release: options.release,
       usageException: usageException,
     );
-    validateBuildSigningArgs(
-      sign: options.sign,
+    final distribution = validateExportMethod(
+      exportMethod: options.exportMethod,
       udid: options.udid,
       deviceSelector: options.deviceId,
+      deviceBuild: options.targetPlatform == 'iphone',
+      releaseBuild: mode == FlutterBuildMode.release,
+      releaseFlag: '--release',
       usageException: usageException,
     );
+    if (distribution == null) {
+      validateBuildSigningArgs(
+        sign: options.sign,
+        udid: options.udid,
+        deviceSelector: options.deviceId,
+        usageException: usageException,
+      );
+    }
     if (options.sign && options.targetPlatform != 'iphone') {
       usageException('--sign applies to iphone builds only.');
     }
@@ -254,9 +289,19 @@ final class FlutterBuildCommand<T extends PlatformHostInterface>
           options: buildOptions,
         );
 
-    final signed = options.sign
-        ? await _sign(result.appPath, result.bundleId, projectRoot)
-        : null;
+    final signed = switch (distribution) {
+      final method? => await _signForDistribution(
+        result.appPath,
+        result.bundleId,
+        method,
+      ),
+      null when options.sign => await _sign(
+        result.appPath,
+        result.bundleId,
+        projectRoot,
+      ),
+      null => null,
+    };
 
     final finalPath = options.ipa
         ? await (_ipaOverride ?? IpaPackager(host: runtime.host).package)(
@@ -270,6 +315,23 @@ final class FlutterBuildCommand<T extends PlatformHostInterface>
           : 'Wrote $finalPath (signed as $signed)',
     );
   }
+
+  Future<String> _signForDistribution(
+    String appPath,
+    String bundleId,
+    DistributionMethod method,
+  ) =>
+      _distributionSignOverride?.call(
+        appPath: appPath,
+        bundleId: bundleId,
+        method: method,
+      ) ??
+      signBundleForDistribution(
+        runtime,
+        appPath: appPath,
+        bundleId: bundleId,
+        method: method,
+      );
 
   Future<String> _sign(String appPath, String bundleId, String projectRoot) =>
       _signOverride?.call(

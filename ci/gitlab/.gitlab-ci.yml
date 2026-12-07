@@ -1,0 +1,30 @@
+# Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+# xcross: https://github.com/arxdeus/xcross
+# SPDX-License-Identifier: AGPL-3.0-only
+
+# Pipeline of the GitLab CI/CD Catalog project that mirrors ci/gitlab.
+# A semantic version tag (2.3.0) publishes that component version.
+
+stages: [check, release]
+
+check-component:
+  stage: check
+  image: alpine:3.22
+  rules:
+    - if: $CI_COMMIT_TAG || $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - test -f templates/build.yml
+    - test -f README.md
+    - grep -q '^spec:' templates/build.yml
+
+create-release:
+  stage: release
+  image: registry.gitlab.com/gitlab-org/cli:latest
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^\d+\.\d+\.\d+$/
+  script: echo "Publishing xcross component $CI_COMMIT_TAG"
+  release:
+    tag_name: $CI_COMMIT_TAG
+    description: >-
+      xcross $CI_COMMIT_TAG. Changelog:
+      https://github.com/arxdeus/xcross/releases/tag/v$CI_COMMIT_TAG

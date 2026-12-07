@@ -120,6 +120,8 @@
           label: Provisioning
         - hash: free-vs-paid-teams
           label: Free vs paid teams
+    - slug: distribution
+      label: TestFlight and App Store
     - slug: bundle-identity
       label: Bundle identity
     - slug: entitlements
@@ -151,6 +153,17 @@
       label: Swift macros
 - title: Reference
   items:
+    - slug: ci
+      label: CI/CD
+      children:
+        - hash: signing-identity
+          label: Signing identity
+        - hash: github-actions
+          label: GitHub Actions
+        - hash: gitlab-ci
+          label: GitLab CI
+        - hash: fastlane
+          label: fastlane
     - slug: cli
       label: CLI reference
       children:

@@ -16,6 +16,16 @@ import 'package:meta/meta.dart';
 import 'package:pointycastle/export.dart';
 import 'package:propertylistserialization/propertylistserialization.dart';
 
+/// How the profile's granted entitlements are turned into the ones signed.
+enum EntitlementsPolicy {
+  /// Profile grants, with wildcards replaced by what the app declares.
+  development,
+
+  /// As [development], but a wildcard grant the app does not declare is
+  /// dropped instead of shipped as a literal `*`.
+  distribution,
+}
+
 /// Parsed signing material used to produce Apple code-signing CMS blobs.
 @immutable
 class SigningAsset {
@@ -29,6 +39,7 @@ class SigningAsset {
     required String certificatePemPath,
     required String provisioningProfilePath,
     Map<String, Object?> declaredEntitlements = const {},
+    EntitlementsPolicy entitlementsPolicy = EntitlementsPolicy.development,
     DateTime? now,
     @visibleForTesting List<Uint8List> trustedRootCertificates = const [],
   }) {
@@ -74,7 +85,11 @@ class SigningAsset {
       profilePlistBytes: Uint8List.fromList(profileContent.plist),
       profile: Map.unmodifiable(profile),
       entitlements: Map.unmodifiable(
-        _withDeclaredEntitlements(identity.entitlements, declaredEntitlements),
+        _withDeclaredEntitlements(
+          identity.entitlements,
+          declaredEntitlements,
+          policy: entitlementsPolicy,
+        ),
       ),
       teamIdentifier: identity.teamIdentifier,
       applicationIdentifier: identity.applicationIdentifier,
@@ -189,6 +204,8 @@ class SigningAsset {
 
   /// Keys the profile owns outright: they identify the signature, and installd
   /// checks them against the profile, so the app's own file must not move them.
+  /// Distribution keychain groups are resolved separately against the grants
+  /// below, because a profile's prefix wildcard is not a valid signed group.
   static const _profileOwnedEntitlements = {
     'application-identifier',
     'com.apple.developer.team-identifier',
@@ -227,12 +244,68 @@ class SigningAsset {
   ///
   /// A key the profile does not grant at all is left alone: an entitlement the
   /// profile lacks is refused by installd, so adding one locally cannot help.
+  ///
+  /// Under [EntitlementsPolicy.distribution] a wildcard grant the app does not
+  /// declare is dropped. A development build tolerates the stray `*`, but in a
+  /// shipped App Store signature it is meaningless and invites ITMS-90046.
+  /// Every other grant stays: signing distribution profiles' entitlements
+  /// verbatim (as zsign does) is known to pass TestFlight.
   static Map<String, Object?> _withDeclaredEntitlements(
     Map<String, Object?> granted,
-    Map<String, Object?> declared,
-  ) {
-    if (declared.isEmpty) return granted;
+    Map<String, Object?> declared, {
+    EntitlementsPolicy policy = EntitlementsPolicy.development,
+  }) {
     final effective = Map<String, Object?>.from(granted);
+    if (policy == EntitlementsPolicy.distribution) {
+      final groups = granted['keychain-access-groups'];
+      if (groups != null) {
+        final appId = granted['application-identifier'];
+        final requested = declared['keychain-access-groups'];
+        if (groups is! List ||
+            appId is! String ||
+            appId.contains('*') ||
+            (requested != null && requested is! List)) {
+          throw const AppleError(
+            'Invalid distribution keychain access groups.',
+          );
+        }
+        bool authorizes(String value) => groups.any((grant) {
+          if (grant is! String) return false;
+          if (grant == value) return true;
+          final star = grant.indexOf('*');
+          return star > 0 &&
+              star == grant.length - 1 &&
+              grant[star - 1] == '.' &&
+              value.startsWith(grant.substring(0, star));
+        });
+        final candidates = requested is List
+            ? requested
+            : [
+                for (final grant in groups)
+                  if (grant is String && grant.contains('*')) appId else grant,
+              ];
+        final resolved = <String>[];
+        for (final group in candidates) {
+          if (group is! String ||
+              group.isEmpty ||
+              group.contains('*') ||
+              !authorizes(group)) {
+            throw const AppleError(
+              'Unauthorized distribution keychain access group.',
+            );
+          }
+          if (!resolved.contains(group)) resolved.add(group);
+        }
+        effective['keychain-access-groups'] = resolved;
+      }
+      effective.removeWhere(
+        (key, value) =>
+            !_profileOwnedEntitlements.contains(key) &&
+            !declared.containsKey(key) &&
+            _isWildcard(value),
+      );
+    }
+    if (declared.isEmpty) return effective;
     for (final entry in declared.entries) {
       if (_profileOwnedEntitlements.contains(entry.key)) continue;
       if (!granted.containsKey(entry.key)) continue;
@@ -382,6 +455,7 @@ final class SigningAssetLoader {
     required String certificatePemPath,
     required String provisioningProfilePath,
     Map<String, Object?> declaredEntitlements = const {},
+    EntitlementsPolicy entitlementsPolicy = EntitlementsPolicy.development,
     DateTime? now,
     @visibleForTesting List<Uint8List> trustedRootCertificates = const [],
   }) async => SigningAsset.fromBytes(
@@ -395,6 +469,7 @@ final class SigningAssetLoader {
     certificatePemPath: certificatePemPath,
     provisioningProfilePath: provisioningProfilePath,
     declaredEntitlements: declaredEntitlements,
+    entitlementsPolicy: entitlementsPolicy,
     now: now,
     trustedRootCertificates: trustedRootCertificates,
   );

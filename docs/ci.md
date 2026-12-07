@@ -1,0 +1,253 @@
+---
+title: CI/CD
+description: Build and sign iOS apps on Linux and Windows CI runners with the official xcross GitHub Action, GitLab CI/CD component and fastlane plugin.
+---
+
+xcross ships three official CI integrations. Each one installs a verified xcross release and the toolchain, extracts the Darwin SDK once and caches it, signs in, and runs `xcross flutter build` or `xcross compose build`. The output is a `.ipa` or `.app`, unsigned, development-signed or distribution-signed. An App Store IPA can also be uploaded to TestFlight.
+
+```cards
+code | GitHub Action | `uses: arxdeus/xcross@v2`, Linux and Windows runners. | #github-actions
+layers | GitLab component | `include: component:` or `include: remote:`, Linux runners. | #gitlab-ci
+zap | fastlane plugin | `fastlane-plugin-xcross`: `xcross_setup`, `xcross_auth`, `xcross_build`. | #fastlane
+```
+
+```flow
+download | Install | xcross release, SHA-256 checked
+cpu | Toolchain | Swift + clang, lld, llvm
+archive | Darwin SDK | from your `.xip`, cached
+key | Sign in | API key + saved identity
+package | Build | `.ipa` / `.app`
+```
+
+GitHub and GitLab share one driver, [`ci/xcross-ci.sh`](../ci/xcross-ci.sh), so they behave the same. Every step is an `xcross` command you can also run by hand.
+
+> [!IMPORTANT]
+> `sign: true` uses a **development** profile. Set `export-method: app-store` to sign a release IPA for TestFlight, and `upload: true` to send it to App Store Connect. `upload` requires `export-method: app-store` and uses only the `.ipa` written by the current build, never a stale one. No device UDID is needed. Save the distribution identity as a secret so fresh runners do not issue a new certificate every time. See [Distribution](distribution.md#ci).
+
+## What every pipeline needs
+
+| Secret | Why |
+|---|---|
+| Xcode `.xip` URL | The Darwin SDK is extracted from it on the first run, then restored from the cache. Download links come from [xcodereleases.com](https://xcodereleases.com). Keep it secret: the Apple license forbids redistributing Xcode or the SDK, so caches stay private to your project. |
+| App Store Connect API key | Key id, issuer id and the `AuthKey_<id>.p8` contents. Only for signing. See [Authentication](authentication.md#app-store-connect-api-key). |
+| Signing state | Your saved development or distribution certificate and private key. Strongly recommended for signing. See [below](#signing-identity). |
+| Device UDID | Only for development signing: CI has no attached phone, so `--sign` needs `-u`. Distribution needs no device selector. |
+
+For development signing, commit the `bundle_id` xcross saved in `pubspec.yaml` (or `xcross_project.yaml`) on your first local run, or set `bundle-id-mode`. Distribution always keeps the original bundle id. CI is never asked and otherwise falls back to the `XCR-` prefixed App ID. See [Bundle identity](bundle-identity.md).
+
+## Signing identity
+
+Each run on a fresh runner starts without xcross's certificate cache. Without it, xcross issues a **new** development certificate on every run. Once the team reaches Apple's certificate limit, xcross revokes every development certificate on the team to make room, and that includes your colleagues' certificates. Save the identity once and give it to every run:
+
+```steps
+Sign in locally | xcross auth --issuer-id <uuid> --key-id <id> --private-key AuthKey_<id>.p8 | Use the same API key as CI, so the account directory matches.
+Sign one build | xcross flutter build --sign -u <UDID> | This issues the certificate once.
+Export it | curl -fsSL https://raw.githubusercontent.com/arxdeus/xcross/main/ci/xcross-ci.sh \| bash -s export-signing-state > signing-state.b64 | Base64 of `signing/<account>/identity`.
+Store it | | Save the file's contents as a secret named `XCROSS_SIGNING_STATE`, then delete the file.
+```
+
+The fastlane plugin does the same with `fastlane run xcross_export_signing_state`. The archive holds the certificate's private key, so treat it like one. Restores accept only `signing/`, `grandslam-session.json`, `local.key` and `anisette-state.json`, and refuse absolute paths, `..` and links.
+
+When a run signs without a saved identity, the integrations print a warning.
+
+<details>
+<summary>Apple ID instead of an API key</summary>
+
+An Apple ID login needs a password and a 2FA code, so CI cannot sign in itself. Sign in locally with machine binding turned off, then export: the session goes into the archive with the identity.
+
+```sh
+XCROSS_SESSION_BINDING=key-only xcross auth --apple-id you@example.com
+xcross flutter build --sign -u <UDID>
+curl -fsSL https://raw.githubusercontent.com/arxdeus/xcross/main/ci/xcross-ci.sh | bash -s export-signing-state
+```
+
+Restoring a session sets `XCROSS_SESSION_BINDING=key-only` for the job. A free account's profiles expire after 7 days and the session expires too, so prefer an API key on a paid team. See [Authentication](authentication.md).
+
+</details>
+
+## GitHub Actions
+
+```yaml
+jobs:
+  ios:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - id: xcross
+        uses: arxdeus/xcross@v2
+        with:
+          mode: release
+          build-number: ${{ github.run_number }}
+          xcode-xip: ${{ secrets.XCODE_XIP_URL }}
+          sign: true
+          udid: ${{ vars.TEST_DEVICE_UDID }}
+          app-store-connect-key-id: ${{ secrets.ASC_KEY_ID }}
+          app-store-connect-issuer-id: ${{ secrets.ASC_ISSUER_ID }}
+          app-store-connect-private-key: ${{ secrets.ASC_PRIVATE_KEY }}
+          signing-state: ${{ secrets.XCROSS_SIGNING_STATE }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-app
+          path: ${{ steps.xcross.outputs.ipa-path }}
+```
+
+Runs on `ubuntu-*` (x64 and arm64) and `windows-*` (x64 and ARM64) runners. Install Flutter before the action, or JDK 21 for Compose (`actions/setup-java`). xcross publishes no macOS binary, and macOS runners have Xcode anyway.
+
+The integrations ship with xcross itself, starting with the release after 2.2.0. The action installs the xcross release matching its own tag: `arxdeus/xcross@v2.3.0` runs xcross v2.3.0. The moving major tag `@v2` and a commit SHA install the latest release unless you set `xcross-version`.
+
+<details>
+<summary>All inputs</summary>
+
+| Input | Default | |
+|---|---|---|
+| `working-directory` | `.` | Project directory |
+| `framework` | `auto` | `auto`, `flutter` or `compose` |
+| `mode` | `release` | Flutter `debug`, `profile`, `release`. Compose `debug`, `release` |
+| `ipa` | `true` | `.ipa` instead of `.app` |
+| `target-platform` | `iphone` | `iphone` or `simulator` |
+| `sign` | `false` | Sign with a development profile |
+| `udid` | | Device to sign for, required with `sign` |
+| `export-method` | `development` | `app-store` (needs `mode: release`) or `ad-hoc` sign with a distribution identity and always package an `.ipa`. No `udid` |
+| `upload` | `false` | Run `xcross upload` on the `.ipa` the build just wrote. Requires `export-method: app-store`, otherwise the run fails at the start |
+| `app-store-app-id` | | App Store Connect app id for upload, looked up from the bundle id when empty |
+| `upload-wait` | `true` | Wait for Apple's upload-processing verdict and fail on its errors |
+| `upload-timeout` | `30` | Minutes to wait for processing, a positive whole number |
+| `app-store-connect-key-id`, `-issuer-id`, `-private-key` | | API key. The key as PEM or base64 |
+| `app-store-connect-private-key-path` | | Path to the `.p8` instead of its contents |
+| `signing-state` | | Saved identity, see [Signing identity](#signing-identity) |
+| `bundle-id-mode` | | `original` or `prefixed` (`XCROSS_BUNDLE_ID`) |
+| `app-group` | | Existing App Group (`XCROSS_APP_GROUP`) |
+| `offline` | `false` | Sign from the saved identity and profiles only (`XCROSS_OFFLINE`) |
+| `target`, `flavor`, `build-name`, `build-number` | | Flutter options |
+| `dart-defines`, `dart-define-from-file` | | One per line |
+| `split-debug-info`, `obfuscate`, `tree-shake-icons`, `pub` | | Flutter options |
+| `bundle-id`, `app-name`, `entry`, `ios-app-dir` | | Compose options |
+| `xcross-version` | action tag, else `latest` | Release tag, `latest` or `preinstalled` |
+| `verify-attestation` | `true` | Also check the release's build provenance with `gh` |
+| `toolchain` | `auto` | `skip` uses the runner's Swift and LLVM |
+| `swift-version` | `6.4.0` | The Darwin SDK is tied to it |
+| `xcode-xip` | | `.xip` URL or path |
+| `sdk-cache` | `true` | Cache the Darwin SDK with `actions/cache` |
+| `sdk-cache-key` | derived | Default: OS, CPU, Swift, xcross and the `.xip` file name (query strings ignored) |
+| `verbose` | `false` | `xcross --verbose` |
+| `extra-args` | | Extra build arguments, whitespace-separated |
+| `github-token` | `github.token` | For `gh attestation verify` and GitHub API lookups |
+
+Outputs: `path`, `ipa-path`, `app-path`, `dsym-path`, `signed`, `bundle-id`, `export-method`, `upload-id`, `framework`, `xcross-version`, `sdk-cache-hit`. The build also writes a job summary.
+
+</details>
+
+> [!NOTE]
+> Fork pull requests cannot read secrets, so they get no `.xip` URL and no signing. Gate those jobs on the repository, as this repository's own integration tests do.
+
+## GitLab CI
+
+```yaml
+include:
+  - component: $CI_SERVER_FQDN/arxdeus/xcross-ci/build@~latest
+    inputs:
+      sign: true
+      udid: 00008110-000A1B2C3D4E5F60
+      build-number: $CI_PIPELINE_IID
+```
+
+Without the CI/CD Catalog, include the template from the xcross tag (GitLab 17.0+):
+
+```yaml
+include:
+  - remote: https://raw.githubusercontent.com/arxdeus/xcross/v2.3.0/ci/gitlab/templates/build.yml
+```
+
+The component adds one job, `xcross-ios`, on a Linux runner. The default image is `ghcr.io/cirruslabs/flutter:stable`. For Compose, pass an image with JDK 21, such as `eclipse-temurin:21-jdk-noble`. Its defaults read these CI/CD variables: `XCODE_XIP_URL`, `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID`, `APP_STORE_CONNECT_PRIVATE_KEY` (base64, or a File variable) and `XCROSS_CI_SIGNING_STATE` (base64, or a File variable).
+
+The Darwin SDK is cached under the project, at `.xcross-ci/config/xcross/swift-sdks/`. Credentials never go into a cache or artifact: `after_script` deletes them. The `.ipa` or `.app` is uploaded as an artifact, and later jobs get `XCROSS_OUTPUT_PATH`, `XCROSS_OUTPUT_IPA_PATH`, `XCROSS_OUTPUT_BUNDLE_ID` and `XCROSS_OUTPUT_SIGNED` through a dotenv report. Every input is listed in [`ci/gitlab/README.md`](../ci/gitlab/README.md).
+
+## fastlane
+
+```ruby
+# Gemfile
+gem "fastlane-plugin-xcross"
+```
+
+```ruby
+lane :ios_dev do
+  xcross_setup(xcode_xip: ENV["XCODE_XIP_URL"], host_setup: true)
+  app_store_connect_api_key(
+    key_id: ENV["ASC_KEY_ID"],
+    issuer_id: ENV["ASC_ISSUER_ID"],
+    key_content: ENV["ASC_PRIVATE_KEY"],
+    is_key_content_base64: true
+  )
+  xcross_build(
+    configuration: "release",
+    sign: true,
+    udid: ENV["TEST_DEVICE_UDID"],
+    signing_state: ENV["XCROSS_SIGNING_STATE"]
+  )
+  # IPA_OUTPUT_PATH is set, so the next actions find the .ipa.
+  firebase_app_distribution(groups: "internal")
+end
+```
+
+| Action | Does |
+|---|---|
+| `xcross_setup` | Installs a verified xcross release and, on Linux, the pinned Swift. Optionally runs `xcross setup --yes` and `xcross sdk install` |
+| `xcross_auth` | `xcross auth` with an API key: the `app_store_connect_api_key` lane value, a key JSON file, or explicit options. Restores a `signing_state` |
+| `xcross_build` | `xcross flutter build` / `compose build`. Sets `XCROSS_OUTPUT_PATH`, `XCROSS_IPA_PATH`, `IPA_OUTPUT_PATH`, `DSYM_OUTPUT_PATH` and `XCROSS_SIGNED_BUNDLE_ID` |
+| `xcross_export_signing_state` | Packs the identity for a CI secret, run locally |
+| `xcross_cleanup` | `xcross auth clean` and deletes the key files, for `after_all` and `error` |
+| `xcross_upload` | Uploads `IPA_OUTPUT_PATH` to App Store Connect and waits for processing |
+
+For TestFlight, sign and upload without a Mac:
+
+```ruby
+lane :beta do
+  xcross_build(configuration: "release", export_method: "app-store", build_number: ENV["BUILD_NUMBER"])
+  xcross_upload
+end
+```
+
+Restore the saved distribution identity through `xcross_auth` first, and call `xcross_cleanup` in `after_all` and `error`. See [Distribution](distribution.md#ci).
+
+The plugin source and every option are in [`ci/fastlane`](../ci/fastlane/README.md).
+
+## Caching
+
+```matrix
+ | Cache key | Size
+Darwin SDK | OS, CPU, Swift, xcross, `.xip` name | a few GB
+xcross release | version | small
+Swift toolchain (Linux) | Swift version | about 1 GB
+```
+
+The SDK is patched for one Swift toolchain (see [Darwin SDK](darwin-sdk.md#swift-pairing)), so its key includes the Swift and xcross versions. GitLab's cache key is fixed, so the SDK carries a stamp of what it was built for, and a stale one is rebuilt whenever a `.xip` is available. To force a rebuild, change `sdk-cache-key` or delete the cache.
+
+## Without the integrations
+
+The driver runs anywhere bash does. Each subcommand reads `XCROSS_*` variables and exports what later steps need to `$XCROSS_CI_HOME/env.sh`:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/arxdeus/xcross/v2.3.0/ci/xcross-ci.sh
+export XCROSS_CI_HOME="$PWD/.xcross-ci"
+set -e
+bash xcross-ci.sh install-xcross
+. .xcross-ci/env.sh
+bash xcross-ci.sh install-toolchain
+. .xcross-ci/env.sh
+XCROSS_XCODE_XIP="$XCODE_XIP_URL" bash xcross-ci.sh darwin-sdk
+XCROSS_MODE=release bash xcross-ci.sh build
+```
+
+`bash xcross-ci.sh --help` lists every variable. `XCROSS_RELEASES_URL` points the download at a mirror for runners without GitHub access.
+
+## Related
+
+```cards
+key | Authentication | API keys and saved sessions. | authentication.md
+shield | Code signing | Development profiles and the certificate cache. | code-signing.md
+archive | Darwin SDK | What the `.xip` becomes and why it is tied to Swift. | darwin-sdk.md
+package | flutter build | Every build flag the integrations pass through. | flutter-build.md
+```

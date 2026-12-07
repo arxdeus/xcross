@@ -1,0 +1,372 @@
+# Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+# xcross: https://github.com/arxdeus/xcross
+# SPDX-License-Identifier: AGPL-3.0-only
+
+name: xcross iOS build
+description: >-
+  Build and sign Flutter and Compose Multiplatform iOS apps (.ipa / .app)
+  on Linux and Windows runners with xcross. No Mac, no Xcode.
+author: arxdeus
+
+branding:
+  icon: smartphone
+  color: blue
+
+inputs:
+  # What to build -----------------------------------------------------------
+  working-directory:
+    description: Project directory (the one with pubspec.yaml or the Gradle build).
+    required: false
+    default: .
+  framework:
+    description: auto, flutter or compose. auto picks flutter for pubspec.yaml, compose for a Gradle build.
+    required: false
+    default: auto
+  mode:
+    description: Build mode. Flutter debug, profile or release. Compose debug or release.
+    required: false
+    default: release
+  ipa:
+    description: Package an .ipa (true) or keep the .app (false).
+    required: false
+    default: 'true'
+  target-platform:
+    description: iphone or simulator (simulator builds are debug-only for Flutter, macOS-only for Compose).
+    required: false
+    default: iphone
+  # Signing ------------------------------------------------------------------
+  sign:
+    description: >-
+      Sign with a development profile (installs on the team's registered
+      devices). Needs App Store Connect credentials or a signing-state holding
+      an Apple ID session, and udid.
+    required: false
+    default: 'false'
+  udid:
+    description: UDID of a registered device to sign for. Required with sign, since CI has no attached device.
+    required: false
+    default: ''
+  export-method:
+    description: >-
+      development (sign and udid decide), app-store (Apple Distribution
+      certificate and App Store profile, for TestFlight and the App Store;
+      needs mode release) or ad-hoc (every registered device). app-store and
+      ad-hoc always sign and package an .ipa, and need App Store Connect
+      credentials.
+    required: false
+    default: development
+  upload:
+    description: Upload the .ipa to App Store Connect (TestFlight) with xcross upload after the build.
+    required: false
+    default: 'false'
+  app-store-app-id:
+    description: App Store Connect app id for upload. Looked up from the bundle id when empty.
+    required: false
+    default: ''
+  upload-wait:
+    description: Wait until App Store Connect has processed the upload, and fail on its errors.
+    required: false
+    default: 'true'
+  upload-timeout:
+    description: Minutes upload-wait waits for processing.
+    required: false
+    default: '30'
+  app-store-connect-key-id:
+    description: App Store Connect API key id.
+    required: false
+    default: ''
+  app-store-connect-issuer-id:
+    description: App Store Connect issuer id.
+    required: false
+    default: ''
+  app-store-connect-private-key:
+    description: Contents of AuthKey_<id>.p8, as PEM or base64. Pass it from a secret.
+    required: false
+    default: ''
+  app-store-connect-private-key-path:
+    description: Path to AuthKey_<id>.p8 on the runner, instead of its contents.
+    required: false
+    default: ''
+  signing-state:
+    description: >-
+      Base64 .tar.gz from `xcross-ci.sh export-signing-state`, holding the
+      development and distribution certificates (and optionally a key-only
+      Apple ID session). Strongly recommended with sign or export-method:
+      without it every run issues a new certificate. Pass it from a secret.
+    required: false
+    default: ''
+  bundle-id-mode:
+    description: original or prefixed App ID (XCROSS_BUNDLE_ID). Empty keeps the saved choice, else prefixed.
+    required: false
+    default: ''
+  app-group:
+    description: App Group the team already has, for apps with extensions signed with an API key (XCROSS_APP_GROUP).
+    required: false
+    default: ''
+  offline:
+    description: Sign from the restored signing-state only, without contacting Apple (XCROSS_OFFLINE).
+    required: false
+    default: 'false'
+  # Flutter -------------------------------------------------------------------
+  target:
+    description: Flutter entry point (-t), default lib/main.dart.
+    required: false
+    default: ''
+  flavor:
+    description: Flutter flavor.
+    required: false
+    default: ''
+  build-name:
+    description: CFBundleShortVersionString (Flutter --build-name).
+    required: false
+    default: ''
+  build-number:
+    description: CFBundleVersion (Flutter --build-number).
+    required: false
+    default: ''
+  dart-defines:
+    description: KEY=VALUE pairs, one per line (Flutter --dart-define).
+    required: false
+    default: ''
+  dart-define-from-file:
+    description: .json or .env files, one per line (Flutter --dart-define-from-file).
+    required: false
+    default: ''
+  split-debug-info:
+    description: Directory for Dart debug symbols (profile and release).
+    required: false
+    default: ''
+  obfuscate:
+    description: Obfuscate Dart symbols. Requires split-debug-info.
+    required: false
+    default: 'false'
+  tree-shake-icons:
+    description: true or false. Empty keeps the xcross default (on).
+    required: false
+    default: ''
+  pub:
+    description: Run flutter pub get first.
+    required: false
+    default: 'true'
+  # Compose -------------------------------------------------------------------
+  bundle-id:
+    description: Compose CFBundleIdentifier override (--bundle-id).
+    required: false
+    default: ''
+  app-name:
+    description: Compose iOS product name override (--app-name).
+    required: false
+    default: ''
+  entry:
+    description: Compose entry point, auto, swift or kotlin.
+    required: false
+    default: ''
+  ios-app-dir:
+    description: Compose iOS app folder, relative to the project.
+    required: false
+    default: ''
+  # Toolchain -----------------------------------------------------------------
+  xcross-version:
+    description: >-
+      xcross release (v2.3.0), latest, or preinstalled. Default: this action's
+      tag when it is a release tag, else latest.
+    required: false
+    default: ''
+  verify-attestation:
+    description: Verify the release's GitHub build provenance with gh, in addition to its SHA-256.
+    required: false
+    default: 'true'
+  toolchain:
+    description: auto installs Swift, clang, lld and llvm. skip uses what the runner has.
+    required: false
+    default: auto
+  swift-version:
+    description: Swift release to install. The Darwin SDK is tied to it.
+    required: false
+    default: 6.4.0
+  xcode-xip:
+    description: >-
+      Xcode .xip URL (from a secret: never commit it) or a path on the runner.
+      Needed only when the Darwin SDK is not already installed or cached.
+    required: false
+    default: ''
+  sdk-cache:
+    description: Cache the extracted Darwin SDK with actions/cache. The cache stays private to the repository.
+    required: false
+    default: 'true'
+  sdk-cache-key:
+    description: Custom Darwin SDK cache key. Default derives from the OS, CPU, Swift, xcross and the .xip file name.
+    required: false
+    default: ''
+  verbose:
+    description: Pass --verbose to xcross.
+    required: false
+    default: 'false'
+  extra-args:
+    description: Extra build arguments, whitespace-separated, appended as-is.
+    required: false
+    default: ''
+  github-token:
+    description: Token for gh attestation verify and setup's GitHub API lookups.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  path:
+    description: Absolute path of the built .ipa or .app.
+    value: ${{ steps.build.outputs.path }}
+  ipa-path:
+    description: Absolute path of the .ipa, when ipa is true.
+    value: ${{ steps.build.outputs.ipa-path }}
+  app-path:
+    description: Absolute path of the .app, when ipa is false.
+    value: ${{ steps.build.outputs.app-path }}
+  dsym-path:
+    description: dSYM next to the bundle (profile and release), when there is one.
+    value: ${{ steps.build.outputs.dsym-path }}
+  signed:
+    description: '"true" when the bundle was signed.'
+    value: ${{ steps.build.outputs.signed }}
+  bundle-id:
+    description: Bundle id the app was signed as.
+    value: ${{ steps.build.outputs.bundle-id }}
+  export-method:
+    description: development, app-store or ad-hoc.
+    value: ${{ steps.build.outputs.export-method }}
+  upload-id:
+    description: App Store Connect build upload id, when upload is true.
+    value: ${{ steps.upload.outputs.upload-id }}
+  framework:
+    description: flutter or compose.
+    value: ${{ steps.build.outputs.framework }}
+  xcross-version:
+    description: The xcross release that built the app.
+    value: ${{ steps.install.outputs.xcross-version }}
+  sdk-cache-hit:
+    description: '"true" when the Darwin SDK came from the cache.'
+    value: ${{ steps.sdk-restore.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    - name: Prepare xcross
+      shell: bash
+      env:
+        RUNNER_OS_NAME: ${{ runner.os }}
+      run: |
+        set -euo pipefail
+        echo "XCROSS_CI_HOME=$RUNNER_TEMP/xcross-ci" >> "$GITHUB_ENV"
+        # Keep the xcross config (Darwin SDK, credentials) out of the home
+        # directory of self-hosted runners. Windows has no such override.
+        if [[ "$RUNNER_OS_NAME" != Windows && -z "${XDG_CONFIG_HOME:-}" ]]; then
+          echo "XDG_CONFIG_HOME=$RUNNER_TEMP/xcross-config" >> "$GITHUB_ENV"
+        fi
+
+    - name: Install xcross
+      id: install
+      shell: bash
+      env:
+        XCROSS_VERSION: ${{ inputs.xcross-version || (startsWith(github.action_ref, 'v') && github.action_ref) || 'latest' }}
+        XCROSS_VERIFY_ATTESTATION: ${{ inputs.verify-attestation }}
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: bash "$GITHUB_ACTION_PATH/ci/xcross-ci.sh" install-xcross
+
+    - name: Install Swift and LLVM
+      shell: bash
+      env:
+        XCROSS_TOOLCHAIN: ${{ inputs.toolchain }}
+        XCROSS_SWIFT_VERSION: ${{ inputs.swift-version }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: bash "$GITHUB_ACTION_PATH/ci/xcross-ci.sh" install-toolchain
+
+    - name: Resolve Darwin SDK cache key
+      id: sdk-key
+      shell: bash
+      env:
+        XCROSS_XCODE_XIP: ${{ inputs.xcode-xip }}
+        XCROSS_SDK_CACHE_KEY: ${{ inputs.sdk-cache-key }}
+        XCROSS_SWIFT_VERSION: ${{ inputs.swift-version }}
+      run: bash "$GITHUB_ACTION_PATH/ci/xcross-ci.sh" sdk-cache-key
+
+    - name: Restore Darwin SDK
+      id: sdk-restore
+      if: inputs.sdk-cache == 'true'
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with:
+        path: ${{ steps.sdk-key.outputs.sdk-path }}
+        key: ${{ steps.sdk-key.outputs.sdk-cache-key }}
+
+    - name: Install Darwin SDK
+      id: sdk
+      shell: bash
+      env:
+        XCROSS_XCODE_XIP: ${{ inputs.xcode-xip }}
+      run: bash "$GITHUB_ACTION_PATH/ci/xcross-ci.sh" darwin-sdk
+
+    - name: Save Darwin SDK
+      if: inputs.sdk-cache == 'true' && steps.sdk-restore.outputs.cache-hit != 'true' && steps.sdk.outputs.sdk-installed == 'true'
+      uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with:
+        path: ${{ steps.sdk-key.outputs.sdk-path }}
+        key: ${{ steps.sdk-key.outputs.sdk-cache-key }}
+
+    - name: Sign in
+      shell: bash
+      env:
+        XCROSS_ASC_KEY_ID: ${{ inputs.app-store-connect-key-id }}
+        XCROSS_ASC_ISSUER_ID: ${{ inputs.app-store-connect-issuer-id }}
+        XCROSS_ASC_PRIVATE_KEY: ${{ inputs.app-store-connect-private-key }}
+        XCROSS_ASC_PRIVATE_KEY_PATH: ${{ inputs.app-store-connect-private-key-path }}
+        XCROSS_SIGNING_STATE: ${{ inputs.signing-state }}
+      run: bash "$GITHUB_ACTION_PATH/ci/xcross-ci.sh" auth
+
+    - name: Build
+      id: build
+      shell: bash
+      env:
+        XCROSS_PROJECT_DIR: ${{ inputs.working-directory }}
+        XCROSS_FRAMEWORK: ${{ inputs.framework }}
+        XCROSS_MODE: ${{ inputs.mode }}
+        XCROSS_IPA: ${{ inputs.ipa }}
+        XCROSS_TARGET_PLATFORM: ${{ inputs.target-platform }}
+        XCROSS_SIGN: ${{ inputs.sign }}
+        XCROSS_UDID: ${{ inputs.udid }}
+        XCROSS_EXPORT_METHOD: ${{ inputs.export-method }}
+        XCROSS_UPLOAD: ${{ inputs.upload }}
+        XCROSS_BUNDLE_ID_MODE: ${{ inputs.bundle-id-mode }}
+        XCROSS_APP_GROUP: ${{ inputs.app-group }}
+        XCROSS_OFFLINE: ${{ inputs.offline }}
+        XCROSS_TARGET: ${{ inputs.target }}
+        XCROSS_FLAVOR: ${{ inputs.flavor }}
+        XCROSS_BUILD_NAME: ${{ inputs.build-name }}
+        XCROSS_BUILD_NUMBER: ${{ inputs.build-number }}
+        XCROSS_DART_DEFINES: ${{ inputs.dart-defines }}
+        XCROSS_DART_DEFINE_FROM_FILE: ${{ inputs.dart-define-from-file }}
+        XCROSS_SPLIT_DEBUG_INFO: ${{ inputs.split-debug-info }}
+        XCROSS_OBFUSCATE: ${{ inputs.obfuscate }}
+        XCROSS_TREE_SHAKE_ICONS: ${{ inputs.tree-shake-icons }}
+        XCROSS_PUB: ${{ inputs.pub }}
+        XCROSS_BUNDLE_ID_OVERRIDE: ${{ inputs.bundle-id }}
+        XCROSS_APP_NAME: ${{ inputs.app-name }}
+        XCROSS_ENTRY: ${{ inputs.entry }}
+        XCROSS_IOS_APP_DIR: ${{ inputs.ios-app-dir }}
+        XCROSS_VERBOSE: ${{ inputs.verbose }}
+        XCROSS_EXTRA_ARGS: ${{ inputs.extra-args }}
+      run: bash "$GITHUB_ACTION_PATH/ci/xcross-ci.sh" build
+
+    - name: Upload to App Store Connect
+      id: upload
+      if: inputs.upload == 'true'
+      shell: bash
+      env:
+        XCROSS_UPLOAD_IPA: ${{ steps.build.outputs.ipa-path }}
+        XCROSS_APP_STORE_APP_ID: ${{ inputs.app-store-app-id }}
+        XCROSS_UPLOAD_WAIT: ${{ inputs.upload-wait }}
+        XCROSS_UPLOAD_TIMEOUT: ${{ inputs.upload-timeout }}
+        XCROSS_VERBOSE: ${{ inputs.verbose }}
+      run: bash "$GITHUB_ACTION_PATH/ci/xcross-ci.sh" upload
+
+    - name: Remove credentials
+      if: always()
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/ci/xcross-ci.sh" cleanup

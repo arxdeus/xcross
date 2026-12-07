@@ -13,7 +13,7 @@
 
 No Mac. No Xcode. No WSL.
 
-[Watch the demo](https://youtu.be/L8xhsSMJ8fU) • [Install](#installation) • [Quick start](#quick-start) • [Wi-Fi](#run-over-wi-fi) • [Commands](#command-reference) • [IDE](#ide-integration) • [FAQ](#faq) • [Under the hood](#under-the-hood)
+[Watch the demo](https://youtu.be/L8xhsSMJ8fU) • [Install](#installation) • [Quick start](#quick-start) • [Wi-Fi](#run-over-wi-fi) • [Commands](#command-reference) • [CI/CD](#cicd) • [IDE](#ide-integration) • [FAQ](#faq) • [Under the hood](#under-the-hood)
 
 </div>
 
@@ -276,6 +276,17 @@ XCROSS_APP_GROUP=group.com.example.Shared xcross flutter run
 
 See [iOS app extensions](docs/app-extensions.md) for the details.
 
+### TestFlight and App Store
+
+Distribution uses the team's real bundle id and a separate Apple Distribution identity:
+
+```sh
+xcross flutter build --release --ipa --export-method app-store --build-number 42
+xcross upload build/xcross-ios/Runner.ipa
+```
+
+Sign in with the API key for the team that owns the app first. An App Store Connect app record must already exist. Import an existing certificate and private key with `xcross auth --import-distribution identity.pem`, or let the first build issue one. xcross never revokes distribution certificates. Save the identity for CI so every fresh runner reuses it. See [Distribution](docs/distribution.md), including the current live-validation limitations.
+
 ### Working offline
 
 Apple is only needed to provision: the first run of an app on a device, or
@@ -424,6 +435,7 @@ roots:
 | `xcross flutter precache [--mode debug\|profile\|release\|all]` | Download the iOS engine artifacts and, for profile and release, the iOS AOT compiler for the current Flutter SDK, so CI images and offline machines build without the network |
 | `xcross cache prune [--dry-run] [--older-than <days>]` | Remove cached Flutter engine artifacts and AOT compilers for engines no discoverable Flutter SDK uses and that went unused for `--older-than` days (default 30) |
 | `xcross auth` | Save Apple ID or App Store Connect credentials |
+| `xcross upload <ipa>` | Upload an App Store-signed IPA to App Store Connect and wait for processing, using the saved API key |
 | `xcross auth clean` | Delete saved credentials, sessions, and signing material |
 | `xcross tunnel` | Mount the Developer Disk Image + start the iOS 17+ RSD tunnel over USB |
 | `xcross tunnel --wifi` | Prepare wireless pairing, reconnect or advertise pair-host, mount DDI, and open the Wi-Fi RSD tunnel |
@@ -477,7 +489,7 @@ roots:
                              wins if both selectors are set
 ```
 
-Without `-d` or `-u`, `--sign` uses the connected device. The signed bundle installs only on that device.
+Without `-d` or `-u`, `--sign` uses the connected device. The development profile covers the team's registered devices. For TestFlight use `--release --ipa --export-method app-store` without a device selector. `--export-method ad-hoc` uses a distribution identity for direct installation on registered devices. See [Distribution](docs/distribution.md).
 </details>
 
 <details>
@@ -678,6 +690,30 @@ xcross:
 The order of precedence is: `XCROSS_BUNDLE_ID=original|prefixed` for a single run, then the saved `bundle_id`, then whichever App ID already exists on the team, and only then the question.
 
 CI and IDE debug sessions cannot be asked, so they use the saved `bundle_id` from `xcross_project.yaml` or `pubspec.yaml`. Commit it after the first local run. Only when nothing is saved and the team has no App ID yet do they fall back to the prefixed id, and they save nothing.
+
+## CI/CD
+
+Official integrations build and sign on Linux and Windows CI runners: a [GitHub Action](action.yml), a [GitLab CI/CD component](ci/gitlab/README.md) and a [fastlane plugin](ci/fastlane/README.md). Each installs a verified xcross release and the toolchain, extracts the Darwin SDK from your Xcode `.xip` once and caches it, signs in with an App Store Connect API key and runs the build.
+
+```yaml
+- uses: subosito/flutter-action@v2
+- id: xcross
+  uses: arxdeus/xcross@v2
+  with:
+    xcode-xip: ${{ secrets.XCODE_XIP_URL }}
+    sign: true
+    udid: ${{ vars.TEST_DEVICE_UDID }}
+    app-store-connect-key-id: ${{ secrets.ASC_KEY_ID }}
+    app-store-connect-issuer-id: ${{ secrets.ASC_ISSUER_ID }}
+    app-store-connect-private-key: ${{ secrets.ASC_PRIVATE_KEY }}
+    signing-state: ${{ secrets.XCROSS_SIGNING_STATE }}
+- uses: actions/upload-artifact@v4
+  with:
+    name: ios
+    path: ${{ steps.xcross.outputs.ipa-path }}
+```
+
+Signed CI builds use development profiles, so they install on your team's registered devices. Save your signing identity once so CI never issues a new certificate per run. See the [CI/CD guide](docs/ci.md).
 
 ## IDE integration
 
