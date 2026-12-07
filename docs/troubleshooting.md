@@ -3,11 +3,21 @@ title: Troubleshooting
 description: Quick fixes for common xcross setup, device, signing and build problems.
 ---
 
-First, always:
+Most problems show up in a doctor run, and the rest in a verbose log. Start here, then find your symptom below.
 
-```sh
-xcross flutter doctor   # or: xcross compose doctor
-xcross <command> -v  # full tool output
+```steps
+Run the doctor | xcross flutter doctor | Or `xcross compose doctor`. Read-only, groups project, toolchain and deployment.
+Rerun with full output | xcross flutter run -v | `-v` works on every command and shows each tool line.
+Check the config | xcross config validate | Catches bad paths and a `PATH` that shadows `clang` or `ld64.lld`.
+Update | xcross update | Many symptoms below are fixed in a newer release.
+```
+
+```cards
+smartphone | Device | Tunnel, pairing, Wi-Fi. | #device
+wrench | Toolchain | Swift, LLVM, SDK, Python, JDK. | #toolchain
+key | Signing | Sessions, anisette, offline. | #signing
+package | Build | Plugins, shaders, AOT, Compose. | #build
+refresh | Install and update | Self-update, caches, config. | #install-and-update
 ```
 
 ## Device
@@ -30,6 +40,17 @@ Run it from an **Administrator** PowerShell or with `sudo`. Rerun after every re
 <summary>Wi-Fi device won't connect</summary>
 
 Same subnet, UDP 5353 open, phone unlocked. See [Run over Wi-Fi](wireless.md#troubleshooting).
+
+</details>
+
+<details>
+<summary>Tunnel works but connections fail</summary>
+
+Force the other tunnel implementation for one run:
+
+```sh
+XCROSS_TUNNEL_MODE=userspace xcross flutter run   # or kernel
+```
 
 </details>
 
@@ -57,16 +78,54 @@ Since 2.0, Linux and Windows need a swift.org toolchain 6.4+ (Xcode 27 SDKs use 
 </details>
 
 <details>
-<summary>SDK errors after changing Swift</summary>
+<summary>"this SDK is not supported by the compiler" after changing Swift</summary>
 
-The SDK is tied to one Swift toolchain. Rerun `xcross sdk install <Xcode.xip>`.
+The SDK is patched against the Swift toolchain selected at install time. `swiftly use`, `mise use` or a distro upgrade breaks the pairing, even when both version strings look identical (an Apple build vs a swift.org build). Select the original toolchain, or reinstall:
+
+```sh
+xcross sdk install ~/Downloads/Xcode.xip
+```
+
+</details>
+
+<details>
+<summary>Warning: re-run <code>xcross sdk install</code> once (back-deployment libraries)</summary>
+
+Since 2.1.0 the SDK keeps Swift back-deployment libraries such as `libswiftCompatibilitySpan.dylib`. An SDK installed earlier lacks them. Rerun `xcross sdk install`.
 
 </details>
 
 <details>
 <summary><code>pymobiledevice3</code> or Python missing</summary>
 
-Windows: install Python 3, then `xcross setup`. Linux: `xcross setup` installs it via `pipx`.
+xcross no longer installs `pymobiledevice3` at runtime. Run `xcross setup`, which installs it through `pipx` on Linux, or set `tools.pymobiledevice3` in the [configuration](configuration.md) to an existing binary. Windows needs Python 3 first.
+
+</details>
+
+<details>
+<summary>"no python >= 3.13 with pymobiledevice3 found"</summary>
+
+Fixed in 2.0.4: xcross finds the interpreter a pipx or virtualenv install of `pymobiledevice3` runs on. Run `xcross update`.
+
+</details>
+
+<details>
+<summary>FVM or puro Flutter SDK not picked up</summary>
+
+xcross does not detect version managers. Pin the SDK per project:
+
+```yaml
+# xcross_project.yaml, or under xcross: in pubspec.yaml
+roots:
+  flutterSdk: .fvm/flutter_sdk
+```
+
+</details>
+
+<details>
+<summary>Linux: "Circular swiftly proxy invocation"</summary>
+
+Fixed in the next release (after 2.1.3): xcross resolves swiftly shims through `swift -print-target-info`. Update once that release is out. Putting the toolchain's `usr/bin` first on `PATH` is no longer needed.
 
 </details>
 
@@ -94,9 +153,44 @@ Offline signing needs one earlier online run of that app on that device, an unex
 </details>
 
 <details>
-<summary>ADI libraries unavailable</summary>
+<summary>"Saved Apple ID session uses local Android ADI anisette, which is no longer supported"</summary>
 
-Auto-download covers Windows and Linux on x64 and ARM64. On other architectures, extract the matching Apple Music APK slice yourself and pass `--adi-library-dir`.
+In the next release (after 2.1.3), local ADI anisette and `--adi-library-dir` are removed. Apple ID sign-in always uses Omnisette remote anisette now. Sign in again:
+
+```sh
+xcross auth --apple-id you@example.com
+```
+
+`xcross auth clean` also removes leftover ADI libraries from the config directory.
+
+</details>
+
+<details>
+<summary>Apple ID login rejected (<code>-80045</code>, <code>-80046</code>) or the anisette server is down</summary>
+
+Apple rejects clients whose anisette does not match. xcross uses the Omnisette server `https://mac-ani.jkcoxson.com` by default. Point it at another omnisette-server v3 deployment, self-hosted or public:
+
+```sh
+xcross auth --apple-id you@example.com --anisette-url https://anisette.example.com
+# or for every command:
+export XCROSS_ANISETTE_URL=https://anisette.example.com
+```
+
+See [Remote anisette](authentication.md#remote-anisette). An App Store Connect API key needs no anisette at all.
+
+</details>
+
+<details>
+<summary>"Development certificate serial ... is not on the team after issuance"</summary>
+
+Fixed in 2.0.8: xcross matches the serial locally because Apple's filter returns an empty page. Run `xcross update`.
+
+</details>
+
+<details>
+<summary>Session lost every run in a container or CI image</summary>
+
+Saved sessions are bound to the machine id, which some containers regenerate on every start. Set `XCROSS_SESSION_BINDING=key-only` so the config directory stays valid with its `local.key`. See [Environment variables](environment-variables.md).
 
 </details>
 
@@ -138,9 +232,82 @@ Resource-only `.bundle` directories (for example `GoogleCastCoreResources.bundle
 </details>
 
 <details>
-<summary>Release / AOT build rejected</summary>
+<summary>Profile or release build cannot find an AOT compiler</summary>
 
-Flutter release needs `gen_snapshot`, which only runs on macOS. xcross does debug (JIT) only.
+On Linux and Windows xcross downloads the iOS `gen_snapshot` that [xcross_gen_snapshot](https://github.com/arxdeus/xcross_gen_snapshot) publishes for your Flutter version. `xcross flutter doctor` says whether it is shipped, cached, pinned, published or missing. Fetch it while online, or pin your own under `ios_gen_snapshot` in the [configuration](configuration.md#ios_gen_snapshot):
+
+```sh
+xcross flutter precache --mode release
+```
+
+A manifest written for a newer xcross asks you to run `xcross update`. Simulator builds are always debug, since Flutter's simulator engines are JIT-only.
+
+</details>
+
+<details>
+<summary><code>--obfuscate</code> rejected</summary>
+
+It requires `--split-debug-info <dir>`, and both apply only to profile and release builds.
+
+</details>
+
+<details>
+<summary>Native assets: "Failed to find clang with xcrun"</summary>
+
+Releases before 2.1.2 shipped a broken `xcrun` on Linux and macOS. Run `xcross update`. If it persists, run `xcross config validate`, which in the next release (after 2.1.3) warns when an `environment.PATH` entry shadows the `clang`, `clang++` or `ld64.lld` that `flutter doctor` selects.
+
+</details>
+
+<details>
+<summary>"call to main actor-isolated static method 'register(with:)'"</summary>
+
+A plugin's `register(with:)` is `@MainActor`. Fixed in 2.1.3, which isolates the generated plugin registrant to the main actor. Run `xcross update`.
+
+</details>
+
+<details>
+<summary>No logs or hot reload with Flutter 3.50 ("was not upgraded to websocket")</summary>
+
+Dart 3.14's VM Service rejects non-loopback hosts. Since 2.1.2 xcross passes `--disable-service-origin-check`, and falls back to device log output if hot reload still cannot start. Run `xcross update`.
+
+</details>
+
+<details>
+<summary>GNU strip: "file format not recognized" on a native asset</summary>
+
+Fixed in 2.0.9: release and profile builds strip native asset frameworks with `llvm-strip`. Run `xcross update`.
+
+</details>
+
+<details>
+<summary>Compose: "No pinned SHA-256 digest" or "HTTP 404" for Kotlin/Native</summary>
+
+In the next release (after 2.1.3) xcross no longer pins per-version digests, so any Kotlin release on Maven Central installs. When JetBrains has not published an archive xcross needs (some 2.5.0 pre-releases ship no `macos-x86_64` archive), xcross names the version, archive and URL. Use a released Kotlin version.
+
+</details>
+
+<details>
+<summary>Compose: the app shows only the text of a Swift package such as "lottie-spm"</summary>
+
+Releases up to 2.1.3 compiled the first `@main` found under `iosApp`, including package checkouts. The next release (after 2.1.3) compiles the Xcode app target's sources and let you pick the folder and entry explicitly:
+
+```sh
+xcross compose run --ios-app-dir app/iosApp --entry swift
+```
+
+</details>
+
+<details>
+<summary>Compose: a Swift import fails before the Kotlin compile</summary>
+
+Imports in a SwiftUI host are checked against the Darwin SDK and the declared Swift packages, with `file:line`. CocoaPods modules are not supported. Implementation-detail modules such as `SwiftUICore` must be imported through their public module (`SwiftUI`). `xcross compose doctor` lists them under `Swift imports`.
+
+</details>
+
+<details>
+<summary>Compose: an image set or icon is missing from <code>Assets.car</code></summary>
+
+HEIC, AVIF, PDF and SVG images are left out with a warning naming the file. Convert them to PNG.
 
 </details>
 
@@ -154,8 +321,66 @@ The first Kotlin/Native build is slow (a whole-program compile). Later unchanged
 <details>
 <summary>Stale build output</summary>
 
-`xcross flutter clean` or `xcross compose clean` clears this project's xcross caches. `xcross sdk clean` removes the Darwin SDK.
+`xcross flutter clean` or `xcross compose clean` clears this project's xcross caches. `xcross sdk clean` removes the Darwin SDK. See [Caching](caching.md).
 
 </details>
+
+<details>
+<summary>Compose dependency cache build crashes or runs out of memory</summary>
+
+Each `konanc` can peak near 3.5 GB. Lower parallelism with `XCROSS_KONAN_CACHE_JOBS=1`, or skip dependency caches with `XCROSS_NO_KONAN_CACHE=1`.
+
+</details>
+
+## Install and update
+
+<details>
+<summary><code>update only works on a binary installed by install.sh or install.ps1</code></summary>
+
+You are running a build from a source checkout. Reinstall with the installer, or rebuild from source.
+
+</details>
+
+<details>
+<summary><code>could not determine the latest xcross release</code></summary>
+
+GitHub was unreachable or rate-limited. Set `GITHUB_TOKEN` to raise the limit. See [Updates](updates.md).
+
+</details>
+
+<details>
+<summary>Disk is filling up with Flutter caches</summary>
+
+```sh
+xcross cache prune --dry-run
+xcross cache prune
+```
+
+Kotlin/Native in `~/.konan` is shared with Gradle and never pruned. See [Caching](caching.md).
+
+</details>
+
+<details>
+<summary>Config errors: <code>Unknown key</code>, <code>must be an absolute path</code>, <code>is not allowlisted</code></summary>
+
+The config file is strict on purpose. See the message table in [Configuration](configuration.md#troubleshooting), then run `xcross config validate`.
+
+</details>
+
+<details>
+<summary>The command hangs after it finished</summary>
+
+Fixed in 2.0.2: a leftover socket, timer or child process no longer keeps the CLI alive. Run `xcross update`.
+
+</details>
+
+## Related
+
+```cards
+help | FAQ | Short answers about hosts, accounts and limits. | faq.md
+code | CLI reference | Every command and flag. | cli.md
+code | Environment variables | Knobs for one run. | environment-variables.md
+archive | Caching | Clean and prune safely. | caching.md
+```
 
 Still stuck? [Open an issue](https://github.com/arxdeus/xcross/issues) with the `-v` log, host OS and iOS version.

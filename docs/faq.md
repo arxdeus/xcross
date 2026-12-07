@@ -3,6 +3,17 @@ title: FAQ
 description: Short answers about xcross - frameworks, hosts, Apple accounts, devices, CI and limits.
 ---
 
+Short answers, grouped. Each links to the page with the full story.
+
+```cards
+help | Basics | Frameworks, hosts, iOS versions. | #basics
+key | Accounts | Apple ID, API keys, offline. | #accounts-and-signing
+package | Builds | Release, AOT, plugins, Compose. | #builds
+settings | Operations | CI, caches, updates, config. | #operations
+```
+
+## Basics
+
 <details>
 <summary>Which frameworks are supported?</summary>
 
@@ -17,10 +28,26 @@ No. You need an `Xcode.xip` file once, only as the source of the iOS SDK. Xcode 
 
 </details>
 
-<details>
-<summary>Why no Flutter release / AOT builds?</summary>
+## Builds
 
-Flutter's iOS `gen_snapshot` only runs on macOS. Debug (JIT) doesn't need it.
+<details>
+<summary>Does it build Flutter release and profile (AOT)?</summary>
+
+Yes, since 2.0.3, on Linux, Windows and macOS, x64 and arm64. Flutter publishes its iOS AOT compiler (`gen_snapshot`) for macOS only. On Linux and Windows xcross downloads the compiler [xcross_gen_snapshot](https://github.com/arxdeus/xcross_gen_snapshot) builds for each Flutter release, which produced output byte-identical to Flutter's own on the reference app. xcross checks the engine revision and both digests before using it.
+
+```sh
+xcross flutter build --release --ipa
+xcross flutter install          # release by default, in the next release (after 2.1.3)
+```
+
+Pin your own compiler with `ios_gen_snapshot` in the [configuration](configuration.md#ios_gen_snapshot). Simulators stay debug-only.
+
+</details>
+
+<details>
+<summary>Why are my Windows AOT snapshots not byte-identical to a Mac build?</summary>
+
+A CRLF checkout of the Flutter SDK shifts the source offsets snapshots record. Clone Flutter with `git config --global core.autocrlf false` for identical output. A CRLF checkout still works.
 
 </details>
 
@@ -45,10 +72,26 @@ Yes. Attach the iPhone with [usbipd-win](https://github.com/dorssel/usbipd-win),
 
 </details>
 
+## Accounts and signing
+
 <details>
 <summary>Does a free Apple ID work? Is it safe?</summary>
 
-Yes, a free account works. Use a separate one anyway, just in case. Your password is never stored.
+Yes, a free account works. Use a separate one anyway, just in case. Your password is never stored: `xcross auth` performs the login handshake locally and keeps only the resulting session token.
+
+</details>
+
+<details>
+<summary>What is anisette and who sees it?</summary>
+
+Apple ID login needs anisette data, a device attestation. xcross gets it from an Omnisette server, by default `https://mac-ani.jkcoxson.com`. You can self-host one and pass `--anisette-url` or `XCROSS_ANISETTE_URL`. An App Store Connect API key needs none. See [Remote anisette](authentication.md#remote-anisette).
+
+</details>
+
+<details>
+<summary>Why can an API key do less than an Apple ID?</summary>
+
+Only for App Groups. The public App Store Connect API has no App Groups resource, so a key cannot create one. Attach a group once at developer.apple.com and pass `XCROSS_APP_GROUP=group.your.id`. See [App extensions](app-extensions.md).
 
 </details>
 
@@ -73,6 +116,8 @@ Yes, Windows ARM64 and Linux arm64 for Flutter. Compose needs an x64 host becaus
 
 </details>
 
+## Operations
+
 <details>
 <summary>Where did <code>xcross doctor</code> and <code>xcross clean</code> go?</summary>
 
@@ -83,7 +128,7 @@ Yes, Windows ARM64 and Linux arm64 for Flutter. Compose needs an x64 host becaus
 <details>
 <summary>Can I use it in CI?</summary>
 
-Partly. Use an App Store Connect API key and `-u <UDID>`, and commit the `bundle_id` saved by your first local run. The tunnel still needs an elevated shell and a connected phone.
+Partly. Use an App Store Connect API key and `-u <UDID>`, and commit the `bundle_id` saved by your first local run. Builds need no device: `xcross flutter build` and `compose build` produce unsigned output, and `xcross flutter precache` fills the caches into the image. The update hint is off when `CI` is set. If the image regenerates its machine id, set `XCROSS_SESSION_BINDING=key-only`. Running on a device still needs a connected phone, and the tunnel an elevated shell.
 
 </details>
 
@@ -104,7 +149,42 @@ Skipped with a warning. Use plugins that ship `Package.swift`.
 <details>
 <summary>Where is my config and login stored?</summary>
 
-`%APPDATA%\xcross` on Windows, `~/.config/xcross` on Linux.
+In the xcross config directory: `%APPDATA%\xcross` on Windows, `$XDG_CONFIG_HOME/xcross` or `~/.config/xcross` on Linux and macOS. Caches live under `~/.cache/xcross` (`%LOCALAPPDATA%\xcross` on Windows). See [Caching](caching.md).
+
+</details>
+
+<details>
+<summary>How do I free disk space?</summary>
+
+`xcross cache prune` removes Flutter engine artifacts and compilers for Flutter versions you no longer use. `flutter clean` and `compose clean` clear one project. Kotlin/Native in `~/.konan` is shared with Gradle and never pruned. See [Caching](caching.md).
+
+</details>
+
+<details>
+<summary>How do I update, and is it safe?</summary>
+
+`xcross update`. The archive is checked against the release's `SHA256SUMS.txt` before anything is touched, the swap is atomic, and a failure restores the previous version. Releases carry SLSA provenance you can verify with `gh attestation verify`. See [Updates](updates.md).
+
+</details>
+
+<details>
+<summary>How do I turn off the "update available" line?</summary>
+
+Set `XCROSS_NO_UPDATE_CHECK=1`. It is already off in CI, without a terminal, under `sudo` and in builds from source.
+
+</details>
+
+<details>
+<summary>How do I use a Flutter SDK from FVM or puro?</summary>
+
+In the next release (after 2.1.3) xcross no longer detects version managers. 2.1.3 still finds `.fvm/flutter_sdk`. Set `roots.flutterSdk: .fvm/flutter_sdk` in `xcross_project.yaml` or under `xcross:` in `pubspec.yaml`. See [Project settings](configuration.md#project-settings).
+
+</details>
+
+<details>
+<summary>Can I hide commands like <code>update</code> on managed machines?</summary>
+
+Yes. `excluded_commands: ["update", "setup"]` in the [configuration](configuration.md) removes them from help, completion and dispatch.
 
 </details>
 
@@ -114,5 +194,13 @@ Skipped with a warning. Use plugins that ship `Package.swift`.
 Only `xcross tunnel`. Setup, SDK and auth are one-time.
 
 </details>
+
+## Related
+
+```cards
+wrench | Troubleshooting | Symptom by symptom fixes. | troubleshooting.md
+code | CLI reference | Every command and flag. | cli.md
+settings | Configuration | The config file and project settings. | configuration.md
+```
 
 Not here? Try [Troubleshooting](troubleshooting.md).

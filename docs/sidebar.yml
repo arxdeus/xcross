@@ -15,14 +15,80 @@
           label: Next steps
         - hash: where-it-goes
           label: Install location
+    - slug: setup
+      label: Host setup
+      children:
+        - hash: managers-per-host
+          label: Managers per host
+        - hash: safety-model
+          label: Safety model
     - slug: nixos
       label: NixOS
+    - slug: darwin-sdk
+      label: Darwin SDK
     - slug: quick-start
       label: Quick start
+- title: Flutter
+  items:
+    - slug: flutter-run
+      label: flutter run
+      children:
+        - hash: build-modes
+          label: Build modes
+        - hash: flavors-targets-and-defines
+          label: Flavors and defines
+    - slug: hot-reload
+      label: Hot reload
+    - slug: flutter-build
+      label: flutter build
+      children:
+        - hash: install
+          label: install
+        - hash: precache
+          label: precache
+    - slug: flutter-plugins
+      label: Plugins
+    - slug: flutter-doctor
+      label: flutter doctor
+- title: Compose Multiplatform
+  items:
     - slug: compose
-      label: Compose Multiplatform
-    - slug: app-extensions
-      label: App extensions
+      label: Overview
+    - slug: compose-project
+      label: Project detection
+      children:
+        - hash: choosing-the-entry-point
+          label: Entry point
+        - hash: the-ios-app-folder
+          label: iOS app folder
+    - slug: compose-run
+      label: Build and run
+      children:
+        - hash: the-watch-loop
+          label: Watch loop
+    - slug: compose-swiftui
+      label: SwiftUI host apps
+    - slug: kotlin-native
+      label: Kotlin/Native
+      children:
+        - hash: compiler-caches
+          label: Compiler caches
+- title: Devices
+  items:
+    - slug: devices
+      label: Devices
+      children:
+        - hash: selecting-a-device
+          label: Selecting a device
+        - hash: developer-disk-image
+          label: Developer Disk Image
+    - slug: tunnel
+      label: Tunnel
+      children:
+        - hash: kernel-vs-userspace-tunnel
+          label: Kernel vs userspace
+        - hash: host-specifics
+          label: Host specifics
     - slug: wireless
       label: Run over Wi-Fi
       children:
@@ -30,10 +96,12 @@
           label: Pair over USB
         - hash: pair-without-usb-on-ios-27
           label: Pair on iOS 27+
+    - slug: debugging
+      label: Debugging
     - slug: ide-integration
       label: IDE integration
-    - slug: darwin-sdk
-      label: Darwin SDK
+- title: Signing and app bundle
+  items:
     - slug: authentication
       label: Authentication
       children:
@@ -45,6 +113,42 @@
           label: Remote Anisette
         - hash: adi-libraries
           label: ADI libraries
+    - slug: code-signing
+      label: Code signing
+      children:
+        - hash: how-provisioning-works
+          label: Provisioning
+        - hash: free-vs-paid-teams
+          label: Free vs paid teams
+    - slug: bundle-identity
+      label: Bundle identity
+    - slug: entitlements
+      label: Entitlements
+      children:
+        - hash: app-groups
+          label: App Groups
+    - slug: app-resources
+      label: App resources
+    - slug: app-extensions
+      label: App extensions
+- title: Toolchain
+  items:
+    - slug: native-toolchain
+      label: Native toolchain
+      children:
+        - hash: the-xcrun-shim
+          label: xcrun shim
+        - hash: path-shadowing
+          label: PATH shadowing
+    - slug: swiftpm
+      label: SwiftPM
+      children:
+        - hash: binary-targets-and-xcframeworks
+          label: Binary targets
+        - hash: source-fallback-and-repair
+          label: Source fallback
+    - slug: swift-macros
+      label: Swift macros
 - title: Reference
   items:
     - slug: cli
@@ -65,9 +169,39 @@
           label: File format
         - hash: recipes
           label: Recipes
-    - slug: architecture
-      label: Architecture
+    - slug: environment-variables
+      label: Environment variables
+    - slug: caching
+      label: Caching
+      children:
+        - hash: cache-prune
+          label: cache prune
+    - slug: updates
+      label: Updates
+      children:
+        - hash: verifying-a-release-manually
+          label: Verify a release
+    - slug: shell-completion
+      label: Shell completion
     - slug: troubleshooting
       label: Troubleshooting
     - slug: faq
       label: FAQ
+- title: Under the hood
+  items:
+    - slug: architecture
+      label: Architecture
+      children:
+        - hash: layering
+          label: Layering
+        - hash: what-ci-verifies
+          label: What CI verifies
+    - slug: packages
+      label: Packages
+    - slug: security
+      label: Security
+      children:
+        - hash: what-is-stored-where
+          label: What is stored where
+        - hash: network-endpoints
+          label: Network endpoints

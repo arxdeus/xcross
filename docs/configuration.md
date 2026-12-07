@@ -77,10 +77,33 @@ tools:
 environment:
   PATH: ["/opt/swift/usr/bin"]
 setup: "https://example.com/setup.sh"
+setup_managers: "/opt/xcross/managers.yaml"
 excluded_commands: ["update"]
+ios_gen_snapshot:
+  "3.35.0":
+    release: "/opt/gen_snapshot/gen_snapshot_arm64"
+    profile: "/opt/gen_snapshot/gen_snapshot_arm64"
 ```
 
 Unknown keys are hard errors (`Unknown key $.roots.flutter`), so typos fail fast.
+
+### Every key
+
+| Key | Type | |
+|---|---|---|
+| `roots.darwinSdk` | path | Darwin SDK bundle |
+| `roots.flutterSdk` | path | Flutter SDK |
+| `roots.javaHome` | path | JDK for Compose |
+| `roots.konanData` | path | Kotlin/Native data dir |
+| `roots.xcross` | path | Launcher for self re-invocation |
+| `toolchains.swift` | dir | Swift `bin` directory |
+| `toolchains.llvm` | dir or list | LLVM `bin` directories |
+| `tools.<name>` | executable | Override one tool by name |
+| `environment.<NAME>` | string, or list for `PATH` | Allowlisted child environment |
+| `setup` | path or URL | One setup script, wins over the manifest |
+| `setup_managers` | path or URL | Replacement setup manifest |
+| `excluded_commands` | list | Commands to hide |
+| `ios_gen_snapshot.<version>.release` / `.profile` | executable | Pinned iOS AOT compiler |
 
 ### roots
 
@@ -102,13 +125,43 @@ Unknown keys are hard errors (`Unknown key $.roots.flutter`), so typos fail fast
 
 Allowlist only: `PATH` · `CC` · `CXX` · `SWIFT_EXEC` · `SWIFT_EXEC_MANIFEST` · `JAVA_HOME` · `FLUTTER_ROOT` · `KONAN_DATA_DIR` · `LIBRARY_PATH` · `C_INCLUDE_PATH` · `CPLUS_INCLUDE_PATH`. `PATH` entries are **prepended**.
 
+Some tool names worth knowing: `flutter`, `swift`, `clang`, `clang++`, `ld64.lld`, `llvm-ar`, and `pymobiledevice3` (xcross no longer installs it at runtime, so point this at an existing binary if `xcross setup` did not install one).
+
 ### setup
 
-A local path or `http(s)` URL. Replaces the built-in `xcross setup`. Remote scripts are cached by SHA-256 and rechecked before each run.
+A local path or URL. Replaces the manifest-driven `xcross setup` with one script. Remote scripts must be `https`, or `http` on loopback (`localhost`, `127.0.0.1`, `::1`). They are cached by SHA-256, and `xcross update` refreshes them. Before running, xcross prints the script's name, source and SHA-256 and asks. `--yes` skips the prompt and is required without a terminal.
+
+`setup_managers` (in the next release (after 2.1.3), absolute path or URL) replaces the default manifest, `setup/managers.yaml` fetched from the xcross release tag. Each entry names the hosts it serves, a command to detect it, its script and an optional `interpreter`. A script can report tool directories (`llvm=<dir>`, `swift=<dir>`) through `XCROSS_SETUP_RESULT`, which xcross records under `toolchains`.
+
+### ios_gen_snapshot
+
+Pins your own iOS AOT compiler for profile and release builds. Keys are a Flutter version or engine revision. Each value takes `release` and/or `profile`. A pin wins over the downloaded compiler, and `xcross flutter doctor` reports it as pinned. See [Flutter build](flutter-build.md).
 
 ### excluded_commands
 
 Hides commands from help, completion and dispatch. Handy for locked-down images.
+
+## Project settings
+
+Per-project settings are committed with the project, not kept in `config.yaml`. xcross reads `xcross_project.yaml` when it exists, otherwise the `xcross:` section of `pubspec.yaml`. A project with neither (a Compose app, say) gets a new `xcross_project.yaml`. Edits keep the rest of the file, comments included.
+
+```yaml tab="pubspec.yaml"
+xcross:
+  bundle_id: original          # or prefixed
+  roots:
+    flutterSdk: .fvm/flutter_sdk
+```
+
+```yaml tab="xcross_project.yaml"
+bundle_id: prefixed
+ios_app_dir: app/iosApp        # Compose
+```
+
+| Key | |
+|---|---|
+| `bundle_id` | `original` or `prefixed`. Saved on the first device run. See [App ID on first device run](cli.md#app-id-on-first-device-run) |
+| `roots.flutterSdk` | Per-project Flutter SDK. Relative paths resolve against the project and symlinks are followed. Use it for FVM (`.fvm/flutter_sdk`) or puro (an absolute env path), which xcross does not detect in the next release (after 2.1.3) (2.1.3 still detects `.fvm/flutter_sdk`) |
+| `ios_app_dir` | Compose, in the next release (after 2.1.3): the iOS app folder, relative to the project root. Same as `--ios-app-dir`. A configured folder that does not exist fails the build |
 
 ## Variables
 
@@ -122,7 +175,7 @@ roots:
 ## What happens at startup
 
 ```flow vertical
-search | Discover | `$XCROSS_CONFIG` → `config.yaml` → `config.yml`
+eye | Discover | `$XCROSS_CONFIG` → `config.yaml` → `config.yml`
 check | Parse + validate | expand variables, check every path
 wrench | Apply overlay | tools, env, roots, excluded commands
 code | Run your command | children inherit `XCROSS_CONFIG`
@@ -325,3 +378,12 @@ XCROSS_CONFIG=/tmp/experiment.yaml xcross flutter build   # try it
 | `Environment variable <NAME> is not defined`     | A `$VAR` / `%VAR%` reference could not be expanded.                                 |
 | `Environment expansion contains a cycle`         | Two values expand into each other.                                                  |
 | `Interactive configuration requires a TTY.`      | Use `xcross config show` or `validate` in scripts.                                  |
+
+## Related
+
+```cards
+code | Environment variables | One-run overrides such as `XCROSS_CONFIG`. | environment-variables.md
+archive | Caching | Where caches live and how to trim them. | caching.md
+wrench | Setup | Host scripts and the setup manifest. | setup.md
+code | CLI reference | `config`, `config show`, `config validate`. | cli.md
+```

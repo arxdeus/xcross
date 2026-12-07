@@ -43,6 +43,55 @@ Verify | xcross flutter doctor | Or `xcross compose doctor` in a Gradle project.
 
 Pin a version with `XCROSS_VERSION=v2.0.2` on either host.
 
+The release is an ahead-of-time compiled binary plus the native libraries it loads at runtime, so no Dart toolchain is needed. Keep the layout intact:
+
+```text tab="Linux"
+$INSTALL_DIR/xcross             # default /usr/local/bin
+$INSTALL_DIR/xcrun              # the xcrun shim native-asset hooks call
+<prefix>/lib/                   # libdartaot*, OpenAppleMacrosServer, ...
+<prefix>/share/licenses/xcross  # XCROSS_LICENSE_DIR
+```
+
+```text tab="Windows"
+%LOCALAPPDATA%\xcross\
+  bin\xcross.exe                # AOT executable, finds ..\lib at runtime
+  bin\xcrun.exe                 # the xcrun shim native-asset hooks call
+  lib\OpenAppleMacrosServer.exe # Swift macro server + Swift runtime DLLs
+  THIRD_PARTY_LICENSES\
+```
+
+`<prefix>` is the parent of `INSTALL_DIR`, so the default libraries land in `/usr/local/lib`. The Linux installer uses `sudo` only when those directories need it. On Windows, `bin`, `lib` and `THIRD_PARTY_LICENSES` are wiped before extraction so an upgrade never mixes releases, and no Administrator rights are needed.
+
+```sh
+# Into your home directory, no sudo:
+XCROSS_VERSION=v2.0.2 INSTALL_DIR="$HOME/.local/bin" sh install.sh
+```
+
+```powershell
+$env:XCROSS_INSTALL_DIR = 'D:\tools\xcross'
+irm https://raw.githubusercontent.com/arxdeus/xcross/main/install.ps1 | iex
+```
+
+## What the installer does
+
+```steps
+Pick the asset | | Matches OS and CPU. Windows on ARM gets the ARM64 build even from emulated x64 PowerShell.
+Download | | The release archive from GitHub Releases. On Linux, also the ADI license notice.
+Check the archive | | It must contain `bin/xcross` and `bin/xcrun` (`.exe` on Windows). Linux also requires `lib/`.
+Install and verify | | Runs `xcross --help` to prove the install works.
+PATH | | Adds the install directory to your shell profile (or user `PATH` on Windows).
+Report | | Lists missing prerequisites: Swift, LLVM (Clang 20+, plus `ld64.lld` on Linux), Flutter, Python 3. Hints only, never a failure.
+```
+
+The installer never runs `xcross setup` itself.
+
+<details>
+<summary>Build from a checkout</summary>
+
+`./install.sh --local` builds xcross and its native libraries from the current checkout instead of downloading a release. This is also how you install on macOS, which has no prebuilt release asset.
+
+</details>
+
 ## Verify a release
 
 Every archive carries a SLSA build provenance attestation tying it to the commit it was built from. `SHA256SUMS.txt` sits next to the archives for plain integrity checks.
@@ -58,4 +107,16 @@ gh attestation verify xcross-linux-x64.tar.gz \
 ```sh
 xcross update                      # verified self-update
 xcross completion >> ~/.bashrc     # or ~/.zshrc
+```
+
+> [!TIP]
+> On NixOS, skip the installer and use the flake. See [NixOS](nixos.md).
+
+## Related
+
+```cards
+check | Requirements | What your host needs. | requirements.md
+wrench | Setup | Install Swift, LLVM and device tools. | setup.md
+archive | Darwin SDK | Extract the iOS SDK from `Xcode.xip`. | darwin-sdk.md
+play | Quick start | Run your first app. | quick-start.md
 ```

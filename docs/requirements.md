@@ -8,7 +8,8 @@ description: What your Windows or Linux host, your iPhone and your project need 
 ```matrix
 Tool | Flutter | Compose | Get it
 Swift **6.4+** | yes | yes | [swift.org](https://www.swift.org/install/)
-LLVM + `ld64.lld` | yes | yes | [releases.llvm.org](https://releases.llvm.org/)
+clang **20+** (LLVM) | yes | yes | via `xcross setup`
+`ld64.lld` **19+** (LLVM lld) | yes | yes | via `xcross setup`
 Python 3 + `pymobiledevice3` | yes | yes | via `xcross setup`
 `Xcode.xip` (once) | yes | yes | [xcodereleases.com](https://xcodereleases.com/)
 Flutter SDK | yes | no | [flutter.dev](https://flutter.dev)
@@ -18,6 +19,14 @@ Kotlin/Native | no | yes | via `compose setup`
 
 > [!IMPORTANT]
 > Install **Swift 6.4 or newer** first (on macOS, the Swift paired with your Xcode). `setup`, `sdk install` and the doctors reject older swift.org toolchains. `xcross sdk install` patches the SDK for the active Swift toolchain, so switching Swift later means re-running it.
+
+Details on how each tool is found and probed: [Native toolchain](native-toolchain.md). The SDK side: [Darwin SDK](darwin-sdk.md).
+
+```cards
+cpu | Stock LLVM, not Swift's | The Swift toolchain's own `ld64.lld` cannot link Mach-O for iOS on Windows. xcross probes every linker and prefers stock LLVM.
+alert | lld 18 and older | Miswire Objective-C selector stubs. xcross repairs the output and warns. lld 19+ is clean.
+code | clang vs. libc++ | The Xcode 26 libc++ headers need a recent clang (`__builtin_clzg`). `xcross setup` installs clang 20+.
+```
 
 ## Per host
 
@@ -32,6 +41,11 @@ xcross setup --manager winget   # pick one explicitly
 ```sh tab="Linux"
 # Install Swift from swift.org (swiftly is easiest), then:
 xcross setup   # apt / dnf / pacman: clang, lld, usbmuxd, pipx, pymobiledevice3
+```
+
+```sh tab="macOS"
+# Swift comes with Xcode or Command Line Tools (or swiftly). Then:
+xcross setup   # Homebrew: llvm, lld, pipx, pymobiledevice3
 ```
 
 ```sh tab="WSL"
@@ -72,4 +86,25 @@ Linux aarch64 | yes | no
 
 Compose's Kotlin/Native compiler only ships for x64 hosts on Windows and Linux. The Windows installer picks the native ARM64 build even from an emulated x64 PowerShell.
 
-Check it all at once with `xcross flutter doctor` or `xcross compose doctor`.
+## Disk and network
+
+- `xcross sdk install` reads a full `Xcode.xip` (many gigabytes) and needs room for the extracted iOS subset next to any existing SDK, because the new one is staged before the old one is removed.
+- The first `xcross setup` fetches its manifest from GitHub. SwiftPM plugin builds fetch package dependencies from their git hosts.
+
+## Check it
+
+```sh
+xcross flutter doctor    # Flutter projects
+xcross compose doctor    # Compose Multiplatform projects
+```
+
+Both check Swift (and that it matches the installed SDK), clang, `ld64.lld` and the Darwin SDK. Fix anything red with [`xcross setup`](setup.md), then re-run.
+
+## Related
+
+```cards
+download | Installation | Get the `xcross` binary. | installation.md
+wrench | Setup | Install everything above in one confirmed run. | setup.md
+archive | Darwin SDK | Turn `Xcode.xip` into the iOS SDK. | darwin-sdk.md
+layers | NixOS | All requirements from the flake. | nixos.md
+```

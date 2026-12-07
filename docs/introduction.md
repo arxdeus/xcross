@@ -1,43 +1,136 @@
 ---
 title: Introduction
-description: xcross runs and debugs cross-platform (Flutter / CMP) iOS apps on a real iPhone, natively from Windows or Linux. No Mac required.
+description: xcross builds, signs, runs and debugs Flutter and Compose Multiplatform iOS apps on a real iPhone, natively from Windows or Linux. No Mac required.
 ---
 
-xcross builds, signs, installs, launches and debugs **Flutter** and **Compose Multiplatform** iOS apps on a real iPhone, straight from Windows or Linux. No Mac, no Xcode.
+xcross builds, signs, installs, launches and debugs **Flutter** and **Compose Multiplatform** iOS apps on a real iPhone, straight from Windows or Linux (and macOS, if you have one). No Xcode, no VM, no WSL.
 
 ```flow
-monitor | Windows / Linux | your machine
+cpu | Windows / Linux | your machine
 code | Flutter or CMP | your project
-cpu | xcross | build · sign · launch
+zap | xcross | build · sign · launch
 smartphone | iPhone | iOS 17+
 ```
+
+It is not a wrapper around `flutter build ios` or `xcodebuild`. It reimplements the iOS build, signing and CoreDevice launch pipeline in pure Dart on top of the official Swift and LLVM compilers. See [How it works](how-it-works.md).
 
 ## What you get
 
 ```matrix
 Feature | Flutter | Compose
-Build `.app` / `.ipa` | yes | yes
+Build `.app` / `.ipa` | yes: debug JIT, profile and release AOT | yes
 Install + launch on device | yes | yes
 Reload loop | yes: hot reload `r` / `R` | partial: fast restart `--watch`
 Breakpoints + DevTools | yes: VS Code, JetBrains | partial: native attach, no Kotlin DAP yet
+Simulator builds | yes: debug only | yes: macOS hosts only
 USB and Wi-Fi | yes | yes
 Free Apple ID signing | yes | yes
 Offline runs after the first | yes | yes
 Windows / Linux ARM64 hosts | yes | no
 ```
 
+## Start here
+
+```steps
+Check your host | | [Requirements](requirements.md) lists Flutter, Swift 6.4+, LLVM, Python and `Xcode.xip`.
+Install xcross | | One line for [Windows, Linux or macOS](installation.md), or the [Nix flake](nixos.md).
+Install toolchains | xcross setup | Shows the setup script's source and SHA-256, then asks before running it.
+Build the Darwin SDK once | xcross sdk install ~/Downloads/Xcode.xip | Pure-Dart extraction. See [Darwin SDK](darwin-sdk.md).
+Sign in | xcross auth --apple-id you@example.com | Free accounts work. See [Authentication](authentication.md).
+Run | xcross flutter run | Or `xcross compose run`. See [Quick start](quick-start.md).
+```
+
 ## Pick your path
 
 ```cards
-flutter | Flutter | Hot reload, breakpoints and DevTools. | quick-start.md
+flutter | Flutter | Hot reload, breakpoints and DevTools on device. | quick-start.md
 kotlin | Compose Multiplatform | Kotlin/Native builds with a fast restart loop. | compose.md
-download | Install | One-line installer for Windows or Linux. | installation.md
+download | Install | One-line installer for Windows, Linux or macOS. | installation.md
 help | FAQ | Limits, CI, accounts, plugins. | faq.md
+```
+
+## Flutter
+
+```cards
+play | flutter run | Build, sign, install and attach with hot reload. | flutter-run.md
+package | flutter build | `.app` and `.ipa` in debug, profile or release. | flutter-build.md
+zap | Hot reload | DevFS reimplemented: `r`, `R`, expression evaluation. | hot-reload.md
+layers | Plugins | SwiftPM iOS plugins compiled on any host. | flutter-plugins.md
+check | flutter doctor | Every toolchain and SDK check in one report. | flutter-doctor.md
+```
+
+## Compose Multiplatform
+
+```cards
+kotlin | Compose overview | What works, what doesn't, and the loop. | compose.md
+archive | Project layout | How xcross reads `iosApp`, Gradle and Xcode projects. | compose-project.md
+play | compose run | Build, install, relaunch with `--watch`. | compose-run.md
+code | SwiftUI hosts | A `@main` SwiftUI app with Swift packages. | compose-swiftui.md
+cpu | Kotlin/Native | `konanc` toolchain, caching and fingerprints. | kotlin-native.md
+```
+
+## Signing and app bundle
+
+```cards
+key | Authentication | Apple ID or App Store Connect API key. | authentication.md
+lock | Code signing | In-process Mach-O signing, no `codesign`. | code-signing.md
+settings | Bundle identity | Bundle ids, versions and App IDs. | bundle-identity.md
+shield | Entitlements | Capabilities read from `CODE_SIGN_ENTITLEMENTS`. | entitlements.md
+archive | App resources | `Assets.car`, launch screens and icons. | app-resources.md
+layers | App extensions | Widgets and other extension targets. | app-extensions.md
+```
+
+## Devices and debugging
+
+```cards
+smartphone | Devices | Discovery, pairing and Developer Mode. | devices.md
+usb | Tunnel | The iOS 17+ RSD tunnel and `xcross tunnel`. | tunnel.md
+wifi | Wi-Fi | Pair once over USB, then go wireless. | wireless.md
+eye | Debugging | Breakpoints, DevTools and native attach. | debugging.md
+code | IDE integration | VS Code and JetBrains in one command. | ide-integration.md
+```
+
+## Toolchain
+
+```cards
+archive | Darwin SDK | Built once from `Xcode.xip`. | darwin-sdk.md
+wrench | Setup | Script-driven toolchain install. | setup.md
+package | SwiftPM | The shared Swift package engine. | swiftpm.md
+cpu | Native toolchain | `clang`, `ld64.lld` and the bundled `xcrun`. | native-toolchain.md
+code | Swift macros | SwiftUI and `#Preview` macros off macOS. | swift-macros.md
+```
+
+## Operations and reference
+
+```cards
+download | Caching | Engine artifacts, AOT compilers and pruning. | caching.md
+refresh | Updates | `xcross update` and release verification. | updates.md
+settings | Configuration | `config.yaml`, project files and recipes. | configuration.md
+code | CLI reference | Every command and flag. | cli.md
+key | Environment variables | Every `XCROSS_*` variable. | environment-variables.md
+zap | Shell completion | Tab completion for bash, zsh and more. | shell-completion.md
+alert | Troubleshooting | Fixes by symptom. | troubleshooting.md
+```
+
+## Under the hood
+
+```cards
+layers | Architecture | Packages, layering and the build pipelines. | architecture.md
+package | Packages | The six Dart packages and how they compose. | packages.md
+shield | Security | Credentials, verification and network endpoints. | security.md
 ```
 
 ## Limits
 
 > [!IMPORTANT]
-> Devices need **iOS 17+**. Flutter runs are **debug (JIT)** only, since release/AOT needs `gen_snapshot` on macOS. There is no Simulator run mode.
+> Launching needs **iOS 17+** on the device. Flutter simulator builds are debug (JIT) only because Flutter's simulator engines are JIT-only. Profile and release (AOT) builds target devices.
 
-xcross is AGPL-3.0 licensed (since 2.0) and lives at [github.com/arxdeus/xcross](https://github.com/arxdeus/xcross). It builds on ideas from [xtool](https://github.com/xtool-org/xtool) and [Provision](https://github.com/Dadoum/Provision).
+> [!NOTE]
+> On Linux and Windows, Flutter AOT uses a `gen_snapshot` from [xcross_gen_snapshot](https://github.com/arxdeus/xcross_gen_snapshot) releases, checked against the engine revision and two SHA-256 digests before use. On macOS xcross uses Flutter's own.
+
+> [!WARNING]
+> CocoaPods-only Flutter plugins and CocoaPods dependencies in Compose hosts are not supported. Use SwiftPM.
+
+## License and credits
+
+xcross is [AGPL-3.0](../LICENSE) licensed (since 2.0) and lives at [github.com/arxdeus/xcross](https://github.com/arxdeus/xcross). It builds on ideas from [xtool](https://github.com/xtool-org/xtool), [Provision](https://github.com/Dadoum/Provision) and [anisette-v3-server](https://github.com/Dadoum/anisette-v3-server).

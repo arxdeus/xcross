@@ -134,7 +134,7 @@ xcross.lib.mkXcrossShell {
 ```
 
 To pin a different Flutter, pass any derivation that contains `bin/flutter`,
-for example `flutter = pkgs.flutter338;`.
+for example a versioned Flutter attribute from your nixpkgs.
 
 To try a local xcross build, override the package:
 
@@ -197,3 +197,42 @@ the release in `setup/nix/sources.nix`. The `Nix` workflow builds every check
 and a consumer shell on both architectures. For branches in this repository it
 also restores the Darwin SDK and runs `xcross flutter build` on
 `examples/flutter_example` inside that shell.
+
+## Troubleshooting
+
+<details>
+<summary>`xcross setup`, `xcross update` or `xcross config` is "excluded"</summary>
+
+Intended. The flake owns host packages, the installation and the generated configuration. Add packages through `packages`, update with `nix flake update xcross`, and change settings through `settings`. To re-enable `config`, set `excluded_commands = [ "setup" "update" ];`.
+
+</details>
+
+<details>
+<summary>The doctor reports a Swift mismatch with the Darwin SDK after a flake update</summary>
+
+The update changed the Swift toolchain, and the SDK is stamped with the old one. Re-run `xcross sdk install ~/Downloads/Xcode.xip` inside the shell. See [Darwin SDK](darwin-sdk.md).
+
+</details>
+
+<details>
+<summary>An ambient clang is used for iOS code</summary>
+
+The default configuration pins `CC`, `CXX`, `SWIFT_EXEC` and `SWIFT_EXEC_MANIFEST` for exactly this reason. If you override `environment` or put another LLVM in `packages`, run `xcross config validate`: it warns when `environment.PATH` shadows the selected `clang`, `clang++` or `ld64.lld`. See [Native toolchain](native-toolchain.md).
+
+</details>
+
+<details>
+<summary>No iPhone shows up over USB</summary>
+
+Enable `services.usbmuxd.enable = true;` in the system configuration, rebuild, reconnect the phone and tap **Trust**.
+
+</details>
+
+## Related
+
+```cards
+download | Installation | The installer route on other distros. | installation.md
+archive | Darwin SDK | Extract and pair the iOS SDK. | darwin-sdk.md
+cpu | Native toolchain | How Swift's clang and LLD are selected. | native-toolchain.md
+settings | Configuration | Every key `settings` can override. | configuration.md
+```
