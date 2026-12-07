@@ -999,13 +999,6 @@ cmd_upload() {
 	if [ -z "$ipa" ] && [ -f "$XCROSS_CI_HOME/last-artifact" ]; then
 		ipa="$(cat "$XCROSS_CI_HOME/last-artifact")"
 	fi
-	# The .ipa the last build wrote (the action passes it explicitly too).
-	if [ -f "$XCROSS_CI_HOME/last-artifact" ] && [ "$ipa" = "$(cat "$XCROSS_CI_HOME/last-artifact")" ] &&
-		[ -f "$XCROSS_CI_HOME/last-export-method" ]; then
-		built_method="$(cat "$XCROSS_CI_HOME/last-export-method")"
-		[ "$built_method" = app-store ] ||
-			die "the .ipa was built with export-method $built_method; App Store Connect only accepts app-store builds"
-	fi
 	case "${XCROSS_UPLOAD_TIMEOUT:-}" in
 	'') ;;
 	*[!0-9]* | 0) die "upload-timeout must be a positive number of minutes (got $XCROSS_UPLOAD_TIMEOUT)" ;;
@@ -1016,6 +1009,13 @@ cmd_upload() {
 	*) die "upload needs an .ipa, not $ipa (build with ipa: true)" ;;
 	esac
 	[ -f "$(posix_path "$ipa")" ] || die "no such .ipa: $ipa"
+	# The .ipa the last build wrote (the action passes it explicitly too).
+	if [ -f "$XCROSS_CI_HOME/last-artifact" ] && [ "$ipa" = "$(cat "$XCROSS_CI_HOME/last-artifact")" ] &&
+		[ -f "$XCROSS_CI_HOME/last-export-method" ]; then
+		built_method="$(cat "$XCROSS_CI_HOME/last-export-method")"
+		[ "$built_method" = app-store ] ||
+			die "the .ipa was built with export-method $built_method; App Store Connect only accepts app-store builds"
+	fi
 	args=()
 	truthy "${XCROSS_VERBOSE:-false}" && args+=(--verbose)
 	args+=(upload "$ipa")
