@@ -1,0 +1,92 @@
+# Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+# xcross: https://github.com/arxdeus/xcross
+# SPDX-License-Identifier: AGPL-3.0-only
+
+"""Keep action.yml, the GitLab component and ci/xcross-ci.sh in step.
+
+Both front ends only translate their inputs into XCROSS_* variables for the
+driver, so a renamed variable or an input nobody forwards would silently do
+nothing. Plain-text checks, no YAML library needed.
+"""
+
+import pathlib
+import re
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+ACTION = (ROOT / "action.yml").read_text()
+COMPONENT = (ROOT / "ci" / "gitlab" / "templates" / "build.yml").read_text()
+DRIVER = (ROOT / "ci" / "xcross-ci.sh").read_text()
+
+# Variables the front ends set for their own plumbing, not for the driver.
+PLUMBING = {"XCROSS_CI_DIR", "XCROSS_CI_REF", "XCROSS_ASC_PRIVATE_KEY_INPUT"}
+
+
+def driver_reads(name):
+    return re.search(r"\$\{?" + re.escape(name) + r"\b", DRIVER) is not None
+
+
+def block(text, key):
+    """Lines of a top-level YAML block (`inputs:`), up to the next one."""
+    match = re.search(rf"^{key}:\n((?:[ \t].*\n|\n)*)", text, re.M)
+    return match.group(1) if match else ""
+
+
+class ActionTest(unittest.TestCase):
+    def test_every_input_is_forwarded(self):
+        inputs = re.findall(r"^  ([a-z0-9-]+):\n", block(ACTION, "inputs"), re.M)
+        self.assertGreater(len(inputs), 30)
+        for name in inputs:
+            with self.subTest(input=name):
+                self.assertIn(f"inputs.{name}", ACTION.split("\nruns:", 1)[1])
+
+    def test_every_variable_reaches_the_driver(self):
+        for name in sorted(set(re.findall(r"^\s+(XCROSS_[A-Z0-9_]+):", ACTION, re.M))):
+            with self.subTest(variable=name):
+                self.assertTrue(driver_reads(name), f"{name} is set but xcross-ci.sh never reads it")
+
+    def test_every_output_comes_from_a_step(self):
+        for step, output in re.findall(r"steps\.([a-z-]+)\.outputs\.([a-z-]+)", ACTION):
+            with self.subTest(output=output):
+                self.assertRegex(ACTION, rf"id: {step}\n")
+                if step not in ("sdk-restore",):
+                    self.assertIn(f"ci_set_output {output} ", DRIVER)
+
+    def test_third_party_actions_are_pinned(self):
+        for ref in re.findall(r"uses: ([^\s]+)", ACTION):
+            with self.subTest(uses=ref):
+                self.assertRegex(ref, r"@[0-9a-f]{40}$")
+
+
+class ComponentTest(unittest.TestCase):
+    def test_spec_header_and_job(self):
+        self.assertRegex(COMPONENT, r"(?m)^spec:\n  inputs:\n")
+        self.assertIn("\n---\n", COMPONENT)
+
+    def test_inputs_are_declared_and_used(self):
+        header, body = COMPONENT.split("\n---\n", 1)
+        declared = set(re.findall(r"^    ([a-z0-9-]+):\n", header, re.M))
+        used = set(re.findall(r"\$\[\[ inputs\.([a-z0-9-]+) \]\]", body))
+        self.assertEqual(used - declared, set(), "undeclared inputs")
+        self.assertEqual(declared - used, set(), "inputs never used")
+
+    def test_every_variable_reaches_the_driver(self):
+        body = COMPONENT.split("\n---\n", 1)[1]
+        for name in sorted(set(re.findall(r"^\s+(XCROSS_[A-Z0-9_]+):", body, re.M)) - PLUMBING):
+            with self.subTest(variable=name):
+                self.assertTrue(driver_reads(name), f"{name} is set but xcross-ci.sh never reads it")
+
+    def test_credentials_never_cached_or_uploaded(self):
+        body = COMPONENT.split("\n---\n", 1)[1]
+        cached = re.findall(r"^\s+- (\.xcross-ci/\S+)", body, re.M)
+        self.assertTrue(cached)
+        for path in cached:
+            with self.subTest(path=path):
+                self.assertNotIn("signing", path)
+                self.assertNotIn("secrets", path)
+                self.assertFalse(path.rstrip("/").endswith("config/xcross"))
+        self.assertIn("cleanup", body.split("after_script:", 1)[1])
+
+
+if __name__ == "__main__":
+    unittest.main()

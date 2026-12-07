@@ -1,0 +1,236 @@
+# Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+# xcross: https://github.com/arxdeus/xcross
+# SPDX-License-Identifier: AGPL-3.0-only
+
+# xcross GitLab CI/CD component: build and sign a Flutter or Compose
+# Multiplatform iOS app on a Linux runner. See ci/gitlab/README.md.
+spec:
+  inputs:
+    job-name:
+      description: Name of the build job.
+      default: xcross-ios
+    stage:
+      description: Stage the job runs in.
+      default: build
+    image:
+      description: >-
+        Ubuntu 22.04/24.04 or Debian 12 based image with Flutter (Flutter) or
+        JDK 21 (Compose) on PATH. Root or passwordless sudo.
+      default: ghcr.io/cirruslabs/flutter:stable
+    working-directory:
+      description: Project directory, relative to the repository root.
+      default: .
+    framework:
+      description: auto, flutter or compose.
+      default: auto
+      options: [auto, flutter, compose]
+    mode:
+      description: Flutter debug, profile or release. Compose debug or release.
+      default: release
+      options: [debug, profile, release]
+    ipa:
+      description: Package an .ipa instead of keeping the .app.
+      type: boolean
+      default: true
+    target-platform:
+      description: iphone or simulator (Flutter simulator builds are debug-only).
+      default: iphone
+      options: [iphone, simulator]
+    sign:
+      description: Sign with a development profile. Needs udid and credentials.
+      type: boolean
+      default: false
+    udid:
+      description: Registered device UDID to sign for (CI has no attached device).
+      default: ''
+    bundle-id-mode:
+      description: original or prefixed App ID. Empty keeps the saved choice, else prefixed.
+      default: ''
+    app-group:
+      description: App Group the team already has (XCROSS_APP_GROUP).
+      default: ''
+    app-store-connect-key-id:
+      description: App Store Connect key id. Default reads the CI/CD variable.
+      default: $APP_STORE_CONNECT_KEY_ID
+    app-store-connect-issuer-id:
+      description: App Store Connect issuer id. Default reads the CI/CD variable.
+      default: $APP_STORE_CONNECT_ISSUER_ID
+    app-store-connect-private-key:
+      description: >-
+        .p8 contents (PEM or base64), or the path of a File variable holding
+        it. Default reads the masked CI/CD variable.
+      default: $APP_STORE_CONNECT_PRIVATE_KEY
+    signing-state:
+      description: >-
+        Base64 .tar.gz from `xcross-ci.sh export-signing-state`, or the path of
+        a File variable holding it. Default reads the CI/CD variable.
+      default: $XCROSS_CI_SIGNING_STATE
+    xcode-xip:
+      description: Xcode .xip URL or path. Default reads the masked CI/CD variable.
+      default: $XCODE_XIP_URL
+    target:
+      description: Flutter entry point.
+      default: ''
+    flavor:
+      description: Flutter flavor.
+      default: ''
+    build-name:
+      description: CFBundleShortVersionString.
+      default: ''
+    build-number:
+      description: CFBundleVersion.
+      default: ''
+    dart-defines:
+      description: Flutter KEY=VALUE defines, one per line.
+      default: ''
+    split-debug-info:
+      description: Directory for Dart debug symbols.
+      default: ''
+    obfuscate:
+      description: Obfuscate Dart symbols (needs split-debug-info).
+      type: boolean
+      default: false
+    bundle-id:
+      description: Compose CFBundleIdentifier override.
+      default: ''
+    app-name:
+      description: Compose iOS product name override.
+      default: ''
+    xcross-version:
+      description: xcross release tag (v2.3.0) or latest.
+      default: latest
+    ci-ref:
+      description: >-
+        Git ref of arxdeus/xcross to fetch ci/xcross-ci.sh from. Empty uses
+        the resolved xcross release tag.
+      default: ''
+    swift-version:
+      description: Swift release to install. The Darwin SDK is tied to it.
+      default: 6.4.0
+    toolchain:
+      description: auto installs Swift, clang, lld and llvm. skip uses the image's.
+      default: auto
+      options: [auto, skip]
+    verbose:
+      description: Pass --verbose to xcross.
+      type: boolean
+      default: false
+    extra-args:
+      description: Extra build arguments, whitespace-separated.
+      default: ''
+    artifact-expire-in:
+      description: How long GitLab keeps the built app.
+      default: 1 week
+---
+'$[[ inputs.job-name ]]':
+  stage: $[[ inputs.stage ]]
+  image: $[[ inputs.image ]]
+  variables:
+    XCROSS_CI_DIR: $CI_PROJECT_DIR/.xcross-ci
+    XCROSS_CI_HOME: $CI_PROJECT_DIR/.xcross-ci/home
+    XCROSS_CI_OUTPUTS: $CI_PROJECT_DIR/.xcross-ci/outputs.env
+    # The Darwin SDK and the credentials live under the project so GitLab
+    # can cache the SDK; the credentials are removed in after_script.
+    XDG_CONFIG_HOME: $CI_PROJECT_DIR/.xcross-ci/config
+    XCROSS_VERSION: $[[ inputs.xcross-version ]]
+    XCROSS_CI_REF: $[[ inputs.ci-ref ]]
+    XCROSS_TOOLCHAIN: $[[ inputs.toolchain ]]
+    XCROSS_SWIFT_VERSION: $[[ inputs.swift-version ]]
+    XCROSS_XCODE_XIP: $[[ inputs.xcode-xip ]]
+    XCROSS_ASC_KEY_ID: $[[ inputs.app-store-connect-key-id ]]
+    XCROSS_ASC_ISSUER_ID: $[[ inputs.app-store-connect-issuer-id ]]
+    XCROSS_ASC_PRIVATE_KEY_INPUT: $[[ inputs.app-store-connect-private-key ]]
+    XCROSS_SIGNING_STATE: $[[ inputs.signing-state ]]
+    XCROSS_PROJECT_DIR: $CI_PROJECT_DIR/$[[ inputs.working-directory ]]
+    XCROSS_FRAMEWORK: $[[ inputs.framework ]]
+    XCROSS_MODE: $[[ inputs.mode ]]
+    XCROSS_IPA: '$[[ inputs.ipa ]]'
+    XCROSS_TARGET_PLATFORM: $[[ inputs.target-platform ]]
+    XCROSS_SIGN: '$[[ inputs.sign ]]'
+    XCROSS_UDID: $[[ inputs.udid ]]
+    XCROSS_BUNDLE_ID_MODE: $[[ inputs.bundle-id-mode ]]
+    XCROSS_APP_GROUP: $[[ inputs.app-group ]]
+    XCROSS_TARGET: $[[ inputs.target ]]
+    XCROSS_FLAVOR: $[[ inputs.flavor ]]
+    XCROSS_BUILD_NAME: $[[ inputs.build-name ]]
+    XCROSS_BUILD_NUMBER: $[[ inputs.build-number ]]
+    XCROSS_DART_DEFINES: $[[ inputs.dart-defines ]]
+    XCROSS_SPLIT_DEBUG_INFO: $[[ inputs.split-debug-info ]]
+    XCROSS_OBFUSCATE: '$[[ inputs.obfuscate ]]'
+    XCROSS_BUNDLE_ID_OVERRIDE: $[[ inputs.bundle-id ]]
+    XCROSS_APP_NAME: $[[ inputs.app-name ]]
+    XCROSS_VERBOSE: '$[[ inputs.verbose ]]'
+    XCROSS_EXTRA_ARGS: $[[ inputs.extra-args ]]
+  cache:
+    - key: xcross-darwin-sdk-$[[ inputs.swift-version ]]-$CI_RUNNER_EXECUTABLE_ARCH
+      paths:
+        - .xcross-ci/config/xcross/swift-sdks/
+    - key: xcross-tools-$[[ inputs.xcross-version ]]-$[[ inputs.swift-version ]]-$CI_RUNNER_EXECUTABLE_ARCH
+      paths:
+        - .xcross-ci/home/xcross/
+        - .xcross-ci/home/swift-$[[ inputs.swift-version ]]/
+  before_script:
+    - |
+      # A default like $APP_STORE_CONNECT_KEY_ID that names an undefined
+      # variable must not reach xcross as literal text.
+      for name in XCROSS_XCODE_XIP XCROSS_ASC_KEY_ID XCROSS_ASC_ISSUER_ID XCROSS_ASC_PRIVATE_KEY_INPUT XCROSS_SIGNING_STATE; do
+        eval "value=\${$name:-}"
+        case "$value" in
+          '$'[A-Za-z_]*) if printf '%s' "$value" | grep -Eq '^\$[A-Za-z_][A-Za-z0-9_]*$'; then export "$name="; fi ;;
+        esac
+      done
+      mkdir -p "$XCROSS_CI_DIR" "$XCROSS_CI_HOME"
+      : > "$XCROSS_CI_HOME/env.sh"
+      : > "$XCROSS_CI_OUTPUTS"
+      if ! command -v curl >/dev/null 2>&1; then
+        if command -v apt-get >/dev/null 2>&1; then
+          (apt-get update && apt-get install -y --no-install-recommends ca-certificates curl) ||
+            (sudo apt-get update && sudo apt-get install -y --no-install-recommends ca-certificates curl)
+        else
+          echo "error: curl is required" >&2; exit 1
+        fi
+      fi
+      ref="$XCROSS_CI_REF"
+      if [ -z "$ref" ]; then
+        ref="$XCROSS_VERSION"
+        if [ "$ref" = latest ]; then
+          ref="$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/arxdeus/xcross/releases/latest)"
+          ref="${ref##*/}"
+        fi
+      fi
+      echo "Fetching ci/xcross-ci.sh from arxdeus/xcross@$ref"
+      curl -fsSL --retry 5 "https://raw.githubusercontent.com/arxdeus/xcross/$ref/ci/xcross-ci.sh" \
+        -o "$XCROSS_CI_DIR/xcross-ci.sh"
+      # File-type CI/CD variables hold a path; xcross-ci.sh reads both forms.
+      if [ -n "$XCROSS_ASC_PRIVATE_KEY_INPUT" ] && [ -f "$XCROSS_ASC_PRIVATE_KEY_INPUT" ]; then
+        export XCROSS_ASC_PRIVATE_KEY_PATH="$XCROSS_ASC_PRIVATE_KEY_INPUT"
+      else
+        export XCROSS_ASC_PRIVATE_KEY="$XCROSS_ASC_PRIVATE_KEY_INPUT"
+      fi
+  script:
+    - bash "$XCROSS_CI_DIR/xcross-ci.sh" install-xcross && . "$XCROSS_CI_HOME/env.sh"
+    - bash "$XCROSS_CI_DIR/xcross-ci.sh" install-toolchain && . "$XCROSS_CI_HOME/env.sh"
+    - bash "$XCROSS_CI_DIR/xcross-ci.sh" darwin-sdk
+    - bash "$XCROSS_CI_DIR/xcross-ci.sh" auth && . "$XCROSS_CI_HOME/env.sh"
+    - bash "$XCROSS_CI_DIR/xcross-ci.sh" build
+    - cat "$XCROSS_CI_OUTPUTS"
+  after_script:
+    - |
+      if [ -f "$XCROSS_CI_DIR/xcross-ci.sh" ]; then
+        [ ! -f "$XCROSS_CI_HOME/env.sh" ] || . "$XCROSS_CI_HOME/env.sh"
+        bash "$XCROSS_CI_DIR/xcross-ci.sh" cleanup || true
+      fi
+      # Never leave credentials where a cache or artifact could pick them up.
+      rm -rf "$XDG_CONFIG_HOME/xcross/signing" "$XDG_CONFIG_HOME/xcross/appstoreconnect.json" \
+        "$XDG_CONFIG_HOME/xcross/grandslam-session.json" "$XDG_CONFIG_HOME/xcross/local.key" \
+        "$XDG_CONFIG_HOME/xcross/anisette-state.json" "$XCROSS_CI_HOME/secrets"
+  artifacts:
+    name: $CI_JOB_NAME-$CI_COMMIT_SHORT_SHA
+    expire_in: $[[ inputs.artifact-expire-in ]]
+    paths:
+      - $[[ inputs.working-directory ]]/build/xcross-ios/*.ipa
+      - $[[ inputs.working-directory ]]/build/xcross-ios/*.app
+      - $[[ inputs.working-directory ]]/build/xcross-ios/*.dSYM
+      - $[[ inputs.working-directory ]]/build/xcross-ios-simulator/*.app
+    reports:
+      dotenv: .xcross-ci/outputs.env
