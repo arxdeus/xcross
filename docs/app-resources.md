@@ -24,7 +24,7 @@ Nothing to configure. `xcross flutter build`, `xcross flutter run`, `xcross comp
 
 ## Asset catalogs
 
-The app target's `.xcassets` are merged and compiled into `Assets.car` the way `actool` does: actool's name-hash asset identifiers, a rendition key holding only the attributes in use, the `BITMAPKEYS` index CoreUI uses, rows aligned to 32 bytes and LZFSE chunks under 768 KiB, so the 1024×1024 marketing icon decodes without black bands.
+The app target's `.xcassets` are merged and compiled into `Assets.car` the way `actool` does: actool's name-hash asset identifiers, a rendition key holding only the attributes in use, the `BITMAPKEYS` index CoreUI uses, rows aligned to 32 bytes and LZFSE chunks of at most 768 KiB, so the 1024×1024 marketing icon decodes without black bands.
 
 ```matrix
 Set type | Result

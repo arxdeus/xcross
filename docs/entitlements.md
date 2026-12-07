@@ -61,7 +61,7 @@ Enabled the ASSOCIATED_DOMAINS capability on com.example.app
 > [!IMPORTANT]
 > Sign in with Apple, push, passkeys and associated domains are bound to the real bundle id. Use the **original** App ID, see [Bundle identity](bundle-identity.md).
 
-## Entitlement → capability map
+## Entitlement and capability map
 
 A profile only grants what the App ID has enabled. xcross maps each declared key to a capability type and switches it on first. Presence of the key is what matters, values are ignored: an empty `associated-domains` array still needs the capability.
 

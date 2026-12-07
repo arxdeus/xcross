@@ -191,7 +191,7 @@ The provisioning state lives in `anisette-state.json`. Switching backend resets 
 
 ### Public servers
 
-Mac Omnisette servers from [SideStore's public directory](https://servers.sidestore.io/servers.json) work with `--anisette-url` as alternatives to the default. If login fails because the server is unreachable, xcross says so and points you back here:
+Any omnisette-server v3 deployment, self-hosted or public, works with `--anisette-url` as an alternative to the default. If login fails because the server is unreachable, xcross says so and points you back here:
 
 ```text
 Apple ID login failed: …

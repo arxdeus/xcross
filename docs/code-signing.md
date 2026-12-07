@@ -205,13 +205,6 @@ App Groups | yes, with Apple ID login | Apple ID login, or attach manually for A
 ## Troubleshooting
 
 <details>
-<summary>Development certificate serial … is not on the team after issuance</summary>
-
-Apple issued a certificate that does not show up in the team list. Run `xcross auth` again, or revoke stale certificates at developer.apple.com, then rerun.
-
-</details>
-
-<details>
 <summary>The cached profile for "…" does not include device …</summary>
 
 You are offline with a new device. Adding a device to a profile needs Apple: reconnect and run once with this device attached. Later runs work offline.

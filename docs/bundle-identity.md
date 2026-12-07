@@ -149,7 +149,7 @@ Or set `bundle_id: original` in `pubspec.yaml` / `xcross_project.yaml`.
 <details>
 <summary>I keep getting asked which App ID to use</summary>
 
-The answer could not be saved, and xcross said `Could not save bundle_id to … ; you will be asked again next time.` Make the file writable, or add `bundle_id` by hand.
+The answer could not be saved, and xcross said `Could not save bundle_id to … (…); you will be asked again next time.` Make the file writable, or add `bundle_id` by hand.
 
 </details>
 
