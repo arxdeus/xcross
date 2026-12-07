@@ -439,3 +439,18 @@ jobs:
             dist/SHA256SUMS.txt \
             --title "$(cat title.txt)" \
             --notes-file notes.md
+
+  # Runs only once everything above succeeded: binaries built and attested,
+  # the GitHub release published for the pushed tag. Rebuilds xcross.sh from
+  # the website skeleton (arxdeus/xcross_website) plus docs/ at this tag.
+  website:
+    name: Publish xcross.sh
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: release
+    permissions:
+      contents: write
+    uses: ./.github/workflows/website.yml
+    with:
+      ref: ${{ github.ref_name }}
+    secrets:
+      XCROSS_WEBSITE_DEPLOY_KEY: ${{ secrets.XCROSS_WEBSITE_DEPLOY_KEY }}

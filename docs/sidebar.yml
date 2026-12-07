@@ -1,0 +1,73 @@
+- title: Overview
+  items:
+    - slug: introduction
+      label: Introduction
+    - slug: how-it-works
+      label: How it works
+- title: Getting started
+  items:
+    - slug: requirements
+      label: Requirements
+    - slug: installation
+      label: Installation
+      children:
+        - hash: then
+          label: Next steps
+        - hash: where-it-goes
+          label: Install location
+    - slug: nixos
+      label: NixOS
+    - slug: quick-start
+      label: Quick start
+    - slug: compose
+      label: Compose Multiplatform
+    - slug: app-extensions
+      label: App extensions
+    - slug: wireless
+      label: Run over Wi-Fi
+      children:
+        - hash: recommended-first-pairing-usb
+          label: Pair over USB
+        - hash: pair-without-usb-on-ios-27
+          label: Pair on iOS 27+
+    - slug: ide-integration
+      label: IDE integration
+    - slug: darwin-sdk
+      label: Darwin SDK
+    - slug: authentication
+      label: Authentication
+      children:
+        - hash: working-offline
+          label: Working offline
+        - hash: app-id
+          label: App ID
+        - hash: remote-anisette
+          label: Remote Anisette
+        - hash: adi-libraries
+          label: ADI libraries
+- title: Reference
+  items:
+    - slug: cli
+      label: CLI reference
+      children:
+        - hash: flutter
+          label: flutter
+        - hash: compose
+          label: compose
+        - hash: tunnel
+          label: tunnel
+    - slug: configuration
+      label: Configuration
+      children:
+        - hash: where-it-lives
+          label: File location
+        - hash: the-file-format
+          label: File format
+        - hash: recipes
+          label: Recipes
+    - slug: architecture
+      label: Architecture
+    - slug: troubleshooting
+      label: Troubleshooting
+    - slug: faq
+      label: FAQ

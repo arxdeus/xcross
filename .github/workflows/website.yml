@@ -1,0 +1,178 @@
+name: Publish website
+
+# xcross.sh is assembled from two sources:
+#   * arxdeus/xcross_website (private): the Astro site skeleton - layout,
+#     components, styles, landing page, markdown plugins.
+#   * docs/ in this repository: every documentation page (`*.md`) and the
+#     sidebar (`docs/sidebar.yml`).
+#
+# release.yml calls this workflow after a tag has been built, attested and
+# published as a GitHub release, so the site always documents the latest
+# released xcross. It can also be run by hand to republish any ref.
+#
+# The built site is force-pushed to the `gh-pages` branch of this repository,
+# which GitHub Pages serves on the `xcross.sh` custom domain.
+#
+# One-time setup: a read-only deploy key on arxdeus/xcross_website whose
+# private half is stored here as the `XCROSS_WEBSITE_DEPLOY_KEY` secret:
+#   ssh-keygen -t ed25519 -N '' -C xcross-website-deploy -f key
+#   gh repo deploy-key add key.pub --repo arxdeus/xcross_website \
+#     --title 'xcross release: website build'
+#   gh secret set XCROSS_WEBSITE_DEPLOY_KEY --repo arxdeus/xcross < key
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Tag or ref of this repository whose docs/ to publish.
+        type: string
+        required: true
+    secrets:
+      XCROSS_WEBSITE_DEPLOY_KEY:
+        required: true
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Tag or ref whose docs/ to publish (default - latest release).
+        type: string
+        required: false
+      website_ref:
+        description: Branch or ref of arxdeus/xcross_website to build.
+        type: string
+        required: false
+        default: main
+  pull_request:
+    paths:
+      - docs/**
+      - .github/scripts/check_docs.py
+      - .github/workflows/website.yml
+
+permissions:
+  contents: read
+
+jobs:
+  check-docs:
+    name: Check docs
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref || github.ref }}
+
+      - name: Validate docs/
+        run: |
+          python3 .github/scripts/check_docs.py docs
+          python3 .github/scripts/test_check_docs.py
+
+  deploy:
+    name: Build and publish xcross.sh
+    if: github.event_name != 'pull_request'
+    needs: check-docs
+    runs-on: ubuntu-24.04
+    permissions:
+      # Push the built site to this repository's gh-pages branch.
+      contents: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SITE_URL: https://xcross.sh
+      PAGES_BRANCH: gh-pages
+    steps:
+      - name: Resolve docs ref
+        id: ref
+        env:
+          REQUESTED_REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          ref="$REQUESTED_REF"
+          if [ -z "$ref" ]; then
+            ref=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          fi
+          echo "ref=$ref" >>"$GITHUB_OUTPUT"
+          # Pin the version badge to the published release instead of
+          # whatever the releases API reports as latest at build time.
+          if name=$(gh release view "$ref" --repo "$GITHUB_REPOSITORY" --json name --jq .name 2>/dev/null); then
+            echo "version=$ref" >>"$GITHUB_OUTPUT"
+            if [ "$name" != "$ref" ]; then
+              {
+                echo 'release_name<<RELEASE_NAME_EOF'
+                echo "$name"
+                echo 'RELEASE_NAME_EOF'
+              } >>"$GITHUB_OUTPUT"
+            fi
+          fi
+          echo "Publishing docs from $GITHUB_REPOSITORY@$ref"
+
+      - name: Checkout docs
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          ref: ${{ steps.ref.outputs.ref }}
+          path: xcross
+          sparse-checkout: docs
+
+      - name: Checkout website skeleton
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          repository: arxdeus/xcross_website
+          ref: ${{ inputs.website_ref || 'main' }}
+          ssh-key: ${{ secrets.XCROSS_WEBSITE_DEPLOY_KEY }}
+          path: website
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+
+      - name: Install dependencies
+        working-directory: website
+        run: npm ci
+
+      - name: Build site
+        working-directory: website
+        env:
+          BASE_PATH: /
+          XCROSS_DOCS_DIR: ${{ github.workspace }}/xcross/docs
+          XCROSS_DOCS_REF: ${{ steps.ref.outputs.ref }}
+          XCROSS_REPO: ${{ github.repository }}
+          XCROSS_RELEASE_REPO: ${{ github.repository }}
+          XCROSS_VERSION: ${{ steps.ref.outputs.version }}
+          XCROSS_RELEASE_NAME: ${{ steps.ref.outputs.release_name }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: npm run build
+
+      - name: Check links
+        working-directory: website
+        run: node scripts/check-links.mjs
+
+      - name: Publish to gh-pages
+        working-directory: website/dist
+        env:
+          DOCS_REF: ${{ steps.ref.outputs.ref }}
+        run: |
+          set -euo pipefail
+          # The custom domain lives in CNAME: a deploy without it would
+          # detach xcross.sh from Pages.
+          test "$(cat CNAME)" = "xcross.sh"
+          test -f index.html
+          test -n "$(find docs -name index.html -print -quit)"
+          # Branch-based Pages runs Jekyll, which would drop the `_astro/` dir.
+          touch .nojekyll
+          website_sha=$(git -C .. rev-parse --short HEAD)
+          git init -q -b "$PAGES_BRANCH"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "deploy: docs ${DOCS_REF}, website ${website_sha}"
+          # Force push a single-commit history so the branch never grows.
+          git push -q --force \
+            "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+            "$PAGES_BRANCH"
+          echo "Published https://xcross.sh (docs ${DOCS_REF}, website ${website_sha})" >>"$GITHUB_STEP_SUMMARY"
