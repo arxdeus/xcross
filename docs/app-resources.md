@@ -1,0 +1,190 @@
+---
+title: App resources
+description: Ship the app icon, launch screen, asset catalogs, nibs and Info.plist keys an Xcode build would, from Windows or Linux, with no actool or ibtool.
+---
+
+xcross reproduces Xcode's `actool` and `ibtool` steps in pure Dart. A bundle built on Windows or Linux carries the same app icon, launch screen, named images and colors, nibs and bundle metadata a native build does, and passes App Store Connect validation without post-processing.
+
+```flow
+layers | `.xcassets` | image, color, icon sets
+archive | `Assets.car` | LZFSE renditions, actool layout
+smartphone | Launch screen | `LaunchScreen.storyboardc`
+code | `.xib` | compiled `.nib`
+settings | `Info.plist` | icons, `DT*`, device family
+```
+
+```cards
+package | Asset catalogs | `UIImage(named:)` and `UIColor(named:)` resolve exactly as on a Mac.
+smartphone | App icon | Classic per-size or single 1024 px, dark, tinted and alternate icons.
+play | Launch screen | Flutter's default storyboard compiles, others fall back to `UILaunchScreen`.
+wrench | Never fails the build | What xcross cannot reproduce is skipped with a warning.
+```
+
+Nothing to configure. `xcross flutter build`, `xcross flutter run`, `xcross compose build` and `xcross compose run` all compile resources from the app target's build settings.
+
+## Asset catalogs
+
+The app target's `.xcassets` are merged and compiled into `Assets.car` the way `actool` does: actool's name-hash asset identifiers, a rendition key holding only the attributes in use, the `BITMAPKEYS` index CoreUI uses, rows aligned to 32 bytes and LZFSE chunks under 768 KiB, so the 1024×1024 marketing icon decodes without black bands.
+
+```matrix
+Set type | Result
+Image sets | compiled, including dark, tinted and light variants
+Color sets | compiled, integer components such as `"1"` read as 0-255
+App icon sets | compiled, plus loose icons and `CFBundleIcons`
+Symbol, data, sprite atlas | skipped with a warning
+`.launchimage`, AR, texture, sticker | skipped with a warning
+```
+
+```matrix
+Image format | In `Assets.car`
+PNG (any bit depth, gray, palette), JPEG (EXIF orientation) | yes
+GIF, BMP, TIFF, WebP, TGA, ICO | yes
+HEIC, AVIF, PDF, SVG | left out, warning names the file
+```
+
+An undecodable image only drops itself, not the rest of the catalog:
+
+```text
+Asset catalog Assets.xcassets: skipping …; xcross compiles image, color and app icon sets only.
+Assets.car: skipping 1 undecodable asset(s); …
+```
+
+<details>
+<summary>Caching of Assets.car</summary>
+
+Compiled catalogs are cached by a SHA-256 over the catalog model, the content of every referenced image and the writer options. Images are hashed by content, not path and mtime, because checkouts and Flutter's tooling rewrite mtimes. Two cars are kept per cache directory, so toggling between two states stays warm. The writer carries a version, so cars from older xcross releases are rebuilt. A catalog with skipped assets is not cached, so its warning shows on every build.
+
+</details>
+
+## App icon
+
+```flow vertical
+settings | `ASSETCATALOG_COMPILER_APPICON_NAME` | default `AppIcon`
+archive | Into `Assets.car` | with the rest of the catalog
+package | Loose icons | `AppIcon60x60@2x.png`, `AppIcon76x76@2x~ipad.png`
+code | `Info.plist` | `CFBundleIcons`, `CFBundleIcons~ipad`
+```
+
+Both the classic per-size sets and Xcode 14+ single 1024 px icons work. For deployment targets below iOS 11, every slot is written, as `actool` does.
+
+| Build setting | Effect |
+|---|---|
+| `ASSETCATALOG_COMPILER_APPICON_NAME` | primary icon set, default `AppIcon` |
+| `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES` | alternate icons to include |
+| `ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS` | include every icon set as an alternate |
+| `ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME` | writes `NSAccentColorName` |
+| `TARGETED_DEVICE_FAMILY` | writes `UIDeviceFamily`, as Xcode does |
+
+> [!WARNING]
+> A missing icon set does not fail the build. It warns `App icon set "AppIcon" (ASSETCATALOG_COMPILER_APPICON_NAME) is not in the asset catalogs; the app will show a blank icon.` Check the name if your Home Screen icon is blank.
+
+## Launch screen
+
+`LaunchScreen.storyboard` is compiled into `Base.lproj/LaunchScreen.storyboardc` and `UILaunchStoryboardName` is kept, as `ibtool` leaves it.
+
+```matrix
+Storyboard | Result
+Solid background + at most one image view | compiled `.storyboardc`
+Precompiled `.storyboardc` next to it | used as-is
+Labels, several images, custom classes | `UILaunchScreen` fallback + warning
+No initial view controller | blank launch screen + warning
+```
+
+That covers Flutter's default template. For anything richer, keep the storyboard simple or use a Flutter-side splash.
+
+<details>
+<summary>What happens to storyboard keys in Info.plist</summary>
+
+iOS crashes at launch if `Info.plist` names a storyboard that is not in the bundle. Before signing, xcross checks the bundle root and every `.lproj` folder for a compiled `<name>.storyboardc`:
+
+- `UIMainStoryboardFile` and `UISceneStoryboardFile` are kept only when compiled.
+- `UILaunchStoryboardName` is kept when compiled. Otherwise it is replaced by an empty `UILaunchScreen` dictionary, unless one is already there.
+
+For Compose, uncompiled storyboards in Copy Bundle Resources are skipped with a warning, and a skipped launch storyboard falls back to `UILaunchScreen`.
+
+</details>
+
+## Interface Builder files
+
+Processed `.xib` resources, such as `google_mobile_ads`' native ad templates, are compiled to the same `.nib` `ibtool` writes. Byte for byte for:
+
+```cards
+eye | Views | views, labels, buttons, image and stack views
+layers | Layout | constraints
+settings | Styling | the common fonts and color spaces
+```
+
+A `.xib` using anything else ships as-is, with a build warning.
+
+App extensions are a special case: their `NSExtensionMainStoryboard` is replaced by `NSExtensionPrincipalClass`. See [App extensions](app-extensions.md#storyboards-and-asset-catalogs).
+
+## Info.plist and bundle metadata
+
+```cards
+settings | Versions | `$(MARKETING_VERSION)` and `$(CURRENT_PROJECT_VERSION)` from the app target, inherited by extensions.
+code | Xcode keys | `DTXcode`, `DTXcodeBuild`, `DTSDKBuild`, `DTPlatformBuild`, `DTCompiler` from the installed SDK.
+archive | PkgInfo | written as Xcode does.
+package | Resource bundles | SwiftPM plugin bundles such as privacy manifests, with Xcode's bundle `Info.plist`.
+```
+
+<details>
+<summary>SwiftPM resource bundles in detail</summary>
+
+- Each declared resource is copied from its source. A linked top-level resource such as SDWebImage's `PrivacyInfo.xcprivacy` becomes a real file, while links nested inside a copied directory stay links.
+- Only the bundles of targets linked into the app are embedded.
+- Every bundle gets Xcode's `Info.plist`: `BNDL`, `<package identity>.<target>.resources`, the package's own `MinimumOSVersion`.
+- Package checkouts keep the repository's line endings even where Git's `core.autocrlf` is on, as on a Mac.
+
+</details>
+
+At sign time xcross also edits the built `Info.plist`, never your source: `CFBundleIdentifier`, bundle-id-derived `CFBundleURLSchemes` and `AppGroupId`. See [Bundle identity](bundle-identity.md#what-gets-rewritten).
+
+> [!TIP]
+> If `DTXcode` is missing, your SDK predates this feature. Run `xcross sdk install` once. See [Darwin SDK](darwin-sdk.md).
+
+## Limits
+
+> [!NOTE]
+> Flutter's `AppDelegate.swift` and `SceneDelegate.swift` from the project are not compiled. xcross builds its own Runner shim.
+
+> [!NOTE]
+> An app extension's own `.xcassets` are skipped with a warning. The main app's catalogs are handled as described here.
+
+## Troubleshooting
+
+<details>
+<summary>The app icon is blank on the Home Screen</summary>
+
+Look for `App icon "…" has no usable iPhone or iPad image` or `is not in the asset catalogs` in the build output. Check `ASSETCATALOG_COMPILER_APPICON_NAME` matches the set's folder name and that the images are not HEIC, AVIF, PDF or SVG.
+
+</details>
+
+<details>
+<summary>The launch screen is plain white or differs from Xcode</summary>
+
+The storyboard has more than a background and one image, so xcross used `UILaunchScreen`. The build printed a warning naming it. Simplify the storyboard, or ship a precompiled `LaunchScreen.storyboardc` next to it.
+
+</details>
+
+<details>
+<summary>UIImage(named:) returns nil</summary>
+
+The image set was skipped. Search the build output for `Asset catalog` and `Assets.car: skipping` warnings, and convert the image to PNG or JPEG.
+
+</details>
+
+<details>
+<summary>Accent color is not applied</summary>
+
+`Accent color "…" (ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME) is not in the asset catalogs; NSAccentColorName is not set.` Add a color set with that exact name.
+
+</details>
+
+## Related
+
+```cards
+lock | Entitlements | The other half of what a bundle carries. | entitlements.md
+shield | Code signing | Sealing resources into CodeResources. | code-signing.md
+layers | App extensions | Extension storyboards and catalogs. | app-extensions.md
+download | Darwin SDK | Where the `DT*` keys come from. | darwin-sdk.md
+```
