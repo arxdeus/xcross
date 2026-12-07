@@ -23,9 +23,12 @@ smartphone | Deployment | device tools, auth, devices
     ✓ Project                  my_app
     ✓ Entrypoint               /home/me/my_app/lib/main.dart
     ✓ Flutter SDK              /home/me/flutter
-    ✓ Packages                 /home/me/my_app/.dart_tool/package_config.json
+    ✓ Packages                 Resolved
+                               /home/me/my_app/.dart_tool/package_config.json
     ✓ AOT compiler (profile)   Cached
+                               /home/me/.cache/xcross/...
     ✓ AOT compiler (release)   Cached
+                               /home/me/.cache/xcross/...
 
 [✓] iOS toolchain
     ✓ Host                     linux is supported.
@@ -33,8 +36,11 @@ smartphone | Deployment | device tools, auth, devices
     ✓ clang++                  /usr/bin/clang++
     ✓ llvm-ar                  /usr/bin/llvm-ar
     ✓ iOS clang                Ready
+                               /usr/bin/clang
     ✓ iOS linker               Ready (LLD 20.1)
+                               /usr/bin/ld64.lld
     ✓ Darwin SDK               Installed
+                               /home/me/.cache/xcross/...
 
 [!] Deployment
     ✓ Device tools             /home/me/.local/bin/pymobiledevice3
@@ -68,8 +74,8 @@ Sections run independently. A section that throws reports its error as one failu
 | Project | `pubspec.yaml` exists and parses. Shows the package name. | Warning `No pubspec.yaml in the current directory.` (only the SDK is checked then) or failure with the parse error. |
 | Entrypoint | `lib/main.dart` exists. | Failure `lib/main.dart does not exist.` |
 | Flutter SDK | An SDK resolves from `roots.flutterSdk`, `FLUTTER_ROOT`, or `flutter` on `PATH`. Checked even outside a project. | Failure with the reason, for example `Flutter SDK not configured. Set roots.flutterSdk ...` |
-| Packages | `.dart_tool/package_config.json` is found (workspace roots included). | Warning ``No package_config.json; `flutter pub get` will be required.`` |
-| AOT compiler (profile), (release) | An iOS `gen_snapshot` for this Flutter version is available. | Warning. Debug builds are unaffected. |
+| Packages | `.dart_tool/package_config.json` is found (workspace roots included). Shows `Resolved` and the path. | Warning ``No package_config.json; `flutter pub get` will be required.`` |
+| AOT compiler (profile), (release) | An iOS `gen_snapshot` for this Flutter version is available. Only shown when the Flutter SDK resolves. | Warning with the reason, usually ending `Debug builds are unaffected.` |
 
 The AOT compiler rows report where the compiler would come from:
 
@@ -78,7 +84,7 @@ Message | Meaning
 `Shipped with the Flutter engine` | Found in the SDK's engine artifacts (macOS).
 `Cached` | Already downloaded and verified.
 `Pinned in xcross config` | A path you set in config.
-`Published; downloaded on the first build` | Available upstream. `xcross flutter precache` fetches it now.
+`Published; downloaded on the first build` | Available upstream. The row adds that `xcross flutter precache` fetches it now.
 warning | Unavailable for this host or Flutter version, or the network check failed.
 ```
 
@@ -88,11 +94,11 @@ warning | Unavailable for this host or Flutter version, or the network check fai
 |---|---|---|
 | Host | The host OS and architecture are supported. | |
 | `swift`, `clang++`, `llvm-ar` | Found on `PATH` or in xcross's LLVM tool directories. | ``Not found. Run `xcross setup` after installing Swift.`` |
-| Swift version | Swift meets the host minimum. See [Requirements](requirements.md). | Failure naming the version. |
-| Swift environment | Host-specific Swift checks pass. | Failure with the error. |
+| Swift version | No row: it appears only when Swift is below the host minimum. See [Requirements](requirements.md). | Failure naming the version. |
+| Swift environment | Host-specific Swift checks pass (rows vary by host). | Failure with the error. |
 | iOS clang | A clang for the installed iPhoneOS SDK resolves. | Failure, for example `Darwin SDK is not installed.` |
 | iOS linker | `ld64.lld` resolves and is not a version with the selector stub defect. Shows the LLD version. | Warning for a defective linker, failure if missing. |
-| Darwin SDK | The SDK bundle is valid and matches the current Swift toolchain. | ``Missing or incomplete. Run `xcross sdk install <Xcode.xip>`.``, a toolchain mismatch, or Swift too old for the SDK. |
+| Darwin SDK | The SDK bundle is valid and matches the current Swift toolchain. | ``Missing or incomplete. Run `xcross sdk install <Xcode.xip>`.``, a toolchain mismatch ending ``Reinstall it with `xcross sdk install <Xcode.xip>`.``, or Swift too old for the SDK. |
 
 The Darwin SDK check also repairs SDKs installed before xcross rewrote text stubs, and says so: `Installed (rewrote N text stubs for this linker)`. Doctor reports the SDK the build will actually get.
 
@@ -101,8 +107,8 @@ The Darwin SDK check also repairs SDKs installed before xcross rewrote text stub
 | Check | Passes when | If not |
 |---|---|---|
 | Device tools | `pymobiledevice3` resolves. | Failure. The rest of the section is skipped. |
-| Authentication | An Apple ID session or App Store Connect key is usable. | ``No credentials found. Run `xcross auth`.`` or `... credentials are unusable: <error>` |
-| Device | Each connected device runs iOS 17 or later. One row per device: `<name> (<udid>) runs iOS 18.` | Warning `No connected iOS device found.`, warning when the iOS version can't be read, failure `runs iOS 16; iOS 17 or later is required.` |
+| Authentication | An Apple ID session or App Store Connect key is usable. | ``No credentials found. Run `xcross auth`.``, `Apple ID session is unusable: <error>` or `App Store Connect credentials are unusable: <error>` |
+| Device | Each connected device runs iOS 17 or later. One row per device: `<name> (<udid>) runs iOS 18.` | Warning `No connected iOS device found.`, warning `Discovery failed: <error>`, warning `<name> (<udid>): could not read the iOS version.`, failure `runs iOS 16; iOS 17 or later is required.` |
 
 > [!NOTE]
 > Doctor never changes your project, never runs `flutter pub get`, and never pairs or tunnels a device. The only side effects are the Darwin SDK text-stub repair and a network check for published AOT compilers.
