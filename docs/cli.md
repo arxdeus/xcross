@@ -120,8 +120,8 @@ xcross auth clean
 | `--issuer-id` | App Store Connect API "Issuer ID" (one per team) |
 | `--key-id` | The API key's "Key ID" |
 | `--private-key` | Path to the downloaded `AuthKey_<keyId>.p8` |
-| `--import-distribution <file>` | Import an Apple Distribution certificate and its private key from PEM, using the saved API key's team |
-| `--distribution-key <file>` | Separate unencrypted PEM key when importing a DER `.cer` |
+| `--import-distribution <file>` | Import an Apple Distribution certificate and its unencrypted private key from one PEM (or a certificate with `--distribution-key`), using the saved API key's team |
+| `--distribution-key <file>` | Separate unencrypted PEM key when the certificate file (`.cer` or `.pem`) has none |
 
 `auth clean` takes no options. It deletes the saved key, the Apple ID session and its attestation state, and every certificate, key and profile xcross minted. The old `auth clear` fails with a pointer to it. See [Authentication](authentication.md).
 
