@@ -1,4 +1,4 @@
-## Unreleased
+## 2.2.0
 
 - Fix Flutter profile and release builds with SDKs that use recorded icon usage instead of ConstFinder, including Flutter 3.50. Icon tree shaking now consumes frontend compiler recordings while retaining compatibility with older Flutter SDKs.
 - `xcross config validate` warns when an `environment.PATH` entry shadows the `clang`, `clang++` or `ld64.lld` that `xcross flutter doctor` selects, so native-assets hooks no longer silently pick a host-only toolchain ([#150](https://github.com/arxdeus/xcross/issues/150)).

@@ -1,4 +1,4 @@
-## Unreleased
+## 2.2.0
 
 - `xcross compose build` and `run` compile SwiftUI hosts that use Apple-only macros such as `@State` or `#Preview`. The Runner's `swiftc` invocation now loads the Open Apple Macros server, as SwiftPM builds already did, instead of failing with "external macro implementation type 'SwiftUIMacros.StateMacro' could not be found".
 - On macOS hosts, Swift code compiled through xcross (Compose SwiftUI hosts, SwiftPM packages and Flutter plugins) expands every Apple macro module the Darwin SDK ships, including SwiftData's `@Model`, AppIntents, TipKit, Finance and MMIO macros, with Apple's own plugins from the SDK. They failed with "external macro implementation type 'SwiftDataMacros.PersistentModelMacro' could not be found" because the SDK bundle has no `swift-plugin-server`; xcross now hosts them with the toolchain's. The Open Apple Macros server still takes the modules it implements, on every host.
