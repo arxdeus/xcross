@@ -159,8 +159,17 @@ module Fastlane
           args += ["--entry", params[:entry]] unless blank?(params[:entry])
           args += ["--ios-app-dir", params[:ios_app_dir]] unless blank?(params[:ios_app_dir])
         end
+        method = export_method(params)
+        if distribution?(params)
+          # Distribution always signs and always produces an .ipa; xcross
+          # rejects --sign/--udid next to it.
+          args += ["--ipa", "--export-method", method]
+          args += ["--target-platform", platform] unless platform.empty?
+          return (args + Array(params[:extra_args])).map(&:to_s)
+        end
         args << "--ipa" if params[:ipa]
         args += ["--target-platform", platform] unless platform.empty?
+        args += ["--export-method", method]
         if params[:sign]
           args << "--sign"
           args += ["-u", params[:udid]] unless blank?(params[:udid])
@@ -178,7 +187,17 @@ module Fastlane
         unless platform.empty? || %w[iphone simulator].include?(platform)
           UI.user_error!("target_platform must be iphone or simulator, got '#{platform}'")
         end
-        if params[:sign]
+        method = export_method(params)
+        unless EXPORT_METHODS.include?(method)
+          UI.user_error!("export_method must be one of #{EXPORT_METHODS.join(', ')}, got '#{method}'")
+        end
+        if distribution?(params)
+          unless blank?(params[:udid]) && blank?(params[:device_id])
+            UI.user_error!("export_method #{method} signs with a distribution profile: udid/device_id do not apply")
+          end
+          UI.user_error!("export_method #{method} only works for target_platform iphone") if platform == "simulator"
+          UI.user_error!("export_method app-store needs configuration release, got '#{mode}'") if method == "app-store" && mode != "release"
+        elsif params[:sign]
           UI.user_error!("sign: true only works for target_platform iphone (simulator builds are ad-hoc signed)") if platform == "simulator"
           if blank?(params[:udid]) && blank?(params[:device_id])
             UI.user_error!("sign: true needs udid (or device_id): CI has no attached device, and xcross signs a development profile for one registered device")
@@ -195,6 +214,43 @@ module Fastlane
         if params[:entry] && !%w[auto swift kotlin].include?(params[:entry].to_s)
           UI.user_error!("entry must be auto, swift or kotlin")
         end
+      end
+
+      EXPORT_METHODS = %w[development app-store ad-hoc].freeze
+
+      def self.export_method(params)
+        v = params[:export_method]
+        blank?(v) ? "development" : v.to_s
+      end
+
+      # app-store and ad-hoc sign with an Apple Distribution identity.
+      def self.distribution?(params)
+        %w[app-store ad-hoc].include?(export_method(params))
+      end
+
+      def self.distribution_identity?(cfg = config_dir)
+        !Dir.glob(File.join(cfg, "signing", "*", "distribution", "identity", "cert.pem")).empty?
+      end
+
+      DISTRIBUTION_IDENTITY_WARNING = "No Apple Distribution identity was found: xcross will issue a NEW " \
+        "Apple Distribution certificate. Apple allows only a few per team and xcross never revokes them. " \
+        "Export the identity once with xcross_export_signing_state and pass it as signing_state.".freeze
+
+      # argv for `xcross upload <ipa> ...`, flags as in upload_command.dart.
+      def self.upload_args(params, ipa)
+        args = [xcross_bin(params), "upload", ipa]
+        args += ["--app-id", params[:app_id].to_s] unless blank?(params[:app_id])
+        args << "--no-wait" if params[:wait] == false
+        args += ["--timeout", params[:timeout].to_i.to_s] unless blank?(params[:timeout])
+        args << "--dry-run" if params[:dry_run]
+        args
+      end
+
+      UPLOAD_ID = /Upload id\s+(\S+)/.freeze
+
+      def self.parse_upload_id(text)
+        ids = text.to_s.gsub(ANSI, "").scan(UPLOAD_ID).flatten
+        ids.last
       end
 
       def self.build_env(params)
@@ -293,7 +349,7 @@ module Fastlane
 
       # Restores signing_state and/or logs in with an API key.
       # Returns { api_key: bool, signing_state: bool }.
-      def self.authenticate(params, lane_context = {})
+      def self.authenticate(params, lane_context = {}, development_warning: true)
         restored = false
         unless blank?(params[:signing_state])
           names = restore_signing_state(params[:signing_state], config_dir)
@@ -311,7 +367,7 @@ module Fastlane
           run(auth_args(params, key_id: key[:key_id], issuer_id: key[:issuer_id], key_path: path),
               redact: [key[:issuer_id]])
           UI.success("xcross is signed in with App Store Connect key #{key[:key_id]}")
-          UI.important(SIGNING_STATE_WARNING) unless restored
+          UI.important(SIGNING_STATE_WARNING) if !restored && development_warning
         end
         UI.user_error!("Nothing to authenticate with: pass api_key, api_key_path, key_id/issuer_id or signing_state") if !key && !restored
         { api_key: !key.nil?, signing_state: restored }
@@ -384,10 +440,12 @@ module Fastlane
         entries.map(&:first)
       end
 
-      # tar.gz of signing/*/identity plus root session files.
+      # tar.gz of development and distribution identity dirs plus root session files.
       def self.export_signing_state(src)
         files = []
-        Dir.glob(File.join(src, "signing", "*", "identity")).sort.each do |dir|
+        identities = Dir.glob(File.join(src, "signing", "*", "identity")) +
+                     Dir.glob(File.join(src, "signing", "*", "distribution", "identity"))
+        identities.sort.each do |dir|
           next unless File.directory?(dir) && !File.symlink?(dir)
           Dir.glob(File.join(dir, "**", "*"), File::FNM_DOTMATCH).sort.each do |p|
             next if File.symlink?(p) || !File.file?(p)

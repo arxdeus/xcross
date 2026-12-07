@@ -23,6 +23,7 @@ Then `bundle install` (or `fastlane install_plugins`).
 | `xcross_auth` | Sign in with an App Store Connect API key and restore a persisted signing identity |
 | `xcross_export_signing_state` | Run **locally** once: export the signing identity as base64 for a CI secret |
 | `xcross_build` | `xcross <flutter\|compose> build`, unsigned or signed, and expose the `.ipa`/`.app` to later actions |
+| `xcross_upload` | `xcross upload`: send a signed `.ipa` to App Store Connect / TestFlight through Apple's Build Uploads API (no Xcode, altool or Transporter) |
 | `xcross_cleanup` | `xcross auth clean` and delete the `.p8` keys and scratch state. Use in `after_all` / `error` |
 
 Every action calls the `xcross` CLI with an argv array (no shell). The binary is `xcross_path:`, else `ENV["XCROSS_PATH"]` (set by `xcross_setup`), else `xcross` on `PATH`.
@@ -69,36 +70,41 @@ Export the identity once on a machine that has already signed (after `xcross aut
 fastlane run xcross_export_signing_state output_path:xcross-signing.b64
 ```
 
-Store the file content as a masked CI secret (e.g. `XCROSS_SIGNING_STATE`) and pass it as `signing_state:`. The archive holds `signing/*/identity` plus `grandslam-session.json`, `local.key` and `anisette-state.json` when present. It contains **private keys**.
+Store the file content as a masked CI secret (e.g. `XCROSS_SIGNING_STATE`) and pass it as `signing_state:`. The archive holds `signing/*/identity` and `signing/*/distribution/identity` (identities only, never profiles) plus `grandslam-session.json`, `local.key` and `anisette-state.json` when present. It contains **private keys**.
 
 Restore is strict: only `signing/...` and those three root files are accepted. Absolute paths, `..`, symlinks, hardlinks and any other entry abort the restore before anything is written. When an Apple ID session (`grandslam-session.json`) is restored, the plugin sets `XCROSS_SESSION_BINDING=key-only`. An Apple ID session is only portable if it was created with `XCROSS_SESSION_BINDING=key-only xcross auth ...`. API keys need no session at all and are the recommended CI credential.
 
 `xcross_auth` and `xcross_build` print a warning when they sign in with an API key and no `signing_state`.
 
-## Development profiles only
+## App Store / TestFlight
 
-xcross issues **development** profiles (`IOS_APP_DEVELOPMENT`). A signed build installs only on devices registered to the team (the profile includes every iOS device on the team). It never creates Ad Hoc or App Store profiles.
-
-For TestFlight or the App Store, build **unsigned** and re-sign with your distribution identity, e.g. with fastlane `resign` on a macOS runner:
+`export_method: "app-store"` signs the `.ipa` with an Apple Distribution identity and an App Store profile, and `xcross_upload` sends it to App Store Connect. Everything runs on a Linux or Windows runner.
 
 ```ruby
-lane :ios_unsigned do # Linux/Windows runner
+lane :ios_testflight do
   xcross_setup
-  xcross_build(configuration: "release", sign: false, build_number: ENV["BUILD_NUMBER"])
+  app_store_connect_api_key(
+    key_id: ENV["ASC_KEY_ID"],
+    issuer_id: ENV["ASC_ISSUER_ID"],
+    key_content: ENV["ASC_KEY_P8_BASE64"],
+    is_key_content_base64: true
+  )
+  xcross_auth(signing_state: ENV["XCROSS_SIGNING_STATE"])
+  xcross_build(configuration: "release", export_method: "app-store", build_number: ENV["CI_PIPELINE_IID"])
+  xcross_upload # the .ipa from xcross_build, waits until Apple has processed it
 end
 
-lane :ios_testflight do # macOS runner, ipa handed over as a CI artifact
-  match(type: "appstore", readonly: true)
-  resign(
-    ipa: "build/xcross-ios/Runner.ipa",
-    signing_identity: "Apple Distribution: Example (TEAMID)",
-    provisioning_profile: ENV["sigh_com.example.app_appstore_profile-path"]
-  )
-  upload_to_testflight(ipa: "build/xcross-ios/Runner.ipa")
-end
+after_all { |_lane| xcross_cleanup }
+error { |_lane, _exception| xcross_cleanup }
 ```
 
-Unsigned device builds still carry an ad-hoc signature with the project's entitlements, which `resign` preserves.
+- The app record must already exist in App Store Connect with the same bundle id. The API cannot create it.
+- Creating the Apple Distribution certificate needs an API key with the **Admin** role. Once the identity is exported with `xcross_export_signing_state` and restored through `signing_state`, **App Manager** is enough, also for the upload.
+- Apple allows only a few distribution certificates per team and xcross never revokes them. `xcross_build` warns when no distribution identity is present and a new certificate will be issued: export it once and keep it in `XCROSS_SIGNING_STATE`.
+- Every upload needs a `build_number` higher than the previous upload of the same version.
+- `export_method: "ad-hoc"` signs for the devices registered to the team instead.
+
+Development-signed builds (`sign: true`) install only on devices registered to the team and are rejected by TestFlight.
 
 ## xcross_setup
 
@@ -144,6 +150,7 @@ Runs `xcross auth clean` (a missing xcross is not an error), then deletes `~/.xc
 | `project_dir` | `.` | Project root, the build runs there |
 | `configuration` | `release` | flutter `debug`/`profile`/`release`, compose `debug`/`release` |
 | `ipa` | `true` | `.ipa` instead of `.app` |
+| `export_method` | `development` | `app-store` or `ad-hoc` sign with an Apple Distribution identity (`--export-method`), always produce an `.ipa`, and reject `udid`/`device_id`. `app-store` needs `configuration: "release"`. Both are `iphone` only. Env `XCROSS_EXPORT_METHOD` |
 | `sign` | `false` | Development-sign for one device. Needs `udid` (CI has no device attached) or `device_id` |
 | `udid` / `device_id` | | `-u` / `-d` |
 | `target_platform` | | `iphone` or `simulator` (no signing) |
@@ -158,7 +165,7 @@ Runs `xcross auth clean` (a missing xcross is not an error), then deletes `~/.xc
 | `offline` | `false` | → `XCROSS_OFFLINE=1` |
 | `verbose` | `false` | `xcross --verbose …` |
 | `extra_args` | | Appended to the command |
-| all `xcross_auth` options | | When given, authentication runs first. With `sign: true` and none given, the lane context API key is used |
+| all `xcross_auth` options | | When given, authentication runs first. With `sign: true` or a distribution `export_method` and none given, the lane context API key is used |
 
 Lane context after the build:
 
@@ -168,9 +175,25 @@ Lane context after the build:
 | `XCROSS_IPA_PATH`, `IPA_OUTPUT_PATH` | When an `.ipa` was built, so `resign`, `firebase_app_distribution` and friends find it |
 | `XCROSS_APP_PATH` | When an `.app` was built |
 | `XCROSS_SIGNED_BUNDLE_ID` | Bundle id from `(signed as …)` |
+| `XCROSS_EXPORT_METHOD` | `development`, `app-store` or `ad-hoc` |
 | `DSYM_OUTPUT_PATH` | A `*.dSYM` next to the output, when present |
 
 The path comes from xcross's `Wrote …` line, falling back to the newest artifact in `build/xcross-ios` (or `build/xcross-ios-simulator`). Exit code 64 from xcross means an unsupported option for that xcross version.
+
+## xcross_upload
+
+Runs `xcross upload <ipa>`. The lane fails when xcross exits non-zero: the `.ipa` checks fail, the app record is missing, Apple rejects the build, or processing outlasts `timeout`.
+
+| Option | Default | |
+|---|---|---|
+| `ipa` | `XCROSS_IPA_PATH` / `IPA_OUTPUT_PATH` | The signed `.ipa` |
+| `app_id` | | `--app-id`. Env `XCROSS_APP_STORE_APP_ID`. Without it xcross looks the app up by bundle id |
+| `wait` | `true` | `false` adds `--no-wait` |
+| `timeout` | `30` | `--timeout`, minutes to wait for processing |
+| `dry_run` | `false` | `--dry-run`: check the `.ipa` and find the app, upload nothing |
+| all `xcross_auth` options | | When given, authentication runs first. Otherwise, if xcross is not signed in yet, the lane context API key is used |
+
+Sets `XCROSS_UPLOAD_ID` in the lane context (also the return value).
 
 ## Development
 

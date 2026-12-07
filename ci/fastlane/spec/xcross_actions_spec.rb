@@ -21,7 +21,7 @@ describe Fastlane::Actions::XcrossBuildAction do
     result = described_class.run(config(described_class, project_dir: project, sign: true, udid: "U1", bundle_id_mode: "prefixed"))
 
     expect(result).to eq(ipa)
-    expect(calls.first[:argv]).to eq(%w[xcross flutter build --release --ipa --sign -u U1])
+    expect(calls.first[:argv]).to eq(%w[xcross flutter build --release --ipa --export-method development --sign -u U1])
     expect(calls.first[:opts][:chdir]).to eq(project)
     expect(calls.first[:env]).to include("XCROSS_BUNDLE_ID" => "prefixed", "NO_COLOR" => "1")
     expect(ctx[sv::IPA_OUTPUT_PATH]).to eq(ipa)

@@ -15,12 +15,12 @@ describe Fastlane::Helper::XcrossHelper do
       expect(args).to eq(%w[xcross --verbose flutter build --release --target lib/main_staging.dart --flavor staging
                             --build-name 1.2.0 --build-number 42 --dart-define API=x --dart-define B=1
                             --dart-define-from-file env.json --split-debug-info syms --obfuscate
-                            --no-tree-shake-icons --no-pub --ipa --foo])
+                            --no-tree-shake-icons --no-pub --ipa --export-method development --foo])
     end
 
     it "accepts dart_defines as an array" do
       expect(h.build_args({ configuration: "debug", dart_defines: ["A=1"] }, "flutter"))
-        .to eq(%w[xcross flutter build --debug --dart-define A=1])
+        .to eq(%w[xcross flutter build --debug --dart-define A=1 --export-method development])
     end
 
     it "builds a signed compose command" do
@@ -28,7 +28,7 @@ describe Fastlane::Helper::XcrossHelper do
                             app_name: "X", entry: "swift", ios_app_dir: "iosApp", target_platform: "iphone",
                             xcross_path: "/opt/xcross" }, "compose")
       expect(args).to eq(%w[/opt/xcross compose build --configuration release --bundle-id com.x --app-name X
-                            --entry swift --ios-app-dir iosApp --ipa --target-platform iphone --sign -u 0000-1])
+                            --entry swift --ios-app-dir iosApp --ipa --target-platform iphone --export-method development --sign -u 0000-1])
     end
 
     it "uses XCROSS_PATH from env" do

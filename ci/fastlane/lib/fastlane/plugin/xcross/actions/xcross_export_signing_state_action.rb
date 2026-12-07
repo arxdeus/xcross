@@ -39,7 +39,7 @@ module Fastlane
       end
 
       def self.details
-        "Packs signing/*/identity plus grandslam-session.json, local.key and anisette-state.json when present. " \
+        "Packs signing/*/identity and signing/*/distribution/identity (identities only, never profiles) plus grandslam-session.json, local.key and anisette-state.json when present. " \
           "Pass the result to xcross_auth / xcross_build as signing_state so CI reuses one certificate."
       end
 

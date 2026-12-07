@@ -13,6 +13,7 @@ module Fastlane
       XCROSS_IPA_PATH = :XCROSS_IPA_PATH
       XCROSS_APP_PATH = :XCROSS_APP_PATH
       XCROSS_SIGNED_BUNDLE_ID = :XCROSS_SIGNED_BUNDLE_ID
+      XCROSS_EXPORT_METHOD = :XCROSS_EXPORT_METHOD
     end
 
     # Builds a Flutter or Compose Multiplatform iOS app with xcross.
@@ -26,24 +27,27 @@ module Fastlane
         framework = params[:framework].to_s
         framework = h.detect_framework(project_dir) if framework.empty? || framework == "auto"
         argv = h.build_args(params, framework)
+        distribution = h.distribution?(params)
 
         if AUTH_KEYS.any? { |k| !h.blank?(params[k]) }
-          h.authenticate(params, Actions.lane_context)
-        elsif params[:sign] && Actions.lane_context[SharedValues::APP_STORE_CONNECT_API_KEY]
+          h.authenticate(params, Actions.lane_context, development_warning: !distribution)
+        elsif (params[:sign] || distribution) && Actions.lane_context[SharedValues::APP_STORE_CONNECT_API_KEY]
           UI.message("Signing in with the app_store_connect_api_key from the lane context")
-          h.authenticate(params, Actions.lane_context)
+          h.authenticate(params, Actions.lane_context, development_warning: !distribution)
         end
+        UI.important(Helper::XcrossHelper::DISTRIBUTION_IDENTITY_WARNING) if distribution && !h.distribution_identity?
 
         output = h.run(argv, env: h.build_env(params), chdir: project_dir, display: h.redact_dart_defines(argv))
         parsed = h.parse_output(output)
         path = parsed[:path] && File.expand_path(parsed[:path], project_dir)
         unless path && File.exist?(path)
-          path = h.fallback_artifact(project_dir, ipa: params[:ipa], simulator: params[:target_platform].to_s == "simulator")
+          path = h.fallback_artifact(project_dir, ipa: params[:ipa] || distribution, simulator: params[:target_platform].to_s == "simulator")
         end
         UI.user_error!("xcross finished but no build output was found") unless path
 
         ctx = Actions.lane_context
         ctx[SharedValues::XCROSS_OUTPUT_PATH] = path
+        ctx[SharedValues::XCROSS_EXPORT_METHOD] = h.export_method(params)
         if path.end_with?(".ipa")
           ctx[SharedValues::XCROSS_IPA_PATH] = path
           ctx[SharedValues::IPA_OUTPUT_PATH] = path
@@ -66,9 +70,10 @@ module Fastlane
       end
 
       def self.details
-        "Runs `xcross <flutter|compose> build`. sign: true signs with a DEVELOPMENT profile only " \
-          "(installs on devices registered to the team). For TestFlight/App Store build unsigned and " \
-          "re-sign in your distribution pipeline, e.g. fastlane resign on macOS."
+        "Runs `xcross <flutter|compose> build`. sign: true signs with a DEVELOPMENT profile " \
+          "(installs on devices registered to the team). export_method app-store or ad-hoc signs an .ipa " \
+          "with an Apple Distribution identity for TestFlight/App Store (upload it with xcross_upload) " \
+          "or registered devices."
       end
 
       def self.authors
@@ -87,6 +92,10 @@ module Fastlane
           c.new(key: :ipa, env_name: "XCROSS_IPA", type: Boolean, default_value: true, description: "Produce an .ipa (false → .app)"),
           c.new(key: :sign, env_name: "XCROSS_SIGN", type: Boolean, default_value: false,
                 description: "Sign with a development profile for udid/device_id"),
+          c.new(key: :export_method, env_name: "XCROSS_EXPORT_METHOD", default_value: "development",
+                verify_block: proc { |v| UI.user_error!("export_method must be development, app-store or ad-hoc") unless %w[development app-store ad-hoc].include?(v.to_s) },
+                description: "development, app-store (TestFlight/App Store, release only) or ad-hoc. " \
+                             "app-store/ad-hoc always sign and produce an .ipa"),
           c.new(key: :udid, env_name: "XCROSS_UDID", optional: true, description: "Device UDID to sign for (-u). Need not be connected"),
           c.new(key: :device_id, env_name: "XCROSS_DEVICE_ID", optional: true, description: "Device id or name to sign for (-d)"),
           c.new(key: :target_platform, env_name: "XCROSS_TARGET_PLATFORM", optional: true, description: "iphone or simulator"),
@@ -122,6 +131,7 @@ module Fastlane
           ["XCROSS_IPA_PATH", "The .ipa (also IPA_OUTPUT_PATH)"],
           ["XCROSS_APP_PATH", "The .app"],
           ["XCROSS_SIGNED_BUNDLE_ID", "Bundle id xcross signed as"],
+          ["XCROSS_EXPORT_METHOD", "development, app-store or ad-hoc"],
           ["DSYM_OUTPUT_PATH", "dSYM next to the output, when present"]
         ]
       end
@@ -134,6 +144,7 @@ module Fastlane
         [
           'xcross_build(configuration: "release", build_number: ENV["BUILD_NUMBER"])',
           'xcross_build(sign: true, udid: ENV["TEST_DEVICE_UDID"], signing_state: ENV["XCROSS_SIGNING_STATE"], api_key_path: "asc_key.json")',
+          'xcross_build(configuration: "release", export_method: "app-store", build_number: ENV["BUILD_NUMBER"])',
           'xcross_build(framework: "compose", project_dir: "composeApp", configuration: "release", bundle_id: "com.example.app")'
         ]
       end
