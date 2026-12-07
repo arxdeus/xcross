@@ -257,4 +257,129 @@ void main() {
       );
     });
   });
+
+  group('distribution', () {
+    test('creates an Apple Distribution certificate', () async {
+      late Map<String, dynamic> body;
+      final client = AscClient(
+        credentials,
+        httpClient: MockClient((request) async {
+          body = jsonDecode(request.body) as Map<String, dynamic>;
+          return http.Response(
+            jsonEncode({
+              'data': {
+                'id': 'C1',
+                'attributes': {
+                  'certificateContent': 'AQID',
+                  'serialNumber': 'ABC',
+                },
+              },
+            }),
+            201,
+          );
+        }),
+      );
+      addTearDown(client.close);
+
+      final certificate = await client.createDistributionCertificate(
+        csrPem: 'CSR',
+      );
+
+      expect(certificate.id, 'C1');
+      expect((body['data'] as Map)['attributes'], {
+        'certificateType': 'DISTRIBUTION',
+        'csrContent': 'CSR',
+      });
+    });
+
+    test('lists distribution certificates of both types', () async {
+      final client = AscClient(
+        credentials,
+        httpClient: MockClient((request) async {
+          expect(
+            request.url.queryParameters['filter[certificateType]'],
+            'DISTRIBUTION,IOS_DISTRIBUTION',
+          );
+          return http.Response(
+            jsonEncode({
+              'data': [
+                {
+                  'id': 'C1',
+                  'attributes': {
+                    'name': 'Apple Distribution: Example (TEAM)',
+                    'certificateType': 'DISTRIBUTION',
+                    'serialNumber': 'ABC',
+                    'expirationDate': '2027-01-01T00:00:00.000+00:00',
+                  },
+                },
+              ],
+            }),
+            200,
+          );
+        }),
+      );
+      addTearDown(client.close);
+
+      final [certificate] = await client.listDistributionCertificates();
+      expect(certificate.name, 'Apple Distribution: Example (TEAM)');
+      expect(certificate.serialNumber, 'ABC');
+      expect(certificate.expirationDate, startsWith('2027'));
+    });
+
+    Future<Map<String, dynamic>> profileBody(
+      String profileType,
+      List<String> devices,
+    ) async {
+      late Map<String, dynamic> body;
+      final client = AscClient(
+        credentials,
+        httpClient: MockClient((request) async {
+          body = jsonDecode(request.body) as Map<String, dynamic>;
+          return http.Response(
+            jsonEncode({
+              'data': {
+                'id': 'P1',
+                'attributes': {'profileContent': 'AQID'},
+              },
+            }),
+            201,
+          );
+        }),
+      );
+      addTearDown(client.close);
+      await client.createProfileOfType(
+        name: 'xcross App Store 1',
+        profileType: profileType,
+        bundleIdResourceId: 'B1',
+        certificateResourceIds: const ['C1'],
+        deviceResourceIds: devices,
+      );
+      return (body['data'] as Map).cast<String, dynamic>();
+    }
+
+    test('sends an App Store profile without devices', () async {
+      final data = await profileBody('IOS_APP_STORE', const []);
+      expect(data['attributes'], {
+        'name': 'xcross App Store 1',
+        'profileType': 'IOS_APP_STORE',
+      });
+      final relationships = data['relationships'] as Map;
+      expect(relationships.containsKey('devices'), isFalse);
+      expect(relationships['certificates'], {
+        'data': [
+          {'type': 'certificates', 'id': 'C1'},
+        ],
+      });
+    });
+
+    test('sends an Ad Hoc profile with its devices', () async {
+      final data = await profileBody('IOS_APP_ADHOC', const ['D1']);
+      expect((data['attributes'] as Map)['profileType'], 'IOS_APP_ADHOC');
+      expect((data['relationships'] as Map)['devices'], {
+        'data': [
+          {'type': 'devices', 'id': 'D1'},
+        ],
+      });
+    });
+  });
 }

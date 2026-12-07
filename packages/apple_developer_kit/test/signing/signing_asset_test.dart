@@ -253,6 +253,73 @@ void main() {
     });
   });
 
+  group('distribution entitlements policy', () {
+    test('drops undeclared wildcards and keeps the rest verbatim', () async {
+      final paths = await _writeFixture(
+        temporaryDirectory,
+        'distribution-policy',
+        privateKeyPem: privateKeyPem,
+        certificatePem: certificatePem,
+        developerCertificates: [certificateDer],
+        extraEntitlements: const {
+          'com.apple.developer.associated-domains': '*',
+          'com.apple.developer.applesignin': ['*'],
+          'com.apple.developer.icloud-container-identifiers': ['*'],
+          'aps-environment': 'production',
+          'beta-reports-active': true,
+          'keychain-access-groups': ['TESTPREFIX.*'],
+        },
+      );
+
+      Future<SigningAsset> load(EntitlementsPolicy policy) =>
+          SigningAssetLoader(hostServices: testHostServices).load(
+            privateKeyPemPath: paths.key,
+            certificatePemPath: paths.certificate,
+            provisioningProfilePath: paths.profile,
+            declaredEntitlements: const {
+              'com.apple.developer.associated-domains': ['applinks:x.com'],
+              'aps-environment': 'development',
+            },
+            entitlementsPolicy: policy,
+            now: now,
+            trustedRootCertificates: [certificateDer],
+          );
+
+      final distribution = await load(EntitlementsPolicy.distribution);
+      expect(
+        distribution.entitlements['com.apple.developer.associated-domains'],
+        ['applinks:x.com'],
+      );
+      expect(
+        distribution.entitlements.containsKey(
+          'com.apple.developer.applesignin',
+        ),
+        isFalse,
+      );
+      expect(
+        distribution.entitlements.containsKey(
+          'com.apple.developer.icloud-container-identifiers',
+        ),
+        isFalse,
+      );
+      expect(distribution.entitlements['aps-environment'], 'production');
+      expect(distribution.entitlements['beta-reports-active'], isTrue);
+      expect(distribution.entitlements['keychain-access-groups'], [
+        'TESTPREFIX.*',
+      ]);
+      expect(
+        distribution.entitlements['application-identifier'],
+        'TESTTEAM123.dev.xcross.test',
+      );
+
+      // The default keeps today's development behaviour.
+      final development = await load(EntitlementsPolicy.development);
+      expect(development.entitlements['com.apple.developer.applesignin'], [
+        '*',
+      ]);
+    });
+  });
+
   group('grantedAppGroups', () {
     // Only the profile decides what iOS accepts. An App ID with the App
     // Groups capability enabled but no group attached yields an empty array,

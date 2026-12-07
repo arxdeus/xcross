@@ -16,6 +16,16 @@ import 'package:meta/meta.dart';
 import 'package:pointycastle/export.dart';
 import 'package:propertylistserialization/propertylistserialization.dart';
 
+/// How the profile's granted entitlements are turned into the ones signed.
+enum EntitlementsPolicy {
+  /// Profile grants, with wildcards replaced by what the app declares.
+  development,
+
+  /// As [development], but a wildcard grant the app does not declare is
+  /// dropped instead of shipped as a literal `*`.
+  distribution,
+}
+
 /// Parsed signing material used to produce Apple code-signing CMS blobs.
 @immutable
 class SigningAsset {
@@ -29,6 +39,7 @@ class SigningAsset {
     required String certificatePemPath,
     required String provisioningProfilePath,
     Map<String, Object?> declaredEntitlements = const {},
+    EntitlementsPolicy entitlementsPolicy = EntitlementsPolicy.development,
     DateTime? now,
     @visibleForTesting List<Uint8List> trustedRootCertificates = const [],
   }) {
@@ -74,7 +85,11 @@ class SigningAsset {
       profilePlistBytes: Uint8List.fromList(profileContent.plist),
       profile: Map.unmodifiable(profile),
       entitlements: Map.unmodifiable(
-        _withDeclaredEntitlements(identity.entitlements, declaredEntitlements),
+        _withDeclaredEntitlements(
+          identity.entitlements,
+          declaredEntitlements,
+          policy: entitlementsPolicy,
+        ),
       ),
       teamIdentifier: identity.teamIdentifier,
       applicationIdentifier: identity.applicationIdentifier,
@@ -227,12 +242,27 @@ class SigningAsset {
   ///
   /// A key the profile does not grant at all is left alone: an entitlement the
   /// profile lacks is refused by installd, so adding one locally cannot help.
+  ///
+  /// Under [EntitlementsPolicy.distribution] a wildcard grant the app does not
+  /// declare is dropped. A development build tolerates the stray `*`, but in a
+  /// shipped App Store signature it is meaningless and invites ITMS-90046.
+  /// Every other grant stays: signing distribution profiles' entitlements
+  /// verbatim (as zsign does) is known to pass TestFlight.
   static Map<String, Object?> _withDeclaredEntitlements(
     Map<String, Object?> granted,
-    Map<String, Object?> declared,
-  ) {
-    if (declared.isEmpty) return granted;
+    Map<String, Object?> declared, {
+    EntitlementsPolicy policy = EntitlementsPolicy.development,
+  }) {
     final effective = Map<String, Object?>.from(granted);
+    if (policy == EntitlementsPolicy.distribution) {
+      effective.removeWhere(
+        (key, value) =>
+            !_profileOwnedEntitlements.contains(key) &&
+            !declared.containsKey(key) &&
+            _isWildcard(value),
+      );
+    }
+    if (declared.isEmpty) return effective;
     for (final entry in declared.entries) {
       if (_profileOwnedEntitlements.contains(entry.key)) continue;
       if (!granted.containsKey(entry.key)) continue;
@@ -382,6 +412,7 @@ final class SigningAssetLoader {
     required String certificatePemPath,
     required String provisioningProfilePath,
     Map<String, Object?> declaredEntitlements = const {},
+    EntitlementsPolicy entitlementsPolicy = EntitlementsPolicy.development,
     DateTime? now,
     @visibleForTesting List<Uint8List> trustedRootCertificates = const [],
   }) async => SigningAsset.fromBytes(
@@ -395,6 +426,7 @@ final class SigningAssetLoader {
     certificatePemPath: certificatePemPath,
     provisioningProfilePath: provisioningProfilePath,
     declaredEntitlements: declaredEntitlements,
+    entitlementsPolicy: entitlementsPolicy,
     now: now,
     trustedRootCertificates: trustedRootCertificates,
   );

@@ -108,11 +108,40 @@ abstract interface class DevelopmentProvisioningClient {
   void close();
 }
 
+/// Distribution provisioning: Apple Distribution certificates and App Store /
+/// Ad Hoc profiles.
+///
+/// Only [AscClient] implements it. Distribution needs an App Store Connect
+/// API key: the Apple ID session backend (developerservices2) is kept to
+/// development signing, which is all a personal session should be trusted
+/// with.
+abstract interface class DistributionProvisioningClient
+    implements DevelopmentProvisioningClient {
+  /// Issues an Apple Distribution (`DISTRIBUTION`) certificate for [csrPem].
+  Future<AscCertificate> createDistributionCertificate({
+    required String csrPem,
+  });
+
+  /// The team's distribution certificates (`DISTRIBUTION` and the older
+  /// `IOS_DISTRIBUTION`), so a quota error can name what holds the slots.
+  Future<List<AscCertificateInfo>> listDistributionCertificates();
+
+  /// Creates a profile of an explicit [profileType] (`IOS_APP_STORE`,
+  /// `IOS_APP_ADHOC`, ...). An App Store profile takes no devices.
+  Future<AscProfile> createProfileOfType({
+    required String name,
+    required String profileType,
+    required String bundleIdResourceId,
+    required List<String> certificateResourceIds,
+    List<String> deviceResourceIds = const [],
+  });
+}
+
 /// Thin client for the subset of the App Store Connect API needed to
 /// provision iOS Development signing (certificates, devices, bundle ids,
 /// profiles) using only a Team-scoped API key - no interactive Apple ID
 /// login.
-final class AscClient implements DevelopmentProvisioningClient {
+final class AscClient implements DistributionProvisioningClient {
   AscClient(this.credentials, {required http.Client httpClient})
     : _http = httpClient;
 
@@ -131,6 +160,54 @@ final class AscClient implements DevelopmentProvisioningClient {
         AscPayloads.certificate(
           certificateType: 'IOS_DEVELOPMENT',
           csrPem: csrPem,
+        ),
+      ),
+    ),
+  );
+
+  @override
+  Future<AscCertificate> createDistributionCertificate({
+    required String csrPem,
+  }) async => AscCertificate.fromJson(
+    _data(
+      await _post(
+        '/certificates',
+        AscPayloads.certificate(
+          certificateType: 'DISTRIBUTION',
+          csrPem: csrPem,
+        ),
+      ),
+    ),
+  );
+
+  @override
+  Future<List<AscCertificateInfo>> listDistributionCertificates() async => [
+    for (final entry in _collection(
+      await _get(
+        '/certificates?filter[certificateType]=DISTRIBUTION,IOS_DISTRIBUTION'
+        '&limit=200',
+      ),
+    ))
+      AscCertificateInfo.fromJson(entry),
+  ];
+
+  @override
+  Future<AscProfile> createProfileOfType({
+    required String name,
+    required String profileType,
+    required String bundleIdResourceId,
+    required List<String> certificateResourceIds,
+    List<String> deviceResourceIds = const [],
+  }) async => AscProfile.fromJson(
+    _data(
+      await _post(
+        '/profiles',
+        AscPayloads.profile(
+          name: name,
+          profileType: profileType,
+          bundleIdResourceId: bundleIdResourceId,
+          certificateResourceIds: certificateResourceIds,
+          deviceResourceIds: deviceResourceIds,
         ),
       ),
     ),
