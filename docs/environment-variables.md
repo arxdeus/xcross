@@ -62,7 +62,7 @@ $env:XCROSS_OFFLINE = '1'; xcross flutter run
 | `KONAN_DATA_DIR` | `~/.konan` | Kotlin/Native data and caches. `roots.konanData` sets it |
 | `XCROSS_KONAN_DATA_DIR` | | Same, consulted after `KONAN_DATA_DIR` |
 | `XCROSS_NO_KONAN_CACHE` | unset | `1` disables Kotlin/Native dependency caches, a way out if a cache build breaks |
-| `XCROSS_KONAN_CACHE_JOBS` | small | How many dependency caches build at once. Each `konanc` can peak near 3.5 GB |
+| `XCROSS_KONAN_CACHE_JOBS` | CPU count / 4, clamped to 1-2 | How many dependency caches build at once. Each `konanc` can peak near 3.5 GB |
 | `JAVA_HOME` | | JDK 21+ for Gradle. `roots.javaHome` sets it |
 
 ## Device
@@ -92,7 +92,7 @@ Read by `install.sh`, `install.ps1` and the [setup](cli.md#setup) scripts, not b
 | `XCROSS_VERSION` | `latest` | Release tag to install |
 | `INSTALL_DIR` | `/usr/local/bin` | `install.sh`: where the binary lands |
 | `XCROSS_LICENSE_DIR` | `<prefix>/share/licenses/xcross` | `install.sh`: third-party license notices |
-| `XCROSS_INSTALL_DIR` | per-user | `install.ps1`: install directory |
+| `XCROSS_INSTALL_DIR` | `%LOCALAPPDATA%\xcross` | `install.ps1`: install directory |
 | `XCROSS_SWIFT_VERSION`, `XCROSS_LLVM_VERSION`, `XCROSS_PYTHON_VERSION` | pinned | Windows `direct` setup: versions to install |
 | `XCROSS_SWIFT_SHA256`, `XCROSS_LLVM_SHA256` | pinned | Windows `direct` setup: expected digests for overridden versions |
 | `XCROSS_LLVM_DIR` | | Where the pinned LLVM goes when another LLVM is already on `PATH` |
