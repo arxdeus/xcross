@@ -25,8 +25,8 @@ Verify | xcross flutter doctor | Or `xcross compose doctor` in a Gradle project.
 
 <div class="video-embed">
   <iframe
-    src="https://www.youtube-nocookie.com/embed/L8xhsSMJ8fU"
-    title="Run and Debug Flutter iOS on Linux using xcross.sh | From Install to Run"
+    src="https://www.youtube-nocookie.com/embed/zYlMIdZxUYA"
+    title="Build &amp; Run iOS Apps from Windows or Linux (No Mac) | xcross Demo"
     loading="lazy"
     referrerpolicy="strict-origin-when-cross-origin"
     allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
