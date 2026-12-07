@@ -22,7 +22,7 @@ play | Launch | CoreDevice RSD tunnel
 ```flow vertical tab="Flutter"
 flutter | Engine artifacts | the exact engine your Flutter SDK pins
 code | Kernel compile | `frontend_server` → `app.dill` (JIT) or AOT kernel
-cpu | AOT snapshot | `gen_snapshot` → `App.framework/App` (profile, release)
+cpu | AOT snapshot | `gen_snapshot` → `App.framework/App` (profile, release on devices, every host)
 package | SwiftPM plugins | built into one `libFlutterPluginsGenerated.dylib`
 zap | Hot reload | DevFS upload + `reloadSources` over the VM Service
 ```

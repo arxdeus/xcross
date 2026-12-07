@@ -71,7 +71,7 @@ After that first online run, the app keeps signing and installing without a netw
 ## 4. Ship a build (optional)
 
 ```sh tab="Flutter"
-xcross flutter install                    # release AOT, stays on the phone
+xcross flutter install                    # release AOT, stays on the phone (after 2.1.3)
 xcross flutter build --release --ipa      # unsigned .ipa in build/xcross-ios/
 ```
 

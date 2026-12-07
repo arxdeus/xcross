@@ -40,7 +40,14 @@ xcross flutter build --release --ipa
 xcross flutter install          # release by default, in the next release (after 2.1.3)
 ```
 
-Pin your own compiler with `ios_gen_snapshot` in the [configuration](configuration.md#ios_gen_snapshot). Simulators stay debug-only.
+Pin your own compiler with `ios_gen_snapshot` in the [configuration](configuration.md#ios_gen_snapshot). For the Simulator target, see the next question.
+
+</details>
+
+<details>
+<summary>Can I build release or profile (AOT) for the Simulator?</summary>
+
+No, and neither can Flutter on a Mac. Flutter's simulator engines are JIT runtimes in every mode, and `flutter build ios --simulator --release` fails with "Release mode is not supported for simulators." xcross stops with the same message (`Profile|Release mode is not supported for simulators. Build for a device or use --debug.`). Use `--debug` for the Simulator, and build profile or release for a device. See [Build modes and targets](flutter-build.md#build-modes-and-targets).
 
 </details>
 
@@ -61,7 +68,7 @@ Kotlin/Native compiles ahead of time. JetBrains' Compose Hot Reload is JVM-only.
 <details>
 <summary>Which iOS versions?</summary>
 
-iOS 17+, on a physical iPhone. `flutter build --target-platform simulator` can produce an arm64 Simulator `.app` (verified on macOS ARM64), but there is no Simulator run mode.
+iOS 17+, on a physical iPhone. `flutter build --target-platform simulator` builds a debug Simulator `.app` on any host, but xcross does not run or launch on the Simulator. Device builds support debug, profile and release.
 
 </details>
 
