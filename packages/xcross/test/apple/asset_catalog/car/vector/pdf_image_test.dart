@@ -670,10 +670,7 @@ void main() {
       ('fax_g4', 200.0 / 48),
       ('fax_g3_1d', 1.0),
       ('fax_g3_2d', 1.0),
-      ('text_truetype', 256 / 48),
-      // sips color-manages DeviceRGB green (#080 -> #3b8624).
-      ('text_cid', 256 / 48),
-      ('text_macroman', 256 / 792),
+      ('text_fonts', 4.0),
     ]) {
       test(name, () {
         final image = _parse(File('$_fixtures/$name.pdf').readAsBytesSync());
@@ -687,7 +684,7 @@ void main() {
         expect(warnings, isEmpty);
         final d = _diff(b, ref);
         printOnFailure('$name diff $d');
-        expect(d, lessThan(name == 'text_cid' ? 7 : 4));
+        expect(d, lessThan(4));
       });
     }
   });
