@@ -1468,6 +1468,8 @@ final class RasterRadialShader implements RasterShader {
   }
 }
 
+const _maxDashes = 100000;
+
 /// Splits polylines by a dash pattern (in user units).
 List<RasterPolyline> _dash(
   List<RasterPolyline> lines,
@@ -1478,6 +1480,18 @@ List<RasterPolyline> _dash(
   if (dashes.any((d) => d < 0 || !d.isFinite)) return lines;
   final total = dashes.fold<double>(0, (a, b) => a + b);
   if (total <= 0) return lines;
+  // Patterns far finer than the path (0.000001 on a long line) would take
+  // forever and draw a solid line anyway.
+  var length = 0.0;
+  for (final line in lines) {
+    final p = line.points;
+    for (var i = 2; i + 1 < p.length; i += 2) {
+      final dx = p[i] - p[i - 2];
+      final dy = p[i + 1] - p[i - 1];
+      length += math.sqrt(dx * dx + dy * dy);
+    }
+  }
+  if (!(length / total * dashes.length <= _maxDashes)) return lines;
   final out = <RasterPolyline>[];
   for (final line in lines) {
     final p = [...line.points];

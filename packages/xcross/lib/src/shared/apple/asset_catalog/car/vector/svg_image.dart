@@ -24,6 +24,7 @@ import 'package:xml/xml.dart';
 @internal
 final class SvgImage implements VectorImage {
   SvgImage._(
+    this._path,
     this._root,
     this._ids,
     this.width,
@@ -37,12 +38,22 @@ final class SvgImage implements VectorImage {
   /// Features it skips (text, filters, ...) are reported once each through
   /// [onWarning], naming [path] and the feature.
   // The contract fixes this signature.
-  // ignore: prefer_constructors_over_static_methods
   static SvgImage parse(
     Uint8List bytes,
     String path, {
     void Function(String warning)? onWarning,
     bool specFilters = false,
+  }) => _guard(
+    path,
+    () => _parse(bytes, path, onWarning, specFilters: specFilters),
+  );
+
+  // ignore: prefer_constructors_over_static_methods
+  static SvgImage _parse(
+    Uint8List bytes,
+    String path,
+    void Function(String warning)? onWarning, {
+    required bool specFilters,
   }) {
     final XmlDocument document;
     try {
@@ -60,6 +71,11 @@ final class SvgImage implements VectorImage {
     final ids = <String, SvgNode>{};
     final styles = <String>[];
     final root = SvgNode.build(rootElement, ids, styles);
+    if (root == null) {
+      throw FormatException(
+        '$path: elements are nested more than $svgMaxDepth levels deep',
+      );
+    }
     svgApplyCss(root, styles.join('\n'));
 
     final warned = <String>{};
@@ -103,7 +119,14 @@ final class SvgImage implements VectorImage {
         '$path: the SVG size ${width}x$height is not positive',
       );
     }
+    if (width > svgMaxSide || height > svgMaxSide) {
+      throw FormatException(
+        '$path: the SVG size ${width}x$height is larger than '
+        '$svgMaxSide x $svgMaxSide',
+      );
+    }
     return SvgImage._(
+      path,
       root,
       ids,
       width,
@@ -113,6 +136,7 @@ final class SvgImage implements VectorImage {
     );
   }
 
+  final String _path;
   final SvgNode _root;
   final Map<String, SvgNode> _ids;
 
@@ -132,12 +156,45 @@ final class SvgImage implements VectorImage {
   final double height;
 
   @override
-  BitmapSource rasterize(double scale) {
-    final pw = math.max(1, (width * scale).round());
-    final ph = math.max(1, (height * scale).round());
+  BitmapSource rasterize(double scale) => _guard(_path, () {
+    final w = width * scale;
+    final h = height * scale;
+    if (!(w <= svgMaxSide && h <= svgMaxSide && w * h <= svgMaxPixels)) {
+      throw FormatException(
+        '$_path: rendering at ${scale}x needs ${w.round()} x ${h.round()} '
+        'pixels, more than the $svgMaxSide px / '
+        '${svgMaxPixels >> 20}M pixel limit',
+      );
+    }
+    final pw = math.max(1, w.round());
+    final ph = math.max(1, h.round());
     final canvas = VectorCanvas(pw, ph);
     render(canvas, Affine.scaling(pw / width, ph / height));
     return canvas.toBitmap();
+  });
+
+  /// Turns anything but a [FormatException] or running out of memory into
+  /// a [FormatException] naming [path], so a hostile file fails cleanly.
+  static T _guard<T>(String path, T Function() body) {
+    try {
+      return body();
+    } on FormatException {
+      rethrow;
+      // Hostile input must fail as a FormatException, whatever broke.
+      // ignore: avoid_catching_errors
+    } on OutOfMemoryError {
+      rethrow;
+    } on SvgBudgetExceeded {
+      throw FormatException(
+        '$path: the SVG draws more than $svgMaxWork elements '
+        '(nested <use> fan-out)',
+      );
+      // ignore: avoid_catching_errors
+    } on StackOverflowError {
+      throw FormatException('$path: the SVG nests references too deeply');
+    } on Object catch (error) {
+      throw FormatException('$path: corrupt SVG ($error)');
+    }
   }
 
   /// Draws the document onto [canvas], with [base] mapping points to
@@ -173,6 +230,24 @@ final class SvgImage implements VectorImage {
 }
 
 const _filterContainers = {'g', 'svg', 'a', 'switch'};
+
+/// Largest SVG side in user units, and per rasterized bitmap (as for PDF).
+@internal
+const svgMaxSide = 16384;
+
+/// Most pixels in one rasterized bitmap.
+@internal
+const svgMaxPixels = 64 << 20;
+
+/// Most elements drawn for one rendering, bounding `<use>` fan-out.
+@internal
+const svgMaxWork = 250000;
+
+/// Thrown by [SvgRenderer] past [svgMaxWork].
+@internal
+final class SvgBudgetExceeded implements Exception {
+  const SvgBudgetExceeded();
+}
 
 // --- Unsupported feature scan ---------------------------------------------
 
@@ -522,6 +597,9 @@ final class SvgRenderer {
   /// to break reference cycles.
   final Set<SvgNode> _active = {};
 
+  /// Elements drawn so far, see [svgMaxWork].
+  int _work = 0;
+
   SvgViewport get _vp => _viewports.last;
   double get _diag => math.sqrt((_vp.w * _vp.w + _vp.h * _vp.h) / 2);
 
@@ -581,6 +659,7 @@ final class SvgRenderer {
   }
 
   void _draw(SvgNode node, SvgStyle parent) {
+    if (++_work > svgMaxWork) throw const SvgBudgetExceeded();
     if (!_graphics.contains(node.tag) || !_conditionsPass(node)) return;
     if (prop(node, 'display') == 'none') return;
     final style = parent.derive(node.props, _vp);

@@ -205,6 +205,77 @@ void main() {
     );
   });
 
+  group('hostile input fails as FormatException', () {
+    Matcher fails(String text) => throwsA(
+      isA<FormatException>().having(
+        (e) => e.message,
+        'message',
+        allOf(startsWith('icon.svg: '), contains(text)),
+      ),
+    );
+
+    test('oversized documents and renders', () {
+      expect(
+        () => _parse(
+          '<svg xmlns="http://www.w3.org/2000/svg" '
+          'width="1000000000" height="1"/>',
+        ),
+        fails('larger than'),
+      );
+      expect(
+        () => _parse(
+          '<svg xmlns="http://www.w3.org/2000/svg" '
+          'width="1e300" height="1"/>',
+        ),
+        fails('larger than'),
+      );
+      final big = _parse(
+        '<svg xmlns="http://www.w3.org/2000/svg" '
+        'width="10000" height="10000"/>',
+      );
+      expect(() => big.rasterize(3), fails('pixel limit'));
+    });
+
+    test('deep nesting', () {
+      expect(
+        () => _parse(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="1" '
+          'height="1">${'<g>' * 100000}${'</g>' * 100000}</svg>',
+        ),
+        fails('nested'),
+      );
+    });
+
+    test('exponential <use> fan-out', () {
+      final b = StringBuffer(
+        '<svg xmlns="http://www.w3.org/2000/svg" '
+        'width="4" height="4"><defs><rect id="l0" width="1" height="1"/>',
+      );
+      for (var i = 1; i <= 23; i++) {
+        b.write(
+          '<g id="l$i"><use href="#l${i - 1}"/> '
+          '<use href="#l${i - 1}"/></g>',
+        );
+      }
+      b.write('</defs><use href="#l23"/></svg>');
+      final watch = Stopwatch()..start();
+      expect(() => _parse('$b').rasterize(1), fails('fan-out'));
+      expect(watch.elapsed, lessThan(const Duration(seconds: 10)));
+    });
+
+    test('dash patterns far finer than the path', () {
+      final watch = Stopwatch()..start();
+      final bitmap = _parse(
+        '<svg xmlns="http://www.w3.org/2000/svg" '
+        'width="16" height="16" viewBox="0 0 100000 100000"> '
+        '<path d="M0 50000H100000" stroke="red" stroke-width="5000" '
+        'stroke-dasharray="0.000001"/></svg>',
+      ).rasterize(1);
+      expect(watch.elapsed, lessThan(const Duration(seconds: 5)));
+      expect(bitmap.bgra[(8 * 16 + 8) * 4 + 3], greaterThan(0));
+    });
+  });
+
   test('filters behave like CoreSVG unless specFilters', () {
     // actool draws filtered groups unfiltered and drops filtered shapes,
     // whatever the filter (blur, drop shadow, offset, missing reference).

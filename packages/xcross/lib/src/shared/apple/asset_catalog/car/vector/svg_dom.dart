@@ -7,18 +7,25 @@ import 'dart:typed_data';
 import 'package:meta/meta.dart';
 import 'package:xml/xml.dart';
 
+/// Deepest element nesting accepted; rendering recurses per level.
+@internal
+const svgMaxDepth = 256;
+
 /// An element of a parsed SVG document.
 @internal
 final class SvgNode {
   SvgNode(this.tag, this.attrs, this.props, this.parent);
 
   /// Builds the tree under [element], collecting ids and <style> text.
-  factory SvgNode.build(
+  /// Returns null when elements nest deeper than [svgMaxDepth].
+  static SvgNode? build(
     XmlElement element,
     Map<String, SvgNode> ids,
     List<String> styles, [
     SvgNode? parent,
+    int depth = 0,
   ]) {
+    if (depth > svgMaxDepth) return null;
     final attrs = <String, String>{};
     for (final attribute in element.attributes) {
       final name = attribute.name;
@@ -49,7 +56,9 @@ final class SvgNode {
       }
     }
     for (final child in element.childElements) {
-      node.children.add(SvgNode.build(child, ids, styles, node));
+      final built = SvgNode.build(child, ids, styles, node, depth + 1);
+      if (built == null) return null;
+      node.children.add(built);
     }
     return node;
   }
