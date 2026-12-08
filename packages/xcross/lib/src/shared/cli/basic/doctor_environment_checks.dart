@@ -16,6 +16,7 @@ import 'package:darwin_sdk_kit/shared/toolchain/darwin_toolchain_resolver.dart';
 import 'package:darwin_sdk_kit/target/shared/ios_build_platform.dart';
 import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/cli/basic/auth_command.dart';
 import 'package:xcross/src/shared/cli/basic/doctor_models.dart';
 import 'package:xcross/src/shared/sdk/xcode_swift_requirement.dart';
 
@@ -336,10 +337,12 @@ final class DoctorEnvironmentChecks<T extends PlatformHostInterface> {
         'No credentials found. Run `xcross auth`.',
       );
     }
+    var individual = false;
     try {
       final credentials = await AscCredentialsLoader(
         hostServices: appleHostServices,
       ).load(path: path);
+      individual = credentials.keyType == AscKeyType.individual;
       final client = AscClient(
         credentials,
         httpClient: createAppleHttpClient(),
@@ -349,11 +352,19 @@ final class DoctorEnvironmentChecks<T extends PlatformHostInterface> {
       } finally {
         client.close();
       }
-      return const DoctorCheck.success(
+      return DoctorCheck.success(
         'Authentication',
-        'App Store Connect credentials are valid.',
+        individual
+            ? 'App Store Connect individual API key is valid.'
+            : 'App Store Connect credentials are valid.',
       );
     } on Object catch (error) {
+      if (individual && '$error'.contains('HTTP 401')) {
+        return const DoctorCheck.failure(
+          'Authentication',
+          individualKeyProvisioningNote,
+        );
+      }
       return DoctorCheck.failure(
         'Authentication',
         'App Store Connect credentials are unusable: $error',

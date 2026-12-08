@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:apple_developer_kit/host/shared/apple_host_services.dart';
 import 'package:cli_kit/host/linux/linux_host.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
+import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/cli/basic/auth_command.dart';
@@ -15,7 +16,10 @@ import '../log_fixture.dart';
 import 'runtime_fixture.dart';
 
 @internal
-AuthCommand authFixture({AppleHostServices? services}) {
+AuthCommand authFixture({
+  AppleHostServices? services,
+  http.Client Function()? createHttpClient,
+}) {
   final base = services ?? testRuntime().appleHostServices;
   return AuthCommand(
     log: testLog(),
@@ -25,7 +29,8 @@ AuthCommand authFixture({AppleHostServices? services}) {
       machineIdentity: base.machineIdentity,
       permissions: base.permissions,
     ),
-    createHttpClient: () => throw StateError('Unexpected Apple HTTP'),
+    createHttpClient:
+        createHttpClient ?? () => throw StateError('Unexpected Apple HTTP'),
   );
 }
 

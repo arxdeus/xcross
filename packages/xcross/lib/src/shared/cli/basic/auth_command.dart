@@ -108,6 +108,13 @@ const _authOptionNames = [
   'distribution-key',
 ];
 
+const individualKeyProvisioningNote =
+    'Apple accepts this individual API key but does not let it manage '
+    'devices, certificates, bundle IDs or provisioning profiles, which '
+    'signing and installing need. Use a Team key (App Store Connect → Users '
+    'and Access → Integrations → Team Keys, role Admin or App Manager) or '
+    'sign in with your Apple ID: xcross auth --apple-id=<email>.';
+
 /// `xcross auth` — save credentials for the native (no-Swift) signing
 /// pipeline. Supports both App Store Connect API keys and Apple ID/password
 /// GrandSlam login.
@@ -377,10 +384,12 @@ final class AuthCommand extends ParsedCommand<AuthArgs, void> {
     final issuerId = options.issuerId;
     final keyId = options.keyId;
     final privateKeyPath = options.privateKey;
-    if (![issuerId, keyId, privateKeyPath].every(_present)) {
+    if (![keyId, privateKeyPath].every(_present) ||
+        (options.issuerIdWasParsed && !_present(issuerId))) {
       throw XcrossError(
-        'Provide non-empty values for all of --issuer-id, --key-id, and '
-        '--private-key, or none to use Apple ID login.',
+        'Provide --key-id and --private-key (plus --issuer-id for a team '
+        'key; leave it out for an individual key), or none of them to use '
+        'Apple ID login.',
       );
     }
     for (final (name, parsed) in [
@@ -401,17 +410,69 @@ final class AuthCommand extends ParsedCommand<AuthArgs, void> {
     final configPath = AscCredentials.defaultConfigPath(
       hostServices: hostServices,
     );
-    await AscCredentials(
-      issuerId: issuerId!,
+    var credentials = AscCredentials(
+      issuerId: _present(issuerId) ? issuerId! : '',
       keyId: keyId!,
       privateKeyPath: logicalKeyPath,
       hostServices: hostServices,
-    ).save(path: configPath);
+      keyType: _present(issuerId) ? AscKeyType.team : AscKeyType.individual,
+    );
+    credentials = await _detectKeyType(credentials);
+    await credentials.save(path: configPath);
     // Authentication mode is explicit: a newly saved ASC key should not be
     // silently shadowed by an older still-unexpired Apple ID session.
     await GrandSlamSessionStore(hostServices: hostServices).clear();
 
     log.logDone('App Store Connect credentials saved to $configPath');
+  }
+
+  Future<bool?> _accepted(AscCredentials credentials) async {
+    AscClient? client;
+    try {
+      client = AscClient(credentials, httpClient: createHttpClient());
+      await client.checkAccess();
+      return true;
+    } on Object catch (error) {
+      return '$error'.contains('HTTP 401') ? false : null;
+    } finally {
+      client?.close();
+    }
+  }
+
+  Future<AscCredentials> _detectKeyType(AscCredentials credentials) async {
+    var result = credentials;
+    if (credentials.keyType == AscKeyType.team &&
+        await _accepted(credentials) == false) {
+      final individual = AscCredentials(
+        hostServices: hostServices,
+        issuerId: '',
+        keyId: credentials.keyId,
+        privateKeyPath: credentials.privateKeyPath,
+        keyType: AscKeyType.individual,
+      );
+      if (await _accepted(individual) == true) {
+        log.logInfo(
+          'Key type',
+          'individual API key (the Issuer ID is not needed)',
+        );
+        result = individual;
+      }
+    }
+    if (result.keyType == AscKeyType.individual) {
+      AscClient? client;
+      try {
+        client = AscClient(result, httpClient: createHttpClient());
+        await client.listDevices();
+      } on Object catch (error) {
+        final text = '$error';
+        if (text.contains('HTTP 401') || text.contains('HTTP 403')) {
+          log.logWarn(individualKeyProvisioningNote);
+        }
+      } finally {
+        client?.close();
+      }
+    }
+    return result;
   }
 
   // --------------------------------------------------------------- Apple ID

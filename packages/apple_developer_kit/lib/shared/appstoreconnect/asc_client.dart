@@ -237,6 +237,13 @@ final class AscClient implements DistributionProvisioningClient {
   Future<void> revokeCertificate(String certificateId) =>
       _delete('/certificates/$certificateId');
 
+  // A read every API key may make (team or individual); provisioning reads
+  // may still be refused.
+  /// Throws when Apple rejects the credentials for a plain read.
+  Future<void> checkAccess() async {
+    await _get('/apps?limit=1');
+  }
+
   @override
   Future<List<AscDevice>> listDevices() async => [
     for (final entry in await _allPages('/devices?limit=200'))

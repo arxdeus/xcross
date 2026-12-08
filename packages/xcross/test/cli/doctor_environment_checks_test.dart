@@ -8,8 +8,10 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:apple_developer_kit/host/shared/apple_host_services.dart';
+import 'package:apple_developer_kit/shared/appstoreconnect/asc_config.dart';
 import 'package:apple_developer_kit/shared/grandslam/app_token_exchange.dart';
 import 'package:apple_developer_kit/shared/grandslam/grandslam_session_store.dart';
+import 'package:basic_utils/basic_utils.dart';
 import 'package:cli_kit/host/linux/linux_host.dart';
 import 'package:cli_kit/host/windows/windows_host.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
@@ -22,6 +24,8 @@ import 'package:darwin_sdk_kit/host/shared/darwin_toolchain_locations.dart';
 import 'package:darwin_sdk_kit/shared/sdk/darwin_sdk_repository.dart';
 import 'package:darwin_sdk_kit/shared/toolchain/darwin_toolchain_resolver.dart';
 import 'package:darwin_sdk_kit/target/iphone/iphone_build_platform.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
@@ -250,6 +254,56 @@ void main() {
     expect(authentication.message, contains('xcross auth --apple-id <email>'));
   });
 
+  test('doctor explains the individual API key provisioning limit', () async {
+    final fixture = DoctorServiceFixture(
+      baseHost: LinuxHost(
+        currentDirectory: '/fixture',
+        environment: const {'HOME': '/fixture'},
+      ),
+      createAppleHttpClient: () => MockClient((_) async {
+        return http.Response(
+          '{"errors":[{"status":"401","title":"Not authorized"}]}',
+          401,
+        );
+      }),
+    );
+    addTearDown(fixture.dispose);
+
+    final keyPath = fixture.host.paths.context.join(
+      fixture.host.paths.context.current,
+      'AuthKey_TEST.p8',
+    );
+    final pair = CryptoUtils.generateEcKeyPair();
+    fixture.fileSystem
+        .file(keyPath)
+        .writeAsStringSync(
+          CryptoUtils.encodeEcPrivateKeyToPem(pair.privateKey as ECPrivateKey),
+        );
+    final configPath = AscCredentials.defaultConfigPath(
+      hostServices: fixture.checks.appleHostServices,
+    );
+    fixture.fileSystem
+        .directory(p.dirname(configPath))
+        .createSync(recursive: true);
+    fixture.fileSystem
+        .file(configPath)
+        .writeAsStringSync(
+          jsonEncode({
+            'keyType': 'individual',
+            'keyId': 'TEST',
+            'privateKeyPath': keyPath,
+          }),
+        );
+
+    final checks = await fixture.checks.deployment();
+    final authentication = checks.singleWhere(
+      (check) => check.name == 'Authentication',
+    );
+    expect(authentication.status, DoctorStatus.failure);
+    expect(authentication.message, contains('does not let it manage'));
+    expect(authentication.message, contains('Team key'));
+  });
+
   test('doctor preserves unknown, old and supported device messages', () async {
     final fixture = DoctorServiceFixture(
       baseHost: LinuxHost(
@@ -290,6 +344,7 @@ final class DoctorServiceFixture {
     bool sdkInstalled = true,
     Future<List<DoctorCheck>> Function()? swiftEnvironmentChecks,
     (int, int)? minimumSwift,
+    http.Client Function()? createAppleHttpClient,
   }) {
     root = Directory.systemTemp.createTempSync('xcross-doctor-services-');
     final logicalRoot = baseHost.paths.context.current;
@@ -354,7 +409,9 @@ final class DoctorServiceFixture {
       ),
       sdkMismatch: sdkMismatch,
       sdkToolchainIdentity: sdkIdentity,
-      createAppleHttpClient: () => throw StateError('Unexpected doctor HTTP'),
+      createAppleHttpClient:
+          createAppleHttpClient ??
+          () => throw StateError('Unexpected doctor HTTP'),
       swiftEnvironmentChecks: swiftEnvironmentChecks,
       minimumSwift: minimumSwift,
       swiftInstallGuidance: 'Install Swift from the fixture installer.',
