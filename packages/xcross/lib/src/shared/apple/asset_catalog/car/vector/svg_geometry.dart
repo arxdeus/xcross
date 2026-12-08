@@ -259,22 +259,216 @@ final class SvgPath {
     }
   }
 
-  /// Bounds of all points, control points included. Null when empty.
+  /// Exact bounds of the geometry (curve extrema included). Null when
+  /// empty.
   SvgBox? get bounds {
     if (_points.isEmpty) return null;
     var x0 = double.infinity;
     var y0 = double.infinity;
     var x1 = double.negativeInfinity;
     var y1 = double.negativeInfinity;
-    for (var i = 0; i < _points.length; i += 2) {
-      final x = _points[i];
-      final y = _points[i + 1];
+    void add(double x, double y) {
       if (x < x0) x0 = x;
       if (x > x1) x1 = x;
       if (y < y0) y0 = y;
       if (y > y1) y1 = y;
     }
+
+    final pts = _points;
+    var p = 0;
+    var cx = 0.0;
+    var cy = 0.0;
+    for (final verb in _verbs) {
+      switch (verb) {
+        case _move || _line:
+          cx = pts[p];
+          cy = pts[p + 1];
+          add(cx, cy);
+          p += 2;
+        case _quad:
+          final qx = pts[p];
+          final qy = pts[p + 1];
+          final ex = pts[p + 2];
+          final ey = pts[p + 3];
+          for (final t in [
+            _quadExtremum(cx, qx, ex),
+            _quadExtremum(cy, qy, ey),
+          ]) {
+            if (t == null) continue;
+            final u = 1 - t;
+            add(
+              u * u * cx + 2 * u * t * qx + t * t * ex,
+              u * u * cy + 2 * u * t * qy + t * t * ey,
+            );
+          }
+          add(ex, ey);
+          cx = ex;
+          cy = ey;
+          p += 4;
+        case _cubic:
+          final ax = pts[p];
+          final ay = pts[p + 1];
+          final bx = pts[p + 2];
+          final by = pts[p + 3];
+          final ex = pts[p + 4];
+          final ey = pts[p + 5];
+          for (final t in [
+            ..._cubicExtrema(cx, ax, bx, ex),
+            ..._cubicExtrema(cy, ay, by, ey),
+          ]) {
+            final u = 1 - t;
+            final w0 = u * u * u;
+            final w1 = 3 * u * u * t;
+            final w2 = 3 * u * t * t;
+            final w3 = t * t * t;
+            add(
+              w0 * cx + w1 * ax + w2 * bx + w3 * ex,
+              w0 * cy + w1 * ay + w2 * by + w3 * ey,
+            );
+          }
+          add(ex, ey);
+          cx = ex;
+          cy = ey;
+          p += 6;
+      }
+    }
     return (x0: x0, y0: y0, x1: x1, y1: y1);
+  }
+
+  static double? _quadExtremum(double a, double b, double c) {
+    final d = a - 2 * b + c;
+    if (d == 0) return null;
+    final t = (a - b) / d;
+    return t > 0 && t < 1 ? t : null;
+  }
+
+  static List<double> _cubicExtrema(
+    double p0,
+    double p1,
+    double p2,
+    double p3,
+  ) {
+    // Derivative / 3: a t^2 + b t + c.
+    final a = -p0 + 3 * p1 - 3 * p2 + p3;
+    final b = 2 * (p0 - 2 * p1 + p2);
+    final c = p1 - p0;
+    final roots = <double>[];
+    if (a.abs() < 1e-12) {
+      if (b != 0) roots.add(-c / b);
+    } else {
+      final disc = b * b - 4 * a * c;
+      if (disc >= 0) {
+        final sq = math.sqrt(disc);
+        roots
+          ..add((-b + sq) / (2 * a))
+          ..add((-b - sq) / (2 * a));
+      }
+    }
+    return [
+      for (final t in roots)
+        if (t > 0 && t < 1) t,
+    ];
+  }
+
+  /// Marker positions: every vertex with its orientation in radians (the
+  /// bisector at interior vertices, as SVG specifies). The first entry is
+  /// the path start, the last its end.
+  List<({double x, double y, double angle})> markerVertices() {
+    final xs = <double>[];
+    final ys = <double>[];
+    final ins = <double?>[];
+    final outs = <double?>[];
+    final pts = _points;
+    var p = 0;
+    var start = -1;
+    double dir(double dx, double dy) => math.atan2(dy, dx);
+    void vertex(double x, double y, double? inAngle) {
+      xs.add(x);
+      ys.add(y);
+      ins.add(inAngle);
+      outs.add(null);
+    }
+
+    for (final verb in _verbs) {
+      final last = xs.length - 1;
+      final cx = last >= 0 ? xs[last] : 0.0;
+      final cy = last >= 0 ? ys[last] : 0.0;
+      switch (verb) {
+        case _move:
+          start = xs.length;
+          vertex(pts[p], pts[p + 1], null);
+          p += 2;
+        case _line:
+          final x = pts[p];
+          final y = pts[p + 1];
+          final a = dir(x - cx, y - cy);
+          outs[last] = a;
+          vertex(x, y, a);
+          p += 2;
+        case _quad:
+          final qx = pts[p];
+          final qy = pts[p + 1];
+          final x = pts[p + 2];
+          final y = pts[p + 3];
+          outs[last] = (qx == cx && qy == cy)
+              ? dir(x - cx, y - cy)
+              : dir(qx - cx, qy - cy);
+          vertex(
+            x,
+            y,
+            (qx == x && qy == y) ? dir(x - cx, y - cy) : dir(x - qx, y - qy),
+          );
+          p += 4;
+        case _cubic:
+          final ax = pts[p];
+          final ay = pts[p + 1];
+          final bx = pts[p + 2];
+          final by = pts[p + 3];
+          final x = pts[p + 4];
+          final y = pts[p + 5];
+          double first() {
+            if (ax != cx || ay != cy) return dir(ax - cx, ay - cy);
+            if (bx != cx || by != cy) return dir(bx - cx, by - cy);
+            return dir(x - cx, y - cy);
+          }
+
+          double end() {
+            if (bx != x || by != y) return dir(x - bx, y - by);
+            if (ax != x || ay != y) return dir(x - ax, y - ay);
+            return dir(x - cx, y - cy);
+          }
+
+          outs[last] = first();
+          vertex(x, y, end());
+          p += 6;
+        default:
+          if (start < 0) break;
+          final sx = xs[start];
+          final sy = ys[start];
+          final a = dir(sx - cx, sy - cy);
+          outs[last] = a;
+          vertex(sx, sy, a);
+          outs[xs.length - 1] = outs[start];
+          ins[start] = a;
+      }
+    }
+    return [
+      for (var i = 0; i < xs.length; i++)
+        (x: xs[i], y: ys[i], angle: _bisect(ins[i], outs[i])),
+    ];
+  }
+
+  static double _bisect(double? a, double? b) {
+    if (a == null) return b ?? 0;
+    if (b == null) return a;
+    var d = b - a;
+    while (d > math.pi) {
+      d -= 2 * math.pi;
+    }
+    while (d <= -math.pi) {
+      d += 2 * math.pi;
+    }
+    return a + d / 2;
   }
 
   VectorPath toVectorPath() {
@@ -382,7 +576,8 @@ SvgBox? svgUnionBox(SvgBox? a, SvgBox? b) {
 }
 
 final _transformPattern = RegExp(
-  r'(matrix|translate|scale|rotate|skewX|skewY)\s*\(([^)]*)\)',
+  '(matrix|translateX|translateY|translate|scaleX|scaleY|scale|rotate|'
+  r'skewX|skewY|skew)\s*\(([^)]*)\)',
 );
 
 /// Parses an SVG `transform` list. Invalid input gives identity.
@@ -416,6 +611,28 @@ Affine svgParseTransform(String? source) {
         } else {
           t = r;
         }
+      case 'translateX':
+        if (args.isEmpty) return Affine.identity;
+        t = Affine.translation(arg(0), 0);
+      case 'translateY':
+        if (args.isEmpty) return Affine.identity;
+        t = Affine.translation(0, arg(0));
+      case 'scaleX':
+        if (args.isEmpty) return Affine.identity;
+        t = Affine.scaling(arg(0), 1);
+      case 'scaleY':
+        if (args.isEmpty) return Affine.identity;
+        t = Affine.scaling(1, arg(0));
+      case 'skew':
+        if (args.isEmpty) return Affine.identity;
+        t = Affine(
+          1,
+          math.tan(arg(1) * math.pi / 180),
+          math.tan(arg(0) * math.pi / 180),
+          1,
+          0,
+          0,
+        );
       case 'skewX':
         if (args.isEmpty) return Affine.identity;
         t = Affine(1, 0, math.tan(arg(0) * math.pi / 180), 1, 0, 0);

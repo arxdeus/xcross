@@ -68,17 +68,15 @@ void main() {
     final warnings = <String>[];
     _parse('''
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">
-  <defs><pattern id="p"/></defs>
+  <defs><pattern id="p"/><filter id="f"><feTurbulence/></filter></defs>
   <text>a</text><text>b</text>
   <rect width="1" height="1" filter="url(#f)" fill="url(#p)"/>
   <rect width="1" height="1" style="mask:url(#m)"/>
   <image href="logo.png"/>
 </svg>''', warnings);
     expect(warnings, [
+      'icon.svg: the filter primitive <feTurbulence> is not supported, it is left out',
       'icon.svg: <text> is not supported, it is left out',
-      'icon.svg: filter is not supported, it is left out',
-      'icon.svg: pattern is not supported, it is left out',
-      'icon.svg: mask is not supported, it is left out',
       'icon.svg: <image> referencing an external file is not supported, it is left out',
     ]);
   });
@@ -141,7 +139,14 @@ void main() {
 
   group('matches rsvg-convert', () {
     const dir = 'test/apple/asset_catalog/car/fixtures/svg';
-    for (final name in ['shapes', 'icon']) {
+    for (final name in [
+      'shapes',
+      'icon',
+      'css',
+      'markers',
+      'effects',
+      'misc',
+    ]) {
       test(name, () {
         final svg = File('$dir/$name.svg').readAsBytesSync();
         final bitmap = SvgImage.parse(svg, '$name.svg').rasterize(2);
@@ -151,6 +156,7 @@ void main() {
         expect((bitmap.width, bitmap.height), (ref.width, ref.height));
         var sum = 0;
         var bad = 0;
+        var maximum = 0;
         for (var y = 0; y < ref.height; y++) {
           for (var x = 0; x < ref.width; x++) {
             final p = ref.getPixel(x, y);
@@ -169,9 +175,13 @@ void main() {
               if (d > worst) worst = d;
             }
             if (worst > 64) bad++;
+            if (worst > maximum) maximum = worst;
           }
         }
         final pixels = ref.width * ref.height;
+        printOnFailure(
+          '$name: mean=${sum / (pixels * 4)}, max=$maximum, bad=${bad / pixels}',
+        );
         expect(sum / (pixels * 4), lessThan(3));
         expect(bad / pixels, lessThan(0.01));
       });
