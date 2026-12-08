@@ -12,6 +12,8 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/asset_catalog.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/asset_catalog_reader.dart';
 import 'package:xcross/src/shared/artifact/app_capabilities.dart';
 import 'package:xcross/src/shared/artifact/app_entitlements.dart';
 import 'package:xcross/src/shared/compose/build/compose_entitlements.dart';
@@ -392,6 +394,11 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
     final catalogs = staged != null && staged.assetCatalogs.isNotEmpty
         ? staged.assetCatalogs
         : [?fallback];
+    launchScreenAssetWarnings(
+      infoPlist: plist,
+      catalogs: catalogs,
+      reader: AssetCatalogReader(target.host.fileSystem, p.context),
+    ).forEach(log.logWarn);
     if (catalogs.isEmpty) return plist;
     final settings = project.iosConfig?.buildSettings ?? const {};
     final compiled =
@@ -418,6 +425,59 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
           deviceFamilies: AppResourceCompiler.deviceFamiliesOf(plist),
         );
     return compiled;
+  }
+
+  /// Lists a warning for every `UILaunchScreen` color or image name (in the
+  /// plain key and its `~iphone`/`~ipad` variants) that no catalog in
+  /// [catalogs] defines. iOS silently falls back to a blank launch screen when
+  /// a named set is missing from `Assets.car`, so the build only warns.
+  @visibleForTesting
+  static List<String> launchScreenAssetWarnings({
+    required String infoPlist,
+    required List<String> catalogs,
+    required AssetCatalogReader reader,
+  }) {
+    final Object? root;
+    try {
+      root = PropertyListSerialization.propertyListWithString(infoPlist);
+    } on Object {
+      return const [];
+    }
+    if (root is! Map) return const [];
+    final screens = [
+      for (final MapEntry(:key, :value) in root.entries)
+        if (key is String &&
+            (key == 'UILaunchScreen' || key.startsWith('UILaunchScreen~')) &&
+            value is Map)
+          value,
+    ];
+    final wanted = [
+      for (final screen in screens)
+        for (final key in const ['UIColorName', 'UIImageName'])
+          if (screen[key] case final String name when name.isNotEmpty)
+            (key, name),
+    ];
+    if (wanted.isEmpty) return const [];
+    final merged = AssetCatalog.merge('', [
+      for (final catalog in catalogs) reader.read(catalog).catalog,
+    ]);
+    final where = catalogs.isEmpty
+        ? 'the app has no asset catalog'
+        : 'no ${catalogs.map(p.basename).join(', ')} defines it';
+    final warnings = <String>{};
+    for (final (key, name) in wanted) {
+      final isColor = key == 'UIColorName';
+      final found = isColor
+          ? merged.colorSet(name) != null
+          : merged.imageSet(name) != null;
+      if (found) continue;
+      warnings.add(
+        'UILaunchScreen $key $name has no ${isColor ? 'color' : 'image'} '
+        'set ($where); the launch screen falls back to the default '
+        '${isColor ? 'background' : 'blank screen'}.',
+      );
+    }
+    return warnings.toList();
   }
 
   Future<StagedIosResources?> _stageXcodeResources(

@@ -9,6 +9,7 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:test/test.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/asset_catalog_reader.dart';
 import 'package:xcross/src/shared/compose/build/compose_app_assembler.dart';
 import 'package:xcross/src/shared/compose/project/kmp_project.dart';
 import 'package:xcross/src/shared/compose/swiftpm/host_package_link.dart';
@@ -17,6 +18,7 @@ import 'package:xcross/src/shared/swiftpm/dynamic_product.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
 import 'package:xcross/src/shared/swiftpm/resource_manifest.dart';
 
+import '../apple/support/native_test_file_system.dart';
 import 'support/compose_platforms.dart';
 
 void main() {
@@ -154,7 +156,6 @@ void main() {
 
   test(
     testOn: '!windows',
-
     'assembles clean app bundle with runner plist framework and executable bits',
     () async {
       final fixture = ComposeFixture.create()..createInputs();
@@ -852,6 +853,77 @@ Future<void> main() async {
       expect(plist, contains('UILaunchScreen'));
     },
   );
+
+  group('launchScreenAssetWarnings', () {
+    late Directory dir;
+    setUp(() => dir = Directory.systemTemp.createTempSync('launch_assets'));
+    tearDown(() => dir.deleteSync(recursive: true));
+    final reader = AssetCatalogReader(const NativeTestFileSystem(), p.context);
+    String plist(String launchKey) =>
+        PropertyListSerialization.stringWithPropertyList({
+          launchKey: {
+            'UIColorName': 'LaunchScreenBackground',
+            'UIImageName': 'Brand/splash_logo',
+          },
+        });
+    String catalog() {
+      final root = p.join(dir.path, 'Assets.xcassets');
+      void json(String path, String contents) =>
+          File(p.join(root, path, 'Contents.json'))
+            ..createSync(recursive: true)
+            ..writeAsStringSync(contents);
+      json('', '{"info":{"version":1,"author":"xcode"}}');
+      json(
+        'LaunchScreenBackground.colorset',
+        '{"colors":[{"idiom":"universal","color":{"color-space":"srgb",'
+            '"components":{"red":"1","green":"1","blue":"1","alpha":"1"}}}]}',
+      );
+      json('Brand', '{"properties":{"provides-namespace":true}}');
+      File(p.join(root, 'Brand', 'splash_logo.imageset', 'logo.png'))
+        ..createSync(recursive: true)
+        ..writeAsBytesSync([0]);
+      json(
+        'Brand/splash_logo.imageset',
+        '{"images":[{"idiom":"universal","filename":"logo.png"}]}',
+      );
+      return root;
+    }
+
+    test('is silent when the named sets exist', () {
+      expect(
+        ComposeAppAssembler.launchScreenAssetWarnings(
+          infoPlist: plist('UILaunchScreen'),
+          catalogs: [catalog()],
+          reader: reader,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('warns for each missing set, including device variants', () {
+      Directory(p.join(dir.path, 'Empty.xcassets')).createSync();
+      final warnings = ComposeAppAssembler.launchScreenAssetWarnings(
+        infoPlist: plist('UILaunchScreen~iphone'),
+        catalogs: [p.join(dir.path, 'Empty.xcassets')],
+        reader: reader,
+      );
+      expect(warnings, [
+        contains('UIColorName LaunchScreenBackground has no color set'),
+        contains('UIImageName Brand/splash_logo has no image set'),
+      ]);
+    });
+
+    test('warns when there is no asset catalog at all', () {
+      expect(
+        ComposeAppAssembler.launchScreenAssetWarnings(
+          infoPlist: plist('UILaunchScreen'),
+          catalogs: const [],
+          reader: reader,
+        ),
+        everyElement(contains('no asset catalog')),
+      );
+    });
+  });
 }
 
 void _writeSwiftUiProject(String iosApp, {bool extras = false}) {
