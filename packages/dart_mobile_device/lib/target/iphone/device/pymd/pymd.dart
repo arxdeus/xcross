@@ -497,4 +497,8 @@ final class Pymd {
     if (runner.host.fileSystem.file(unix).existsSync()) return unix;
     return null;
   }
+
+  /// Address for the usbmuxd `Listen` protocol, including the host default.
+  String usbmuxListenAddress() =>
+      resolvedUsbmuxAddress() ?? hostPolicy.defaultDeviceServiceAddress;
 }

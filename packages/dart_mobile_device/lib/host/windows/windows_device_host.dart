@@ -10,6 +10,11 @@ final class WindowsDeviceHost implements DeviceHostPolicy {
   const WindowsDeviceHost(this.runner);
   final ProcessRunner runner;
 
+  static const defaultUsbmuxAddress = '127.0.0.1:27015';
+
+  @override
+  String get defaultDeviceServiceAddress => defaultUsbmuxAddress;
+
   @override
   String get preparationDeniedMessage =>
       'xcross needs Administrator rights to create the Windows RSD tunnel.\n'

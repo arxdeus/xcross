@@ -10,6 +10,11 @@ abstract base class PosixDeviceHost implements DeviceHostPolicy {
   const PosixDeviceHost(this.runner);
   final ProcessRunner runner;
 
+  static const defaultUsbmuxAddress = '/var/run/usbmuxd';
+
+  @override
+  String get defaultDeviceServiceAddress => defaultUsbmuxAddress;
+
   @override
   String get preparationDeniedMessage =>
       'xcross needs elevated privileges to create the RSD tunnel.\n'
