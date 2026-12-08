@@ -1,5 +1,4 @@
-// studio: 050 — `xcross flutter run --sim` and `xcross sim devices` (C-58,
-// C-59; T-M2-061, T-M2-176).
+// Runs Flutter apps in the simulator and lists its device profiles.
 @internal
 library;
 

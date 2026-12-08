@@ -1,11 +1,10 @@
-// studio: 050 — the CLI between Studio and the simulator window (C-59,
-// T-M2-157).
+// The CLI bridge forwards client commands and simulator events.
 //
 // Window -> CLI: every SimControl event becomes an xcross NDJSON event of the
 // same `sim_*` type; the window's `ack` of a Studio command becomes `sim_ack`
-// with Studio's own id, and only then (a command is acknowledged after the
+// with the client's own id, and only then (a command is acknowledged after the
 // window, and through it the app, applied it).
-// Studio -> CLI: one SimControl command per line on the CLI's standard input.
+// Client -> CLI: one SimControl command per line on the CLI's standard input.
 // Each line is checked like user input (size, JSON, version, id, command,
 // arguments); a bad line gets one `sim_error` and never ends the run.
 @internal

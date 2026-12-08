@@ -1,12 +1,6 @@
-// studio: 050 — where the simulator's window program is (T-M2-061).
-//
-// Development locator: until packaging puts the simulator inside the engine
-// bundle (P7-S-1), the simulator is a build of the prototype head
-// (`sim-prototype\studio-link`, or a copy of its run-time parts), named by
-// `--sim-home <folder>` or `XCROSS_SIM_HOME`. The planned bundle place is
-// `<engine root>\libexec\sim\sim-window2.exe` (next to the other helpers of
-// the install layout, `bin\..\libexec`); it is looked at already, so the
-// locator needs no change when the bundle ships it.
+// Locates the simulator in an explicit directory or the payload installed
+// with XCross. Explicit directories can contain a release build or a packaged
+// simulator payload.
 @internal
 library;
 
@@ -36,8 +30,7 @@ final class SimInstall {
   final String layout;
 }
 
-/// Why the simulator cannot be used here: a C-58 style refusal with one
-/// sentence and one action.
+/// Why the simulator is unavailable, with one sentence and one action.
 @internal
 final class SimUnavailable implements Exception {
   const SimUnavailable(this.code, this.sentence, this.action);
@@ -54,7 +47,7 @@ final class SimUnavailable implements Exception {
   String toString() => message;
 }
 
-/// Finds the simulator (development locator, see the library comment).
+/// Finds the simulator in an explicit directory or the installed payload.
 @internal
 final class SimLocator {
   SimLocator({
@@ -66,7 +59,7 @@ final class SimLocator {
     this.homeOption,
   });
 
-  /// Environment variable naming a prototype head (development).
+  /// Environment variable naming an explicit simulator directory.
   static const homeVariable = 'XCROSS_SIM_HOME';
 
   /// Environment variable naming the simulator's data folder (device data,
@@ -115,7 +108,7 @@ final class SimLocator {
       throw SimUnavailable(
         'sim.not_installed',
         'There is no simulator build in $home.',
-        'Point --sim-home or $homeVariable at a simulator head that has '
+        'Point --sim-home or $homeVariable at a simulator directory that has '
             '$windowName and engine\\build\\engrun.exe.',
       );
     }
@@ -127,9 +120,9 @@ final class SimLocator {
     }
     throw const SimUnavailable(
       'sim.not_installed',
-      'This engine does not have the simulator inside it yet.',
-      'For development, point --sim-home or $homeVariable at a simulator '
-          'head.',
+      'The simulator was not found in the configured or installed location.',
+      'Set --sim-home or $homeVariable to a directory containing $windowName '
+          'and engine\\build\\engrun.exe.',
     );
   }
 

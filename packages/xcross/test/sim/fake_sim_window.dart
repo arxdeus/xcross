@@ -1,5 +1,5 @@
-// studio: 050 — a simulator window in memory, answering like the real one
-// (`sim-prototype\studio-link`, lines recorded in studio-ui\evidence).
+// A simulator window stub that responds with the same protocol as the real
+// window.
 import 'dart:async';
 import 'dart:convert';
 

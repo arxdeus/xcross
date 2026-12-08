@@ -1,4 +1,4 @@
-// studio: 050 — the simulator's window program as a child process (C-59).
+// The simulator window runs as a child process.
 //
 // The window speaks SimControl on its standard input and output
 // (`--control stdio`, NDJSON, one object per line). The pipe belongs to the

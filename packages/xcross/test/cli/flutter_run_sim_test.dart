@@ -1,5 +1,5 @@
-// studio: 050 — `xcross flutter run --sim` (T-M2-061): a release build of
-// the project, or a given bundle, goes to the simulator; debug and profile
+// A release build of the project or a given bundle goes to the simulator;
+// debug and profile
 // are refused with a plain message until the debug path exists (M2b).
 import 'dart:convert';
 

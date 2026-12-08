@@ -1,4 +1,4 @@
-// studio: 050 — P7-AC-34 as a source scan of the engine: nothing of the
+// P7-AC-34 as a source scan of the engine: nothing of the
 // rejected 049 approach (a Windows build with fake services) is in the
 // engine's packages: no runtime or host package, no flutter_windows.dll
 // loading, none of its debug-only or fake-service messages, and the old

@@ -1,5 +1,5 @@
-// studio: 050 — `xcross sim devices [--json]` (T-M2-176, P7-S-2): the device
-// profiles as the simulator itself lists them (C-53), not a copy.
+// `xcross sim devices [--json]` returns the profiles reported by the
+// simulator.
 @internal
 library;
 

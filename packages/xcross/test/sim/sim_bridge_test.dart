@@ -1,5 +1,4 @@
-// studio: 050 — the CLI between Studio and the simulator window (C-59,
-// T-M2-157): acknowledgements after the window applied a command, damaged
+// The CLI bridge acknowledges commands after the window applies them; damaged
 // messages never end the run, events keep their names.
 import 'dart:convert';
 import 'dart:io';

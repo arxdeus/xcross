@@ -1,5 +1,4 @@
-// studio: 050 — `xcross flutter run --sim` and `xcross sim devices` against a
-// simulator window in memory (C-58, C-59; T-M2-061, T-M2-176).
+// Flutter simulator runs and device listing with an in-memory window.
 import 'dart:async';
 import 'dart:io';
 

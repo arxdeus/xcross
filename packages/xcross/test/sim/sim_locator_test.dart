@@ -1,5 +1,4 @@
-// studio: 050 — the development locator of the simulator (T-M2-061): a head
-// named by --sim-home or XCROSS_SIM_HOME, then the planned bundle place.
+// Finds the simulator in an explicit directory or the installed payload.
 import 'dart:io';
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
