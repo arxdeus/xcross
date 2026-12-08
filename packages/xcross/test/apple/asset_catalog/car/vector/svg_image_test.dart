@@ -1,0 +1,139 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:test/test.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/car/vector/svg_color.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/car/vector/svg_geometry.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/car/vector/svg_image.dart';
+
+SvgImage _parse(String svg, [List<String>? warnings]) => SvgImage.parse(
+  Uint8List.fromList(utf8.encode(svg)),
+  'icon.svg',
+  onWarning: warnings?.add,
+);
+
+void main() {
+  group('size', () {
+    test('from width and height with units', () {
+      final image = _parse(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="1in" height="72pt"/>',
+      );
+      expect(image.width, 96);
+      expect(image.height, 96);
+    });
+
+    test('from the viewBox when width/height are missing or %', () {
+      final image = _parse(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="100%" '
+        'viewBox="0 0 24 12"/>',
+      );
+      expect((image.width, image.height), (24.0, 12.0));
+    });
+
+    test('keeps the viewBox aspect for one given side', () {
+      final image = _parse(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="48" '
+        'viewBox="0 0 24 12"/>',
+      );
+      expect((image.width, image.height), (48.0, 24.0));
+    });
+
+    test('rejects documents without a size', () {
+      expect(
+        () => _parse('<svg xmlns="http://www.w3.org/2000/svg"/>'),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            startsWith('icon.svg: '),
+          ),
+        ),
+      );
+    });
+
+    test('rejects malformed XML and non-SVG roots', () {
+      expect(() => _parse('<svg'), throwsFormatException);
+      expect(() => _parse('<html/>'), throwsFormatException);
+    });
+  });
+
+  test('warns once per unsupported feature', () {
+    final warnings = <String>[];
+    _parse('''
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">
+  <defs><pattern id="p"/></defs>
+  <text>a</text><text>b</text>
+  <rect width="1" height="1" filter="url(#f)" fill="url(#p)"/>
+  <rect width="1" height="1" style="mask:url(#m)"/>
+  <image href="logo.png"/>
+</svg>''', warnings);
+    expect(warnings, [
+      'icon.svg: <text> is not supported, it is left out',
+      'icon.svg: filter is not supported, it is left out',
+      'icon.svg: pattern is not supported, it is left out',
+      'icon.svg: mask is not supported, it is left out',
+      ('icon.svg: <image> referencing an external file is not supported, '
+          'it is left out'),
+    ]);
+  });
+
+  group('path data', () {
+    test('compact numbers and implicit commands', () {
+      expect(
+        svgParsePathData('M1.5.5l1-1 2,2H0V3z').toString(),
+        'M1.5,0.5 L2.5,-0.5 L4.5,1.5 L0,1.5 L0,3 Z',
+      );
+      expect(svgParsePathData('m1 1 2 0 0 2').toString(), 'M1,1 L3,1 L3,3');
+    });
+
+    test('arc flags without separators', () {
+      final path = svgParsePathData('M0 0a5 5 0 1010 0');
+      expect(path.toString(), startsWith('M0,0 C'));
+      expect(path.currentX, closeTo(10, 1e-9));
+      final box = path.bounds!;
+      expect(box.y1 - box.y0, closeTo(5, 0.5));
+    });
+
+    test('stops at the first error, keeping what came before', () {
+      expect(svgParsePathData('M0 0 L1 1 L2').toString(), 'M0,0 L1,1');
+      expect(svgParsePathData('L1 1').isEmpty, isTrue);
+    });
+
+    test('smooth curves reflect the previous control point', () {
+      expect(
+        svgParsePathData('M0 0C0 1 1 1 1 0S2 -1 2 0').toString(),
+        'M0,0 C0,1 1,1 1,0 C1,-1 2,-1 2,0',
+      );
+    });
+  });
+
+  test('colors', () {
+    final red = svgParseColor('#f00')!;
+    expect((red.red, red.green, red.blue, red.alpha), (1.0, 0.0, 0.0, 1.0));
+    expect(svgParseColor('#0000ff80')!.alpha, closeTo(128 / 255, 1e-9));
+    expect(svgParseColor('rgb(100%, 0%, 0%)')!.red, 1);
+    expect(svgParseColor('rgb(0 128 0 / 50%)')!.alpha, 0.5);
+    expect(svgParseColor('rebeccapurple')!.blue, closeTo(0x99 / 255, 1e-9));
+    final hsl = svgParseColor('hsl(120, 100%, 50%)')!;
+    expect((hsl.red, hsl.green, hsl.blue), (0.0, 1.0, 0.0));
+    expect(svgParseColor('transparent')!.alpha, 0);
+    expect(svgParseColor('currentColor'), isNull);
+    expect(svgParseColor('#12'), isNull);
+  });
+
+  test('transforms', () {
+    final m = svgParseTransform('translate(10 20) scale(2)');
+    expect(m.apply(1, 1), (12.0, 22.0));
+    final r = svgParseTransform('rotate(90, 5, 5)');
+    final (x, y) = r.apply(10, 5);
+    expect(x, closeTo(5, 1e-9));
+    expect(y, closeTo(10, 1e-9));
+    final skew = svgParseTransform('skewX(45)');
+    expect(skew.apply(0, 1).$1, closeTo(1, 1e-9));
+    expect(svgParseTransform('matrix(1 2)').a, 1);
+  });
+}
