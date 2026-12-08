@@ -34,7 +34,7 @@ final class LaunchScreenAssets {
         if (key is String &&
             (key == 'UILaunchScreen' || key.startsWith('UILaunchScreen~')) &&
             value is Map)
-          value,
+          value.cast<Object?, Object?>(),
     ];
     final wanted = [
       for (final screen in screens)
