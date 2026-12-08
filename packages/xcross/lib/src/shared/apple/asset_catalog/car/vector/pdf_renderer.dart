@@ -123,6 +123,22 @@ final class PdfRenderer {
   final _fonts = <Object, PdfFont>{};
   int _type3Depth = 0;
 
+  /// Inside a d1 (uncolored) Type 3 glyph procedure: color operators are
+  /// ignored.
+  bool _uncolored = false;
+
+  /// While a Type 3 glyph runs in a clip text mode, painted paths are
+  /// collected here (in the text object's user space) and, when
+  /// [_clipOnly], not painted.
+  VectorPath? _glyphClip;
+  Affine _glyphClipBase = Affine.identity;
+  bool _clipOnly = false;
+
+  static const _colorOps = {
+    'g', 'G', 'rg', 'RG', 'k', 'K', 'cs', 'CS', 'sc', 'scn', 'SC', 'SCN', //
+    'sh',
+  };
+
   /// Set inside uncolored tiling pattern cells.
   VectorColor? _forcedColor;
 
@@ -198,7 +214,10 @@ final class PdfRenderer {
   }
 
   void _op(String op, List<Object?> ops, PdfScope scope) {
+    if (_uncolored && _colorOps.contains(op)) return;
     switch (op) {
+      case 'd1':
+        if (_type3Depth > 0) _uncolored = true;
       case 'q':
         _save();
       case 'Q':
@@ -408,7 +427,7 @@ final class PdfRenderer {
             _showText(e, scope);
           }
         }
-      case 'd0' || 'd1' || 'ri' || 'i' || 'BX' || 'EX' || 'MP' || 'DP':
+      case 'd0' || 'ri' || 'i' || 'BX' || 'EX' || 'MP' || 'DP':
       case 'BMC' || 'BDC' || 'EMC':
         break;
     }
@@ -469,7 +488,16 @@ final class PdfRenderer {
         w0 = f.width(code);
       }
       if (c != null && type3) {
-        if (fill || stroke) _type3Glyph(f, code, glyphMatrix, scope);
+        if (fill || stroke || clip) {
+          _type3Glyph(
+            f,
+            code,
+            glyphMatrix,
+            scope,
+            clip ? (_textClip ??= VectorPath()) : null,
+            clipOnly: !fill && !stroke,
+          );
+        }
       } else if (c != null) {
         final p = f.path(code);
         if (p != null && !p.isEmpty) {
@@ -500,13 +528,30 @@ final class PdfRenderer {
     if (clip) (_textClip ??= VectorPath()).addPath(combined);
   }
 
-  void _type3Glyph(PdfFont f, int code, Affine m, PdfScope scope) {
+  void _type3Glyph(
+    PdfFont f,
+    int code,
+    Affine m,
+    PdfScope scope,
+    VectorPath? clipSink, {
+    required bool clipOnly,
+  }) {
     final proc = f.proc(doc, code);
     if (proc == null || _type3Depth > 4) return;
     final savedPath = _path;
     final savedTm = _tm;
     final savedTlm = _tlm;
     final savedClip = _textClip;
+    final savedUncolored = _uncolored;
+    final savedSink = _glyphClip;
+    final savedBase = _glyphClipBase;
+    final savedClipOnly = _clipOnly;
+    if (clipSink != null) {
+      _glyphClip = clipSink;
+      _glyphClipBase = _gs.ctm.invert() ?? Affine.identity;
+      _clipOnly = clipOnly;
+    }
+    _uncolored = false;
     _save();
     _concat(m.multiply(f.matrix));
     _path = VectorPath();
@@ -523,6 +568,10 @@ final class PdfRenderer {
       _tm = savedTm;
       _tlm = savedTlm;
       _textClip = savedClip;
+      _uncolored = savedUncolored;
+      _glyphClip = savedSink;
+      _glyphClipBase = savedBase;
+      _clipOnly = savedClipOnly;
     }
   }
 
@@ -684,7 +733,11 @@ final class PdfRenderer {
 
   void _paint({required PdfScope scope, FillRule? fill, bool stroke = false}) {
     final path = _path;
-    final c = canvas;
+    final sink = _glyphClip;
+    if (sink != null && (fill != null || stroke)) {
+      sink.addPath(path, _glyphClipBase.multiply(_gs.ctm));
+    }
+    final c = _clipOnly ? null : canvas;
     if (c != null && !path.isEmpty) {
       _composite(() => _paintPath(c, path, fill, stroke, scope));
     } else if (c == null) {
@@ -692,7 +745,7 @@ final class PdfRenderer {
       if (stroke) _strokePaint(scope);
     }
     if (_pendingClip != null) {
-      c?.clip(path, rule: _pendingClip!);
+      canvas?.clip(path, rule: _pendingClip!);
       _pendingClip = null;
     }
     _path = VectorPath();

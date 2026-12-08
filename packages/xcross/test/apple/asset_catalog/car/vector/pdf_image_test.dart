@@ -538,8 +538,33 @@ void main() {
       b = _parse(
         doc('BT /F1 4 Tf 7 Tr 1 1 Td (b) Tj ET 0 0 10 10 re f'),
       ).rasterize(1);
-      // Type 3 glyphs do not clip; whole page is painted.
-      expect(alpha(b, 8, 1), 255);
+      // Clip to /b at x 1..3, y 1..3 (page); the glyph itself is not drawn.
+      expect(alpha(b, 8, 1), 0);
+      expect(alpha(b, 2, 7), 255);
+      expect(alpha(b, 2, 5), 0);
+      b = _parse(
+        doc('BT /F1 4 Tf 4 Tr 1 1 Td (b) Tj ET 0 0 1 1 re f'),
+      ).rasterize(1);
+      expect(alpha(b, 0, 9), 0);
+      expect(alpha(b, 2, 7), 255);
+    });
+
+    test('d1 glyph procedures ignore their color operators', () {
+      final b = _parse(
+        _pdf([
+          '<< /Type /Catalog /Pages 2 0 R >>',
+          '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+          [
+            '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] ',
+            '/Contents 4 0 R /Resources << /Font $t3 >> >>',
+          ].join(),
+          _stream('0 0 1 rg BT /F1 2 Tf (ab) Tj ET'),
+          _stream('1000 0 0 0 1000 1000 d1 1 0 0 rg 0 0 1000 1000 re f'),
+          _stream('0 0 d0 0 1 0 rg 0 0 500 500 re f'),
+        ]),
+      ).rasterize(1);
+      expect(_px(b, 1, 9), [0, 0, 255, 255]);
+      expect(_px(b, 2, 9), [0, 255, 0, 255]);
     });
 
     test('non-embedded font warns once with its name', () {
