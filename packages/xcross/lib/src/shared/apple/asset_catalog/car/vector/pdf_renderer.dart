@@ -9,6 +9,7 @@ import 'package:image/image.dart' as img;
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/vector/pdf_function.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/vector/pdf_objects.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/car/vector/pdf_shading.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/vector/raster_blend.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/vector/vector_canvas.dart';
 
@@ -71,13 +72,23 @@ final class PdfScope {
 /// was current when the state was set.
 @internal
 final class PdfSoftMask {
-  PdfSoftMask(this.group, this.type, this.backdrop, this.ctm, this.scope);
+  PdfSoftMask(
+    this.group,
+    this.type,
+    this.backdrop,
+    this.ctm,
+    this.scope, [
+    this.transfer,
+  ]);
 
   final PdfStream group;
   final MaskType type;
   final VectorColor? backdrop;
   final Affine ctm;
   final PdfScope scope;
+
+  /// The /TR transfer function, null for identity.
+  final PdfFunction? transfer;
   VectorMask? cached;
 }
 
@@ -97,6 +108,10 @@ final class PdfRenderer {
 
   /// The canvas transform for PDF page space (identity CTM).
   Affine _pageBase = Affine.identity;
+
+  /// The last shading that [_shadingPaint] could not express as a paint
+  /// (types 1, 4-7), with its shading-to-user transform.
+  (Object?, Affine)? _rasterShading;
 
   /// Set inside uncolored tiling pattern cells.
   VectorColor? _forcedColor;
@@ -416,10 +431,13 @@ final class PdfRenderer {
       );
       backdrop = cs?.toRgb(bc) ?? PdfColorSpace.gray.toRgb(bc);
     }
-    if (d['TR'] != null && doc.resolve(d['TR']) != 'Identity') {
-      warn('soft mask transfer functions');
+    final tr = doc.resolve(d['TR']);
+    PdfFunction? transfer;
+    if (tr != null && tr != 'Identity') {
+      transfer = PdfFunction.from(doc, tr);
+      if (transfer == null) warn('soft mask transfer functions');
     }
-    return PdfSoftMask(g, type, backdrop, _gs.ctm, scope);
+    return PdfSoftMask(g, type, backdrop, _gs.ctm, scope, transfer);
   }
 
   /// Runs [body] (which paints) inside a masked layer when a soft mask is
@@ -447,19 +465,37 @@ final class PdfRenderer {
     }
   }
 
-  VectorMask _maskFor(PdfSoftMask sm, VectorCanvas c) =>
-      sm.cached ??= c.renderMask(
-        () {
-          c.transform = _pageBase.multiply(sm.ctm);
-          final sub = PdfRenderer(doc, c, warn)
-            .._pageBase = _pageBase
-            .._formDepth = _formDepth + 1;
-          sub._gs.ctm = sm.ctm;
-          sub._form(sm.group, sm.scope);
-        },
-        type: sm.type,
-        backdrop: sm.backdrop,
-      );
+  VectorMask _maskFor(PdfSoftMask sm, VectorCanvas c) {
+    final cached = sm.cached;
+    if (cached != null) return cached;
+    final mask = _renderMask(sm, c);
+    final tr = sm.transfer;
+    if (tr != null) {
+      final lut = Float32List(256);
+      for (var i = 0; i < 256; i++) {
+        final out = tr([i / 255]);
+        lut[i] = out.isEmpty ? 0 : out.first.clamp(0, 1).toDouble();
+      }
+      final cov = mask.coverage;
+      for (var i = 0; i < cov.length; i++) {
+        cov[i] = lut[(cov[i].clamp(0, 1) * 255).round()];
+      }
+    }
+    return sm.cached = mask;
+  }
+
+  VectorMask _renderMask(PdfSoftMask sm, VectorCanvas c) => c.renderMask(
+    () {
+      c.transform = _pageBase.multiply(sm.ctm);
+      final sub = PdfRenderer(doc, c, warn)
+        .._pageBase = _pageBase
+        .._formDepth = _formDepth + 1;
+      sub._gs.ctm = sm.ctm;
+      sub._form(sm.group, sm.scope);
+    },
+    type: sm.type,
+    backdrop: sm.backdrop,
+  );
 
   // ---- painting ---------------------------------------------------------
 
@@ -488,7 +524,16 @@ final class PdfRenderer {
   ) {
     {
       if (fill != null) {
+        _rasterShading = null;
         final paint = _fillPaint(scope);
+        final raster = _rasterShading;
+        if (paint == null && raster != null) {
+          c
+            ..save()
+            ..clip(path, rule: fill);
+          _drawRaster(c, raster.$1, raster.$2);
+          c.restore();
+        }
         if (paint != null) {
           c.fill(
             path,
@@ -500,24 +545,36 @@ final class PdfRenderer {
         }
       }
       if (stroke) {
+        _rasterShading = null;
         final paint = _strokePaint(scope);
+        final raster = _rasterShading;
+        var width = _gs.lineWidth;
+        if (width == 0) {
+          final t = c.transform;
+          final det = (t.a * t.d - t.b * t.c).abs();
+          width = det > 0 ? 1 / math.sqrt(det) : 1;
+        }
+        final style = StrokeStyle(
+          width: width,
+          cap: _gs.cap,
+          join: _gs.join,
+          miterLimit: _gs.miterLimit,
+          dashArray: _gs.dash,
+          dashOffset: _gs.dashPhase,
+        );
+        if (paint == null && raster != null) {
+          final mask = c.renderMask(
+            () => c.stroke(path, style, const SolidPaint(VectorColor.black)),
+            type: MaskType.alpha,
+          );
+          c.beginLayer(mask: mask);
+          _drawRaster(c, raster.$1, raster.$2, _gs.strokeAlpha);
+          c.endLayer();
+        }
         if (paint != null) {
-          var width = _gs.lineWidth;
-          if (width == 0) {
-            final t = c.transform;
-            final det = (t.a * t.d - t.b * t.c).abs();
-            width = det > 0 ? 1 / math.sqrt(det) : 1;
-          }
           c.stroke(
             path,
-            StrokeStyle(
-              width: width,
-              cap: _gs.cap,
-              join: _gs.join,
-              miterLimit: _gs.miterLimit,
-              dashArray: _gs.dash,
-              dashOffset: _gs.dashPhase,
-            ),
+            style,
             paint,
             opacity: _gs.strokeAlpha,
             blendMode: _gs.blend,
@@ -599,7 +656,8 @@ final class PdfRenderer {
     if (d == null) return null;
     final type = doc.number(d['ShadingType'])?.toInt();
     if (type != 2 && type != 3) {
-      warn('shading type $type');
+      if (type == null || type < 1 || type > 7) warn('shading type $type');
+      _rasterShading = (obj, transform);
       return null;
     }
     final cs = PdfColorSpace.from(doc, d['ColorSpace'], null, warn);
@@ -645,12 +703,41 @@ final class PdfRenderer {
     );
   }
 
+  void _drawRaster(
+    VectorCanvas c,
+    Object? shading,
+    Affine toUser, [
+    double? opacity,
+  ]) {
+    final r = PdfShadingRasterizer(
+      doc,
+      warn,
+    ).rasterize(shading, c.transform.multiply(toUser), c.width, c.height);
+    final inv = c.transform.invert();
+    if (r == null || inv == null) return;
+    c.drawImage(
+      r.width,
+      r.height,
+      r.rgba,
+      inv.multiply(Affine.translation(r.x.toDouble(), r.y.toDouble())),
+      opacity: opacity ?? _gs.fillAlpha,
+      blendMode: _gs.blend,
+    );
+  }
+
   void _shFill(Object? name, PdfScope scope) {
     if (name is! String) return;
     final sh = doc.dict(scope.resources?['Shading'])?[name];
+    _rasterShading = null;
     final paint = _shadingPaint(sh, Affine.identity);
     final c = canvas;
-    if (paint == null || c == null) return;
+    if (c == null) return;
+    final raster = _rasterShading;
+    if (paint == null && raster != null) {
+      _composite(() => _drawRaster(c, raster.$1, raster.$2));
+      return;
+    }
+    if (paint == null) return;
     final inv = c.transform.invert();
     if (inv == null) return;
     final path = VectorPath();
@@ -856,7 +943,6 @@ final class PdfRenderer {
         ? doc.resolve(filters.last)
         : filters;
     if (last == 'JPXDecode') return warn('JPEG 2000 images');
-    if (last == 'CCITTFaxDecode') return warn('CCITT fax images');
     if (last == 'JBIG2Decode') return warn('JBIG2 images');
     final c = canvas;
     if (c == null) {

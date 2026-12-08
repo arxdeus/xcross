@@ -388,6 +388,84 @@ void main() {
       expect(_px(b, 5, 5)[3], 0);
     });
 
+    String hex(List<int> bytes) =>
+        bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+
+    Uint8List meshPage(String dict, List<int> data) => _pdf([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      [
+        '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] ',
+        '/Contents 4 0 R /Resources << /Shading << /S 5 0 R >> >> >>',
+      ].join(),
+      _stream('/S sh'),
+      _stream(
+        '${hex(data)}>',
+        '$dict /ColorSpace /DeviceRGB /BitsPerCoordinate 8 '
+            '/BitsPerComponent 8 /BitsPerFlag 8 '
+            '/Decode [0 10 0 10 0 1 0 1 0 1] /Filter /ASCIIHexDecode',
+      ),
+    ]);
+
+    test('free-form triangle mesh shading (type 4)', () {
+      final b = _parse(
+        meshPage('/ShadingType 4', [
+          ...[0, 0, 0, 255, 0, 0],
+          ...[0, 255, 0, 0, 255, 0],
+          ...[0, 0, 255, 0, 0, 255],
+          ...[1, 255, 255, 255, 255, 255],
+        ]),
+      ).rasterize(1);
+      final red = _px(b, 0, 9);
+      expect(red[0], greaterThan(200));
+      expect(red[1], lessThan(60));
+      final white = _px(b, 9, 0);
+      expect(white.every((v) => v > 200), isTrue);
+    });
+
+    test('Coons patch mesh shading (type 6)', () {
+      const t1 = 85;
+      const t2 = 170;
+      final b = _parse(
+        meshPage('/ShadingType 6', [
+          0,
+          ...[0, 0, 0, t1, 0, t2, 0, 255], // p00 p01 p02 p03
+          ...[t1, 255, t2, 255, 255, 255], // p13 p23 p33
+          ...[255, t2, 255, t1, 255, 0], // p32 p31 p30
+          ...[t2, 0, t1, 0], // p20 p10
+          ...[255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255],
+        ]),
+      ).rasterize(1);
+      expect(_px(b, 0, 9)[0], greaterThan(200)); // c00 red
+      expect(_px(b, 0, 0)[1], greaterThan(200)); // c03 green
+      expect(_px(b, 9, 0)[2], greaterThan(200)); // c33 blue
+      expect(_px(b, 9, 9).every((v) => v > 200), isTrue); // c30 white
+    });
+
+    test('function-based shading (type 1)', () {
+      final b = _parse(
+        _pdf([
+          '<< /Type /Catalog /Pages 2 0 R >>',
+          '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+          [
+            '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] ',
+            '/Contents 4 0 R /Resources << /Shading << /S 5 0 R >> >> >>',
+          ].join(),
+          _stream('/S sh'),
+          [
+            '<< /ShadingType 1 /ColorSpace /DeviceGray /Domain [0 10 0 10] ',
+            '/Function 6 0 R >>',
+          ].join(),
+          _stream(
+            '{ pop 10 div }',
+            '/FunctionType 4 /Domain [0 10 0 10] /Range [0 1]',
+          ),
+        ]),
+      ).rasterize(1);
+      expect(_px(b, 0, 5)[0], lessThan(40));
+      expect(_px(b, 9, 5)[0], greaterThan(210));
+    });
+
     test('inline image', () {
       final b = _parse(
         _page(
@@ -405,12 +483,16 @@ void main() {
       ('shapes', 4.0),
       ('gradient', 4.0),
       ('image', 1.0),
+      ('fax_g4', 200.0 / 48),
+      ('fax_g3_1d', 1.0),
+      ('fax_g3_2d', 1.0),
     ]) {
       test(name, () {
         final image = _parse(File('$_fixtures/$name.pdf').readAsBytesSync());
         final b = image.rasterize(scale);
+        final refName = name.startsWith('fax') ? 'fax' : name;
         final ref = img.decodePng(
-          File('$_fixtures/${name}_ref.png').readAsBytesSync(),
+          File('$_fixtures/${refName}_ref.png').readAsBytesSync(),
         )!;
         expect(_diff(b, ref), lessThan(4));
       });

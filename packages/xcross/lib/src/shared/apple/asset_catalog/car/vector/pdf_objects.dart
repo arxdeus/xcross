@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart' as archive;
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/car/vector/pdf_ccitt.dart';
 
 // PDF object model, lexer, document reader (xref tables, xref streams,
 // object streams, fallback scan) and stream filters.
@@ -731,7 +732,16 @@ final class PdfDocument {
         case 'JPXDecode':
           return (data, 'JPXDecode');
         case 'CCITTFaxDecode' || 'CCF':
-          return (data, 'CCITTFaxDecode');
+          final cols = (number(p?['Columns']) ?? 1728).toInt();
+          data = ccittDecode(
+            data,
+            k: (number(p?['K']) ?? 0).toInt(),
+            columns: cols,
+            rows: (number(p?['Rows']) ?? 0).toInt(),
+            encodedByteAlign: resolve(p?['EncodedByteAlign']) == true,
+            blackIs1: resolve(p?['BlackIs1']) == true,
+            endOfBlock: resolve(p?['EndOfBlock']) != false,
+          );
         case 'JBIG2Decode':
           return (data, 'JBIG2Decode');
         case 'Crypt':
