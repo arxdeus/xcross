@@ -100,8 +100,7 @@ final class FlutterRunArgs extends CommonFlutterArgs {
   late String? sim;
 
   @CliOption(
-    help:
-        'With --sim: run this .app or .ipa (full path) instead of building.',
+    help: 'With --sim: run this .app or .ipa (full path) instead of building.',
   )
   late String? useApplicationBinary;
 
@@ -289,7 +288,8 @@ final class FlutterRunCommand<T extends PlatformHostInterface>
   Future<void> _runSimulator(String device) async {
     if (options.debug || options.profile) {
       usageException(
-        'The simulator runs release builds for now. Remove '
+        'The simulator runs release builds for now. Debug (hot reload) and '
+        'profile builds come in a later version. Remove '
         '${options.debug ? '--debug' : '--profile'}.',
       );
     }
@@ -340,7 +340,9 @@ final class FlutterRunCommand<T extends PlatformHostInterface>
       background: locator.background,
     );
     try {
-      await (runSim ?? (request) => _runInSimulator(install!, request))(request);
+      await (runSim ?? (request) => _runInSimulator(install!, request))(
+        request,
+      );
     } on SimRunFailed catch (error) {
       throw XcrossCommandError(error.message, exitCode: error.exitCode);
     }
@@ -374,12 +376,17 @@ final class FlutterRunCommand<T extends PlatformHostInterface>
   }
 
   void _simEmit(String type, Map<String, Object?> fields) {
-    if (runtime.log.events case final events?) {
-      events.event(type, fields);
+    if (_simEventsEnabled) {
+      runtime.log.output.write(
+        '${jsonEncode({'v': 1, 'type': type, ...fields})}\n',
+      );
       return;
     }
     if (simDescribe(type, fields) case final line?) {
       runtime.log.logInfo('Simulator', line);
     }
   }
+
+  bool get _simEventsEnabled =>
+      runtime.runner.effectiveEnvironment['XCROSS_EVENTS'] == 'ndjson';
 }

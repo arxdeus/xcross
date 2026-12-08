@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:args/command_runner.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/composition/cli/flutter_run_command.dart';
+import 'package:xcross/src/composition/cli/runner.dart';
 import 'package:xcross/src/shared/cli/sim/sim_command.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/models/pack_result.dart';
@@ -58,6 +59,24 @@ void main() {
     expect(events, ['pack:${FlutterBuildMode.release.name}', 'sim']);
     expect(runs.single.app, pack.outputPath);
     expect(runs.single.device, 'A');
+  });
+
+  test('XCROSS_EVENTS=ndjson gives simulator runs ownership of stdout', () {
+    final application = testApplication(
+      environment: {'XCROSS_EVENTS': 'ndjson'},
+    );
+    final commandRunner = XcrossCli.buildRunner(
+      application,
+      configTerminal: TestTerminal(),
+    );
+    expect(
+      XcrossCli.ownsMachineStdout(
+        ['flutter', 'run', '--sim', 'A'],
+        commandRunner,
+        simulatorEvents: true,
+      ),
+      isTrue,
+    );
   });
 
   test('T-M2-061 --release --sim is the same run', () async {

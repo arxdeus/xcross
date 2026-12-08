@@ -32,18 +32,18 @@ import 'package:xcross/src/shared/cli/basic/update_command.dart';
 import 'package:xcross/src/shared/cli/ide/ide_command.dart';
 import 'package:xcross/src/shared/cli/ide/xcross_executable.dart';
 import 'package:xcross/src/shared/cli/internal/xcross_runner.dart';
+import 'package:xcross/src/shared/cli/sim/sim_command.dart';
 import 'package:xcross/src/shared/config/config.dart';
 import 'package:xcross/src/shared/config/config_path_shadow.dart';
 import 'package:xcross/src/shared/config/config_store.dart';
 import 'package:xcross/src/shared/errors/build_error.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
-import 'package:xcross/src/shared/cli/sim/sim_command.dart';
-import 'package:xcross/src/shared/update/install_layout.dart';
-import 'package:xcross/src/shared/update/self_update.dart';
-import 'package:xcross/src/shared/update/update_check.dart';
 import 'package:xcross/src/shared/sim/sim_locator.dart';
 import 'package:xcross/src/shared/sim/sim_run.dart';
 import 'package:xcross/src/shared/sim/sim_window.dart';
+import 'package:xcross/src/shared/update/install_layout.dart';
+import 'package:xcross/src/shared/update/self_update.dart';
+import 'package:xcross/src/shared/update/update_check.dart';
 import 'package:xcross/src/target/iphone/cli/basic/tunnel_command.dart';
 
 /// Namespace for building and running the xcross CLI.
@@ -210,7 +210,12 @@ abstract final class XcrossCli {
       excludedCommands: excludedCommands,
     );
     _completeArgs(args, runner);
-    final ownsStdout = ownsMachineStdout(args, runner);
+    final ownsStdout = ownsMachineStdout(
+      args,
+      runner,
+      simulatorEvents:
+          runtime.runner.effectiveEnvironment['XCROSS_EVENTS'] == 'ndjson',
+    );
     if (!ownsStdout) _printCredits(runtime.log);
 
     final updateCheck = UpdateCheck(
@@ -271,13 +276,21 @@ abstract final class XcrossCli {
 
   /// Both completion and DAP own stdout as a machine protocol; a credits line
   /// corrupts either stream.
-  static bool ownsMachineStdout(List<String> args, CommandRunner<void> runner) {
+  static bool ownsMachineStdout(
+    List<String> args,
+    CommandRunner<void> runner, {
+    bool simulatorEvents = false,
+  }) {
     try {
       final command = runner.argParser.parse(args).command;
       return command?.name == 'completion' ||
           command?.name == 'sim' &&
               command?.command?.name == 'devices' &&
               command?.command?.flag('json') == true ||
+          simulatorEvents &&
+              command?.name == 'flutter' &&
+              command?.command?.name == 'run' &&
+              command?.command?.option('sim') != null ||
           command?.name == 'flutter' && command?.command?.name == 'dap';
     } on FormatException {
       return false;
