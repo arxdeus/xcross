@@ -42,10 +42,10 @@ Symbol, data, sprite atlas | skipped with a warning
 Image format | In `Assets.car`
 PNG (any bit depth, gray, palette), JPEG (EXIF orientation) | yes
 GIF, BMP, TIFF, WebP, TGA, ICO | yes
-HEIC, HEIF, AVIF (decoded in pure Dart) | yes
+HEIC, HEIF, AVIF (decoded in pure Dart; `actool` drops AVIF) | yes
 Embedded ICC profile (Display P3, Adobe RGB, BT.2020, gray) | converted to sRGB like `actool`'s 8-bit rendition. LUT-based and CMYK profiles are taken as sRGB with a warning
-SVG, PDF (first page) | rasterized: at 1x, 2x and 3x from their point size like `actool`, plus the document itself (also with "Preserve Vector Data"). Unsupported features (text, filters, masks) are left out with one warning each
-Corrupt or undecodable file | left out, warning names the file
+SVG, PDF (first page) | rasterized at 1x, 2x and 3x from their point size like `actool`, plus the document itself (also with "Preserve Vector Data"). PDF text needs embedded fonts. Unsupported features (SVG `<text>`, `<foreignObject>`, animation, some filter primitives, external images; PDF text in non-embedded fonts, JPEG 2000 and JBIG2 images) are left out with one warning each
+Corrupt or undecodable file, or larger than 16384 px a side or 64 megapixels | left out, warning names the file
 ```
 
 An undecodable image only drops itself, not the rest of the catalog (in the next release, after 2.1.3):
