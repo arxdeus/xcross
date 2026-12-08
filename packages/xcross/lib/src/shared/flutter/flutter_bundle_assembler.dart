@@ -504,18 +504,25 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
     return runtime.extensions.readAppGroups(extensionGroups);
   }
 
-  /// Read `ios/Runner/Info.plist`; null (the pipeline's fallback plist)
-  /// when the project has none.
+  /// Read the target's `INFOPLIST_FILE` ([targetPlist]), else
+  /// `ios/Runner/Info.plist`; null (the pipeline's fallback plist) when the
+  /// project has neither. A missing `INFOPLIST_FILE` warns and falls back to
+  /// `ios/Runner/Info.plist` rather than the minimal fallback.
   Future<InfoPlistDict?> _loadPlistTemplate(String? targetPlist) async {
-    final plistFile = runtime.host.fileSystem.file(
-      targetPlist ??
-          runtime.host.paths.context.join(
-            projectRoot,
-            'ios',
-            'Runner',
-            'Info.plist',
-          ),
+    final files = runtime.host.fileSystem;
+    final runnerPlist = runtime.host.paths.context.join(
+      projectRoot,
+      'ios',
+      'Runner',
+      'Info.plist',
     );
+    var plistFile = files.file(targetPlist ?? runnerPlist);
+    if (targetPlist != null && !plistFile.existsSync()) {
+      runtime.runner.log.logWarn(
+        'INFOPLIST_FILE $targetPlist does not exist. Using $runnerPlist.',
+      );
+      plistFile = files.file(runnerPlist);
+    }
     if (!plistFile.existsSync()) return null;
     return InfoPlistPipeline.parse(
       await plistFile.readAsString(),
