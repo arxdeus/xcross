@@ -9,7 +9,6 @@ import 'dart:io';
 
 import 'package:darwin_sdk_kit/target/iphone/iphone_build_platform.dart';
 import 'package:path/path.dart' as p;
-import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/compose/build/compose_entitlements.dart';
 import 'package:xcross/src/shared/compose/build/compose_info_plist.dart';
@@ -179,20 +178,16 @@ CLIENT_ID=12345
         ).load(root),
       );
 
-      final plist =
-          PropertyListSerialization.propertyListWithString(
-                ComposeInfoPlist(
-                  session.fixtureRunner.host.fileSystem,
-                  session.fixtureLog,
-                ).build(project: project, target: const IPhoneBuildPlatform()),
-              )
-              as Map;
+      final plist = ComposeInfoPlist(
+        session.fixtureRunner.host.fileSystem,
+        session.fixtureLog,
+      ).build(project: project, target: const IPhoneBuildPlatform());
 
       expect(plist['ApiBaseUrl'], 'https://api.example.com');
       expect(plist['ClientId'], '12345');
       expect(plist['Unknown'], 'before--after');
       expect(plist['Schemes'], ['app-sg.example.nested']);
-      expect((plist['Nested'] as Map)['Name'], 'Nested');
+      expect((plist['Nested']! as Map)['Name'], 'Nested');
       expect(plist['CFBundleIdentifier'], 'sg.example.nested');
       expect(plist['CFBundleShortVersionString'], '3.1');
     },
