@@ -31,6 +31,7 @@ $env:XCROSS_OFFLINE = '1'; xcross flutter run
 | `XCROSS_APP_GROUP`       | unset                          | An App Group the team already has, used with an App Store Connect API key, which cannot create one. See [App extensions](app-extensions.md)                                                          |
 | `XCROSS_ANISETTE_URL`    | `https://mac-ani.jkcoxson.com` | Omnisette server for Apple ID login. Same as `xcross auth --anisette-url`                                                                                                                            |
 | `XCROSS_SESSION_BINDING` | machine-bound                  | `key-only` stops binding saved sessions to the machine id, for containers and CI images whose machine id changes every run. The config directory then becomes portable together with its `local.key` |
+| `XCROSS_EVENTS`          | human output                    | Set to `ndjson` to write versioned machine-readable events to stdout. See [Machine-readable CLI events](cli-events.md). |
 
 > [!WARNING]
 > With `XCROSS_SESSION_BINDING=key-only`, anyone holding a copy of the config directory holds your session. Treat it like a secret.

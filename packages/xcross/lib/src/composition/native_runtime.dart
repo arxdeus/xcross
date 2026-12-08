@@ -8,6 +8,7 @@ import 'package:apple_developer_kit/shared/http/apple_http_client.dart';
 import 'package:cli_kit/composition/native_host.dart';
 import 'package:cli_kit/shared/download/download.dart';
 import 'package:cli_kit/shared/logging/logging.dart';
+import 'package:cli_kit/shared/logging/ndjson_events.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:dart_mobile_device/host/shared/console/native_device_console.dart';
 import 'package:dart_mobile_device/host/shared/network/native_device_sockets.dart';
@@ -23,13 +24,18 @@ import 'package:xcross/src/target/iphone/device/signing_http_client_factory.dart
 @internal
 XcrossHostContext<PlatformHostInterface> createNativeXcrossContext() {
   final snapshot = detectPlatformHostSnapshot();
+  final events = NdjsonEvents.fromEnvironment(Platform.environment, stdout.add);
   final log = Log(
-    output: StreamLogOutput(
-      stdout: stdout,
-      stderr: stderr,
-      supportsAnsi: stdout.hasTerminal && stdout.supportsAnsiEscapes,
-      terminalColumns: () => stdout.hasTerminal ? stdout.terminalColumns : 80,
-    ),
+    output:
+        events?.logOutput ??
+        StreamLogOutput(
+          stdout: stdout,
+          stderr: stderr,
+          supportsAnsi: stdout.hasTerminal && stdout.supportsAnsiEscapes,
+          terminalColumns: () =>
+              stdout.hasTerminal ? stdout.terminalColumns : 80,
+        ),
+    events: events,
   );
   return composeXcrossHost(
     snapshot.host,

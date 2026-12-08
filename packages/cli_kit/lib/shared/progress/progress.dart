@@ -15,7 +15,7 @@ final class ProgressBar {
     String? glyph,
   }) : _glyph = glyph ?? log.glyph.download,
        _stopwatch = Stopwatch()..start(),
-       _isTty = log.ansi.useAnsi && !log.isVerbose {
+       _isTty = log.ansi.useAnsi && !log.isVerbose && log.events == null {
     log.stopStep();
   }
 
@@ -59,8 +59,11 @@ final class ProgressBar {
     _report();
   }
 
-  void finish([String? detail]) =>
-      _close(() => log.logDone(label, detail ?? _format(_current)));
+  void finish([String? detail]) {
+    final events = log.events;
+    if (!_done && events != null) _emitProgress(events, done: true);
+    _close(() => log.logDone(label, detail ?? _format(_current)));
+  }
 
   void fail([String? message]) =>
       _close(() => log.logStatus('${log.glyph.bad}${message ?? label}'));
@@ -75,6 +78,10 @@ final class ProgressBar {
 
   void _report() {
     if (_done) return;
+    if (log.events case final sink?) {
+      _emitProgress(sink);
+      return;
+    }
     if (!_isTty) {
       _logNextDecile();
       return;
@@ -83,6 +90,28 @@ final class ProgressBar {
     if (elapsedMs - _lastRenderMs < _renderIntervalMs) return;
     _lastRenderMs = elapsedMs;
     _render(elapsedMs);
+  }
+
+  int _lastEventPercent = -1;
+  int _lastEventMs = -250;
+
+  void _emitProgress(LogEvents sink, {bool done = false}) {
+    final known = total > 0;
+    final percent = known ? (_current * 100 ~/ total).clamp(0, 100) : -1;
+    final elapsedMs = _stopwatch.elapsedMilliseconds;
+    if (!done) {
+      if (known && percent == _lastEventPercent) return;
+      if (!known && elapsedMs - _lastEventMs < 250) return;
+    }
+    _lastEventPercent = percent;
+    _lastEventMs = elapsedMs;
+    sink.event('progress', {
+      'label': label,
+      'fraction': done ? 1.0 : (known ? percent / 100 : null),
+      'current': _current,
+      'total': known ? total : null,
+      'unit': unit.name,
+    });
   }
 
   void _logNextDecile() {

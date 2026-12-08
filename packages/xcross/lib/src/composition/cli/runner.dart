@@ -193,14 +193,17 @@ abstract final class XcrossCli {
     final checkUpdates = updateCheck.isEnabled(ownsStdout: ownsStdout);
     if (checkUpdates) updateCheck.printHintFromCache();
 
+    var status = 1;
     try {
       await runner.run(args);
+      status = 0;
       return 0;
     } on UsageException catch (e) {
-      runtime.log.output.stderr('$e');
+      reportFailure(runtime.log, '$e');
+      status = 64;
       return 64;
     } on Object catch (error, stackTrace) {
-      runtime.log.output.stderr(formatFailure(error, stackTrace));
+      reportFailure(runtime.log, formatFailure(error, stackTrace));
       return 1;
     } finally {
       // After the command, never before: neither of these is worth a millisecond
@@ -222,7 +225,22 @@ abstract final class XcrossCli {
       } on Object {
         // Best effort cleanup. Update completion should not be blocked by stale backup cleanup.
       }
-      if (checkUpdates) await updateCheck.refreshIfStale();
+      try {
+        if (checkUpdates) await updateCheck.refreshIfStale();
+      } finally {
+        runtime.log.events
+          ?..flush()
+          ..event('done', {'exitCode': status});
+      }
+    }
+  }
+
+  static void reportFailure(Log log, String text) {
+    final events = log.events;
+    if (events == null) {
+      log.output.stderr(text);
+    } else {
+      events.message(LogEventLevel.error, text);
     }
   }
 
