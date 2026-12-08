@@ -4,6 +4,7 @@
 
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/heif/av1_bits.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/car/heif/av1_film_grain.dart';
 
 /// Restoration types as used by FrameRestorationType / LrType.
 @internal
@@ -496,67 +497,23 @@ final class Av1FrameHeader {
     // frame_reference_mode(), skip_mode_params(): nothing for intra.
     h.reducedTxSet = r.flag();
     // global_motion_params(): nothing for intra frames.
-    // film_grain_params(): parsed to find the end of the header, the
-    // grain itself is not synthesized.
+    // film_grain_params().
     if (seq.filmGrainParamsPresent && (h.showFrame || h.showableFrame)) {
       h.applyGrain = r.flag();
-      if (h.applyGrain) _skipFilmGrain(r, seq);
+      if (h.applyGrain) {
+        h.filmGrain = Av1FilmGrainParams.parse(
+          r,
+          monochrome: seq.monochrome,
+          subX: seq.subX,
+          subY: seq.subY,
+        );
+      }
     }
     return h;
   }
 
   bool applyGrain = false;
-
-  static void _skipFilmGrain(Av1BitReader r, Av1SequenceHeader seq) {
-    r.f(16); // grain_seed; update_grain is 1 for intra frames
-    final numY = r.f(4);
-    for (var i = 0; i < numY; i++) {
-      r.f(16);
-    }
-    final csfl = !seq.monochrome && r.flag();
-    var numCb = 0;
-    var numCr = 0;
-    if (!(seq.monochrome ||
-        csfl ||
-        (seq.subX == 1 && seq.subY == 1 && numY == 0))) {
-      numCb = r.f(4);
-      for (var i = 0; i < numCb; i++) {
-        r.f(16);
-      }
-      numCr = r.f(4);
-      for (var i = 0; i < numCr; i++) {
-        r.f(16);
-      }
-    }
-    r.f(2); // grain_scaling_minus_8
-    final lag = r.f(2);
-    final numPosLuma = 2 * lag * (lag + 1);
-    var numPosChroma = numPosLuma;
-    if (numY > 0) {
-      numPosChroma = numPosLuma + 1;
-      for (var i = 0; i < numPosLuma; i++) {
-        r.f(8);
-      }
-    }
-    if (csfl || numCb > 0) {
-      for (var i = 0; i < numPosChroma; i++) {
-        r.f(8);
-      }
-    }
-    if (csfl || numCr > 0) {
-      for (var i = 0; i < numPosChroma; i++) {
-        r.f(8);
-      }
-    }
-    r
-      ..f(2)
-      ..f(2);
-    if (numCb > 0) r.f(25);
-    if (numCr > 0) r.f(25);
-    r
-      ..f(1)
-      ..f(1);
-  }
+  Av1FilmGrainParams? filmGrain;
 
   static int _tileLog2(int blkSize, int target) {
     var k = 0;

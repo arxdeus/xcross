@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/heif/av1_bits.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/car/heif/av1_film_grain.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/heif/av1_frame.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/heif/av1_headers.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/heif/av1_postfilter.dart';
@@ -19,8 +20,14 @@ abstract final class Av1Decoder {
   /// Decodes one frame. [configObus] are the `configOBUs` of the `av1C`
   /// box (may be empty, usually a sequence header); [sample] is the item
   /// data: a low-overhead bitstream of OBUs (sequence header, frame).
+  /// Film grain (if signalled) is synthesized unless [applyFilmGrain] is
+  /// false, matching dav1d and ImageIO defaults.
   /// Throws a [FormatException] describing the problem without a file name.
-  static YuvImage decode(Uint8List configObus, Uint8List sample) {
+  static YuvImage decode(
+    Uint8List configObus,
+    Uint8List sample, {
+    bool applyFilmGrain = true,
+  }) {
     Av1SequenceHeader? seq;
     Av1FrameDecoder? decoder;
     var nextTile = 0;
@@ -158,6 +165,21 @@ abstract final class Av1Decoder {
         lrSgrXqd: d.lrSgrXqd,
       ),
     );
+    final grain = f.filmGrain;
+    if (grain != null && applyFilmGrain) {
+      av1ApplyFilmGrain(
+        grain,
+        planes: [for (final p in out) p.data],
+        strides: [for (final p in out) p.stride],
+        width: f.upscaledWidth,
+        height: f.frameHeight,
+        bitDepth: s.bitDepth,
+        subX: s.subX,
+        subY: s.subY,
+        numPlanes: s.numPlanes,
+        identityMatrix: s.matrixCoefficients == 0,
+      );
+    }
     final width = math.min(f.renderWidth, f.upscaledWidth);
     final height = math.min(f.renderHeight, f.frameHeight);
     Uint16List plane(int i) {

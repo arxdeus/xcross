@@ -14,7 +14,7 @@ const _av1 = 'test/apple/asset_catalog/car/fixtures/av1';
 const _heif = 'test/apple/asset_catalog/car/fixtures/heif';
 
 /// FNV-1a (32-bit) over every sample of Y, U, V in order. The expected
-/// values were computed from dav1d 1.x raw output (`--filmgrain 0`).
+/// values were computed from dav1d 1.x raw output (film grain applied).
 int _hash(YuvImage img) {
   var h = 0x811c9dc5;
   for (final p in [img.y, img.u, img.v]) {
@@ -97,6 +97,29 @@ void main() {
         ChromaFormat.yuv420,
         [0xa56300a9],
       ),
+      // Film grain synthesis (dav1d default, grain applied).
+      '$_av1/grain_420.obu': (333, 217, 8, ChromaFormat.yuv420, [0x248e855c]),
+      '$_av1/grain_422_12bit.avif': (
+        200,
+        150,
+        12,
+        ChromaFormat.yuv422,
+        [0x18f2156d],
+      ),
+      '$_av1/grain_444_10bit.obu': (
+        333,
+        217,
+        10,
+        ChromaFormat.yuv444,
+        [0x0e81ff20],
+      ),
+      '$_av1/grain_mono_10bit.avif': (
+        333,
+        217,
+        10,
+        ChromaFormat.monochrome,
+        [0xe09af8c7],
+      ),
       '$_av1/superres_444_10bit.obu': (
         333,
         217,
@@ -116,6 +139,17 @@ void main() {
         expect(first.chroma, chroma);
         expect([for (final i in images) _hash(i)], hashes);
       });
+    });
+
+    test('applyFilmGrain: false returns the un-grained frame', () {
+      final bytes = File('$_av1/grain_420.obu').readAsBytesSync();
+      final plain = Av1Decoder.decode(
+        Uint8List(0),
+        bytes,
+        applyFilmGrain: false,
+      );
+      // dav1d --filmgrain 0.
+      expect(_hash(plain), 0x94e928ab);
     });
 
     test('HEIF fixtures decode', () {
