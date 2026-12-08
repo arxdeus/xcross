@@ -3,10 +3,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/apple/build_settings/build_setting_expander.dart';
 import 'package:xcross/src/shared/artifact/plist_mutations.dart';
 import 'package:xcross/src/shared/artifact/plist_xml.dart';
 import 'package:xcross/src/shared/flutter/build/internal/required_plist_key.dart';
-import 'package:xcross/src/shared/flutter/build/internal/xcconfig_resolver.dart';
 import 'package:xcross/src/shared/flutter/constants.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xml/xml.dart';
@@ -133,45 +133,32 @@ abstract final class InfoPlist {
             entry.name.local == 'string' && entry.innerText == _dartVmService,
       );
 
-  /// Expand `$(KEY)` and `${KEY}` in [text] using [subs].
-  static String expandVars(String text, Map<String, String> subs) {
-    var result = text;
-    for (final entry in subs.entries) {
-      result = result
-          .replaceAll('\$(${entry.key})', entry.value)
-          .replaceAll('\${${entry.key}}', entry.value);
-    }
-    return result;
-  }
+  /// Expand build setting references in [text] using [subs], as Xcode
+  /// does: an unknown setting expands to nothing and is reported through
+  /// [onUnknown].
+  static String expandVars(
+    String text,
+    Map<String, String> subs, {
+    void Function(String name)? onUnknown,
+  }) => expandBuildSettings(text, subs, onUnknown: onUnknown);
 
-  /// Substitute plist values through XML nodes so authored xcconfig values
-  /// containing `&`, `<`, or quotes remain valid XML.
-  static String expandXmlVars(String xml, Map<String, String> subs) {
+  /// Expand build setting references in every `<string>` value of the plist
+  /// [xml], as Xcode does. Keys are never expanded. Substituting through XML
+  /// nodes keeps authored xcconfig values containing `&`, `<`, or quotes
+  /// valid XML.
+  static String expandXmlVars(
+    String xml,
+    Map<String, String> subs, {
+    void Function(String name)? onUnknown,
+  }) {
     final document = XmlDocument.parse(xml);
-    for (final node in document.descendants) {
-      if (node is XmlText) {
-        node.value = expandVars(node.value, subs);
-      } else if (node is XmlElement) {
-        for (final attribute in node.attributes) {
-          attribute.value = expandVars(attribute.value, subs);
-        }
+    for (final element in document.findAllElements('string')) {
+      for (final node in element.children.whereType<XmlText>()) {
+        node.value = expandVars(node.value, subs, onUnknown: onUnknown);
       }
     }
     return document.toXmlString();
   }
-
-  /// Compatibility entry point for evaluating one xcconfig text value.
-  static Map<String, String> parseXcconfig(
-    String text, {
-    String configuration = 'Debug',
-    String sdk = 'iphoneos',
-    String arch = 'arm64',
-  }) => XcconfigResolver.parseText(
-    text,
-    configuration: configuration,
-    sdk: sdk,
-    arch: arch,
-  );
 
   static String applySceneLifecycle(String xml) {
     const manifestKey = '<key>UIApplicationSceneManifest</key>';

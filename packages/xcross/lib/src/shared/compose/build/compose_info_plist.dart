@@ -8,6 +8,7 @@ import 'package:darwin_sdk_kit/target/shared/ios_build_platform.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:propertylistserialization/propertylistserialization.dart';
+import 'package:xcross/src/shared/apple/build_settings/build_setting_expander.dart';
 import 'package:xcross/src/shared/apple/platform/sdk_plist_metadata.dart';
 import 'package:xcross/src/shared/compose/compose_ios_constants.dart';
 import 'package:xcross/src/shared/compose/project/ios_app_config.dart';
@@ -263,19 +264,13 @@ final class ComposeInfoPlist {
 
   Object? _expand(Object? value, Map<String, String> settings) {
     if (value is String) {
-      return value.replaceAllMapped(
-        RegExp(r'\$\(([A-Za-z0-9_]+)\)|\$\{([A-Za-z0-9_]+)\}'),
-        (match) {
-          final name = match.group(1) ?? match.group(2)!;
-          final expanded = settings[name];
-          if (expanded == null) {
-            log.logWarn(
-              'Info.plist references \$($name), which no build setting '
-              'defines. It expands to an empty string.',
-            );
-          }
-          return expanded ?? '';
-        },
+      return expandBuildSettings(
+        value,
+        settings,
+        onUnknown: (name) => log.logWarn(
+          'Info.plist references \$($name), which no build setting '
+          'defines. It expands to an empty string.',
+        ),
       );
     }
     if (value is List) {

@@ -5,6 +5,7 @@
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/apple/build_settings/build_setting_expander.dart';
 
 /// Resolves one Xcode build configuration in its textual include order.
 @internal
@@ -49,10 +50,16 @@ final class XcconfigResolver {
       defaults: defaults,
       overrides: overrides,
     );
-    for (final line in _logicalLines(text.split('\n'))) {
+    applyText(evaluation, text);
+    return evaluation.resolved();
+  }
+
+  /// Applies every logical line of xcconfig [text] to [evaluation].
+  /// `#include` lines are skipped: there is no file to resolve them against.
+  static void applyText(XcconfigEvaluation evaluation, String text) {
+    for (final line in _logicalLines(text.split(RegExp(r'\r?\n')))) {
       evaluation.apply(line);
     }
-    return evaluation.resolved();
   }
 
   /// Process each root and its required or optional includes in text order.
@@ -170,9 +177,9 @@ final class XcconfigEvaluation {
     required this.arch,
     required this.defaults,
     required this.overrides,
+    this.bindEagerly = true,
+    this.strict = true,
   });
-
-  static final _variable = RegExp(r'\$\(([^)]+)\)|\$\{([^}]+)\}');
 
   // The selector may itself contain '='. Match the complete key and its
   // selectors before splitting off the assignment value.
@@ -187,6 +194,14 @@ final class XcconfigEvaluation {
   final Map<String, String> defaults;
   final Map<String, String> overrides;
 
+  /// Expand references already defined when a setting is assigned. When
+  /// false, values keep their references for the caller to expand later
+  /// against the complete layered settings (see [assigned]).
+  final bool bindEagerly;
+
+  /// Throw on lines that are not assignments, instead of skipping them.
+  final bool strict;
+
   final _values = <String, String>{};
   final _specificities = <String, XcconfigSpecificity>{};
 
@@ -195,19 +210,26 @@ final class XcconfigEvaluation {
     if (line.isEmpty || line.startsWith('//') || line.startsWith('#')) return;
     final assignment = _assignment.firstMatch(line);
     if (assignment == null) {
+      if (!strict) return;
       throw FormatException('Unsupported xcconfig assignment: $line');
     }
     final key = assignment[1]!;
     final specificity = _matchQualifiers(assignment[2]!);
     if (specificity == null || _isOutranked(key, specificity)) return;
 
-    final inherited = _values[key] ?? defaults[key] ?? '';
-    final assigned = assignment[3]!
-        .replaceAll(r'$(inherited)', inherited)
-        .replaceAll(r'${inherited}', inherited);
+    final assigned = substituteInherited(
+      assignment[3]!,
+      _values[key] ?? defaults[key],
+    );
     // Bind references already available at this point in the include stream.
     // Unknown forward references remain for the final resolution pass.
-    _values[key] = _expandAvailable(assigned, <String>{});
+    _values[key] = bindEagerly
+        ? expandBuildSettings(assigned, {
+            ...defaults,
+            ..._values,
+            ...overrides,
+          }, preserveUnknown: true)
+        : assigned;
     _specificities[key] = specificity;
   }
 
@@ -251,51 +273,27 @@ final class XcconfigEvaluation {
             candidate.literalCharacters < previous.literalCharacters);
   }
 
-  String _expandAvailable(String value, Set<String> stack) =>
-      value.replaceAllMapped(_variable, (match) {
-        final reference = match[1] ?? match[2]!;
-        final current =
-            overrides[reference] ?? _values[reference] ?? defaults[reference];
-        if (current == null) return match[0]!;
-        if (!stack.add(reference)) {
-          throw FormatException('xcconfig variable cycle: $reference');
-        }
-        try {
-          return _expandAvailable(current, stack);
-        } finally {
-          stack.remove(reference);
-        }
-      });
-
   /// Final values for every assigned key plus all overrides, with remaining
-  /// forward references resolved against the complete setting set.
+  /// forward references resolved against the complete setting set. Unknown
+  /// references stay literal so a later consumer can still supply them.
   Map<String, String> resolved() {
-    final expanded = _expandValues({...defaults, ..._values, ...overrides});
-    return {for (final key in _values.keys) key: expanded[key]!, ...overrides};
+    final all = {...defaults, ..._values, ...overrides};
+    return {
+      for (final key in _values.keys)
+        key: expandBuildSettings(all[key]!, all, preserveUnknown: true),
+      ...overrides,
+    };
   }
 
-  static Map<String, String> _expandValues(Map<String, String> values) {
-    final expanded = <String, String>{};
-    String resolve(String key, Set<String> stack) {
-      if (expanded[key] case final String cached) return cached;
-      if (!stack.add(key)) {
-        throw FormatException('xcconfig variable cycle: $key');
-      }
-      final value = values[key]!.replaceAllMapped(_variable, (match) {
-        final reference = match[1] ?? match[2]!;
-        return values.containsKey(reference)
-            ? resolve(reference, stack)
-            : match[0]!;
-      });
-      stack.remove(key);
-      return expanded[key] = value;
-    }
+  /// [defaults] layered under every assigned value, unexpanded unless
+  /// [bindEagerly].
+  Map<String, String> assigned() => {...defaults, ..._values};
 
-    for (final key in values.keys) {
-      resolve(key, <String>{});
-    }
-    return expanded;
-  }
+  /// Replaces `$(inherited)` and `${inherited}` in [value] with [inherited],
+  /// the value the setting had in the layer below.
+  static String substituteInherited(String value, String? inherited) => value
+      .replaceAll(r'$(inherited)', inherited ?? '')
+      .replaceAll(r'${inherited}', inherited ?? '');
 }
 
 /// Removes C-style comments without mistaking quoted values for comments.

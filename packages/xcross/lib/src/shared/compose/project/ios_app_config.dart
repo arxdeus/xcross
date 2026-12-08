@@ -7,6 +7,8 @@ import 'dart:io';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/apple/build_settings/build_setting_expander.dart';
+import 'package:xcross/src/shared/apple/build_settings/xcconfig.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
 import 'package:xcross/src/shared/compose/swift/swift_host_paths.dart';
 import 'package:xcross/src/shared/config/project_settings.dart';
@@ -33,25 +35,14 @@ final class IosAppConfig {
     String? infoPlistBase,
     String configuration = 'Debug',
   }) {
-    String expand(String value, [Set<String>? undefined]) {
-      var expanded = value;
-      for (var i = 0; i < 8; i++) {
-        final next = expanded.replaceAllMapped(_reference, (match) {
-          final parts = (match.group(1) ?? match.group(2)!).split(':');
-          final name = parts.first;
-          final resolved = values[name];
-          if (resolved == null &&
-              name.isNotEmpty &&
-              !_builtInSettings.contains(name)) {
-            undefined?.add(name);
-          }
-          return parts.skip(1).fold(resolved ?? '', _applyModifier);
-        });
-        if (next == expanded) break;
-        expanded = next;
-      }
-      return expanded.replaceAll(_reference, '');
-    }
+    String expand(String value, [Set<String>? undefined]) =>
+        expandBuildSettings(
+          value,
+          values,
+          onUnknown: (name) {
+            if (!_builtInSettings.contains(name)) undefined?.add(name);
+          },
+        );
 
     String? setting(String key, [Set<String>? undefined]) {
       final raw = values[key];
@@ -122,43 +113,31 @@ final class IosAppConfig {
     'USER',
   };
 
-  static final _reference = RegExp(r'\$(?:\(([^)]*)\)|\{([^}]*)\})');
-
-  static String _applyModifier(String value, String modifier) =>
-      switch (modifier) {
-        'rfc1034identifier' => value.replaceAll(RegExp('[^A-Za-z0-9-]'), '-'),
-        'c99extidentifier' => value.replaceAll(RegExp('[^A-Za-z0-9_]'), '_'),
-        'lower' => value.toLowerCase(),
-        'upper' => value.toUpperCase(),
-        _ => value,
-      };
-
+  /// The settings [content] (an xcconfig) assigns, layered over [base].
+  /// Conditional assignments are evaluated for [configuration], [sdk] and
+  /// [arch]. Values keep their references, expanded by [fromSettings].
   static Map<String, String> parseSettings(
     String content, [
     Map<String, String> base = const {},
+    String configuration = 'Debug',
+    String sdk = 'iphoneos',
+    String arch = 'arm64',
   ]) {
-    final values = <String, String>{...base};
-    for (final rawLine in content.split(RegExp(r'\r?\n'))) {
-      final line = rawLine.trim();
-      if (line.isEmpty || line.startsWith('//') || line.startsWith('#')) {
-        continue;
-      }
-      final suffixStart = line.indexOf('[');
-      final equals = suffixStart >= 0
-          ? line.indexOf('=', line.indexOf(']', suffixStart) + 1)
-          : line.indexOf('=');
-      if (equals < 0) continue;
-      final rawKey = line.substring(0, equals).trim();
-      final key = (suffixStart >= 0 ? rawKey.substring(0, suffixStart) : rawKey)
-          .trim();
-      values[key] = inherit(line.substring(equals + 1).trim(), values[key]);
-    }
-    return values;
+    final evaluation = XcconfigEvaluation(
+      configuration: configuration,
+      sdk: sdk,
+      arch: arch,
+      defaults: base,
+      overrides: const {},
+      bindEagerly: false,
+      strict: false,
+    );
+    XcconfigResolver.applyText(evaluation, content);
+    return evaluation.assigned();
   }
 
-  static String inherit(String value, String? inherited) => value
-      .replaceAll(RegExp(r'\$(?:\(inherited\)|\{inherited\})'), inherited ?? '')
-      .trim();
+  static String inherit(String value, String? inherited) =>
+      XcconfigEvaluation.substituteInherited(value, inherited).trim();
 
   final String productName;
   final String bundleId;
@@ -232,7 +211,11 @@ final class IosAppConfigLoader {
     if (project == null || target == null) {
       return legacyFile.existsSync()
           ? IosAppConfig.fromSettings(
-              IosAppConfig.parseSettings(legacyFile.readAsStringSync()),
+              IosAppConfig.parseSettings(
+                legacyFile.readAsStringSync(),
+                const {},
+                configuration,
+              ),
               configuration: configuration,
             )
           : null;
@@ -258,6 +241,7 @@ final class IosAppConfigLoader {
       values = IosAppConfig.parseSettings(
         legacyFile.readAsStringSync(),
         values,
+        resolved,
       );
     }
     for (final layer in layers) {
@@ -266,6 +250,7 @@ final class IosAppConfigLoader {
         values = IosAppConfig.parseSettings(
           files.file(xcconfig).readAsStringSync(),
           values,
+          resolved,
         );
       }
       for (final MapEntry(:key, :value) in layer.settings.entries) {
