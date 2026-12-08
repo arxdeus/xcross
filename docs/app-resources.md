@@ -43,7 +43,7 @@ Image format | In `Assets.car`
 PNG (any bit depth, gray, palette), JPEG (EXIF orientation) | yes
 GIF, BMP, TIFF, WebP, TGA, ICO | yes
 HEIC, HEIF, AVIF (decoded in pure Dart) | yes
-SVG, PDF (first page) | rasterized: a single-scale slot at 1x, 2x and 3x like `actool`, a 1x/2x/3x slot at its scale. Unsupported features (text, filters, masks) are left out with one warning each
+SVG, PDF (first page) | rasterized: at 1x, 2x and 3x from their point size like `actool`, plus the document itself (also with "Preserve Vector Data"). Unsupported features (text, filters, masks) are left out with one warning each
 Corrupt or undecodable file | left out, warning names the file
 ```
 
