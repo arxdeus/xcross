@@ -1,4 +1,4 @@
-// studio: 005 — the user's own developer disk image for iOS < 17 launch.
+// the user's own developer disk image for iOS < 17 launch.
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;

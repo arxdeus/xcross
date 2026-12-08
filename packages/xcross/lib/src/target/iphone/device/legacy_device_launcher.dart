@@ -1,4 +1,4 @@
-// studio: 005 — launching on iOS 15/16, where CoreDevice is not available.
+// launching on iOS 15/16, where CoreDevice is not available.
 import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:cli_kit/shared/process/process_models.dart';
 import 'package:dart_mobile_device/shared/errors/errors.dart';

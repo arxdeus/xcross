@@ -1,4 +1,4 @@
-// studio: 005/011 — a private, signable copy of a user's `.ipa` or `.app`
+// a private, signable copy of a user's `.ipa` or `.app`
 // (shared by `xcross install` and `xcross sign`).
 @internal
 library;
@@ -58,7 +58,7 @@ final class AppBundleInput {
     return id;
   }
 
-  /// Replaces `CFBundleIdentifier` (studio: 011, `xcross sign --bundle-id`).
+  /// Replaces `CFBundleIdentifier` (, `xcross sign --bundle-id`).
   /// Extensions keep their suffix under the new id.
   void setBundleId(String appPath, String bundleId) {
     final old = this.bundleId(appPath);
