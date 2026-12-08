@@ -9,4 +9,8 @@ abstract interface class DeviceHostPolicy {
   String describeTunnelFailure(List<String> recent);
   String elevatedCommand(String arguments);
   Future<bool> lockdownTunnelLooksAlive();
+
+  /// Returns a user-facing explanation when the local USB device service is
+  /// unreachable, or null when it accepts connections.
+  Future<String?> deviceServiceProblem(String? usbmuxAddress);
 }

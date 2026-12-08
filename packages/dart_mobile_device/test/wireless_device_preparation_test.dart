@@ -216,6 +216,9 @@ final class WirelessHostPolicy implements DeviceHostPolicy {
   String describeTunnelFailure(List<String> recent) => 'selected failure';
 
   @override
+  Future<String?> deviceServiceProblem(String? usbmuxAddress) async => null;
+
+  @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw StateError('unexpected host installation or daemon policy');
 }

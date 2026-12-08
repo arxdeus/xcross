@@ -22,6 +22,7 @@ import 'package:xcross/src/shared/compose/watch/kotlin_source_watcher.dart';
 import 'package:xcross/src/shared/models/pack_result.dart';
 import 'package:xcross/src/shared/runtime/xcross_runtime.dart';
 import 'package:xcross/src/target/iphone/device/core_device_launch_profile.dart';
+import 'package:xcross/src/target/iphone/device/device_precheck.dart';
 import 'package:xcross/src/target/iphone/device/device_run_operation.dart';
 import 'package:xcross/src/target/shared/runtime/build_features.dart';
 
@@ -36,6 +37,19 @@ typedef ComposeRunDevice =
       required CoreDeviceLaunchProfile launchProfile,
       Future<bool> Function()? onRestartRequested,
     });
+
+@internal
+typedef ComposeRunPrecheck =
+    Future<PrecheckedDevice?> Function({
+      required DeviceSearchMode mode,
+      String? selector,
+    });
+
+@internal
+final class ComposeDeviceSession {
+  Future<DeviceRunOperation>? operation;
+  PrecheckedDevice? prechecked;
+}
 
 @internal
 @CliOptions()
@@ -111,6 +125,7 @@ final class ComposeRunCommand<T extends PlatformHostInterface>
          pymd,
          sockets,
          composePhysicalFeatures(runtime),
+         ComposeDeviceSession(),
        );
 
   ComposeRunCommand._withRuntime(
@@ -118,6 +133,7 @@ final class ComposeRunCommand<T extends PlatformHostInterface>
     Pymd pymd,
     DeviceSockets sockets,
     XcrossBuildFeatures<T> features,
+    ComposeDeviceSession session,
   ) : this.withSeams(
         log: runtime.log,
         files: runtime.host.fileSystem,
@@ -139,7 +155,28 @@ final class ComposeRunCommand<T extends PlatformHostInterface>
               required launchProfile,
               onRestartRequested,
             }) async {
-              final operation = await DeviceRunOperation.resolve(
+              final operation = await (session.operation ??=
+                  DeviceRunOperation.resolve(
+                    pymd,
+                    sockets: sockets,
+                    httpClients: runtime.signingHttpClients,
+                    connector: runtime.vmConnector,
+                    vmOutput: runtime.vmOutput,
+                    hostServices: runtime.appleHostServices,
+                    prompt: runtime.commandPrompt,
+                  ));
+              await operation.run(
+                pack: pack,
+                selector: selector,
+                mode: mode,
+                launchProfile: launchProfile,
+                onRestartRequested: onRestartRequested,
+                prechecked: session.prechecked,
+              );
+            },
+        precheck: ({required mode, selector}) async {
+          final operation = await (session.operation ??=
+              DeviceRunOperation.resolve(
                 pymd,
                 sockets: sockets,
                 httpClients: runtime.signingHttpClients,
@@ -147,15 +184,12 @@ final class ComposeRunCommand<T extends PlatformHostInterface>
                 vmOutput: runtime.vmOutput,
                 hostServices: runtime.appleHostServices,
                 prompt: runtime.commandPrompt,
-              );
-              await operation.run(
-                pack: pack,
-                selector: selector,
-                mode: mode,
-                launchProfile: launchProfile,
-                onRestartRequested: onRestartRequested,
-              );
-            },
+              ));
+          return session.prechecked = await operation.precheck(
+            selector: selector,
+            mode: mode,
+          );
+        },
       );
 
   ComposeRunCommand.withSeams({
@@ -164,8 +198,10 @@ final class ComposeRunCommand<T extends PlatformHostInterface>
     required this.projectRoot,
     required ComposeCliPackOperation packOperation,
     required ComposeRunDevice runDevice,
+    ComposeRunPrecheck? precheck,
   }) : _packOperation = packOperation,
-       _runDevice = runDevice;
+       _runDevice = runDevice,
+       _precheck = precheck;
   @override
   ArgParser populateOptions(ArgParser parser) =>
       _$populateComposeRunArgsParser(parser);
@@ -178,6 +214,7 @@ final class ComposeRunCommand<T extends PlatformHostInterface>
   final Log log;
   final ComposeCliPackOperation _packOperation;
   final ComposeRunDevice _runDevice;
+  final ComposeRunPrecheck? _precheck;
 
   @override
   String get name => 'run';
@@ -197,6 +234,7 @@ final class ComposeRunCommand<T extends PlatformHostInterface>
   @override
   Future<void> run() async {
     if (options.verbose) log.setVerbose();
+    await _precheck?.call(selector: _deviceSelector, mode: _searchMode);
     final pack = await _packOperation(
       options: ComposeBuildOptions(
         bundleId: options.bundleId,
