@@ -31,6 +31,7 @@ void main() {
       expect(devices.single.name, 'iPhone Mind');
       expect(devices.single.udid, '00008030-000664292232802E');
       expect(devices.single.type, ConnectionType.usb);
+      expect(devices.single.osVersion, '26.3.1');
     });
 
     test('parses a Network connection type as wifi', () {
