@@ -10,12 +10,12 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
-import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
-import 'package:xcross/src/shared/apple/asset_catalog/asset_catalog.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/asset_catalog_reader.dart';
+import 'package:xcross/src/shared/apple/launch_screen/launch_screen_assets.dart';
 import 'package:xcross/src/shared/artifact/app_capabilities.dart';
 import 'package:xcross/src/shared/artifact/app_entitlements.dart';
+import 'package:xcross/src/shared/artifact/plist_storyboard_policy.dart';
 import 'package:xcross/src/shared/compose/build/compose_entitlements.dart';
 import 'package:xcross/src/shared/compose/build/compose_info_plist.dart';
 import 'package:xcross/src/shared/compose/compose_ios_constants.dart';
@@ -377,9 +377,11 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
   }
 
   /// Compiles the iOS app's `Assets.xcassets` into `Assets.car` and loose app
-  /// icons, as Xcode's `actool` step would, and returns [infoPlist] with the
-  /// icon keys. A Compose app has no launch storyboard: its Info.plist keeps
-  /// the `UILaunchScreen` it declares (an empty one by default).
+  /// icons, as Xcode's `actool` step would, and its launch storyboard the
+  /// way `ibtool` would, returning [infoPlist] with the icon and launch
+  /// screen keys. A launch storyboard xcross cannot compile becomes a
+  /// `UILaunchScreen` translated from it; one it cannot read at all is
+  /// dropped for the `UILaunchScreen` the plist declares (empty by default).
   Future<String> _compileAppResources({
     required KmpProject project,
     required String stagingPath,
@@ -387,97 +389,65 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
     required String deploymentTarget,
   }) async {
     final staged = await _stageXcodeResources(project, stagingPath);
-    final plist = staged == null
-        ? infoPlist
-        : _withoutSkippedLaunchStoryboard(infoPlist, staged.storyboards);
+    final launchName = staged == null
+        ? null
+        : AppResourceCompiler.launchStoryboardNameOf(infoPlist);
+    final launchStoryboard = launchName == null
+        ? null
+        : staged!.storyboard(launchName, p.context);
+    for (final storyboard in staged?.storyboards ?? const <String>[]) {
+      if (storyboard == launchStoryboard) continue;
+      log.logWarn('Skipping uncompiled storyboard: $storyboard');
+    }
     final fallback = _assetCatalog(project);
     final catalogs = staged != null && staged.assetCatalogs.isNotEmpty
         ? staged.assetCatalogs
         : [?fallback];
-    launchScreenAssetWarnings(
-      infoPlist: plist,
+    // Only the project's own UILaunchScreen: one translated from the
+    // storyboard below may name a color the compiler synthesizes.
+    LaunchScreenAssets.warnings(
+      infoPlist: infoPlist,
       catalogs: catalogs,
       reader: AssetCatalogReader(target.host.fileSystem, p.context),
     ).forEach(log.logWarn);
-    if (catalogs.isEmpty) return plist;
-    final settings = project.iosConfig?.buildSettings ?? const {};
-    final compiled =
-        await AppResourceCompiler(
-          fileSystem: target.host.fileSystem,
-          paths: p.context,
-          log: log,
-        ).compile(
-          bundleDir: stagingPath,
-          infoPlistXml: plist,
-          catalogs: catalogs,
-          deploymentTarget: deploymentTarget,
-          appIconName: settings['ASSETCATALOG_COMPILER_APPICON_NAME'],
-          alternateAppIconNames:
-              (settings['ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES'] ?? '')
-                  .split(RegExp(r'\s+'))
-                  .where((n) => n.isNotEmpty)
-                  .toList(),
-          includeAllAppIcons:
-              settings['ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS'] ==
-              'YES',
-          accentColorName:
-              settings['ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME'],
-          deviceFamilies: AppResourceCompiler.deviceFamiliesOf(plist),
-        );
-    return compiled;
-  }
-
-  /// Lists a warning for every `UILaunchScreen` color or image name (in the
-  /// plain key and its `~iphone`/`~ipad` variants) that no catalog in
-  /// [catalogs] defines. iOS silently falls back to a blank launch screen when
-  /// a named set is missing from `Assets.car`, so the build only warns.
-  @visibleForTesting
-  static List<String> launchScreenAssetWarnings({
-    required String infoPlist,
-    required List<String> catalogs,
-    required AssetCatalogReader reader,
-  }) {
-    final Object? root;
-    try {
-      root = PropertyListSerialization.propertyListWithString(infoPlist);
-    } on Object {
-      return const [];
+    var plist = infoPlist;
+    if (catalogs.isNotEmpty || launchStoryboard != null) {
+      final settings = project.iosConfig?.buildSettings ?? const {};
+      plist =
+          await AppResourceCompiler(
+            fileSystem: target.host.fileSystem,
+            paths: p.context,
+            log: log,
+          ).compile(
+            bundleDir: stagingPath,
+            infoPlistXml: plist,
+            catalogs: catalogs,
+            deploymentTarget: deploymentTarget,
+            appIconName: settings['ASSETCATALOG_COMPILER_APPICON_NAME'],
+            alternateAppIconNames:
+                (settings['ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES'] ??
+                        '')
+                    .split(RegExp(r'\s+'))
+                    .where((n) => n.isNotEmpty)
+                    .toList(),
+            includeAllAppIcons:
+                settings['ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS'] ==
+                'YES',
+            accentColorName:
+                settings['ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME'],
+            launchStoryboard: launchStoryboard,
+            deviceFamilies: AppResourceCompiler.deviceFamiliesOf(plist),
+          );
     }
-    if (root is! Map) return const [];
-    final screens = [
-      for (final MapEntry(:key, :value) in root.entries)
-        if (key is String &&
-            (key == 'UILaunchScreen' || key.startsWith('UILaunchScreen~')) &&
-            value is Map)
-          value.cast<Object?, Object?>(),
-    ];
-    final wanted = [
-      for (final screen in screens)
-        for (final key in const ['UIColorName', 'UIImageName'])
-          if (screen[key] case final String name when name.isNotEmpty)
-            (key, name),
-    ];
-    if (wanted.isEmpty) return const [];
-    final merged = AssetCatalog.merge('', [
-      for (final catalog in catalogs) reader.read(catalog).catalog,
-    ]);
-    final where = catalogs.isEmpty
-        ? 'the app has no asset catalog'
-        : 'no ${catalogs.map(p.basename).join(', ')} defines it';
-    final warnings = <String>{};
-    for (final (key, name) in wanted) {
-      final isColor = key == 'UIColorName';
-      final found = isColor
-          ? merged.colorSet(name) != null
-          : merged.imageSet(name) != null;
-      if (found) continue;
-      warnings.add(
-        'UILaunchScreen $key $name has no ${isColor ? 'color' : 'image'} '
-        'set ($where). The launch screen '
-        '${isColor ? 'uses the default background' : 'shows no image'}.',
-      );
+    if (staged != null) {
+      // A launch storyboard neither compiled nor translated (unreadable) is
+      // dropped for an empty UILaunchScreen unless the plist declares one.
+      plist = PlistStoryboardPolicy(
+        target.host.fileSystem,
+        p.context,
+      ).stripUnsatisfiableStoryboards(plist, stagingPath);
     }
-    return warnings.toList();
+    return plist;
   }
 
   Future<StagedIosResources?> _stageXcodeResources(
@@ -505,9 +475,6 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
           skipDevelopmentAssets: true,
           warn: log.logWarn,
         );
-    for (final storyboard in staged.storyboards) {
-      log.logWarn('Skipping uncompiled storyboard: $storyboard');
-    }
     return StagedIosResources(
       assetCatalogs: [
         for (final catalog in staged.assetCatalogs)
@@ -515,30 +482,6 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
       ],
       storyboards: staged.storyboards,
     );
-  }
-
-  String _withoutSkippedLaunchStoryboard(
-    String infoPlist,
-    List<String> skipped,
-  ) {
-    if (skipped.isEmpty) return infoPlist;
-    final plist = PropertyListSerialization.propertyListWithString(infoPlist);
-    if (plist is! Map) return infoPlist;
-    final launch = plist['UILaunchStoryboardName'];
-    if (launch is! String ||
-        !skipped.any((s) => p.basenameWithoutExtension(s) == launch)) {
-      return infoPlist;
-    }
-    log.logWarn(
-      'Dropping UILaunchStoryboardName $launch: its storyboard is not '
-      'compiled, so UILaunchScreen is used instead.',
-    );
-    final updated = <String, Object>{
-      for (final MapEntry(:key, :value) in plist.entries)
-        if (key != 'UILaunchStoryboardName') key as String: value as Object,
-    };
-    updated.putIfAbsent('UILaunchScreen', () => <String, Object>{});
-    return PropertyListSerialization.stringWithPropertyList(updated);
   }
 
   /// The iOS app's asset catalog: beside its `@main` Swift file when known,

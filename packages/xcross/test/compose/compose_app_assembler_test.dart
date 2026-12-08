@@ -9,7 +9,6 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:test/test.dart';
-import 'package:xcross/src/shared/apple/asset_catalog/asset_catalog_reader.dart';
 import 'package:xcross/src/shared/compose/build/compose_app_assembler.dart';
 import 'package:xcross/src/shared/compose/project/kmp_project.dart';
 import 'package:xcross/src/shared/compose/swiftpm/host_package_link.dart';
@@ -18,7 +17,6 @@ import 'package:xcross/src/shared/swiftpm/dynamic_product.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
 import 'package:xcross/src/shared/swiftpm/resource_manifest.dart';
 
-import '../apple/support/native_test_file_system.dart';
 import 'support/compose_platforms.dart';
 
 void main() {
@@ -854,79 +852,80 @@ Future<void> main() async {
     },
   );
 
-  group('launchScreenAssetWarnings', () {
-    late Directory dir;
-    setUp(() => dir = Directory.systemTemp.createTempSync('launch_assets'));
-    tearDown(() => dir.deleteSync(recursive: true));
-    final reader = AssetCatalogReader(const NativeTestFileSystem(), p.context);
-    String plist(String launchKey) =>
-        PropertyListSerialization.stringWithPropertyList({
-          launchKey: {
-            'UIColorName': 'LaunchScreenBackground',
-            'UIImageName': 'Brand/splash_logo',
-          },
-        });
-    String catalog() {
-      final root = p.join(dir.path, 'Assets.xcassets');
-      void json(String path, String contents) =>
-          File(p.join(root, path, 'Contents.json'))
-            ..createSync(recursive: true)
-            ..writeAsStringSync(contents);
-      json('', '{"info":{"version":1,"author":"xcode"}}');
-      json(
-        'LaunchScreenBackground.colorset',
-        '{"colors":[{"idiom":"universal","color":{"color-space":"srgb",'
-            '"components":{"red":"1","green":"1","blue":"1","alpha":"1"}}}]}',
+  test(
+    testOn: '!windows',
+    'compiles a simple launch storyboard and keeps UILaunchStoryboardName',
+    () async {
+      final fixture = ComposeFixture.create()..createInputs();
+      addTearDown(fixture.dispose);
+      final iosApp = p.join(fixture.root, 'iosApp');
+      _writeSwiftUiProject(
+        iosApp,
+        extras: true,
+        launchStoryboard: _simpleLaunchStoryboard,
       );
-      json('Brand', '{"properties":{"provides-namespace":true}}');
-      File(p.join(root, 'Brand', 'splash_logo.imageset', 'logo.png'))
-        ..createSync(recursive: true)
-        ..writeAsBytesSync([0]);
-      json(
-        'Brand/splash_logo.imageset',
-        '{"images":[{"idiom":"universal","filename":"logo.png"}]}',
-      );
-      return root;
-    }
-
-    test('is silent when the named sets exist', () {
+      final app =
+          await ComposeAppAssembler.withSeams(
+            session.fixtureSimulatorTarget,
+            ProcessRunner(
+              log: session.fixtureLog,
+              session.fixtureSimulatorTarget.host,
+              stdinStream: const Stream<List<int>>.empty(),
+              stdoutSink: session.stdoutSink,
+              stderrSink: session.stderrSink,
+            ),
+            log: session.fixtureLog,
+            finishBundle: (_) async {},
+          ).assemble(
+            project: KmpProject(
+              root: fixture.root,
+              modulePath: p.join(fixture.root, 'shared'),
+              moduleName: 'shared',
+              baseName: 'Shared',
+              entryKind: KmpEntryKind.swiftApp,
+              bundleId: 'dev.example.shared',
+              appName: 'Example',
+              iosAppDir: iosApp,
+            ),
+            runnerPath: fixture.runnerPath,
+            frameworkPath: fixture.frameworkPath,
+          );
+      final plist = File(p.join(app, 'Info.plist')).readAsStringSync();
+      expect(plist, contains('UILaunchStoryboardName'));
       expect(
-        ComposeAppAssembler.launchScreenAssetWarnings(
-          infoPlist: plist('UILaunchScreen'),
-          catalogs: [catalog()],
-          reader: reader,
-        ),
-        isEmpty,
+        Directory(p.join(app, 'LaunchScreen.storyboardc')).existsSync(),
+        isTrue,
       );
-    });
-
-    test('warns for each missing set, including device variants', () {
-      Directory(p.join(dir.path, 'Empty.xcassets')).createSync();
-      final warnings = ComposeAppAssembler.launchScreenAssetWarnings(
-        infoPlist: plist('UILaunchScreen~iphone'),
-        catalogs: [p.join(dir.path, 'Empty.xcassets')],
-        reader: reader,
-      );
-      expect(warnings, [
-        contains('UIColorName LaunchScreenBackground has no color set'),
-        contains('UIImageName Brand/splash_logo has no image set'),
-      ]);
-    });
-
-    test('warns when there is no asset catalog at all', () {
-      expect(
-        ComposeAppAssembler.launchScreenAssetWarnings(
-          infoPlist: plist('UILaunchScreen'),
-          catalogs: const [],
-          reader: reader,
-        ),
-        everyElement(contains('no asset catalog')),
-      );
-    });
-  });
+    },
+  );
 }
 
-void _writeSwiftUiProject(String iosApp, {bool extras = false}) {
+const _simpleLaunchStoryboard = '''
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<document initialViewController="01J-lp-oVM">
+<scenes><scene sceneID="EHf-IW-A2E"><objects>
+<viewController id="01J-lp-oVM">
+<view key="view" contentMode="scaleToFill" id="Ze5-6b-2t3">
+<subviews>
+<imageView contentMode="center" image="LaunchImage" id="YRO-k0-Ey4"/>
+</subviews>
+<color key="backgroundColor" red="1" green="1" blue="1" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+<constraints>
+<constraint firstItem="YRO-k0-Ey4" firstAttribute="centerX" secondItem="Ze5-6b-2t3" secondAttribute="centerX" id="1a2-6s-vTC"/>
+<constraint firstItem="YRO-k0-Ey4" firstAttribute="centerY" secondItem="Ze5-6b-2t3" secondAttribute="centerY" id="4X2-HB-R7a"/>
+</constraints>
+</view>
+</viewController>
+</objects></scene></scenes>
+<resources><image name="LaunchImage" width="168" height="185"/></resources>
+</document>
+''';
+
+void _writeSwiftUiProject(
+  String iosApp, {
+  bool extras = false,
+  String launchStoryboard = '<document/>',
+}) {
   void file(String path, String contents) => File(p.join(iosApp, path))
     ..createSync(recursive: true)
     ..writeAsStringSync(contents);
@@ -945,7 +944,7 @@ void _writeSwiftUiProject(String iosApp, {bool extras = false}) {
   if (extras) {
     file('iosApp/Sub/moved.json', 'moved');
     file('.build/stale/moved.json', 'stale');
-    file('iosApp/LaunchScreen.storyboard', '<document/>');
+    file('iosApp/LaunchScreen.storyboard', launchStoryboard);
   }
   file('iosApp/Preview Content/Preview.json', 'preview');
   file('iosApp.xcodeproj/project.pbxproj', r'''
