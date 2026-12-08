@@ -78,6 +78,7 @@ void main() {
     expect(warnings, [
       'icon.svg: the filter primitive <feTurbulence> is not supported, it is left out',
       'icon.svg: <text> is not supported, it is left out',
+      'icon.svg: filter on a shape (as in Xcode, the shape is not drawn) is not supported, it is left out',
       'icon.svg: <image> referencing an external file is not supported, it is left out',
     ]);
   });
@@ -150,7 +151,11 @@ void main() {
     ]) {
       test(name, () {
         final svg = File('$dir/$name.svg').readAsBytesSync();
-        final bitmap = SvgImage.parse(svg, '$name.svg').rasterize(2);
+        final bitmap = SvgImage.parse(
+          svg,
+          '$name.svg',
+          specFilters: true,
+        ).rasterize(2);
         final d = _compare(bitmap, '$dir/$name@2x.png', name);
         // Gradients follow actool, not rsvg's sRGB blending (see below).
         expect(d.mean, lessThan(name == 'shapes' ? 4 : 3));
@@ -200,6 +205,34 @@ void main() {
     );
   });
 
+  test('filters behave like CoreSVG unless specFilters', () {
+    // actool draws filtered groups unfiltered and drops filtered shapes,
+    // whatever the filter (blur, drop shadow, offset, missing reference).
+    const svg = '''
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="16">
+  <filter id="f"><feGaussianBlur stdDeviation="2"/></filter>
+  <g filter="url(#f)"><rect x="24" width="16" height="16"/></g>
+  <rect width="8" height="16" filter="url(#f)"/>
+  <g filter="url(#missing)"><rect x="48" width="8" height="16"/></g>
+</svg>''';
+    int alpha(BitmapSource b, int x) => b.bgra[(8 * b.width + x) * 4 + 3];
+    final actool = SvgImage.parse(utf8.encode(svg), 'f.svg').rasterize(1);
+    expect(
+      [
+        for (final x in [4, 22, 30, 50]) alpha(actool, x),
+      ],
+      [0, 0, 255, 255],
+    );
+    final spec = SvgImage.parse(
+      utf8.encode(svg),
+      'f.svg',
+      specFilters: true,
+    ).rasterize(1);
+    expect(alpha(spec, 4), greaterThan(0));
+    expect(alpha(spec, 22), greaterThan(0));
+    expect(alpha(spec, 50), 0);
+  });
+
   group('matches actool', () {
     const dir = 'test/apple/asset_catalog/car/fixtures/svg/actool';
     for (final (name, mean) in [
@@ -211,8 +244,7 @@ void main() {
       ('ms-home', 0.5),
       ('illustrator-logo', 1.0),
       ('inkscape-badge', 1.0),
-      // CoreSVG renders Figma's drop shadow softer.
-      ('figma-card', 2.0),
+      ('figma-card', 1.0),
     ]) {
       test(name, () {
         final svg = SvgImage.parse(

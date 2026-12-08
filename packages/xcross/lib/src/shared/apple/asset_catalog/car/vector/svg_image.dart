@@ -23,7 +23,14 @@ import 'package:xml/xml.dart';
 /// An SVG document rendered through VectorCanvas.
 @internal
 final class SvgImage implements VectorImage {
-  SvgImage._(this._root, this._ids, this.width, this.height, this._viewBox);
+  SvgImage._(
+    this._root,
+    this._ids,
+    this.width,
+    this.height,
+    this._viewBox, {
+    required this.specFilters,
+  });
 
   /// Parses [bytes] of the file [path]. Throws a [FormatException] whose
   /// message starts with [path] when the document can't be used at all.
@@ -35,6 +42,7 @@ final class SvgImage implements VectorImage {
     Uint8List bytes,
     String path, {
     void Function(String warning)? onWarning,
+    bool specFilters = false,
   }) {
     final XmlDocument document;
     try {
@@ -61,7 +69,7 @@ final class SvgImage implements VectorImage {
       }
     }
 
-    _scan(root, warn, path);
+    _scan(root, warn, path, specFilters: specFilters);
 
     final viewBox = svgParseViewBox(root.attrs['viewBox']);
     double? size(String name) {
@@ -95,11 +103,26 @@ final class SvgImage implements VectorImage {
         '$path: the SVG size ${width}x$height is not positive',
       );
     }
-    return SvgImage._(root, ids, width, height, viewBox);
+    return SvgImage._(
+      root,
+      ids,
+      width,
+      height,
+      viewBox,
+      specFilters: specFilters,
+    );
   }
 
   final SvgNode _root;
   final Map<String, SvgNode> _ids;
+
+  /// Applies `filter` as the spec says. By default filters behave like
+  /// actool's CoreSVG, which renders no filter effects at all: a filtered
+  /// container (`<g>`, `<svg>`, `<a>`, `<switch>`) is drawn unfiltered and
+  /// any other filtered element is not drawn, whatever the filter holds
+  /// (measured: feGaussianBlur, feDropShadow, feOffset, missing references,
+  /// `filter` as attribute or style).
+  final bool specFilters;
   final SvgViewBox? _viewBox;
 
   @override
@@ -139,14 +162,26 @@ final class SvgImage implements VectorImage {
       );
       viewport = (w: viewBox.w, h: viewBox.h);
     }
-    SvgRenderer(canvas, _ids, canvas.transform).renderRoot(_root, viewport);
+    SvgRenderer(
+      canvas,
+      _ids,
+      canvas.transform,
+      specFilters: specFilters,
+    ).renderRoot(_root, viewport);
     canvas.restore();
   }
 }
 
+const _filterContainers = {'g', 'svg', 'a', 'switch'};
+
 // --- Unsupported feature scan ---------------------------------------------
 
-void _scan(SvgNode node, void Function(String) warn, String path) {
+void _scan(
+  SvgNode node,
+  void Function(String) warn,
+  String path, {
+  required bool specFilters,
+}) {
   switch (node.tag) {
     case 'text' || 'tspan' || 'textPath':
       warn('<text>');
@@ -175,9 +210,15 @@ void _scan(SvgNode node, void Function(String) warn, String path) {
       !filter.startsWith('url(') &&
       filter != 'inherit') {
     warn('CSS filter functions');
+  } else if (filter != null && filter.startsWith('url(') && !specFilters) {
+    warn(
+      _filterContainers.contains(node.tag)
+          ? 'filter on a group (as in Xcode, the group is drawn unfiltered)'
+          : 'filter on a shape (as in Xcode, the shape is not drawn)',
+    );
   }
   for (final child in node.children) {
-    _scan(child, warn, path);
+    _scan(child, warn, path, specFilters: specFilters);
   }
 }
 
@@ -464,7 +505,10 @@ const _white = SolidPaint(VectorColor(1, 1, 1));
 /// Draws an SVG tree onto a [VectorCanvas].
 @internal
 final class SvgRenderer {
-  SvgRenderer(this.canvas, this.ids, this.host);
+  SvgRenderer(this.canvas, this.ids, this.host, {this.specFilters = false});
+
+  /// See [SvgImage.specFilters].
+  final bool specFilters;
 
   /// The canvas being drawn; patterns swap in their tile canvas.
   VectorCanvas canvas;
@@ -611,7 +655,11 @@ final class SvgRenderer {
       }
       LayerFilter? filter;
       final filterValue = prop(node, 'filter');
-      if (filterValue != null && filterValue.startsWith('url(')) {
+      if (filterValue != null &&
+          filterValue.startsWith('url(') &&
+          !specFilters) {
+        if (!_filterContainers.contains(node.tag)) return;
+      } else if (filterValue != null && filterValue.startsWith('url(')) {
         final filterNode = ids[_urlId(filterValue)];
         if (filterNode == null || filterNode.tag != 'filter') return;
         filter = svgBuildFilter(
