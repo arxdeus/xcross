@@ -82,7 +82,7 @@ void main() {
     );
 
     expect(warnings, [
-      'Skipping missing bundle resources: Runner/ServiceConfig.plist',
+      'Skipping missing bundle resources: ServiceConfig.plist',
     ]);
   });
 
