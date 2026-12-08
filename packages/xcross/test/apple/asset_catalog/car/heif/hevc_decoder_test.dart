@@ -53,11 +53,7 @@ void main() {
             ..add(n);
         }
       }
-      final image = HevcDecoder.decode(
-        sets,
-        sample.toBytes(),
-        nalLengthSize: 4,
-      );
+      final image = HevcDecoder.decode(sets, sample.toBytes());
       if (g.key == 'odd') expect((image.width, image.height), (202, 116));
       if (g.key == 'b10') expect(image.bitDepth, 10);
       if (g.key == 'b12') expect(image.chroma, ChromaFormat.yuv444);
