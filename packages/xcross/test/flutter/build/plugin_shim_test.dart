@@ -261,7 +261,7 @@ final class ShimTestPaths implements HostPathsInterface {
   final String root;
 
   @override
-  p.Context get context => p.Context(style: p.Style.windows, current: root);
+  p.Context get context => p.Context(current: root);
   @override
   String get configRoot => root;
   @override
