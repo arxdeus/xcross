@@ -12,7 +12,7 @@ description: Every xcross command, subcommand and flag for Flutter and Compose M
 
 ```cards
 settings | Machine | `setup` · `sdk install` · `sdk clean` · `auth` · `config` · `cache prune` · `update` · `completion`
-wifi | Device | `tunnel` · `tunnel --wifi`
+wifi | Device | `tunnel` · `logs` · `app info` · `crashes list`
 flutter | Flutter | `flutter run` · `build` · `install` · `precache` · `doctor` · `clean` · `ide`
 kotlin | Compose | `compose setup` · `build` · `run` · `doctor` · `clean`
 ```
@@ -25,6 +25,9 @@ kotlin | Compose | `compose setup` · `build` · `run` · `doctor` · `clean`
 | `auth` / `auth clean`                        | Save or remove Apple credentials                            |
 | `config` / `config show` / `config validate` | Edit, print, check [configuration](configuration.md)        |
 | `tunnel [--wifi]`                            | Mount the DDI and start the iOS 17+ RSD tunnel              |
+| `logs [--app <bundle-id>] [--json]`          | Stream and filter live iPhone logs over USB                 |
+| `app info <bundle-id>` / `app list`          | Inspect installed apps and their signing entitlements       |
+| `crashes list` / `crashes pull`              | List or save iPhone crash reports                           |
 | `flutter run`                                | Build, sign, install, launch, hot reload                    |
 | `flutter build`                              | Build a `.app` or `.ipa` (debug, profile, release)          |
 | `flutter install`                            | Build (release by default), sign and install, no debugger   |
@@ -36,6 +39,27 @@ kotlin | Compose | `compose setup` · `build` · `run` · `doctor` · `clean`
 | `ide vscode` / `ide idea`                    | Wire up IDE debugging (Flutter)                             |
 | `update`                                     | Verified self-update                                        |
 | `completion`                                 | Print a bash/zsh completion script                          |
+
+## Device diagnostics
+
+Connect the iPhone over USB, unlock it, and trust the computer. These
+read-only diagnostics do not require `xcross tunnel` or a mounted developer
+disk image. When multiple phones are connected, pass `--udid <id>`.
+
+```sh
+xcross logs --app com.example.app --preset flutter
+xcross logs --app com.example.app --preset push --json
+xcross app list --json
+xcross app info com.example.app
+xcross crashes list --app com.example.app
+xcross crashes pull --latest --app com.example.app --out crash-reports
+```
+
+`logs` supports `--process`, `--grep`, `--level`, `--duration`, and `--save`.
+The `push` and `crash` presets need `--app`. Log output masks device IDs,
+push tokens, and email addresses by default; `--show-sensitive` disables that
+masking. JSON output is newline-delimited JSON. Crash reports can contain
+device identifiers, so review them before sharing.
 
 > [!NOTE]
 > `flutter install`, the manifest-driven `setup` (`--manager`), `compose build`/`run` `--entry` and `--ios-app-dir`, and the `config validate` PATH warning ship in the next release (after 2.1.3). 2.1.3 and earlier do not have them.

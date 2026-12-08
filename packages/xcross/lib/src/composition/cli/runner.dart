@@ -2,6 +2,8 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import 'dart:io';
+
 import 'package:apple_developer_kit/shared/errors/errors.dart';
 import 'package:args/command_runner.dart';
 import 'package:cli_kit/shared/errors/errors.dart';
@@ -44,6 +46,10 @@ import 'package:xcross/src/shared/update/install_layout.dart';
 import 'package:xcross/src/shared/update/self_update.dart';
 import 'package:xcross/src/shared/update/update_check.dart';
 import 'package:xcross/src/target/iphone/cli/basic/devices_command.dart';
+import 'package:xcross/src/target/iphone/cli/basic/diagnostics/app_command.dart';
+import 'package:xcross/src/target/iphone/cli/basic/diagnostics/crashes_command.dart';
+import 'package:xcross/src/target/iphone/cli/basic/diagnostics/device_log_backend.dart';
+import 'package:xcross/src/target/iphone/cli/basic/diagnostics/logs_command.dart';
 import 'package:xcross/src/target/iphone/cli/basic/tunnel_command.dart';
 
 /// Namespace for building and running the xcross CLI.
@@ -121,6 +127,20 @@ abstract final class XcrossCli {
         ),
       ),
       TunnelCommand(DevicePrepare(pymd)),
+      LogsCommand(
+        backend: PymdDeviceLogBackend(pymd),
+        fileSystem: runtime.host.fileSystem,
+        writeBytes: stdout.add,
+        interrupts: () => pymd.console.interrupts,
+      ),
+      AppCommand(backend: PymdDeviceLogBackend(pymd), writeBytes: stdout.add),
+      CrashesCommand(
+        backend: PymdDeviceLogBackend(pymd),
+        fileSystem: runtime.host.fileSystem,
+        paths: runtime.host.paths.context,
+        cacheRoot: runtime.host.paths.temporaryRoot,
+        writeBytes: stdout.add,
+      ),
       ConfigCommand(
         terminal: configTerminal,
         writeLine: runtime.log.output.stdout,
@@ -263,10 +283,21 @@ abstract final class XcrossCli {
           command?.name == 'flutter' && command?.command?.name == 'dap') {
         return true;
       }
-      if (command?.name != 'inspect') return false;
-      final subcommand = command?.command;
-      if (subcommand?.name == 'devices') return subcommand?['json'] == true;
-      return command?['json'] == true;
+      return switch (command?.name) {
+        'logs' => command?.flag('json') ?? false,
+        'app' => command?.command?.flag('json') ?? false,
+        'crashes' when command?.command?.name == 'list' =>
+          command?.command?.flag('json') ?? false,
+        'inspect' when command?.command?.name == 'logs' =>
+          command?.command?.flag('json') ?? false,
+        'inspect' when command?.command?.name == 'crash' &&
+            command?.command?.command?.name == 'list' =>
+          command?.command?.command?.flag('json') ?? false,
+        'inspect' when command?.command?.name == 'devices' =>
+          command?.command?['json'] == true,
+        'inspect' => command?['json'] == true,
+        _ => false,
+      };
     } on FormatException {
       return false;
     }
