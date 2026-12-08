@@ -473,8 +473,8 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
       if (found) continue;
       warnings.add(
         'UILaunchScreen $key $name has no ${isColor ? 'color' : 'image'} '
-        'set ($where); the launch screen falls back to the default '
-        '${isColor ? 'background' : 'blank screen'}.',
+        'set ($where). The launch screen '
+        '${isColor ? 'uses the default background' : 'shows no image'}.',
       );
     }
     return warnings.toList();
