@@ -266,6 +266,70 @@ void writeLargeCatalog(String root) {
   }
 }
 
+/// Real-file catalogs: name, sets (image set name to fixture), whether
+/// actool compiles them (it leaves AVIF out), and the verifier tolerance.
+///
+/// ICC-tagged bitmaps must match ImageIO's color-managed decode within the
+/// default tolerance. HEIC/AVIF are YUV: the HEVC/AV1 samples are decoded
+/// exactly, but ImageIO's YCbCr to RGB conversion (fixed point, chroma
+/// filter) differs from ours by up to 5 levels on 8-bit 4:2:0 photos, so
+/// those allow 6.
+const _mediaCatalogs = [
+  (
+    'Color',
+    {
+      'P3Png': 'color/display_p3.png',
+      'P3Jpeg': 'color/display_p3.jpg',
+      'AdobeRgb': 'color/adobe_rgb.png',
+      'Bt2020': 'color/bt2020.png',
+      'Gray': 'color/gray.png',
+    },
+    true,
+    null,
+  ),
+  (
+    'Heic',
+    {
+      'HeicRgb': 'heif/sips_rgb.heic',
+      'HeicRgba': 'heif/sips_rgba.heic',
+      'HeicGrid': 'heif/sips_grid.heic',
+    },
+    true,
+    6,
+  ),
+  (
+    'Avif',
+    {
+      'Avif420': 'heif/avif420.avif',
+      'AvifAlpha': 'heif/avif444_alpha.avif',
+      'AvifGrid': 'heif/avif_grid.avif',
+    },
+    false,
+    6,
+  ),
+];
+
+/// Writes a catalog of [sets] (one universal 1x image each) to [root].
+void _writeMediaCatalog(String root, Map<String, String> sets) {
+  const fixtures = 'test/apple/asset_catalog/car/fixtures';
+  File(p.join(root, 'Contents.json'))
+    ..parent.createSync(recursive: true)
+    ..writeAsStringSync('{"info":{"version":1,"author":"xcode"}}');
+  for (final MapEntry(key: name, value: rel) in sets.entries) {
+    final file = p.basename(rel);
+    final dir = p.join(root, '$name.imageset');
+    Directory(dir).createSync(recursive: true);
+    File(p.join(fixtures, rel)).copySync(p.join(dir, file));
+    File(p.join(dir, 'Contents.json')).writeAsStringSync(
+      jsonEncode({
+        'images': [
+          {'idiom': 'universal', 'scale': '1x', 'filename': file},
+        ],
+      }),
+    );
+  }
+}
+
 String? _skipReason() {
   if (!Platform.isMacOS) return 'macOS only';
   if (Platform.environment['XCROSS_COREUI_VERIFY'] != '1') {
@@ -304,7 +368,12 @@ void main() {
     }
   });
 
-  Map<String, Object?> verify(String car, String label, {String? source}) {
+  Map<String, Object?> verify(
+    String car,
+    String label, {
+    String? source,
+    num? tolerance,
+  }) {
     final report = p.join(work.path, '$label.json');
     final r = Process.runSync(script, [
       car,
@@ -312,6 +381,7 @@ void main() {
       source ?? xcassets,
       '--png-dir',
       p.join(work.path, '$label-png'),
+      if (tolerance != null) ...['--tolerance', '$tolerance'],
       '--json',
       report,
     ]);
@@ -403,4 +473,46 @@ void main() {
       verify(car, 'xcross-large', source: large);
     }, skip: skip);
   });
+
+  for (final (label, sets, actool, tolerance) in _mediaCatalogs) {
+    group('$label images', () {
+      late String media;
+      setUpAll(() {
+        if (skip != null) return;
+        media = p.join(work.path, '$label.xcassets');
+        if (Directory(media).existsSync()) {
+          Directory(media).deleteSync(recursive: true);
+        }
+        _writeMediaCatalog(media, sets);
+      });
+
+      test('actool output passes the CoreUI verifier (control)', () {
+        final out = p.join(work.path, 'actool-$label');
+        Directory(out).createSync(recursive: true);
+        final r = Process.runSync('xcrun', [
+          'actool',
+          media,
+          '--compile',
+          out,
+          '--platform',
+          'iphoneos',
+          '--minimum-deployment-target',
+          '13.0',
+          '--target-device',
+          'iphone',
+          '--output-partial-info-plist',
+          p.join(out, 'partial.plist'),
+        ]);
+        if (r.exitCode != 0) markTestSkipped('actool unavailable: ${r.stderr}');
+        if (r.exitCode != 0) return;
+        verify(p.join(out, 'Assets.car'), 'actool-$label', source: media);
+      }, skip: skip ?? (actool ? null : 'actool leaves $label out'));
+
+      test('xcross output matches the sources through CoreUI', () {
+        final car = p.join(work.path, 'xcross-$label', 'Assets.car');
+        writeXcrossCar(media, car);
+        verify(car, 'xcross-$label', source: media, tolerance: tolerance);
+      }, skip: skip);
+    });
+  }
 }
