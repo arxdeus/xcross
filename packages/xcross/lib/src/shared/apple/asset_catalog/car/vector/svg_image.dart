@@ -1135,6 +1135,13 @@ final class SvgRenderer {
       return null;
     }
 
+    // Stops interpolate as straight (non-premultiplied) sRGB, as in SVG 1.1
+    // and rsvg. actool (CoreSVG) differs: it treats stop colors as Generic RGB
+    // (gamma 1.8, wider primaries), interpolates there, converts to sRGB and
+    // dithers. A #000-#fff ramp is 147 at t=0.5 (not 128) and a #f00 stop
+    // comes out (255, 38, 1). It also interpolates straight, like us, and
+    // ignores color-interpolation="linearRGB". Solid fills are not affected.
+    // We keep the spec result: up to ~25 per channel mid-ramp versus actool.
     final stops = <GradientStop>[];
     final stopSource = chain.firstWhere(
       (n) => n.children.any((c) => c.tag == 'stop'),
