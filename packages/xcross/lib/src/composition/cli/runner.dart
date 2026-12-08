@@ -248,7 +248,8 @@ abstract final class XcrossCli {
     try {
       final command = runner.argParser.parse(args).command;
       return command?.name == 'completion' ||
-          command?.name == 'flutter' && command?.command?.name == 'dap';
+          command?.name == 'flutter' && command?.command?.name == 'dap' ||
+          command?.name == 'inspect' && command?['json'] == true;
     } on FormatException {
       return false;
     }
