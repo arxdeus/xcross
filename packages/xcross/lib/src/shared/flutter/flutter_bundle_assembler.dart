@@ -392,7 +392,11 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
     // storyboard stripping so $(VAR)-valued storyboard names are resolved
     // before the .storyboardc filesystem probe.
     final substitutions = await buildSubstitutionMap(sdkName: sdkName);
-    plistXml = InfoPlist.expandXmlVars(plistXml, substitutions);
+    plistXml = InfoPlist.expandXmlVars(
+      plistXml,
+      substitutions,
+      onUnknown: _warnUnknownSetting,
+    );
     if (options.buildName != null ||
         !plistXml.contains('<key>CFBundleShortVersionString</key>')) {
       plistXml = PlistMutations.setPlistString(
@@ -473,7 +477,11 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
     final launchName = AppResourceCompiler.launchStoryboardNameOf(plistXml);
     final appIconName = resources.appIconName == null
         ? null
-        : InfoPlist.expandVars(resources.appIconName!, substitutions);
+        : InfoPlist.expandVars(
+            resources.appIconName!,
+            substitutions,
+            onUnknown: _warnUnknownSetting,
+          );
     // Only the project's own UILaunchScreen: one translated from the launch
     // storyboard may name a color the compiler synthesizes into Assets.car.
     LaunchScreenAssets.warnings(
@@ -526,6 +534,11 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
     }
     return InfoPlist.fallback;
   }
+
+  void _warnUnknownSetting(String name) => runtime.runner.log.logWarn(
+    'Info.plist references \$($name), which no build setting defines. '
+    'It expands to an empty string.',
+  );
 
   /// Build the `$(VAR)` substitution map.
   ///
