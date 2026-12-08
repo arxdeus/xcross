@@ -3,7 +3,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
+
+import 'package:image/image.dart' as img;
 
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/vector/svg_color.dart';
@@ -134,5 +137,44 @@ void main() {
     final skew = svgParseTransform('skewX(45)');
     expect(skew.apply(0, 1).$1, closeTo(1, 1e-9));
     expect(svgParseTransform('matrix(1 2)').a, 1);
+  });
+
+  group('matches rsvg-convert', () {
+    const dir = 'test/apple/asset_catalog/car/fixtures/svg';
+    for (final name in ['shapes', 'icon']) {
+      test(name, () {
+        final svg = File('$dir/$name.svg').readAsBytesSync();
+        final bitmap = SvgImage.parse(svg, '$name.svg').rasterize(2);
+        final ref = img
+            .decodePng(File('$dir/$name@2x.png').readAsBytesSync())!
+            .convert(numChannels: 4);
+        expect((bitmap.width, bitmap.height), (ref.width, ref.height));
+        var sum = 0;
+        var bad = 0;
+        for (var y = 0; y < ref.height; y++) {
+          for (var x = 0; x < ref.width; x++) {
+            final p = ref.getPixel(x, y);
+            final a = p.a.toInt();
+            final i = (y * ref.width + x) * 4;
+            final expected = [
+              p.b.toInt() * a ~/ 255,
+              p.g.toInt() * a ~/ 255,
+              p.r.toInt() * a ~/ 255,
+              a,
+            ];
+            var worst = 0;
+            for (var c = 0; c < 4; c++) {
+              final d = (bitmap.bgra[i + c] - expected[c]).abs();
+              sum += d;
+              if (d > worst) worst = d;
+            }
+            if (worst > 64) bad++;
+          }
+        }
+        final pixels = ref.width * ref.height;
+        expect(sum / (pixels * 4), lessThan(3));
+        expect(bad / pixels, lessThan(0.01));
+      });
+    }
   });
 }
