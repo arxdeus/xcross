@@ -1,4 +1,7 @@
-# Simulator events, protocol v1
+---
+title: Simulator events, protocol v1
+description: NDJSON events and commands for xcross simulator runs.
+---
 
 `xcross flutter run --sim <profile>` opens the local simulator and forwards its
 SimControl events. Set `XCROSS_EVENTS=ndjson` in the xcross process environment
