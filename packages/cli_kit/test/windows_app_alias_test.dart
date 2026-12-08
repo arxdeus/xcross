@@ -1,4 +1,4 @@
-// studio: 009 — Windows app execution aliases (WindowsApps\winget.exe) are
+// Windows app execution aliases (WindowsApps\winget.exe) are
 // links Dart cannot follow; `which` must still find them.
 import 'dart:io';
 
