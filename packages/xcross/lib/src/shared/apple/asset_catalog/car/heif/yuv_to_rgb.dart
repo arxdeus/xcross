@@ -44,6 +44,8 @@ abstract final class YuvConverter {
     int? matrix,
     bool? fullRange,
     HeifColorTransform? transform,
+    int? visibleWidth,
+    int? visibleHeight,
   }) {
     final info = image.colorInfo;
     final mc = matrix ?? info.matrixCoefficients ?? 2;
@@ -73,8 +75,16 @@ abstract final class YuvConverter {
     final sx = image.chroma.shiftX;
     final sy = image.chroma.shiftY;
     final cw = image.chromaWidth;
-    final us = _upsample(image.u, cw, image.chromaHeight, w, h, sx, sy);
-    final vs = _upsample(image.v, cw, image.chromaHeight, w, h, sx, sy);
+    // Chroma is interpolated only within the visible area (a grid tile
+    // cut by the grid's size), like ImageIO: the encoder's padding
+    // beyond it must not bleed into the edge pixels.
+    int edge(int? visible, int n, int shift) => visible == null
+        ? n
+        : ((visible + (1 << shift) - 1) >> shift).clamp(1, n);
+    final cwv = edge(visibleWidth, cw, sx);
+    final chv = edge(visibleHeight, image.chromaHeight, sy);
+    final us = _upsample(image.u, cw, cwv, chv, w, h, sx, sy);
+    final vs = _upsample(image.v, cw, cwv, chv, w, h, sx, sy);
     final weights = _weights(mc);
     var p = 0;
     for (var y = 0; y < h; y++) {
@@ -131,6 +141,7 @@ abstract final class YuvConverter {
   /// vertical siting is centered between luma rows.
   static Uint16List _upsample(
     Uint16List c,
+    int stride,
     int cw,
     int ch,
     int w,
@@ -179,8 +190,8 @@ abstract final class YuvConverter {
           yf = p & 15;
         }
       }
-      final a = r0 * cw;
-      final b = r1 * cw;
+      final a = r0 * stride;
+      final b = r1 * stride;
       final o = y * w;
       for (var x = 0; x < w; x++) {
         final fx = xf[x];

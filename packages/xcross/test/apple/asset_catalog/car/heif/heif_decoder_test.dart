@@ -180,11 +180,13 @@ BitmapSource _decodeFake(
   var maxDiff = 0;
   for (final p in ref) {
     final o = (p.y * s.width + p.x) * 4;
-    final a = p.a.toInt();
+    // References may be 16-bit (avif_mono10): compare at 8 bits.
+    int c8(num v) => (v * 255).round();
+    final a = c8(p.aNormalized);
     final exp = [
-      (p.b.toInt() * a + 127) ~/ 255,
-      (p.g.toInt() * a + 127) ~/ 255,
-      (p.r.toInt() * a + 127) ~/ 255,
+      (c8(p.bNormalized) * a + 127) ~/ 255,
+      (c8(p.gNormalized) * a + 127) ~/ 255,
+      (c8(p.rNormalized) * a + 127) ~/ 255,
       a,
     ];
     for (var c = 0; c < 4; c++) {

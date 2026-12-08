@@ -703,7 +703,13 @@ final class HeifRenderer {
     return out;
   }
 
-  Raster _render(HeifItem item, {required bool alpha, required int depth}) {
+  /// [visible] is the part of the picture a grid shows, when smaller.
+  Raster _render(
+    HeifItem item, {
+    required bool alpha,
+    required int depth,
+    (int, int)? visible,
+  }) {
     if (depth > 8) {
       throw const FormatException('HEIF derivation chain is too deep');
     }
@@ -722,6 +728,8 @@ final class HeifRenderer {
                   colr?.primaries ?? yuv.colorInfo.colourPrimaries,
                   colr?.transfer ?? yuv.colorInfo.transferCharacteristics,
                 ),
+                visibleWidth: visible?.$1,
+                visibleHeight: visible?.$2,
               );
       case 'iovl' || 'tmap' when !alpha:
         raster = item.type == 'iovl'
@@ -797,6 +805,7 @@ final class HeifRenderer {
           _ref(tiles[row * cols + col]),
           alpha: alpha,
           depth: depth + 1,
+          visible: (width - x0, height - y0),
         );
         out ??= Raster(width, height, tile.channels);
         if (tile.channels != out.channels) {
