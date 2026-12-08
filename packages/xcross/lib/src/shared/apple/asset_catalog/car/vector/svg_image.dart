@@ -285,12 +285,12 @@ void _scan(
       !filter.startsWith('url(') &&
       filter != 'inherit') {
     warn('CSS filter functions');
-  } else if (filter != null && filter.startsWith('url(') && !specFilters) {
-    warn(
-      _filterContainers.contains(node.tag)
-          ? 'filter on a group (as in Xcode, the group is drawn unfiltered)'
-          : 'filter on a shape (as in Xcode, the shape is not drawn)',
-    );
+  } else if (filter != null &&
+      filter.startsWith('url(') &&
+      !specFilters &&
+      !_filterContainers.contains(node.tag)) {
+    // A filtered group draws unfiltered, as in Xcode: nothing is lost.
+    warn('filter on a shape (as in Xcode, the shape is not drawn)');
   }
   for (final child in node.children) {
     _scan(child, warn, path, specFilters: specFilters);

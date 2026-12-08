@@ -274,7 +274,6 @@ void main() {
       c.fill(p, _red, opacity: 0.5);
     }
     c.toBitmap();
-    // ignore: avoid_print
-    print('perf: ${sw.elapsedMilliseconds} ms');
+    printOnFailure('perf: ${sw.elapsedMilliseconds} ms');
   });
 }
