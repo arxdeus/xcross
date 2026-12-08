@@ -80,7 +80,8 @@ void main() {
 /// Case-insensitive (like NTFS) file system where [aliases] exist only as
 /// unresolvable links (like app execution aliases) and nothing exists as a file.
 @internal
-final class AliasFileSystem implements HostFileSystemInterface {
+final class AliasFileSystem
+    implements HostFileSystemInterface, ExecutableAliasInterface {
   const AliasFileSystem(this.aliases);
 
   final Set<String> aliases;
@@ -96,6 +97,18 @@ final class AliasFileSystem implements HostFileSystemInterface {
     path,
     present: aliases.any((a) => a.toLowerCase() == path.toLowerCase()),
   );
+
+  @override
+  bool isExecutableAlias(String path) {
+    final context = p.windows;
+    if (context.basename(context.dirname(path)).toLowerCase() !=
+        'windowsapps') {
+      return false;
+    }
+    final name = context.basenameWithoutExtension(path).toLowerCase();
+    if (name == 'python' || name == 'python3') return false;
+    return link(path).existsSync();
+  }
 
   @override
   void makeExecutable(String path) {}

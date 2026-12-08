@@ -8,7 +8,8 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 
 @internal
-final class WindowsFileSystem implements HostFileSystemInterface {
+final class WindowsFileSystem
+    implements HostFileSystemInterface, ExecutableAliasInterface {
   const WindowsFileSystem(this.paths);
   final HostPathsInterface paths;
   @override
@@ -17,6 +18,16 @@ final class WindowsFileSystem implements HostFileSystemInterface {
   Directory directory(String path) => Directory(paths.ioPath(path));
   @override
   Link link(String path) => Link(paths.ioPath(path));
+  @override
+  bool isExecutableAlias(String path) {
+    final context = paths.context;
+    final parent = context.basename(context.dirname(path));
+    if (parent.toLowerCase() != 'windowsapps') return false;
+    final name = context.basenameWithoutExtension(path).toLowerCase();
+    if (name == 'python' || name == 'python3') return false;
+    return link(path).existsSync();
+  }
+
   @override
   void makeExecutable(String path) {}
   @override
