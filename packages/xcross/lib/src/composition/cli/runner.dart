@@ -26,6 +26,7 @@ import 'package:xcross/src/composition/cli/compose_command.dart';
 import 'package:xcross/src/composition/cli/doctor_sections.dart';
 import 'package:xcross/src/composition/cli/flutter_command.dart';
 import 'package:xcross/src/composition/cli/install_command.dart';
+import 'package:xcross/src/composition/cli/sign_command.dart';
 import 'package:xcross/src/composition/cli/swift_command.dart';
 import 'package:xcross/src/composition/cli/upload_command.dart';
 import 'package:xcross/src/composition/ios_target.dart';
@@ -58,6 +59,7 @@ import 'package:xcross/src/target/iphone/cli/basic/diagnostics/logs_command.dart
 import 'package:xcross/src/target/iphone/cli/basic/tunnel_command.dart';
 import 'package:xcross/src/target/iphone/device/device_install_operation.dart';
 import 'package:xcross/src/target/iphone/device/diagnostics/device_log_backend.dart';
+import 'package:xcross/src/target/iphone/device/device_run_operation.dart';
 
 /// Namespace for building and running the xcross CLI.
 @internal
@@ -228,6 +230,39 @@ abstract final class XcrossCli {
         temporaryRoot: runtime.host.paths.temporaryRoot,
         log: runtime.log,
         installOnDevice: installOperation.install,
+      ),
+      SignCommand(
+        fileSystem: runtime.host.fileSystem,
+        paths: runtime.host.paths.context,
+        temporaryRoot: runtime.host.paths.temporaryRoot,
+        write: runtime.log.output.write,
+        connectedDevices: () async => [
+          for (final device in await PymdDevices(
+            pymd,
+          ).devices(mode: DeviceSearchMode.usb))
+            device.udid,
+        ],
+        signApp:
+            ({
+              required appPath,
+              required bundleId,
+              required deviceUdids,
+            }) async {
+              final operation = await DeviceRunOperation.resolve(
+                pymd,
+                sockets: application.sockets,
+                httpClients: runtime.signingHttpClients,
+                connector: runtime.vmConnector,
+                vmOutput: runtime.vmOutput,
+                hostServices: runtime.appleHostServices,
+                prompt: runtime.commandPrompt,
+              );
+              return await operation.backend.signForDevices(
+                appPath,
+                deviceUdids: deviceUdids,
+                bundleId: bundleId,
+              );
+            },
       ),
       FlutterCommand(
         runtime,
