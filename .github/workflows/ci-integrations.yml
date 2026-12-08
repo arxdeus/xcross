@@ -18,6 +18,7 @@ on:
       - .github/scripts/test_xcross_ci.py
       - .github/scripts/test_ci_integrations.py
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - action.yml
       - ci/**
@@ -37,6 +38,7 @@ permissions:
 jobs:
   lint:
     name: Lint driver and templates
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
@@ -68,6 +70,7 @@ jobs:
 
   fastlane:
     name: fastlane plugin
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -93,6 +96,7 @@ jobs:
 
   driver:
     name: Driver on ${{ matrix.os }}
+    if: github.event.pull_request.draft != true
     strategy:
       fail-fast: false
       matrix:

@@ -5,6 +5,7 @@ on:
     branches:
       - "**"
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -17,6 +18,7 @@ concurrency:
 jobs:
   test:
     name: dart test (${{ matrix.name }})
+    if: github.event.pull_request.draft != true
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
@@ -78,6 +80,7 @@ jobs:
 
   smoke:
     name: bundle smoke (${{ matrix.name }})
+    if: github.event.pull_request.draft != true
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
