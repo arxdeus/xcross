@@ -804,7 +804,7 @@ final class VectorCanvas {
     return (v * 255 + 0.5).toInt();
   }
 
-  static const _tolerance = 0.1;
+  static const _tolerance = 0.01;
 
   static double _maxScale(Affine m) {
     final sx = math.sqrt(m.a * m.a + m.b * m.b);

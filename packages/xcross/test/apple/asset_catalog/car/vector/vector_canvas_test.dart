@@ -235,7 +235,7 @@ void main() {
     for (var i = 3; i < b.bgra.length; i += 4) {
       sum += b.bgra[i];
     }
-    expect(sum / 255, closeTo(math.pi * 150, 4));
+    expect(sum / 255, closeTo(math.pi * 150, math.pi * 150 * 0.001));
     final arc = VectorPath()
       ..moveTo(5, 20)
       ..arcTo(15, 15, 0, 35, 20, largeArc: false, sweep: true)
