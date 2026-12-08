@@ -826,8 +826,8 @@ APP[sdk=iphoneos*] = $(inherited).device
       'reports storyboard references removed from Info.plist',
       () {
         const xml =
-            '<key>UIMainStoryboardFile</key>\n\t<string>MissingMain</string>'
-            '<key>UILaunchStoryboardName</key>\n\t<string>MissingLaunch</string>'
+            '<key>UIMainStoryboardFile</key>\n\t<string>MissingMain</string>\n'
+            '<key>UILaunchStoryboardName</key>\n\t<string>MissingLaunch</string>\n'
             '<key>UISceneStoryboardFile</key>\n\t<string>MissingScene</string>';
         final removed = <(String, String)>[];
 
