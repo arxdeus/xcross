@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import 'package:image/image.dart' as img;
 
 import 'package:test/test.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/car/bitmap_source.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/vector/svg_color.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/vector/svg_geometry.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/vector/svg_image.dart';
@@ -150,41 +151,86 @@ void main() {
       test(name, () {
         final svg = File('$dir/$name.svg').readAsBytesSync();
         final bitmap = SvgImage.parse(svg, '$name.svg').rasterize(2);
-        final ref = img
-            .decodePng(File('$dir/$name@2x.png').readAsBytesSync())!
-            .convert(numChannels: 4);
-        expect((bitmap.width, bitmap.height), (ref.width, ref.height));
-        var sum = 0;
-        var bad = 0;
-        var maximum = 0;
-        for (var y = 0; y < ref.height; y++) {
-          for (var x = 0; x < ref.width; x++) {
-            final p = ref.getPixel(x, y);
-            final a = p.a.toInt();
-            final i = (y * ref.width + x) * 4;
-            final expected = [
-              p.b.toInt() * a ~/ 255,
-              p.g.toInt() * a ~/ 255,
-              p.r.toInt() * a ~/ 255,
-              a,
-            ];
-            var worst = 0;
-            for (var c = 0; c < 4; c++) {
-              final d = (bitmap.bgra[i + c] - expected[c]).abs();
-              sum += d;
-              if (d > worst) worst = d;
-            }
-            if (worst > 64) bad++;
-            if (worst > maximum) maximum = worst;
-          }
-        }
-        final pixels = ref.width * ref.height;
-        printOnFailure(
-          '$name: mean=${sum / (pixels * 4)}, max=$maximum, bad=${bad / pixels}',
-        );
-        expect(sum / (pixels * 4), lessThan(3));
-        expect(bad / pixels, lessThan(0.01));
+        final d = _compare(bitmap, '$dir/$name@2x.png', name);
+        expect(d.mean, lessThan(3));
+        expect(d.bad, lessThan(0.01));
       });
     }
   });
+
+  // Real-world icons and tool exports against what actool (CoreSVG) renders.
+  // Only documents within CoreSVG's feature set: it ignores markers, filters,
+  // spreadMethod and most CSS, where we follow the spec (see rsvg group).
+  group('matches actool', () {
+    const dir = 'test/apple/asset_catalog/car/fixtures/svg/actool';
+    for (final (name, mean) in [
+      ('feather-anchor', 0.5),
+      ('feather-globe', 0.5),
+      ('hero-finger-print', 0.5),
+      ('hero-academic-cap', 0.5),
+      ('ms-settings', 0.5),
+      ('ms-home', 0.5),
+      ('illustrator-logo', 1.0),
+      // CoreSVG interpolates gradients slightly off sRGB and softens shadows.
+      ('inkscape-badge', 3.0),
+      ('figma-card', 2.5),
+    ]) {
+      test(name, () {
+        final svg = SvgImage.parse(
+          File('$dir/$name.svg').readAsBytesSync(),
+          '$name.svg',
+        );
+        for (final scale in [1, 2, 3]) {
+          final d = _compare(
+            svg.rasterize(scale.toDouble()),
+            '$dir/$name@${scale}x.png',
+            '$name@${scale}x',
+          );
+          expect(d.mean, lessThan(mean), reason: '$name@${scale}x');
+          expect(d.bad, lessThan(0.005), reason: '$name@${scale}x');
+        }
+      });
+    }
+  });
+}
+
+/// Mean per-channel difference and the share of pixels off by more than 64
+/// between [bitmap] and the premultiplied PNG at [path].
+({double mean, double bad}) _compare(
+  BitmapSource bitmap,
+  String path,
+  String label,
+) {
+  final ref = img
+      .decodePng(File(path).readAsBytesSync())!
+      .convert(numChannels: 4);
+  expect((bitmap.width, bitmap.height), (ref.width, ref.height));
+  var sum = 0;
+  var bad = 0;
+  var maximum = 0;
+  for (var y = 0; y < ref.height; y++) {
+    for (var x = 0; x < ref.width; x++) {
+      final p = ref.getPixel(x, y);
+      final a = p.a.toInt();
+      final i = (y * ref.width + x) * 4;
+      final expected = [
+        p.b.toInt() * a ~/ 255,
+        p.g.toInt() * a ~/ 255,
+        p.r.toInt() * a ~/ 255,
+        a,
+      ];
+      var worst = 0;
+      for (var c = 0; c < 4; c++) {
+        final d = (bitmap.bgra[i + c] - expected[c]).abs();
+        sum += d;
+        if (d > worst) worst = d;
+      }
+      if (worst > 64) bad++;
+      if (worst > maximum) maximum = worst;
+    }
+  }
+  final pixels = ref.width * ref.height;
+  final mean = sum / (pixels * 4);
+  printOnFailure('$label: mean=$mean, max=$maximum, bad=${bad / pixels}');
+  return (mean: mean, bad: bad / pixels);
 }
