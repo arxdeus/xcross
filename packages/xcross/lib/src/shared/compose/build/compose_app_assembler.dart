@@ -13,6 +13,7 @@ import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/asset_catalog_reader.dart';
 import 'package:xcross/src/shared/apple/bundle/bundle_pkg_info.dart';
+import 'package:xcross/src/shared/apple/entitlements/entitlements_resolver.dart';
 import 'package:xcross/src/shared/apple/launch_screen/launch_screen_assets.dart';
 import 'package:xcross/src/shared/apple/platform/sdk_plist_metadata.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/ios_bundle_resources.dart';
@@ -246,12 +247,29 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
     await target.host.fileSystem.directory(stagingPath).create(recursive: true);
     // What the app declares it needs. A profile only grants what the App ID has
     // switched on, so provisioning enables these before the profile is issued.
-    final declared = ComposeEntitlements(target.host.fileSystem).read(
-      project.root,
-      project.appName,
-      appDir: project.swiftAppDir,
-      iosAppDir: project.iosAppDir,
-    );
+    final iosApp = project.iosAppDir;
+    final xcodeProject = iosApp == null
+        ? null
+        : PbxProjectReader(
+            target.host.fileSystem,
+            p.context,
+          ).findParsedPbxprojIn(iosApp)?.project;
+    final entitlementSettings = <String, String>{
+      ...?project.iosConfig?.buildSettings,
+      'PRODUCT_BUNDLE_IDENTIFIER': project.bundleId,
+      'PRODUCT_NAME': project.appName,
+    };
+    final declared =
+        ComposeEntitlements(target.host.fileSystem, warn: log.logWarn).read(
+          project.root,
+          project.appName,
+          appDir: project.swiftAppDir,
+          iosAppDir: iosApp,
+          project: xcodeProject,
+          configuration: project.iosConfig?.configuration ?? 'Debug',
+          expand: (value) =>
+              expandSettingReferences(value, entitlementSettings),
+        );
     final capabilities = AscCapabilities.forEntitlements(declared ?? const {});
     final runnerDest = p.join(stagingPath, 'Runner');
     await runner.copy(target.host.fileSystem.file(runnerDest).path);
