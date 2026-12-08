@@ -7,6 +7,8 @@ import 'dart:io';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/asset_catalog_reader.dart';
+import 'package:xcross/src/shared/apple/launch_screen/launch_screen_assets.dart';
 import 'package:xcross/src/shared/artifact/plist_mutations.dart';
 import 'package:xcross/src/shared/flutter/build/app_extension_builder.dart';
 import 'package:xcross/src/shared/flutter/build/bundle_pkg_info.dart';
@@ -472,6 +474,13 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
     final appIconName = resources.appIconName == null
         ? null
         : InfoPlist.expandVars(resources.appIconName!, substitutions);
+    // Only the project's own UILaunchScreen: one translated from the launch
+    // storyboard may name a color the compiler synthesizes into Assets.car.
+    LaunchScreenAssets.warnings(
+      infoPlist: plistXml,
+      catalogs: resources.assetCatalogs,
+      reader: AssetCatalogReader(runtime.host.fileSystem, paths),
+    ).forEach(runtime.runner.log.logWarn);
 
     return runtime.resourceCompiler.compile(
       bundleDir: bundleDir,
