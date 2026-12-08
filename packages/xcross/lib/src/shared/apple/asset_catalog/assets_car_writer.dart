@@ -504,7 +504,7 @@ base class AssetsCarWriter {
           final vector = vectors[path] = parseVector(bytes, path, warn);
           source = raster(vector);
         } else {
-          source = BitmapSource.decode(bytes, path);
+          source = BitmapSource.decode(bytes, path, onWarning: warn);
         }
       }
     } on FormatException catch (error) {

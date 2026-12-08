@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/car/color_profile.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/heif/heif_decoder.dart';
 
 /// A decoded image as tightly packed, premultiplied 8-bit BGRA.
@@ -60,8 +61,13 @@ final class BitmapSource {
 
   /// Decodes [bytes] (PNG, JPEG, GIF, BMP, TIFF, WebP, TGA, ICO, HEIC, AVIF,
   /// ...) of the file [path]. Throws a [FormatException] naming [path] when
-  /// it can't.
-  static BitmapSource decode(Uint8List bytes, String path) {
+  /// it can't. Embedded ICC profiles are honored: colors are converted to
+  /// sRGB like `actool` does; [onWarning] reports profiles that can't be.
+  static BitmapSource decode(
+    Uint8List bytes,
+    String path, {
+    void Function(String warning)? onWarning,
+  }) {
     final ext = extensionOf(path);
     if (_heif.contains(ext) || isHeif(bytes)) {
       return HeifDecoder.decode(bytes, path);
@@ -87,13 +93,26 @@ final class BitmapSource {
         ? image.exif.imageIfd.orientation!
         : 1;
     if (orientation != 1) image = img.bakeOrientation(image);
-    return fromImage(image);
+    final icc = decoded.iccProfile ?? image.iccProfile;
+    ColorProfile? profile;
+    if (icc != null) {
+      try {
+        profile = ColorProfile.parse(
+          icc.decompressed(),
+          path,
+          onWarning: onWarning,
+        );
+      } on Object catch (error) {
+        onWarning?.call('$path: unreadable ICC color profile ($error)');
+      }
+    }
+    return fromImage(image, profile: profile);
   }
 
   /// Converts [image] (any format/channel count/palette) to premultiplied
   /// BGRA, scaling high bit-depth channels rather than truncating them.
   // ignore: prefer_constructors_over_static_methods
-  static BitmapSource fromImage(img.Image image) {
+  static BitmapSource fromImage(img.Image image, {ColorProfile? profile}) {
     final width = image.width;
     final height = image.height;
     final out = Uint8List(width * height * 4);
@@ -101,9 +120,23 @@ final class BitmapSource {
     var opaque = true;
     var o = 0;
     for (final p in image) {
-      final r = _to8(p.rNormalized);
-      final g = gray ? r : _to8(p.gNormalized);
-      final b = gray ? r : _to8(p.bNormalized);
+      final int r;
+      final int g;
+      final int b;
+      if (profile != null) {
+        final rn = p.rNormalized.toDouble();
+        (r, g, b) = gray
+            ? profile.convert(rn, rn, rn)
+            : profile.convert(
+                rn,
+                p.gNormalized.toDouble(),
+                p.bNormalized.toDouble(),
+              );
+      } else {
+        r = _to8(p.rNormalized);
+        g = gray ? r : _to8(p.gNormalized);
+        b = gray ? r : _to8(p.bNormalized);
+      }
       final a = _to8(p.aNormalized);
       if (a == 255) {
         out[o] = b;
