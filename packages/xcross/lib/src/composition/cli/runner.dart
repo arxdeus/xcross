@@ -32,6 +32,7 @@ import 'package:xcross/src/shared/cli/basic/update_command.dart';
 import 'package:xcross/src/shared/cli/ide/ide_command.dart';
 import 'package:xcross/src/shared/cli/ide/xcross_executable.dart';
 import 'package:xcross/src/shared/cli/internal/xcross_runner.dart';
+import 'package:xcross/src/shared/cli/project_command.dart';
 import 'package:xcross/src/shared/config/config.dart';
 import 'package:xcross/src/shared/config/config_path_shadow.dart';
 import 'package:xcross/src/shared/config/config_store.dart';
@@ -151,6 +152,12 @@ abstract final class XcrossCli {
         log: runtime.log,
         hostServices: runtime.appleHostServices,
         createHttpClient: runtime.createAppleHttpClient,
+      ),
+      ProjectCommand(
+        fileSystem: runtime.host.fileSystem,
+        paths: runtime.host.paths.context,
+        projectRoot: () => runtime.host.paths.context.current,
+        write: runtime.log.output.write,
       ),
       SdkCommand(runtime.sdkInstall),
       composeCacheCommand(runtime),
