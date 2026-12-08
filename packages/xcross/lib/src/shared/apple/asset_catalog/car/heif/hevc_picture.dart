@@ -1415,7 +1415,9 @@ final class HevcPictureDecoder {
       for (var i = 0; i < nn; i++) {
         final v = r[i];
         if (v == 0) continue;
-        final m = factors == null ? 16 : factors[i];
+        // Scaling uses the pre-rotation coefficient position (8.6.3 runs
+        // before the 8.6.4.2 rotation).
+        final m = factors == null ? 16 : factors[rotate ? nn - 1 - i : i];
         final d = (v * m * scale + rnd) >> bdShift;
         r[i] = d < -32768 ? -32768 : (d > 32767 ? 32767 : d);
       }

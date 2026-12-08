@@ -23,6 +23,10 @@ const _goldens = {
   'slices': '9d373694407d7b9bf9c7b982a5564123aa2708348bcacd6752b119a3eb000d6c',
   // 4:2:2 10-bit, CTU 16, QP 4: exercises the Table 8-3 chroma mode map.
   'c422nxn': 'c5138d657edc65caa6efaa57c12f216fd8c486627df7b1fa41c97d0d3e2d94c1',
+  // First picture of JCT-VC RExt conformance QMATRIX_A_RExt_Sony_1: 4:4:4
+  // scaling lists with transform skip rotation and implicit RDPCM.
+  'qmatrix_rext':
+      '329694d16ea3cb4389b5d0982bd669b66b1daaac8bd0fbdba626a9a253266f8f',
   'scl': '766b2db697ce261fa31ca4418bc8224597d502588afdba1ff715b759bd990285',
 };
 
@@ -40,14 +44,19 @@ void main() {
           sets.add(n);
         } else {
           sample
-            ..add([n.length >> 8, n.length & 255])
+            ..add([
+              n.length >> 24,
+              n.length >> 16 & 255,
+              n.length >> 8 & 255,
+              n.length & 255,
+            ])
             ..add(n);
         }
       }
       final image = HevcDecoder.decode(
         sets,
         sample.toBytes(),
-        nalLengthSize: 2,
+        nalLengthSize: 4,
       );
       if (g.key == 'odd') expect((image.width, image.height), (202, 116));
       if (g.key == 'b10') expect(image.bitDepth, 10);
