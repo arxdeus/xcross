@@ -5,6 +5,7 @@
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/car/heif/heif_color.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/heif/yuv_image.dart';
 
 /// An 8-bit raster with [channels] interleaved samples per pixel (3 = RGB,
@@ -38,7 +39,12 @@ abstract final class YuvConverter {
   /// Converts [image] to RGB. [matrix] and [fullRange] override the
   /// bitstream values (from a `colr` nclx box); unspecified values default
   /// to BT.601 limited range, like libheif.
-  static Raster toRgb(YuvImage image, {int? matrix, bool? fullRange}) {
+  static Raster toRgb(
+    YuvImage image, {
+    int? matrix,
+    bool? fullRange,
+    HeifColorTransform? transform,
+  }) {
     final info = image.colorInfo;
     final mc = matrix ?? info.matrixCoefficients ?? 2;
     final full = fullRange ?? info.fullRange ?? false;
@@ -90,9 +96,13 @@ abstract final class YuvConverter {
           final r = yf + 2 * (1 - kr) * cr;
           final b = yf + 2 * (1 - kb) * cb;
           final g = (yf - kr * r - kb * b) / kg;
-          o[p] = _clip(r);
-          o[p + 1] = _clip(g);
-          o[p + 2] = _clip(b);
+          if (transform != null) {
+            transform.apply(r, g, b, o, p);
+          } else {
+            o[p] = _clip(r);
+            o[p + 1] = _clip(g);
+            o[p + 2] = _clip(b);
+          }
         }
         p += 3;
       }

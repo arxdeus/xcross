@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/bitmap_source.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/heif/av1_decoder.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/car/heif/heif_color.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/heif/hevc_decoder.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/heif/yuv_image.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/heif/yuv_to_rgb.dart';
@@ -122,7 +123,8 @@ final class IrotProperty extends HeifProperty {
   final int quarterTurns;
 }
 
-/// [horizontalAxis] false: mirror left/right; true: mirror top/bottom.
+/// [horizontalAxis] true: mirror top/bottom (imir mode 0, per ISO/IEC
+/// 23008-12:2022, libavif and ffmpeg); false: mirror left/right (mode 1).
 @internal
 final class ImirProperty extends HeifProperty {
   const ImirProperty({required this.horizontalAxis});
@@ -428,7 +430,7 @@ final class HeifFile {
       case 'irot':
         return IrotProperty(b.u8() & 3);
       case 'imir':
-        return ImirProperty(horizontalAxis: b.u8() & 1 != 0);
+        return ImirProperty(horizontalAxis: b.u8() & 1 == 0);
       case 'clap':
         double frac() {
           final n = b.s32();
@@ -591,26 +593,111 @@ final class HeifRenderer {
   final HevcDecodeFn hevc;
   final Av1DecodeFn av1;
 
-  BitmapSource renderPrimary() {
-    final primary = file.primary;
-    final color = _render(primary, alpha: false, depth: 0);
-    Raster? alpha;
-    var premultiplied = false;
-    for (final item in file.items.values) {
-      final auxl = item.refs['auxl'];
-      if (auxl == null || !auxl.contains(primary.id)) continue;
-      final auxC = item.property<AuxCProperty>();
+  BitmapSource renderPrimary() => _toBitmap(_renderColor(file.primary, 0));
+
+  /// Renders [item] with its alpha auxiliary image (if any) as RGBA, not
+  /// premultiplied.
+  Raster _renderColor(HeifItem item, int depth) {
+    if (item.type == 'tmap') {
+      // Gain-map derived image: render the SDR base image (first dimg).
+      final refs = item.refs['dimg'];
+      if (refs == null || refs.isEmpty) {
+        throw const FormatException('tmap item has no base image');
+      }
+      return _applyTransforms(item, _renderColor(_ref(refs.first), depth + 1));
+    }
+    final color = _render(item, alpha: false, depth: depth);
+    if (color.channels == 4) return color;
+    HeifItem? alphaItem;
+    for (final aux in file.items.values) {
+      final auxl = aux.refs['auxl'];
+      if (auxl == null || !auxl.contains(item.id)) continue;
+      final auxC = aux.property<AuxCProperty>();
       if (auxC == null || !_alphaTypes.contains(auxC.auxType)) continue;
-      alpha = _render(item, alpha: true, depth: 0);
-      premultiplied =
-          file.items[primary.id]?.refs['prem']?.contains(item.id) ?? false;
+      alphaItem = aux;
       break;
     }
-    if (alpha != null &&
-        (alpha.width != color.width || alpha.height != color.height)) {
-      alpha = _resize(alpha, color.width, color.height);
+    Raster? alpha;
+    if (alphaItem != null) {
+      alpha = _render(alphaItem, alpha: true, depth: depth);
+      if (alpha.width != color.width || alpha.height != color.height) {
+        alpha = _resize(alpha, color.width, color.height);
+      }
     }
-    return _toBitmap(color, alpha, premultiplied: premultiplied);
+    final premultiplied =
+        alphaItem != null &&
+        (item.refs['prem']?.contains(alphaItem.id) ?? false);
+    final n = color.width * color.height;
+    final out = Raster(color.width, color.height, 4);
+    final c = color.data;
+    final o = out.data;
+    for (var i = 0; i < n; i++) {
+      final a = alpha == null ? 255 : alpha.data[i];
+      for (var k = 0; k < 3; k++) {
+        final v = c[i * 3 + k];
+        o[i * 4 + k] = !premultiplied || a == 255
+            ? v
+            : a == 0
+            ? 0
+            : (v * 255 + (a >> 1)) ~/ a > 255
+            ? 255
+            : (v * 255 + (a >> 1)) ~/ a;
+      }
+      o[i * 4 + 3] = a;
+    }
+    return out;
+  }
+
+  /// `iovl`: layers composited source-over in reference order onto a
+  /// canvas filled with the (16-bit RGBA) fill colour.
+  Raster _renderOverlay(HeifItem item, int depth) {
+    final data = file.itemData(item);
+    final r = HeifReader(data, 0, data.length)..u8();
+    final wide = r.u8() & 1 != 0;
+    final fill = [for (var i = 0; i < 4; i++) (r.u16() * 255 + 32767) ~/ 65535];
+    final width = wide ? r.u32() : r.u16();
+    final height = wide ? r.u32() : r.u16();
+    if (width <= 0 || height <= 0 || width * height > 1 << 28) {
+      throw FormatException('invalid overlay size ${width}x$height');
+    }
+    final out = Raster(width, height, 4);
+    final o = out.data;
+    for (var i = 0; i < width * height; i++) {
+      o.setRange(i * 4, i * 4 + 4, fill);
+    }
+    for (final id in item.refs['dimg'] ?? const <int>[]) {
+      final dx = wide ? r.s32() : r.u16().toSigned(16);
+      final dy = wide ? r.s32() : r.u16().toSigned(16);
+      final layer = _renderColor(_ref(id), depth + 1);
+      final l = layer.data;
+      for (var y = 0; y < layer.height; y++) {
+        final ty = y + dy;
+        if (ty < 0 || ty >= height) continue;
+        for (var x = 0; x < layer.width; x++) {
+          final tx = x + dx;
+          if (tx < 0 || tx >= width) continue;
+          final s = (y * layer.width + x) * 4;
+          final d = (ty * width + tx) * 4;
+          final sa = l[s + 3];
+          if (sa == 255) {
+            o.setRange(d, d + 4, l, s);
+            continue;
+          }
+          if (sa == 0) continue;
+          // Source-over on straight alpha.
+          final da = o[d + 3];
+          final outA = sa * 255 + da * (255 - sa); // scaled by 255
+          if (outA == 0) continue;
+          for (var k = 0; k < 3; k++) {
+            final v =
+                (l[s + k] * sa * 255 + o[d + k] * da * (255 - sa)) ~/ outA;
+            o[d + k] = v;
+          }
+          o[d + 3] = (outA + 127) ~/ 255;
+        }
+      }
+    }
+    return out;
   }
 
   Raster _render(HeifItem item, {required bool alpha, required int depth}) {
@@ -628,7 +715,16 @@ final class HeifRenderer {
                 yuv,
                 matrix: colr?.matrix,
                 fullRange: colr?.fullRange,
+                transform: HeifColorTransform.of(
+                  colr?.primaries ?? yuv.colorInfo.colourPrimaries,
+                  colr?.transfer ?? yuv.colorInfo.transferCharacteristics,
+                ),
               );
+      case 'iovl' || 'tmap' when !alpha:
+        raster = item.type == 'iovl'
+            ? _renderOverlay(item, depth)
+            : _renderColor(item, depth);
+        if (item.type == 'tmap') return raster;
       case 'grid':
         raster = _renderGrid(item, alpha: alpha, depth: depth);
       case 'iden':
@@ -801,31 +897,24 @@ final class HeifRenderer {
     return out;
   }
 
-  static BitmapSource _toBitmap(
-    Raster color,
-    Raster? alpha, {
-    required bool premultiplied,
-  }) {
+  static BitmapSource _toBitmap(Raster color) {
     final n = color.width * color.height;
     final out = Uint8List(n * 4);
     final c = color.data;
     var opaque = true;
     for (var i = 0; i < n; i++) {
-      final r = c[i * 3];
-      final g = c[i * 3 + 1];
-      final b = c[i * 3 + 2];
-      final a = alpha == null ? 255 : alpha.data[i];
       final o = i * 4;
-      if (a == 255 || premultiplied) {
-        out[o] = a == 255 || b <= a ? b : a;
-        out[o + 1] = a == 255 || g <= a ? g : a;
-        out[o + 2] = a == 255 || r <= a ? r : a;
+      final a = c[o + 3];
+      if (a == 255) {
+        out[o] = c[o + 2];
+        out[o + 1] = c[o + 1];
+        out[o + 2] = c[o];
       } else {
-        out[o] = (b * a + 127) ~/ 255;
-        out[o + 1] = (g * a + 127) ~/ 255;
-        out[o + 2] = (r * a + 127) ~/ 255;
+        opaque = false;
+        out[o] = (c[o + 2] * a + 127) ~/ 255;
+        out[o + 1] = (c[o + 1] * a + 127) ~/ 255;
+        out[o + 2] = (c[o] * a + 127) ~/ 255;
       }
-      if (a != 255) opaque = false;
       out[o + 3] = a;
     }
     return BitmapSource(

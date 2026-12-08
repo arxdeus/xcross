@@ -10,6 +10,7 @@ import 'package:image/image.dart' as img;
 import 'package:meta/meta.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/bitmap_source.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/car/heif/heif_color.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/heif/heif_decoder.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/heif/yuv_image.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/heif/yuv_to_rgb.dart';
@@ -195,6 +196,14 @@ BitmapSource _decodeFake(
   return (sum / (ref.width * ref.height * 4), maxDiff);
 }
 
+bool _same(List<int> a, List<int> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
 void main() {
   group('YuvConverter', () {
     YuvImage one(int y, int u, int v, {int bd = 8, YuvColorInfo? info}) =>
@@ -262,6 +271,46 @@ void main() {
     });
   });
 
+  group('HeifColorTransform', () {
+    List<int> apply(int? p, int? t, double r, double g, double b) {
+      final out = Uint8List(3);
+      HeifColorTransform.of(p, t)!.apply(r, g, b, out, 0);
+      return out;
+    }
+
+    test('sRGB-like inputs need no transform', () {
+      expect(HeifColorTransform.of(1, 13), isNull);
+      expect(HeifColorTransform.of(null, null), isNull);
+      expect(HeifColorTransform.of(2, 2), isNull);
+    });
+
+    test('P3 and BT.2020 white stay white, P3 red clips to sRGB red', () {
+      expect(apply(12, 13, 1, 1, 1), [255, 255, 255]);
+      expect(apply(9, 1, 1, 1, 1), [255, 255, 255]);
+      expect(apply(12, 13, 1, 0, 0), [255, 0, 0]);
+      // A mid P3 grey is unchanged.
+      expect(apply(12, 13, 0.5, 0.5, 0.5), everyElement(closeTo(128, 1)));
+    });
+
+    test('PQ: 203 nits is near diffuse white, black stays black', () {
+      // PQ code value of 203 nits is about 0.5807.
+      final w = apply(9, 16, 0.5807, 0.5807, 0.5807);
+      expect(w, everyElement(inInclusiveRange(240, 255)));
+      expect(apply(9, 16, 0, 0, 0), [0, 0, 0]);
+      // 10000 nits rolls off to white instead of wrapping.
+      expect(apply(9, 16, 1, 1, 1), [255, 255, 255]);
+    });
+
+    test('HLG: mid grey is mid, peak is white', () {
+      final g = apply(9, 18, 0.5, 0.5, 0.5);
+      expect(g[0], inInclusiveRange(110, 170));
+      // 75% HLG is reference white.
+      final w = apply(9, 18, 0.75, 0.75, 0.75);
+      expect(w[0], inInclusiveRange(225, 255));
+      expect(apply(9, 18, 1, 1, 1), [255, 255, 255]);
+    });
+  });
+
   group('container', () {
     test('single item with clap, irot, imir in ipma order', () {
       // 4x3 picture, pixel (x, y) has R = 10x, G = 10y.
@@ -285,7 +334,7 @@ void main() {
             ..._u32(2),
           ]),
           _box('irot', [1]),
-          _box('imir', [0]),
+          _box('imir', [1]), // left/right
         ],
       );
       final s = _decodeFake(bytes, (sample) {
@@ -356,6 +405,65 @@ void main() {
       expect(_px(s, 2, 0), [0, 100, 0, 128]);
     });
 
+    test('iovl composites layers over the fill colour', () {
+      final iovl = [
+        0, 0, //
+        ..._u16(0), ..._u16(0), ..._u16(0xffff), ..._u16(0xffff), // blue
+        ..._u16(4), ..._u16(3),
+        ..._u16(1), ..._u16(1), // layer 2 at (1, 1)
+        ..._u16(0xffff), ..._u16(0), // layer 3 at (-1, 0)
+      ];
+      final bytes = _heif(
+        [
+          HeifTestItem(
+            1,
+            'iovl',
+            iovl,
+            refs: {
+              'dimg': [2, 3],
+            },
+          ),
+          HeifTestItem(2, 'hvc1', [2], props: [1]),
+          HeifTestItem(3, 'hvc1', [3], props: [1]),
+        ],
+        [_hvcC()],
+      );
+      final s = _decodeFake(
+        bytes,
+        (sample) => sample.single == 2
+            ? _gbr(2, 2, (_, _, c) => [255, 0, 0][c])
+            : _gbr(2, 1, (_, _, c) => [0, 255, 0][c]),
+      );
+      expect((s.width, s.height), (4, 3));
+      expect(_px(s, 0, 0), [0, 255, 0, 255]); // layer 3 (x = 0 of it is cut)
+      expect(_px(s, 1, 0), [255, 0, 0, 255]); // fill
+      expect(_px(s, 2, 2), [0, 0, 255, 255]); // layer 2
+      expect(_px(s, 3, 0), [255, 0, 0, 255]);
+    });
+
+    test('tmap renders the SDR base image', () {
+      final bytes = _heif(
+        [
+          HeifTestItem(
+            1,
+            'tmap',
+            [0],
+            refs: {
+              'dimg': [2, 3],
+            },
+          ),
+          HeifTestItem(2, 'hvc1', [2], props: [1]),
+          HeifTestItem(3, 'hvc1', [3], props: [1]),
+        ],
+        [_hvcC()],
+      );
+      final s = _decodeFake(bytes, (sample) {
+        expect(sample.single, 2);
+        return _gbr(1, 1, (_, _, c) => [1, 2, 3][c]);
+      });
+      expect(_px(s, 0, 0), [3, 2, 1, 255]);
+    });
+
     test('errors start with the path', () {
       expect(
         () => HeifDecoder.decode(Uint8List.fromList([1, 2, 3]), 'x/a.heic'),
@@ -412,6 +520,43 @@ void main() {
       expect(f.primary.property<ClapProperty>(), isNotNull);
       expect(f.primary.property<IrotProperty>()!.quarterTurns, 1);
       expect(f.primary.property<Av1CProperty>(), isNotNull);
+    });
+
+    test('clap/irot/imir match ffmpeg on avif_xform.avif', () {
+      final base = img.decodePng(read('xform_base_ffmpeg.png'))!;
+      final ref = img.decodePng(read('ref_avif_xform_ffmpeg.png'))!;
+      // The file signals BT.601 full range (colr nclx), so feed the
+      // decoder output in that matrix.
+      final pic = _gbr(base.width, base.height, (x, y, c) {
+        final p = base.getPixel(x, y);
+        final r = p.r.toDouble();
+        final g = p.g.toDouble();
+        final b = p.b.toDouble();
+        final luma = 0.299 * r + 0.587 * g + 0.114 * b;
+        final v = switch (c) {
+          1 => luma,
+          2 => (b - luma) / 1.772 + 128,
+          _ => (r - luma) / 1.402 + 128,
+        };
+        return v.round().clamp(0, 255);
+      });
+      final file = HeifFile.parse(read('avif_xform.avif'));
+      final colorData = file.itemData(file.primary);
+      final s = HeifDecoder.decodeWith(
+        read('avif_xform.avif'),
+        'x.avif',
+        hevc: (_, _, _) => throw StateError('no hevc'),
+        // Alpha plane: opaque, so only the colour transform is compared.
+        av1: (_, sample) => _same(sample, colorData) ? pic : _mono(64, 48, 255),
+      );
+      expect((s.width, s.height), (ref.width, ref.height));
+      var maxDiff = 0;
+      for (final p in ref) {
+        final o = (p.y * s.width + p.x) * 4;
+        maxDiff = math.max(maxDiff, (s.bgra[o + 2] - p.r.toInt()).abs());
+        maxDiff = math.max(maxDiff, (s.bgra[o + 1] - p.g.toInt()).abs());
+      }
+      expect(maxDiff, lessThan(3));
     });
 
     for (final name in [
