@@ -15,7 +15,6 @@ import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
 import 'package:xcross/src/shared/apple/build_settings/xcconfig.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/ios_bundle_resources.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
-import 'package:xcross/src/shared/artifact/plist_storyboard_policy.dart';
 import 'package:xcross/src/shared/flutter/build/adhoc_signature_refresher.dart';
 import 'package:xcross/src/shared/flutter/build/apple_debug_symbols.dart';
 import 'package:xcross/src/shared/flutter/build/bundle_entitlements.dart';
@@ -142,10 +141,6 @@ final class FlutterBuildRuntime<T extends PlatformHostInterface> {
     copier: directoryCopier,
   );
   late final XcconfigResolver xcconfigs = XcconfigResolver(
-    host.fileSystem,
-    host.paths.context,
-  );
-  late final PlistStoryboardPolicy storyboards = PlistStoryboardPolicy(
     host.fileSystem,
     host.paths.context,
   );

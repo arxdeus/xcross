@@ -10,15 +10,14 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/host/shared/flutter/flutter_sdk_host_policy.dart';
+import 'package:xcross/src/shared/apple/build_settings/build_setting_expander.dart';
 import 'package:xcross/src/shared/errors/build_error.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_packer.dart';
-import 'package:xcross/src/shared/flutter/build/info_plist.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
 import 'package:xcross/src/shared/flutter/flutter_bundle_assembler.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
 import 'package:xcross/src/shared/swiftpm/dynamic_product.dart';
-import 'package:xml/xml.dart';
 
 import '../flutter_test_runtime.dart';
 
@@ -80,26 +79,21 @@ void main() {
         bundleId: 'com.example.app',
         options: const FlutterBuildOptions(buildName: '5.0', buildNumber: '50'),
       );
-      final xml = InfoPlist.expandXmlVars(
-        '<plist><dict>'
-        r'<key>Name</key><string>$(APP_SUFFIX)</string>'
-        r'<key>Display</key><string>$(DISPLAY_NAME)</string>'
-        r'<key>AliasVersion</key><string>$(APP_VERSION)</string>'
-        r'<key>AliasBuild</key><string>$(APP_BUILD)</string>'
-        r'<key>SDKName</key><string>$(SDK_NAME)</string>'
-        r'<key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>'
-        r'<key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>'
-        '</dict></plist>',
-        await FlutterBundleAssembler(
-          FlutterBuildContext(request: packer.request, flutterRoot: '/flutter'),
-        ).buildSubstitutionMap(sdkName: 'iphoneos26.5'),
-      );
-      final values = XmlDocument.parse(xml).rootElement
-          .getElement('dict')!
-          .childElements
-          .where((entry) => entry.name.local == 'string')
-          .map((entry) => entry.innerText)
-          .toList();
+      final subs = await FlutterBundleAssembler(
+        FlutterBuildContext(request: packer.request, flutterRoot: '/flutter'),
+      ).buildSubstitutionMap(sdkName: 'iphoneos26.5');
+      final values = [
+        for (final value in const [
+          r'$(APP_SUFFIX)',
+          r'$(DISPLAY_NAME)',
+          r'$(APP_VERSION)',
+          r'$(APP_BUILD)',
+          r'$(SDK_NAME)',
+          r'$(MARKETING_VERSION)',
+          r'$(CURRENT_PROJECT_VERSION)',
+        ])
+          expandBuildSettings(value, subs),
+      ];
       expect(values, [
         'generated.device',
         'old',

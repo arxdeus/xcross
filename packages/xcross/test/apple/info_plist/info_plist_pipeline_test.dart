@@ -630,7 +630,10 @@ final class DropContributor extends InfoPlistContributor {
   const DropContributor(this.key);
   final String key;
   @override
-  InfoPlistDict sanitizeSource(InfoPlistDict source, InfoPlistContext c) => {
+  InfoPlistDict sanitizeSource(
+    InfoPlistDict source,
+    InfoPlistContext context,
+  ) => {
     for (final MapEntry(:key, :value) in source.entries)
       if (key != this.key) key: value,
   };

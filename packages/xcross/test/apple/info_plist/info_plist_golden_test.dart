@@ -19,7 +19,8 @@ import '../support/native_test_file_system.dart';
 
 /// The stock Xcode iOS app template Info.plist, plus a `$(UNKNOWN)` value
 /// and a CarPlay role.
-const _template = r'''<?xml version="1.0" encoding="UTF-8"?>
+const _template = r'''
+<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
@@ -162,7 +163,10 @@ final class ComposeStyle extends InfoPlistContributor {
     'CFBundleDisplayName': context.productName,
   };
   @override
-  InfoPlistDict sanitizeSource(InfoPlistDict source, InfoPlistContext c) => {
+  InfoPlistDict sanitizeSource(
+    InfoPlistDict source,
+    InfoPlistContext context,
+  ) => {
     for (final MapEntry(:key, :value) in source.entries)
       if (!key.startsWith('UIMainStoryboardFile') &&
           !key.startsWith('NSMainNibFile'))
@@ -212,7 +216,7 @@ void main() {
       fileSystem: const NativeTestFileSystem(),
       paths: p.context,
     );
-    final source = InfoPlistPipeline.parse(_template);
+    final source = InfoPlistPipeline.parse(_template.trimLeft());
     flutter = pipeline.build(
       source: source,
       context: _context(FlutterStyle.scene, unknown),
