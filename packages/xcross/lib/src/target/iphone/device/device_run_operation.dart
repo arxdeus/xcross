@@ -17,7 +17,9 @@ import 'package:xcross/src/shared/flutter/vm_service_connector.dart';
 import 'package:xcross/src/shared/models/pack_result.dart';
 import 'package:xcross/src/target/iphone/device/core_device_launch_profile.dart';
 import 'package:xcross/src/target/iphone/device/core_device_launcher.dart';
+import 'package:xcross/src/target/iphone/device/ddi_locator.dart';
 import 'package:xcross/src/target/iphone/device/device_backend.dart';
+import 'package:xcross/src/target/iphone/device/legacy_device_launcher.dart';
 
 @internal
 typedef OsMajorVersion = Future<int?> Function(Device device);
@@ -83,12 +85,44 @@ final class DeviceRunOperation {
   final TerminateInstalledApp _terminate;
   final LaunchInstalledApp _launch;
 
+  /// Opens an already installed app using the native CoreDevice launcher.
+  Future<void> launchInstalled({
+    required Device device,
+    required String bundleId,
+    required CoreDeviceLaunchProfile profile,
+    LegacyDeviceLauncher? legacyLauncher,
+    DdiLocator? ddiLocator,
+    String? ddiDirectory,
+  }) async {
+    final major = await _osMajorVersion(device);
+    if (major != null && major < 15) {
+      throw XcrossError('xcross requires iOS 15 or later.');
+    }
+    if (major != null && major < 17) {
+      if (legacyLauncher == null) {
+        throw XcrossError('Native device launching requires iOS 17 or later.');
+      }
+      await legacyLauncher.launch(
+        udid: device.udid,
+        bundleId: bundleId,
+        osVersion: '$major',
+        ddi: ddiLocator?.find('$major', explicitDir: ddiDirectory),
+      );
+      return;
+    }
+    await _terminate(udid: device.udid, bundleId: bundleId);
+    await _launch(udid: device.udid, bundleId: bundleId, profile: profile);
+  }
+
   Future<Device> run({
     required PackResult pack,
     required String? selector,
     required DeviceSearchMode mode,
     required CoreDeviceLaunchProfile launchProfile,
     Future<bool> Function()? onRestartRequested,
+    LegacyDeviceLauncher? legacyLauncher,
+    DdiLocator? ddiLocator,
+    String? ddiDirectory,
   }) async {
     if (pack.kind != PackOutputKind.app) {
       throw XcrossError(
@@ -104,7 +138,10 @@ final class DeviceRunOperation {
         'CoreDevice path.',
       );
     }
-    if (major != null && major < 17) {
+    if (major != null && major < 15) {
+      throw XcrossError('xcross requires iOS 15 or later.');
+    }
+    if (major != null && major < 17 && legacyLauncher == null) {
       throw XcrossError('Native device launching requires iOS 17 or later.');
     }
     // Launch the exact id install() produced: the device may carry stale
@@ -116,6 +153,15 @@ final class DeviceRunOperation {
       bundleId: pack.bundleId,
       projectRoot: pack.projectRoot,
     );
+    if (major != null && major < 17) {
+      await legacyLauncher!.launch(
+        udid: device.udid,
+        bundleId: installedBundleId,
+        osVersion: '$major',
+        ddi: ddiLocator?.find('$major', explicitDir: ddiDirectory),
+      );
+      return device;
+    }
     await _terminate(udid: device.udid, bundleId: installedBundleId);
     await _launch(
       udid: device.udid,

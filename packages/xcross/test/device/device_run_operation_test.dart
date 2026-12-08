@@ -2,6 +2,7 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import 'package:cli_kit/shared/process/process_models.dart';
 import 'package:dart_mobile_device/shared/device/models/device.dart';
 import 'package:meta/meta.dart';
 import 'package:test/test.dart';
@@ -10,6 +11,7 @@ import 'package:xcross/src/shared/models/pack_result.dart';
 import 'package:xcross/src/target/iphone/device/core_device_launch_profile.dart';
 import 'package:xcross/src/target/iphone/device/device_backend.dart';
 import 'package:xcross/src/target/iphone/device/device_run_operation.dart';
+import 'package:xcross/src/target/iphone/device/legacy_device_launcher.dart';
 
 import 'test_log_output.dart';
 
@@ -104,6 +106,44 @@ void main() {
       throwsA(isA<XcrossError>()),
     );
     expect(events, ['resolve']);
+  });
+
+  test('install flow opts into iOS 16 DDI launch after installation', () async {
+    final events = <String>[];
+    const device = Device(name: 'Phone', udid: 'U16', type: ConnectionType.usb);
+    final operation = DeviceRunOperation(
+      log: testLog(),
+      backend: FakeDeviceBackend(device: device, events: events),
+      osMajorVersion: (_) async => 16,
+      terminate: ({required udid, required bundleId}) async {
+        events.add('terminate');
+      },
+      launch:
+          ({
+            required udid,
+            required bundleId,
+            required profile,
+            onRestartRequested,
+          }) async {
+            events.add('coredevice launch');
+          },
+    );
+
+    await operation.run(
+      pack: const PackResult(outputPath: '/build/App.app', bundleId: 'com.app'),
+      selector: 'U16',
+      mode: DeviceSearchMode.usb,
+      launchProfile: const CoreDeviceLaunchProfile.native(),
+      legacyLauncher: LegacyDeviceLauncher(
+        log: testLog(),
+        run: (args, {timeout}) async {
+          events.add(args.first);
+          return const CapturedProcess(0, '', '');
+        },
+      ),
+    );
+
+    expect(events, ['resolve', 'install:/build/App.app:U16:com.app']);
   });
 
   test('run rejects framework output before device discovery', () async {
