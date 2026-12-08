@@ -20,6 +20,32 @@ import 'package:xcross/src/shared/apple/launch_screen/launch_storyboard_reader.d
 import 'package:xcross/src/shared/apple/launch_screen/storyboardc/launch_storyboard_compiler.dart';
 import 'package:xcross/src/shared/artifact/plist_mutations.dart';
 
+/// What [AppResourceCompiler.compileResources] decided for the Info.plist.
+@internal
+@immutable
+final class AppResourceResult {
+  const AppResourceResult({
+    this.icons,
+    this.accentColorName,
+    this.uiLaunchScreen,
+    this.storyboardCompiled = false,
+  });
+
+  /// `CFBundleIcons` / `CFBundleIcons~ipad` of the staged loose icons,
+  /// replacing any the plist declares.
+  final AppIconPlist? icons;
+
+  /// `NSAccentColorName`, set only when the catalogs define the color.
+  final String? accentColorName;
+
+  /// The `UILaunchScreen` translated from a launch storyboard xcross could
+  /// not compile; it replaces `UILaunchStoryboardName`.
+  final Map<String, Object?>? uiLaunchScreen;
+
+  /// True when the launch storyboard was compiled into a `.storyboardc`.
+  final bool storyboardCompiled;
+}
+
 /// Compiles an app target's asset catalogs and launch storyboard the way
 /// Xcode's `actool` and `ibtool` steps would, in pure Dart, so a bundle built
 /// on Linux or Windows has its app icon, launch screen and named images.
@@ -60,10 +86,9 @@ final class AppResourceCompiler {
   /// Compiles [catalogs] into [bundleDir] and returns [infoPlistXml] with the
   /// icon and launch screen keys applied.
   ///
-  /// [launchStoryboard] is the absolute path of the storyboard named by
-  /// `UILaunchStoryboardName`, when the project has one and it was not
-  /// precompiled. [deviceFamilies] comes from `UIDeviceFamily` (iPhone only
-  /// unless the app declares iPad).
+  /// XML adapter over [compileResources] for callers that still hold the
+  /// plist as text (app extensions). [deviceFamilies] defaults to what
+  /// [infoPlistXml] declares.
   Future<String> compile({
     required String bundleDir,
     required String infoPlistXml,
@@ -77,8 +102,55 @@ final class AppResourceCompiler {
     Set<AssetIdiom> deviceFamilies = const {AssetIdiom.iphone},
     String? carCacheDirectory,
   }) async {
-    var catalog = _readCatalogs(catalogs);
+    final result = await compileResources(
+      bundleDir: bundleDir,
+      catalogs: catalogs,
+      deploymentTarget: deploymentTarget,
+      appIconName: appIconName,
+      alternateAppIconNames: alternateAppIconNames,
+      includeAllAppIcons: includeAllAppIcons,
+      accentColorName: accentColorName,
+      launchStoryboard: launchStoryboard,
+      deviceFamilies: deviceFamilies,
+      carCacheDirectory: carCacheDirectory,
+    );
     var xml = infoPlistXml;
+    if (result.icons case final AppIconPlist icons) {
+      xml = AppIconPlist.applyToInfoPlist(xml, icons);
+    }
+    if (result.accentColorName case final String accent) {
+      xml = PlistMutations.setPlistString(xml, 'NSAccentColorName', accent);
+    }
+    if (result.uiLaunchScreen case final Map<String, Object?> screen) {
+      xml = LaunchScreenPlist.apply(xml, screen);
+    }
+    return xml;
+  }
+
+  /// Compiles [catalogs] into [bundleDir] and reports the Info.plist keys
+  /// the compiled resources need, without touching any plist.
+  ///
+  /// [launchStoryboard] is the absolute path of the storyboard named by
+  /// `UILaunchStoryboardName`, when the project has one and it was not
+  /// precompiled. [deviceFamilies] comes from `UIDeviceFamily` (iPhone only
+  /// unless the app declares iPad).
+  Future<AppResourceResult> compileResources({
+    required String bundleDir,
+    required List<String> catalogs,
+    required String deploymentTarget,
+    String? appIconName,
+    List<String> alternateAppIconNames = const [],
+    bool includeAllAppIcons = false,
+    String? accentColorName,
+    String? launchStoryboard,
+    Set<AssetIdiom> deviceFamilies = const {AssetIdiom.iphone},
+    String? carCacheDirectory,
+  }) async {
+    var catalog = _readCatalogs(catalogs);
+    AppIconPlist? stagedIcons;
+    String? accent;
+    Map<String, Object?>? uiLaunchScreen;
+    var storyboardCompiled = false;
 
     final iconName = appIconName ?? defaultAppIconName;
     final icon = catalog.appIconSet(iconName);
@@ -113,7 +185,7 @@ final class AppResourceCompiler {
       if (icons == null) {
         // Warned above.
       } else if (_hasIconFiles(icons)) {
-        xml = AppIconPlist.applyToInfoPlist(xml, icons);
+        stagedIcons = icons;
         log.logTrace('app icon: staged loose "$iconName" icons');
       } else {
         log.logWarn(
@@ -130,11 +202,7 @@ final class AppResourceCompiler {
 
     if (accentColorName != null && accentColorName.isNotEmpty) {
       if (catalog.colorSet(accentColorName) != null) {
-        xml = PlistMutations.setPlistString(
-          xml,
-          'NSAccentColorName',
-          accentColorName,
-        );
+        accent = accentColorName;
       } else {
         log.logWarn(
           'Accent color "$accentColorName" '
@@ -150,12 +218,13 @@ final class AppResourceCompiler {
           _writeCompiledStoryboard(spec, launchStoryboard, bundleDir)) {
         // Native: `UILaunchStoryboardName` stays and points at the compiled
         // `.storyboardc`, exactly as Xcode's ibtool step leaves it.
+        storyboardCompiled = true;
       } else if (spec != null) {
         final plan = _planLaunchScreen(spec, launchStoryboard, catalog);
         if (plan.synthesizedColor case final ColorSetAsset color) {
           catalog = catalog.withColorSet(color);
         }
-        xml = LaunchScreenPlist.apply(xml, plan.uiLaunchScreen);
+        uiLaunchScreen = plan.uiLaunchScreen;
       }
     }
 
@@ -170,7 +239,12 @@ final class AppResourceCompiler {
         cacheDirectory: carCacheDirectory,
       );
     }
-    return xml;
+    return AppResourceResult(
+      icons: stagedIcons,
+      accentColorName: accent,
+      uiLaunchScreen: uiLaunchScreen,
+      storyboardCompiled: storyboardCompiled,
+    );
   }
 
   AssetCatalog _readCatalogs(List<String> catalogs) {
@@ -469,6 +543,27 @@ final class AppResourceCompiler {
     };
     return has(icons.cfBundleIcons) || has(icons.cfBundleIconsIpad);
   }
+
+  /// The device families a `UIDeviceFamily` plist value declares.
+  static Set<AssetIdiom> deviceFamiliesOfValue(Object? value) {
+    final values = [
+      if (value is List)
+        for (final item in value) int.tryParse('$item'.trim()),
+    ];
+    return {
+      if (values.contains(1)) AssetIdiom.iphone,
+      if (values.contains(2)) AssetIdiom.ipad,
+    }.ifEmpty(const {AssetIdiom.iphone});
+  }
+
+  /// The storyboard name `UILaunchStoryboardName` (or its `~iphone` variant)
+  /// declares in [dict], or null.
+  static String? launchStoryboardNameOfDict(Map<String, Object?> dict) =>
+      switch (dict['UILaunchStoryboardName'] ??
+      dict['UILaunchStoryboardName~iphone']) {
+        final String name => name.trim(),
+        _ => null,
+      };
 
   /// The device families an Info.plist's `UIDeviceFamily` declares.
   static Set<AssetIdiom> deviceFamiliesOf(String infoPlistXml) {

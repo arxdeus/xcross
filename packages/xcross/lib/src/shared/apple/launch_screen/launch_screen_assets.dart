@@ -29,6 +29,20 @@ final class LaunchScreenAssets {
       return const [];
     }
     if (root is! Map) return const [];
+    return warningsForDict(
+      infoPlist: root.cast<Object?, Object?>(),
+      catalogs: catalogs,
+      reader: reader,
+    );
+  }
+
+  /// [warnings] for a plist already held as a dict.
+  static List<String> warningsForDict({
+    required Map<Object?, Object?> infoPlist,
+    required List<String> catalogs,
+    required AssetCatalogReader reader,
+  }) {
+    final root = infoPlist;
     final screens = [
       for (final MapEntry(:key, :value) in root.entries)
         if (key is String &&
