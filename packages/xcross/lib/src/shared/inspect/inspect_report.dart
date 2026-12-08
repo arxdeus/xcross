@@ -4,8 +4,7 @@ import 'package:xcross/src/shared/inspect/inspect_codes.dart';
 
 // Report model for `xcross inspect` (schemaVersion 1).
 //
-// Field order in every `toJson` is the order of the tables in
-// `specs/001-inspect/data-model.md`, and every field is always emitted.
+// Field order in every `toJson` is stable, and every field is always emitted.
 
 /// `"ipa"` or `"app"`.
 @internal

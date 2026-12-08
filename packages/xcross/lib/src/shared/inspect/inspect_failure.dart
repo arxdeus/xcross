@@ -18,7 +18,7 @@ final class InspectFailure implements Exception {
   /// Concrete fix.
   final String hint;
 
-  /// The `--json` error document (contracts/inspect.schema.json).
+  /// The `--json` error document.
   Map<String, Object?> toJson() => {
     'schemaVersion': 1,
     'error': {'code': code, 'message': message, 'hint': hint},

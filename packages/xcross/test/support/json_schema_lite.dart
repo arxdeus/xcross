@@ -3,7 +3,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 /// Minimal JSON Schema validator covering the keywords used by
-/// `specs/001-inspect/contracts/inspect.schema.json`: `$ref` (local
+/// `test/shared/inspect/inspect.schema.json`: `$ref` (local
 /// `#/$defs/...`), `oneOf`, `type` (string or list), `const`, `enum`,
 /// `required`, `properties`, `additionalProperties: false`, `items`,
 /// `pattern` and `minimum`. Returns human-readable violations.
@@ -17,7 +17,7 @@ final class JsonSchemaLite {
     )!;
     final repoRoot = Directory.fromUri(packageLib).parent.parent.parent;
     final file = File(
-      '${repoRoot.path}/specs/001-inspect/contracts/inspect.schema.json',
+      '${repoRoot.path}/packages/xcross/test/shared/inspect/inspect.schema.json',
     );
     return JsonSchemaLite(
       jsonDecode(file.readAsStringSync()) as Map<String, Object?>,

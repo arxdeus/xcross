@@ -1,4 +1,3 @@
-// studio: registration of the fork's `xcross inspect` command (feature 001).
 import 'package:xcross/src/shared/cli/basic/inspect_command.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/composition/cli/runner.dart';

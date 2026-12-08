@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:xcross-studio:inspect:schema:1",
+  "$id": "urn:xcross:inspect:schema:1",
   "title": "xcross inspect output (schemaVersion 1)",
   "description": "Output of `xcross inspect <ipa|app> --json`: either a report or, on fatal failure, an error document. Additive optional fields keep schemaVersion 1 (update this file in the same PR); renaming or removing a field bumps schemaVersion. See ../data-model.md.",
   "oneOf": [

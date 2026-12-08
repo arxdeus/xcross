@@ -2,8 +2,7 @@ import 'package:meta/meta.dart';
 
 /// A stable `inspect.*` code with its fix hint.
 ///
-/// The codes and hints are the contract in
-/// `specs/001-inspect/contracts/cli.md`; codes are never renamed.
+/// The codes and hints are stable CLI output; codes are never renamed.
 @internal
 final class InspectCode {
   const InspectCode(this.code, this.hint);
