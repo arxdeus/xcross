@@ -441,6 +441,10 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
     plistXml = runtime.storyboards.stripUnsatisfiableStoryboards(
       plistXml,
       bundleDir,
+      onRemoved: (key, name) => runtime.runner.log.logWarn(
+        'Removed $key="$name" because the storyboard is missing from the '
+        'app bundle.',
+      ),
     );
     plistXml = InfoPlist.applySceneLifecycle(plistXml);
     plistXml = InfoPlist.normalizeObjCClassNames(plistXml);

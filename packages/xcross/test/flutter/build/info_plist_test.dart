@@ -820,6 +820,30 @@ APP[sdk=iphoneos*] = $(inherited).device
         expect(result, isEmpty);
       },
     );
+
+    test(
+      testOn: '!windows',
+      'reports storyboard references removed from Info.plist',
+      () {
+        const xml =
+            '<key>UIMainStoryboardFile</key>\n\t<string>MissingMain</string>'
+            '<key>UILaunchStoryboardName</key>\n\t<string>MissingLaunch</string>'
+            '<key>UISceneStoryboardFile</key>\n\t<string>MissingScene</string>';
+        final removed = <(String, String)>[];
+
+        testIPhoneRuntime().storyboards.stripUnsatisfiableStoryboards(
+          xml,
+          tmp.path,
+          onRemoved: (key, name) => removed.add((key, name)),
+        );
+
+        expect(removed, [
+          ('UIMainStoryboardFile', 'MissingMain'),
+          ('UILaunchStoryboardName', 'MissingLaunch'),
+          ('UISceneStoryboardFile', 'MissingScene'),
+        ]);
+      },
+    );
   });
 
   group('setPlistString', () {

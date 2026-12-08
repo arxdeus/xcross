@@ -13,7 +13,11 @@ final class PlistStoryboardPolicy {
   final HostFileSystemInterface fileSystem;
   final p.Context paths;
 
-  String stripUnsatisfiableStoryboards(String xml, String bundleDir) {
+  String stripUnsatisfiableStoryboards(
+    String xml,
+    String bundleDir, {
+    void Function(String key, String name)? onRemoved,
+  }) {
     // NSBundle resolves a storyboard from the bundle root or, as Xcode lays
     // it out, from `Base.lproj` (and the other `.lproj` directories).
     bool hasCompiled(String name) {
@@ -35,15 +39,22 @@ final class PlistStoryboardPolicy {
     }
 
     // Named local reused by Main and Scene patterns (identical predicate).
-    String keepIfCompiled(Match m) =>
-        hasCompiled(m.group(1)!) ? m.group(0)! : '';
+    String Function(Match) keepIfCompiled(String key) => (m) {
+      if (hasCompiled(m.group(1)!)) return m.group(0)!;
+      onRemoved?.call(key, m.group(1)!);
+      return '';
+    };
 
-    var result = xml.replaceAllMapped(_uiMainStoryboardPattern, keepIfCompiled);
+    var result = xml.replaceAllMapped(
+      _uiMainStoryboardPattern,
+      keepIfCompiled('UIMainStoryboardFile'),
+    );
 
     result = result.replaceAllMapped(_uiLaunchStoryboardPattern, (m) {
       if (hasCompiled(m.group(1)!)) {
         return m.group(0)!;
       }
+      onRemoved?.call('UILaunchStoryboardName', m.group(1)!);
       // Replace with UILaunchScreen programmatic launch screen if absent.
       // Reads the pre-launch-strip snapshot of `result` on purpose: hoisting
       // this check or chaining the replaceAllMapped calls changes which
@@ -54,7 +65,10 @@ final class PlistStoryboardPolicy {
       return '';
     });
 
-    result = result.replaceAllMapped(_uiSceneStoryboardPattern, keepIfCompiled);
+    result = result.replaceAllMapped(
+      _uiSceneStoryboardPattern,
+      keepIfCompiled('UISceneStoryboardFile'),
+    );
 
     return result;
   }
