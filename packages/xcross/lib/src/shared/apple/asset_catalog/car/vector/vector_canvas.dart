@@ -254,6 +254,22 @@ final class VectorPath {
     close();
   }
 
+  /// Appends the subpaths of [other], mapped through [m] if given.
+  void addPath(VectorPath other, [Affine? m]) {
+    final src = m == null ? other : other.transformed(m);
+    for (final sub in src._subpaths) {
+      final copy = RasterSubpath(sub.startX, sub.startY)..closed = sub.closed;
+      copy.coords.addAll(sub.coords);
+      _subpaths.add(copy);
+      _current = copy;
+    }
+    if (src._hasPoint) {
+      _cx = src._cx;
+      _cy = src._cy;
+      _hasPoint = true;
+    }
+  }
+
   /// The current point, or null before the first moveTo.
   (double, double)? get currentPoint => _hasPoint ? (_cx, _cy) : null;
 
