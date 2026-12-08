@@ -72,7 +72,7 @@ class PymdDeviceResolver {
         if (list.isEmpty && mode == DeviceSearchMode.wifi) {
           throw TunnelError(await _noWirelessDeviceMessage(_daemonFailure));
         }
-        // studio: 002 — typed so the run precheck can report device.not_found.
+        // typed so the run precheck can report device.not_found.
         throw DeviceNotFoundError('No connected device matching "$selector".');
       }
       return match.first;
@@ -81,7 +81,7 @@ class PymdDeviceResolver {
       if (mode == DeviceSearchMode.wifi) {
         throw TunnelError(await _noWirelessDeviceMessage(_daemonFailure));
       }
-      // studio: 002 — typed so the run precheck can report device.not_found.
+      // typed so the run precheck can report device.not_found.
       throw DeviceNotFoundError(
         mode == DeviceSearchMode.usb
             ? 'No devices connected. Connect an iPhone (and tap Trust), '

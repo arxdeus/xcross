@@ -31,7 +31,7 @@ final class TunnelCreationError extends TunnelError {
   TunnelCreationError(super.message);
 }
 
-// studio: 002 — typed errors so callers can pick a stable diagnostic code
+// typed errors so callers can pick a stable diagnostic code
 // without matching message text.
 
 /// No connected device (or none matching the selector) was found.

@@ -53,7 +53,7 @@ final class Device {
   /// Discovery mechanism that produced this entry.
   final DeviceSource source;
 
-  // studio: 002 — lets the run precheck gate the iOS version without a second
+  // lets the run precheck gate the iOS version without a second
   // pymobiledevice3 call.
   /// `ProductVersion` reported by the listing (e.g. `16.7.10`), when known.
   final String? osVersion;
