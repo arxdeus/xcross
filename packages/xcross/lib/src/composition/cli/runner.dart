@@ -21,6 +21,7 @@ import 'package:xcross/src/composition/cli/compose_command.dart';
 import 'package:xcross/src/composition/cli/doctor_sections.dart';
 import 'package:xcross/src/composition/cli/flutter_command.dart';
 import 'package:xcross/src/composition/cli/install_command.dart';
+import 'package:xcross/src/composition/cli/sign_command.dart';
 import 'package:xcross/src/composition/cli/upload_command.dart';
 import 'package:xcross/src/composition/ios_target.dart';
 import 'package:xcross/src/composition/xcross_application.dart';
@@ -29,6 +30,7 @@ import 'package:xcross/src/shared/cli/basic/completion_command.dart';
 import 'package:xcross/src/shared/cli/basic/config_command.dart';
 import 'package:xcross/src/shared/cli/basic/doctor_command.dart';
 import 'package:xcross/src/shared/cli/basic/doctor_environment_checks.dart';
+import 'package:xcross/src/shared/cli/basic/inspect_command.dart';
 import 'package:xcross/src/shared/cli/basic/sdk_command.dart';
 import 'package:xcross/src/shared/cli/basic/setup_command.dart';
 import 'package:xcross/src/shared/cli/basic/update_command.dart';
@@ -96,6 +98,40 @@ abstract final class XcrossCli {
       declarative: runtime.config.isConfigured,
     );
     final commands = <Command<void>>[
+      SignCommand(
+        fileSystem: runtime.host.fileSystem,
+        paths: runtime.host.paths.context,
+        temporaryRoot: runtime.host.paths.temporaryRoot,
+        write: runtime.log.output.write,
+        connectedDevices: () async => [
+          for (final device in await PymdDevices(
+            pymd,
+          ).devices(mode: DeviceSearchMode.usb))
+            device.udid,
+        ],
+        signApp:
+            ({
+              required appPath,
+              required bundleId,
+              required deviceUdids,
+            }) async {
+              final operation = await DeviceRunOperation.resolve(
+                pymd,
+                sockets: application.sockets,
+                httpClients: runtime.signingHttpClients,
+                connector: runtime.vmConnector,
+                vmOutput: runtime.vmOutput,
+                hostServices: runtime.appleHostServices,
+                prompt: runtime.commandPrompt,
+              );
+              final signedId = await operation.backend.signForDevices(
+                appPath,
+                deviceUdids: deviceUdids,
+                bundleId: bundleId,
+              );
+              return signedId;
+            },
+      ),
       InstallCommand(
         fileSystem: runtime.host.fileSystem,
         paths: runtime.host.paths.context,
@@ -242,6 +278,10 @@ abstract final class XcrossCli {
       IdeCommand(ideLauncher),
       UpdateCommand(runtime),
       CompletionCommand(write: runtime.log.output.write),
+      InspectCommand(
+        fileSystem: runtime.host.fileSystem,
+        write: runtime.log.output.write,
+      ),
     ];
     for (final command in commands) {
       if (!excluded.contains(command.name.toLowerCase())) {
@@ -328,7 +368,8 @@ abstract final class XcrossCli {
     try {
       final command = runner.argParser.parse(args).command;
       return command?.name == 'completion' ||
-          command?.name == 'flutter' && command?.command?.name == 'dap';
+          command?.name == 'flutter' && command?.command?.name == 'dap' ||
+          command?.name == 'inspect' && command?['json'] == true;
     } on FormatException {
       return false;
     }
