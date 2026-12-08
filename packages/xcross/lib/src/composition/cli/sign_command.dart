@@ -1,5 +1,5 @@
-// studio: 011 — `xcross sign <ipa|app>`: write a re-signed, installable IPA
-// without installing it (Sideloadly replacement, part 1; upstream #146).
+// `xcross sign <ipa|app>` writes a re-signed, installable IPA without
+// installing it.
 @internal
 library;
 

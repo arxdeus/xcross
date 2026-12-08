@@ -1,5 +1,4 @@
-// studio: 005 — `xcross install <ipa|app>`: sign with the user's account and
-// install any app bundle (Sideloadly replacement, part 2).
+// `xcross install <ipa|app>` signs and installs an app bundle.
 @internal
 library;
 
@@ -9,7 +8,7 @@ import 'package:args/command_runner.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
-import 'package:xcross/src/composition/cli/app_bundle_input.dart'; // studio: 011
+import 'package:xcross/src/composition/cli/app_bundle_input.dart';
 
 /// Signs (unless [resign] is false) and installs the prepared `.app` at
 /// [appPath] on the device.
@@ -21,7 +20,7 @@ typedef InstallOnDevice =
       required String? udid,
       required String? ddiDirectory,
       required bool launch,
-      // studio: 011 — `--no-resign` installs an IPA `xcross sign` wrote.
+      // `--no-resign` installs an IPA produced by `xcross sign`.
       required bool resign,
     });
 

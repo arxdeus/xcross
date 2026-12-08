@@ -1,4 +1,4 @@
-// studio: 005 — `xcross install <ipa|app>` input handling.
+// `xcross install <ipa|app>` input handling.
 import 'dart:io';
 import 'dart:typed_data';
 

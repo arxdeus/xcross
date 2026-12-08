@@ -1,4 +1,4 @@
-// studio: 011 — `xcross sign <ipa|app>`: re-sign and write an IPA.
+// `xcross sign <ipa|app>`: re-sign and write an IPA.
 import 'dart:io';
 import 'dart:typed_data';
 

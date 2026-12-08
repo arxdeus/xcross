@@ -1,4 +1,4 @@
-// studio: 002 — coded diagnostics (specs/002-quick-wins/contracts/diagnostics.md).
+// Stable diagnostic codes and their default user-facing hints.
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 
@@ -14,7 +14,7 @@ final class DiagnosticCode {
   final String hint;
 }
 
-/// Every code introduced by feature 002, with the hints from the contract.
+/// XCross error codes and their default user-facing hints.
 @internal
 abstract final class XcrossCodes {
   static const deviceIosUnsupported = DiagnosticCode(
@@ -22,7 +22,7 @@ abstract final class XcrossCodes {
     'Use a device on iOS 15 or later (iOS 15/16 install and open from the '
         'icon; iOS 17+ also supports hot reload).',
   );
-  // studio: 005
+
   static const deviceLegacyDebugUnsupported = DiagnosticCode(
     'device.legacy_debug_unsupported',
     'Run with --release or --profile on iOS 15/16; debug (hot reload) builds '
@@ -36,7 +36,7 @@ abstract final class XcrossCodes {
     'install.no_app',
     'The IPA must contain exactly one app under Payload/.',
   );
-  // studio: 011 — xcross sign
+  // Signing diagnostics.
   static const signOutputInvalid = DiagnosticCode(
     'sign.output_invalid',
     'Pass -o <file>.ipa, a path that is not the input file.',
@@ -80,7 +80,7 @@ abstract final class XcrossCodes {
   static const buildPodspecOnlyPlugin = DiagnosticCode(
     'build.podspec_only_plugin',
     'Use a plugin version that ships Package.swift (Swift Package Manager), '
-        // studio: 006
+
         'or add your own: xcross_overrides/<plugin>/Package.swift in the '
         'project (see "Plugin overrides" in the README).',
   );
@@ -89,7 +89,7 @@ abstract final class XcrossCodes {
     "Check the plugin's ios/ or darwin/ folder; its platform channels will "
         'not respond at runtime.',
   );
-  // studio: 004 — catalogs are compiled now; this is the failure fallback.
+  // Fallback shown when an asset catalog cannot be compiled.
   static const buildAssetCatalogSkipped = DiagnosticCode(
     'build.asset_catalog_skipped',
     'The catalog could not be compiled (see the message); fix or remove the '
@@ -122,13 +122,13 @@ abstract final class XcrossCodes {
     'Storyboards cannot be compiled without Xcode; use a UILaunchScreen '
         'dictionary in Info.plist instead.',
   );
-  // studio: 003
+
   static const buildEntitlementsUnreadable = DiagnosticCode(
     'build.entitlements_unreadable',
     'Fix the .entitlements file (it must be an XML property list '
         'dictionary); until then push and associated domains are not applied.',
   );
-  // studio: 006
+
   static const buildPluginOverrideApplied = DiagnosticCode(
     'build.plugin_override_applied',
     'Review the override when you upgrade the plugin; delete the folder to '
@@ -152,7 +152,7 @@ abstract final class XcrossCodes {
     deviceLegacyDebugUnsupported,
     installUnsupportedInput,
     installNoApp,
-    signOutputInvalid, // studio: 011
+    signOutputInvalid,
     signNoDevice,
     signVerifyFailed,
     signEncryptedApp,
@@ -167,7 +167,7 @@ abstract final class XcrossCodes {
     buildStoryboardSkipped,
     buildResourceMissing,
     buildEntitlementsUnreadable,
-    buildPluginOverrideApplied, // studio: 006
+    buildPluginOverrideApplied,
     buildPluginOverrideInvalid,
   ];
 }
