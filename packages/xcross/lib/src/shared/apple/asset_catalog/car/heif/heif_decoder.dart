@@ -598,6 +598,9 @@ final class HeifRenderer {
   /// Renders [item] with its alpha auxiliary image (if any) as RGBA, not
   /// premultiplied.
   Raster _renderColor(HeifItem item, int depth) {
+    if (depth > 8) {
+      throw const FormatException('HEIF derivation chain is too deep');
+    }
     if (item.type == 'tmap') {
       // Gain-map derived image: render the SDR base image (first dimg).
       final refs = item.refs['dimg'];
