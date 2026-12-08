@@ -10,10 +10,10 @@ import 'package:args/command_runner.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
-import 'package:xcross/src/shared/inspect/signed_bundle_check.dart';
-import 'package:xcross/src/shared/ipa/ipa_writer.dart';
 import 'package:xcross/src/composition/cli/app_bundle_input.dart';
 import 'package:xcross/src/shared/diagnostics/xcross_diagnostics.dart';
+import 'package:xcross/src/shared/inspect/signed_bundle_check.dart';
+import 'package:xcross/src/shared/ipa/ipa_writer.dart';
 
 /// Provisions and signs the prepared `.app` at [appPath] in place for
 /// [deviceUdids] (plus every device already on the team) and returns the

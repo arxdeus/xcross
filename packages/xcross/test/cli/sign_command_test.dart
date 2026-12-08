@@ -9,7 +9,7 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:propertylistserialization/propertylistserialization.dart';
-import 'package:studio_ext/shared/inspect/signed_bundle_check.dart';
+import 'package:xcross/src/shared/inspect/signed_bundle_check.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/composition/cli/sign_command.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
