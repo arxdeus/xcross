@@ -495,7 +495,9 @@ void main() {
     Uint8List read(String name) => File('$_fixtures/$name').readAsBytesSync();
 
     test('sips HEIC structure', () {
-      final f = HeifFile.parse(read('sips_rgb.heic'));
+      final f = HeifFile.parse(
+        File('$_fixtures/sips_rgb.heic').readAsBytesSync(),
+      );
       expect(f.primary.type, 'hvc1');
       final hvcC = f.primary.property<HvcCProperty>()!;
       expect(hvcC.nalLengthSize, 4);
@@ -589,5 +591,42 @@ void main() {
         expect(maxDiff, lessThan(40), reason: 'max diff');
       });
     }
+  });
+
+  test('rejects images too large to decode', () {
+    final bytes = File('$_fixtures/sips_rgb.heic').readAsBytesSync();
+    // Patch the ispe box to 20000x20000.
+    final at = String.fromCharCodes(bytes).indexOf('ispe');
+    final data = ByteData.sublistView(bytes);
+    data.setUint32(at + 8, 20000);
+    data.setUint32(at + 12, 20000);
+    expect(
+      () => HeifDecoder.decode(bytes, 'big.heic'),
+      throwsA(
+        isA<FormatException>().having(
+          (e) => e.message,
+          'message',
+          contains('too large'),
+        ),
+      ),
+    );
+  });
+
+  test('maps unexpected decoder errors to FormatException', () {
+    expect(
+      () => HeifDecoder.decodeWith(
+        File('$_fixtures/sips_rgb.heic').readAsBytesSync(),
+        'x.heic',
+        hevc: (_, _, _) => throw StateError('boom'),
+        av1: (_, _) => throw StateError('boom'),
+      ),
+      throwsA(
+        isA<FormatException>().having(
+          (e) => e.message,
+          'message',
+          startsWith('x.heic: corrupt HEIF file'),
+        ),
+      ),
+    );
   });
 }

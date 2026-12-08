@@ -71,6 +71,13 @@ abstract final class HeifDecoder {
       // ignore: avoid_catching_errors
     } on RangeError {
       throw FormatException('$path: truncated or corrupt HEIF file');
+      // Anything else a corrupt file trips in the parsers or codecs
+      // (StateError, ArgumentError, TypeError, ...), but not running out
+      // of memory, is reported the same way.
+      // ignore: avoid_catching_errors
+    } on Error catch (e) {
+      if (e is OutOfMemoryError) rethrow;
+      throw FormatException('$path: corrupt HEIF file ($e)');
     }
   }
 }
@@ -673,9 +680,7 @@ final class HeifRenderer {
     final fill = [for (var i = 0; i < 4; i++) (r.u16() * 255 + 32767) ~/ 65535];
     final width = wide ? r.u32() : r.u16();
     final height = wide ? r.u32() : r.u16();
-    if (width <= 0 || height <= 0 || width * height > 1 << 28) {
-      throw FormatException('invalid overlay size ${width}x$height');
-    }
+    _checkSize(width, height, 'overlay');
     final out = Raster(width, height, 4);
     final o = out.data;
     for (var i = 0; i < width * height; i++) {
@@ -777,7 +782,23 @@ final class HeifRenderer {
     return item;
   }
 
+  /// Largest side and pixel count decoded: bigger images would need
+  /// gigabytes (RGBA plus YUV planes) and are no asset catalog image.
+  static const maxSide = 16384;
+  static const maxPixels = 64 << 20;
+
+  static void _checkSize(int width, int height, String what) {
+    if (width <= 0 || height <= 0) {
+      throw FormatException('invalid $what size ${width}x$height');
+    }
+    if (width > maxSide || height > maxSide || width * height > maxPixels) {
+      throw FormatException('$what ${width}x$height is too large');
+    }
+  }
+
   YuvImage _decodeCoded(HeifItem item) {
+    final ispe = item.property<IspeProperty>();
+    if (ispe != null) _checkSize(ispe.width, ispe.height, 'image');
     final data = file.itemData(item);
     final YuvImage yuv;
     if (item.type == 'hvc1') {
@@ -790,6 +811,7 @@ final class HeifRenderer {
       final cfg = item.property<Av1CProperty>();
       yuv = av1(cfg?.configObus ?? Uint8List(0), data);
     }
+    _checkSize(yuv.width, yuv.height, 'decoded image');
     final n = yuv.width * yuv.height;
     if (yuv.width <= 0 || yuv.height <= 0 || yuv.y.length < n) {
       throw FormatException('item ${item.id} decoded to an invalid picture');
@@ -811,9 +833,7 @@ final class HeifRenderer {
         'grid has ${tiles.length} tiles, expected ${rows * cols}',
       );
     }
-    if (width <= 0 || height <= 0 || width * height > 1 << 28) {
-      throw FormatException('invalid grid size ${width}x$height');
-    }
+    _checkSize(width, height, 'grid');
     Raster? out;
     var y0 = 0;
     for (var row = 0; row < rows; row++) {
