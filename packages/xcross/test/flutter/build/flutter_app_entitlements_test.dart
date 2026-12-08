@@ -1,4 +1,4 @@
-// studio: 003 — the Flutter app's entitlements reach the signer.
+// the Flutter app's entitlements reach the signer.
 import 'dart:io';
 
 import 'package:cli_kit/shared/platform/platform_host.dart';

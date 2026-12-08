@@ -1,4 +1,4 @@
-// studio: 003 — pass the Flutter app's declared entitlements to the signer.
+// pass the Flutter app's declared entitlements to the signer.
 import 'package:apple_developer_kit/shared/appstoreconnect/asc_capabilities.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
