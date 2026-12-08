@@ -216,6 +216,82 @@ void main() {
     },
   );
 
+  group('UILaunchScreen (#217)', () {
+    Map<Object?, Object?> build(KmpProject project) =>
+        PropertyListSerialization.propertyListWithString(
+              ComposeInfoPlist(
+                session.fixtureRunner.host.fileSystem,
+                session.fixtureLog,
+              ).build(project: project, target: const IPhoneBuildPlatform()),
+            )
+            as Map;
+
+    const launchScreen =
+        '<key>UILaunchScreen</key><dict>'
+        '<key>UIColorName</key><string>LaunchScreenBackground</string>'
+        '<key>UIImageName</key><string>splash_logo</string>'
+        '</dict>';
+
+    for (final kind in [KmpEntryKind.swiftApp, KmpEntryKind.runnableApp]) {
+      test('${kind.name} keeps the partial plist UILaunchScreen as is', () {
+        final fixture = ComposeFixture.create()..writePlist(launchScreen);
+        addTearDown(fixture.dispose);
+        expect(build(fixture.projectOf(kind))['UILaunchScreen'], {
+          'UIColorName': 'LaunchScreenBackground',
+          'UIImageName': 'splash_logo',
+        });
+      });
+    }
+
+    test('extras UILaunchScreen is kept too', () {
+      final fixture = ComposeFixture.create();
+      addTearDown(fixture.dispose);
+      final xml =
+          ComposeInfoPlist(
+            session.fixtureRunner.host.fileSystem,
+            session.fixtureLog,
+          ).build(
+            project: fixture.project,
+            target: const IPhoneBuildPlatform(),
+            extras: {
+              'UILaunchScreen': {'UIColorName': 'Brand'},
+            },
+          );
+      final plist =
+          PropertyListSerialization.propertyListWithString(xml) as Map;
+      expect(plist['UILaunchScreen'], {'UIColorName': 'Brand'});
+    });
+
+    test('defaults to an empty UILaunchScreen without a partial plist', () {
+      final fixture = ComposeFixture.create();
+      addTearDown(fixture.dispose);
+      expect(build(fixture.project)['UILaunchScreen'], isEmpty);
+    });
+
+    test('a device-specific UILaunchScreen counts as declared', () {
+      final fixture = ComposeFixture.create()
+        ..writePlist(
+          '<key>UILaunchScreen~ipad</key><dict>'
+          '<key>UIColorName</key><string>Pad</string></dict>',
+        );
+      addTearDown(fixture.dispose);
+      final plist = build(fixture.project);
+      expect(plist['UILaunchScreen~ipad'], {'UIColorName': 'Pad'});
+      expect(plist.containsKey('UILaunchScreen'), isFalse);
+    });
+
+    test('UILaunchStoryboardName gets no default UILaunchScreen', () {
+      final fixture = ComposeFixture.create()
+        ..writePlist(
+          '<key>UILaunchStoryboardName</key><string>LaunchScreen</string>',
+        );
+      addTearDown(fixture.dispose);
+      final plist = build(fixture.project);
+      expect(plist['UILaunchStoryboardName'], 'LaunchScreen');
+      expect(plist.containsKey('UILaunchScreen'), isFalse);
+    });
+  });
+
   group('scene manifest (#184)', () {
     Map<Object?, Object?> build(KmpProject project) =>
         PropertyListSerialization.propertyListWithString(
@@ -399,6 +475,17 @@ final class ComposeFixture {
 </dict>
 </dict></plist>
 ''');
+  }
+
+  void writePlist(String body) {
+    File(p.join(root, 'iosApp', 'Info.plist'))
+      ..createSync(recursive: true)
+      ..writeAsStringSync(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
+        '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+        '<plist version="1.0"><dict>$body</dict></plist>\n',
+      );
   }
 
   void writePartialPlist() {

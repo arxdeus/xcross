@@ -112,6 +112,7 @@ final class ComposeInfoPlist {
       );
     }
     merged.addAll(_required(project, target, minimumOsVersion));
+    _addDefaultLaunchScreen(merged);
     return PropertyListSerialization.stringWithPropertyList(merged);
   }
 
@@ -187,9 +188,28 @@ final class ComposeInfoPlist {
       'MinimumOSVersion': minimumOsVersion,
       'UIRequiredDeviceCapabilities': ['arm64'],
       'UIDeviceFamily': deviceFamilyOf(config?.buildSettings),
-      'UILaunchScreen': <String, Object?>{},
       ...composePlatformKeys(target),
     };
+  }
+
+  /// An empty `UILaunchScreen` (the system background) when [plist] declares
+  /// no launch screen, as an Xcode template would supply.
+  ///
+  /// Only a default: the project's own `UILaunchScreen` (`UIColorName`,
+  /// `UIImageName` resolved from the compiled `Assets.car`) is kept as is,
+  /// like Xcode keeps it. Forcing an empty dict replaced it and every IPA
+  /// showed a plain white launch screen. A `UILaunchStoryboardName` also
+  /// counts as declared, the assembler swaps an uncompiled one for a
+  /// default `UILaunchScreen` itself.
+  static void _addDefaultLaunchScreen(Map<String, Object?> plist) {
+    final declared = plist.keys.any(
+      (key) =>
+          key == 'UILaunchScreen' ||
+          key.startsWith('UILaunchScreen~') ||
+          key == 'UILaunchStoryboardName' ||
+          key.startsWith('UILaunchStoryboardName~'),
+    );
+    if (!declared) plist['UILaunchScreen'] = <String, Object?>{};
   }
 
   /// `TARGETED_DEVICE_FAMILY` (`"1,2"`) as Xcode writes it into
