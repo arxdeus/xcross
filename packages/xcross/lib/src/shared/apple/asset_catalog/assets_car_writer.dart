@@ -11,6 +11,9 @@ import 'package:xcross/src/shared/apple/asset_catalog/car/bitmap_source.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/bom_writer.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/car_index.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/csi_writer.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/car/vector/pdf_image.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/car/vector/svg_image.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/car/vector/vector_image.dart';
 
 /// Thrown when an asset cannot be compiled into `Assets.car`.
 @internal
@@ -27,15 +30,28 @@ final class AssetsCarException implements Exception {
 /// does, in pure Dart so it runs on any host.
 ///
 /// Supported: color sets (all `Contents.json` color spaces, light/dark,
-/// idioms), image sets (any format `package:image` decodes, stored as
-/// uncompressed premultiplied BGRA bitmaps) and the app icon set named
+/// idioms), image sets (any format `package:image` decodes plus HEIC/AVIF,
+/// stored as premultiplied BGRA bitmaps; SVG and PDF are rasterized at the
+/// slot scale, or at every scale for a single-scale slot, like `actool`
+/// without "Preserve Vector Data") and the app icon set named
 /// `appIconName` and alternate icon sets, laid out like `actool` (icon
 /// images per slot, scale and appearance plus the per-idiom multi-sized
 /// image index). Output is
 /// deterministic.
 @internal
 base class AssetsCarWriter {
-  const AssetsCarWriter();
+  const AssetsCarWriter({
+    @visibleForTesting
+    VectorImage Function(
+      Uint8List bytes,
+      String path,
+      void Function(String warning) onWarning,
+    )?
+    parseVector,
+  }) : _parseVectorOverride = parseVector;
+
+  final VectorImage Function(Uint8List, String, void Function(String))?
+  _parseVectorOverride;
 
   static const _authoringTool =
       '@(#)PROGRAM:CoreThemeDefinition  PROJECT:CoreThemeDefinition-653.4  '
@@ -52,17 +68,33 @@ base class AssetsCarWriter {
     Iterable<String> alternateAppIconNames = const [],
     Set<AssetIdiom> targetDevices = const {AssetIdiom.iphone, AssetIdiom.ipad},
     void Function(String name, String reason)? onSkipped,
+    void Function(String warning)? onWarning,
   }) {
     final platformVersion = deploymentTarget;
+    final vectors = <String, VectorImage>{};
+    final warned = <String>{};
+    void warn(String warning) {
+      if (warned.add(warning)) onWarning?.call(warning);
+    }
+
     List<Uint8List>? decode(
       String name,
-      Iterable<(String, int)> files, {
+      Iterable<(String, int, int?)> files, {
       bool icon = false,
     }) {
       try {
         return [
-          for (final (path, scale) in files)
-            _bitmap(path, scale, readFile, icon: icon),
+          for (final (path, scale, pixels) in files)
+            _bitmap(
+              _parseVectorOverride ?? _parseVector,
+              path,
+              scale,
+              readFile,
+              vectors,
+              warn,
+              icon: icon,
+              pixels: pixels,
+            ),
         ];
       } on AssetsCarException catch (error) {
         if (onSkipped == null) {
@@ -73,21 +105,34 @@ base class AssetsCarWriter {
       }
     }
 
-    final imageBitmaps = Map<ImageSetAsset, List<Uint8List>>.identity();
+    final imageBitmaps =
+        Map<ImageSetAsset, List<(ImageSetEntry, int, Uint8List)>>.identity();
     for (final set in catalog.imageSets) {
       if (set.images.isEmpty) continue;
+      final slots = _imageSlots(set);
       final bitmaps = decode(set.name, [
-        for (final e in set.images) (e.filePath, e.scale),
+        for (final (e, scale) in slots) (e.filePath, scale, null),
       ]);
-      if (bitmaps != null) imageBitmaps[set] = bitmaps;
+      if (bitmaps != null) {
+        imageBitmaps[set] = [
+          for (final (i, (e, scale)) in slots.indexed) (e, scale, bitmaps[i]),
+        ];
+      }
     }
     final iconBitmaps = Map<AppIconSetAsset, Map<String, Uint8List>>.identity();
     for (final name in {?appIconName, ...alternateAppIconNames}) {
       final set = catalog.appIconSet(name);
       if (set == null || set.images.isEmpty) continue;
       final files = {for (final e in set.images) e.filePath: e.scale};
+      // A vector icon is rasterized at the largest pixel size it fills.
+      final pixels = <String, int>{};
+      for (final e in set.images) {
+        final current = pixels[e.filePath] ?? 0;
+        if (e.pixelSize > current) pixels[e.filePath] = e.pixelSize;
+      }
       final bitmaps = decode(set.name, [
-        for (final MapEntry(:key, :value) in files.entries) (key, value),
+        for (final MapEntry(:key, :value) in files.entries)
+          (key, value, pixels[key]),
       ], icon: true);
       if (bitmaps != null) {
         iconBitmaps[set] = Map.fromIterables(files.keys, bitmaps);
@@ -165,15 +210,15 @@ base class AssetsCarWriter {
 
     for (final MapEntry(key: set, value: bitmaps) in imageBitmaps.entries) {
       facetParts[set.name] = CarPart.image;
-      for (final (i, entry) in set.images.indexed) {
+      for (final (entry, scale, csi) in bitmaps) {
         add({
           CarAttribute.appearance: appearanceId(entry.appearance),
-          CarAttribute.scale: entry.scale,
+          CarAttribute.scale: scale,
           CarAttribute.idiom: _idiom(entry.idiom),
           CarAttribute.identifier: identifiers[set.name]!,
           CarAttribute.element: CarPart.element,
           CarAttribute.part: CarPart.image,
-        }, bitmaps[i]);
+        }, csi);
       }
     }
 
@@ -327,15 +372,93 @@ base class AssetsCarWriter {
     }
   }
 
+  /// The (entry, scale) renditions of [set]. A single-scale vector slot
+  /// expands to every scale of its idiom that no explicit slot of the same
+  /// idiom and appearance already provides, the way `actool` rasterizes PDF
+  /// and SVG assets that do not preserve vector data.
+  static List<(ImageSetEntry, int)> _imageSlots(ImageSetAsset set) {
+    final explicit = {
+      for (final e in set.images)
+        if (!e.singleScale || !_isVectorPath(e.filePath))
+          (e.idiom, e.appearance, e.scale),
+    };
+    return [
+      for (final e in set.images)
+        if (!e.singleScale || !_isVectorPath(e.filePath))
+          (e, e.scale)
+        else
+          for (final scale in _vectorScales(e.idiom))
+            if (!explicit.contains((e.idiom, e.appearance, scale))) (e, scale),
+    ];
+  }
+
+  static List<int> _vectorScales(AssetIdiom idiom) => switch (idiom) {
+    AssetIdiom.watch => const [2],
+    AssetIdiom.mac || AssetIdiom.tv || AssetIdiom.vision => const [1, 2],
+    _ => const [1, 2, 3],
+  };
+
+  static bool _isVectorPath(String path) {
+    final ext = BitmapSource.extensionOf(path);
+    return ext == 'svg' || ext == 'svgz' || ext == 'pdf';
+  }
+
+  /// Sniffs a vector document: `%PDF` or an XML/SVG root.
+  static bool _isVector(Uint8List bytes, String path) {
+    if (_isVectorPath(path)) return true;
+    if (_isPdf(bytes)) return true;
+    final head = String.fromCharCodes(
+      bytes.sublist(0, bytes.length < 256 ? bytes.length : 256),
+    ).trimLeft();
+    return head.startsWith('<svg') ||
+        (head.startsWith('<?xml') && head.contains('<svg'));
+  }
+
+  static bool _isPdf(Uint8List bytes) =>
+      bytes.length >= 5 && String.fromCharCodes(bytes, 0, 5) == '%PDF-';
+
+  static VectorImage _parseVector(
+    Uint8List bytes,
+    String path,
+    void Function(String) warn,
+  ) {
+    if (_isPdf(bytes) || BitmapSource.extensionOf(path) == 'pdf') {
+      return PdfImage.parse(bytes, path, onWarning: warn);
+    }
+    return SvgImage.parse(bytes, path, onWarning: warn);
+  }
+
   static Uint8List _bitmap(
+    VectorImage Function(Uint8List, String, void Function(String)) parseVector,
     String path,
     int scale,
-    Uint8List Function(String path) readFile, {
+    Uint8List Function(String path) readFile,
+    Map<String, VectorImage> vectors,
+    void Function(String) warn, {
     bool icon = false,
+    int? pixels,
   }) {
+    BitmapSource raster(VectorImage vector) {
+      final edge = vector.width > vector.height ? vector.width : vector.height;
+      return vector.rasterize(
+        pixels != null && edge > 0 ? pixels / edge : scale.toDouble(),
+      );
+    }
+
     final BitmapSource source;
     try {
-      source = BitmapSource.decode(readFile(path), path);
+      final cached = vectors[path];
+      if (cached != null) {
+        source = raster(cached);
+      } else {
+        final bytes = readFile(path);
+        if (_isVector(bytes, path)) {
+          final vector = vectors[path] = parseVector(bytes, path, warn);
+          source = raster(vector);
+        } else {
+          source = BitmapSource.decode(bytes, path);
+        }
+      }
     } on FormatException catch (error) {
       throw AssetsCarException(error.message);
     } on Object catch (error) {

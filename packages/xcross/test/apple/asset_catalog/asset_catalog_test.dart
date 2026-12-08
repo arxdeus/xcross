@@ -43,6 +43,24 @@ void main() {
   });
   tearDown(() => tmp.deleteSync(recursive: true));
 
+  test('marks slots without a scale as single-scale', () {
+    write(
+      'v.imageset/Contents.json',
+      jsonEncode({
+        'images': [
+          {'filename': 'v.svg', 'idiom': 'universal'},
+          {'filename': 'v.svg', 'idiom': 'iphone', 'scale': '2x'},
+        ],
+      }),
+    );
+    write('v.imageset/v.svg', '<svg/>');
+    final v = AssetCatalogReader(fs, paths).read(xc).catalog.imageSet('v')!;
+    expect(v.images.map((e) => (e.scale, e.singleScale)), [
+      (1, true),
+      (2, false),
+    ]);
+  });
+
   test('reads image, color, namespaces, skips and bad sets', () {
     write(
       'a.imageset/Contents.json',

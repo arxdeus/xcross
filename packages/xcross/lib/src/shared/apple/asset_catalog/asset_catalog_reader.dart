@@ -231,6 +231,7 @@ final class AssetCatalogReader {
                 AssetIdiom.tryParse(e['idiom'] as String?) ??
                 AssetIdiom.universal,
             appearance: appearance,
+            singleScale: e['scale'] == null,
           ),
   ];
 

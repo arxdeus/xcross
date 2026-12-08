@@ -1,3 +1,7 @@
+## Unreleased
+
+- Image sets and app icons in `Assets.xcassets` can use SVG, PDF, HEIC, HEIF and AVIF files. The native asset catalog compiler decodes them in pure Dart on any host: SVG and the first page of a PDF are rasterized, a single-scale vector slot at 1x, 2x and 3x like `actool`, and HEIC/AVIF are decoded instead of being left out of `Assets.car`. Features it cannot draw, such as SVG text or filters, are left out with one warning per file and feature. ([#218](https://github.com/arxdeus/xcross/issues/218))
+
 ## 2.2.2
 
 - The GitHub Action (`uses: arxdeus/xcross@v2`) is listed on GitHub Marketplace as [xcross iOS build](https://github.com/marketplace/actions/xcross-ios-build). Its description is shortened to fit the Marketplace limit. Inputs, outputs and behavior are unchanged.

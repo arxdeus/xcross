@@ -190,12 +190,17 @@ final class ImageSetEntry {
     this.scale = 1,
     this.idiom = AssetIdiom.universal,
     this.appearance = AssetAppearance.any,
+    this.singleScale = false,
   });
 
   final String filePath;
 
   /// 1, 2 or 3. A single-scale (vector/PDF style) entry is reported as 1.
   final int scale;
+
+  /// Whether the slot has no `scale` (Xcode's "Single Scale"): a vector
+  /// file there is rasterized at every scale, like `actool` does.
+  final bool singleScale;
   final AssetIdiom idiom;
   final AssetAppearance appearance;
 }

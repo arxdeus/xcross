@@ -9,6 +9,8 @@ import 'package:meta/meta.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/asset_catalog.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/assets_car_writer.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/car/bitmap_source.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/car/vector/vector_image.dart';
 
 import 'lzfse_writer_test.dart';
 
@@ -658,20 +660,24 @@ void main() {
 
   test('skips undecodable image sets when asked', () {
     final skipped = <String>[];
-    final car = const AssetsCarWriter().write(
-      const AssetCatalog(
-        path: '/c',
-        imageSets: [
-          ImageSetAsset(
-            name: 'Bad',
-            images: [ImageSetEntry(filePath: '/c/bad.svg')],
+    final car =
+        AssetsCarWriter(
+          parseVector: (_, path, _) =>
+              throw FormatException('$path: SVG has no root element'),
+        ).write(
+          const AssetCatalog(
+            path: '/c',
+            imageSets: [
+              ImageSetAsset(
+                name: 'Bad',
+                images: [ImageSetEntry(filePath: '/c/bad.svg')],
+              ),
+            ],
           ),
-        ],
-      ),
-      readFile: (_) => Uint8List(0),
-      deploymentTarget: '15.0',
-      onSkipped: (name, reason) => skipped.add('$name $reason'),
-    );
+          readFile: (_) => Uint8List(0),
+          deploymentTarget: '15.0',
+          onSkipped: (name, reason) => skipped.add('$name $reason'),
+        );
     expect(skipped, [contains('Bad /c/bad.svg: SVG')]);
     expect(BomTestReader(car).tree('FACETKEYS'), isEmpty);
   });
@@ -739,6 +745,112 @@ void main() {
       ),
     );
   });
+
+  group('vector and HEIF image sets', () {
+    List<(Uint8List, Uint8List)> images(Uint8List car) => [
+      for (final (key, csi) in BomTestReader(car).tree('RENDITIONS'))
+        if (_token(key, _partPos) == 181) (key, csi),
+    ];
+
+    test('a single-scale vector expands to 1x, 2x and 3x like actool', () {
+      final warnings = <String>[];
+      final rasterized = <double>[];
+      final car =
+          AssetsCarWriter(
+            parseVector: (bytes, path, warn) {
+              warn('$path: <text> is not supported, it is left out');
+              return FakeVector(10, 20, rasterized);
+            },
+          ).write(
+            const AssetCatalog(
+              path: '/c',
+              imageSets: [
+                ImageSetAsset(
+                  name: 'V',
+                  images: [
+                    ImageSetEntry(filePath: '/c/v.svg', singleScale: true),
+                  ],
+                ),
+              ],
+            ),
+            readFile: (_) => Uint8List.fromList('<svg/>'.codeUnits),
+            deploymentTarget: '15.0',
+            onWarning: warnings.add,
+          );
+      final out = images(car);
+      expect(out, hasLength(3));
+      for (final (key, csi) in out) {
+        final scale = _token(key, _scalePos);
+        expect(_u32(csi, 12), 10 * scale, reason: 'width @${scale}x');
+        expect(_u32(csi, 16), 20 * scale);
+        expect(_u32(csi, 20), scale * 100);
+      }
+      expect(rasterized, [1, 2, 3]);
+      expect(warnings, ['/c/v.svg: <text> is not supported, it is left out']);
+    });
+
+    test('explicit scales win over the single-scale expansion', () {
+      final car =
+          AssetsCarWriter(parseVector: (_, _, _) => FakeVector(4, 4, [])).write(
+            const AssetCatalog(
+              path: '/c',
+              imageSets: [
+                ImageSetAsset(
+                  name: 'V',
+                  images: [
+                    ImageSetEntry(filePath: '/c/v.pdf', singleScale: true),
+                    ImageSetEntry(filePath: '/c/v@2x.pdf', scale: 2),
+                  ],
+                ),
+              ],
+            ),
+            readFile: (_) => Uint8List.fromList('%PDF-1.4'.codeUnits),
+            deploymentTarget: '15.0',
+          );
+      expect([for (final (k, _) in images(car)) _token(k, _scalePos)]..sort(), [
+        1,
+        2,
+        3,
+      ]);
+    });
+
+    test('a vector at an explicit scale rasterizes at that scale', () {
+      final rasterized = <double>[];
+      AssetsCarWriter(
+        parseVector: (_, _, _) => FakeVector(4, 4, rasterized),
+      ).write(
+        const AssetCatalog(
+          path: '/c',
+          imageSets: [
+            ImageSetAsset(
+              name: 'V',
+              images: [ImageSetEntry(filePath: '/c/v.svg', scale: 3)],
+            ),
+          ],
+        ),
+        readFile: (_) => Uint8List(0),
+        deploymentTarget: '15.0',
+      );
+      expect(rasterized, [3]);
+    });
+
+    test('a single-scale bitmap stays a single 1x rendition', () {
+      final car = const AssetsCarWriter().write(
+        const AssetCatalog(
+          path: '/c',
+          imageSets: [
+            ImageSetAsset(
+              name: 'P',
+              images: [ImageSetEntry(filePath: '/c/p.png', singleScale: true)],
+            ),
+          ],
+        ),
+        readFile: (_) => img.encodePng(img.Image(width: 2, height: 2)),
+        deploymentTarget: '15.0',
+      );
+      expect(images(car), hasLength(1));
+    });
+  });
 }
 
 int _compare(Uint8List a, Uint8List b) {
@@ -746,4 +858,29 @@ int _compare(Uint8List a, Uint8List b) {
     if (a[i] != b[i]) return a[i] - b[i];
   }
   return a.length - b.length;
+}
+
+/// A [VectorImage] of a fixed size recording each rasterization scale.
+@internal
+final class FakeVector implements VectorImage {
+  FakeVector(this.width, this.height, this.log);
+
+  @override
+  final double width;
+  @override
+  final double height;
+  final List<double> log;
+
+  @override
+  BitmapSource rasterize(double scale) {
+    log.add(scale);
+    final w = (width * scale).round();
+    final h = (height * scale).round();
+    return BitmapSource(
+      width: w,
+      height: h,
+      opaque: true,
+      bgra: Uint8List(w * h * 4)..fillRange(0, w * h * 4, 255),
+    );
+  }
 }

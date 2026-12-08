@@ -337,7 +337,7 @@ final class AppResourceCompiler {
 
   /// Bumped whenever [AssetsCarWriter] output changes for the same inputs,
   /// so stale cached cars are never reused.
-  static const carCacheVersion = 2;
+  static const carCacheVersion = 3;
 
   /// Cached cars kept per cache directory (the current one and the previous
   /// one, so toggling between two states stays warm).
@@ -439,6 +439,7 @@ final class AppResourceCompiler {
         onSkipped: (name, reason) => skipped.add(
           '  $name${name == appIconName ? ' (app icon)' : ''}: $reason',
         ),
+        onWarning: (warning) => log.logWarn('Assets.car: $warning'),
       );
     } on AssetsCarException catch (error) {
       log.logWarn(
@@ -451,7 +452,8 @@ final class AppResourceCompiler {
     if (skipped.isNotEmpty) {
       log.logWarn(
         'Assets.car: skipping ${skipped.length} undecodable asset(s); '
-        'convert them to PNG to include them:\n${skipped.join('\n')}',
+        'check or re-export the files (PNG always works):\n'
+        '${skipped.join('\n')}',
       );
     }
     fileSystem.file(destination).writeAsBytesSync(bytes);
@@ -495,7 +497,13 @@ final class AppResourceCompiler {
           [
             set.name,
             for (final e in set.images)
-              [file(e.filePath), e.scale, e.idiom.json, e.appearance.name],
+              [
+                file(e.filePath),
+                e.scale,
+                e.singleScale,
+                e.idiom.json,
+                e.appearance.name,
+              ],
           ],
       ],
       [

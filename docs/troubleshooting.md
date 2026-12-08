@@ -309,7 +309,7 @@ Imports in a SwiftUI host are checked against the Darwin SDK and the declared Sw
 <details>
 <summary>Compose: an image set or icon is missing from <code>Assets.car</code></summary>
 
-HEIC, AVIF, PDF and SVG images are left out with a warning naming the file. Convert them to PNG.
+An image that cannot be decoded is left out with a warning naming the file. SVG and PDF images are rasterized (no vector rendition is kept) and features xcross cannot draw, such as text, are reported once per file. Re-export the file, or convert it to PNG.
 
 </details>
 

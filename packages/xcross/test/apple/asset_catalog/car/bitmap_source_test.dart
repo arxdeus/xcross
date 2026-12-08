@@ -141,7 +141,7 @@ void main() {
     expect([last.b, last.g, last.r], isNot([p.b, p.g, p.r]));
   });
 
-  for (final ext in ['heic', 'pdf', 'svg']) {
+  for (final ext in ['pdf', 'svg']) {
     test('$ext fails with a clear error naming the file', () {
       expect(
         () => BitmapSource.decode(Uint8List(16), 'Assets/x.$ext'),

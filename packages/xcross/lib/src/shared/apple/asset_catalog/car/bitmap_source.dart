@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/car/heif/heif_decoder.dart';
 
 /// A decoded image as tightly packed, premultiplied 8-bit BGRA.
 @internal
@@ -26,26 +27,49 @@ final class BitmapSource {
   /// `width * height * 4` bytes, row-major, premultiplied.
   final Uint8List bgra;
 
-  /// File extensions package:image cannot decode but people put in catalogs.
-  static const _unsupported = {
-    'heic': 'HEIC',
-    'heif': 'HEIF',
-    'avif': 'AVIF',
-    'pdf': 'PDF',
-    'svg': 'SVG',
-  };
+  /// Vector formats: rasterized through VectorImage, not decoded here.
+  static const _vector = {'pdf': 'PDF', 'svg': 'SVG'};
 
-  /// Decodes [bytes] (PNG, JPEG, GIF, BMP, TIFF, WebP, TGA, ICO, ...) of the
-  /// file [path]. Throws a [FormatException] naming [path] when it can't.
-  static BitmapSource decode(Uint8List bytes, String path) {
+  /// HEIF container extensions, decoded by [HeifDecoder].
+  static const _heif = {'heic', 'heics', 'heif', 'heifs', 'hif', 'avif'};
+
+  /// The lower-case extension of the file name of [path] ('' when none).
+  static String extensionOf(String path) {
     final fileName = path.split(RegExp(r'[/\\]')).last;
     final dot = fileName.lastIndexOf('.');
-    final ext = dot < 0 ? '' : fileName.substring(dot + 1).toLowerCase();
-    final unsupported = _unsupported[ext];
+    return dot < 0 ? '' : fileName.substring(dot + 1).toLowerCase();
+  }
+
+  /// Whether [bytes] are an ISO BMFF HEIF/AVIF file (`ftyp` with a HEIF
+  /// brand), whatever the file is called.
+  static bool isHeif(Uint8List bytes) {
+    if (bytes.length < 12) return false;
+    if (String.fromCharCodes(bytes, 4, 8) != 'ftyp') return false;
+    final size = ByteData.sublistView(bytes).getUint32(0);
+    final end = size < 16 || size > bytes.length ? 12 : size;
+    const brands = {
+      'heic', 'heix', 'heim', 'heis', 'hevc', 'hevx', 'mif1', 'msf1', //
+      'avif', 'avis',
+    };
+    for (var o = 8; o + 4 <= end; o += 4) {
+      if (o == 12) continue; // minor version
+      if (brands.contains(String.fromCharCodes(bytes, o, o + 4))) return true;
+    }
+    return false;
+  }
+
+  /// Decodes [bytes] (PNG, JPEG, GIF, BMP, TIFF, WebP, TGA, ICO, HEIC, AVIF,
+  /// ...) of the file [path]. Throws a [FormatException] naming [path] when
+  /// it can't.
+  static BitmapSource decode(Uint8List bytes, String path) {
+    final ext = extensionOf(path);
+    if (_heif.contains(ext) || isHeif(bytes)) {
+      return HeifDecoder.decode(bytes, path);
+    }
+    final unsupported = _vector[ext];
     if (unsupported != null) {
       throw FormatException(
-        '$path: $unsupported images are not supported by the native '
-        'asset catalog compiler, convert it to PNG',
+        '$path: $unsupported is a vector image, not a bitmap',
       );
     }
     img.Image? decoded;
