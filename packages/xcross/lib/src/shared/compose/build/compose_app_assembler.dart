@@ -12,8 +12,10 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/asset_catalog_reader.dart';
+import 'package:xcross/src/shared/apple/build_settings/build_setting_expander.dart';
 import 'package:xcross/src/shared/apple/bundle/bundle_pkg_info.dart';
 import 'package:xcross/src/shared/apple/launch_screen/launch_screen_assets.dart';
+import 'package:xcross/src/shared/apple/platform/sdk_plist_metadata.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/ios_bundle_resources.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
 import 'package:xcross/src/shared/artifact/app_capabilities.dart';
@@ -113,6 +115,16 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
   /// Darwin SDK), the source of the Swift back-deployment libraries. Null
   /// leaves any the app links unembedded, with a warning.
   final String? sdkPath;
+
+  /// `DTSDKName`/`DTXcode`/... from [sdkPath], or the fallback constants.
+  late final SdkPlistMetadata _sdkMetadata = switch (sdkPath) {
+    final path? => SdkPlistMetadata.load(
+      target.host.fileSystem,
+      p.context,
+      path,
+    ),
+    null => const SdkPlistMetadata(),
+  };
   final ComposeCopyDirectory _copyDirectory;
   final ComposeMakeExecutable _makeExecutable;
   final ComposeRenameDirectory _renameDirectory;
@@ -235,12 +247,32 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
     await target.host.fileSystem.directory(stagingPath).create(recursive: true);
     // What the app declares it needs. A profile only grants what the App ID has
     // switched on, so provisioning enables these before the profile is issued.
-    final declared = ComposeEntitlements(target.host.fileSystem).read(
-      project.root,
-      project.appName,
-      appDir: project.swiftAppDir,
-      iosAppDir: project.iosAppDir,
-    );
+    final iosApp = project.iosAppDir;
+    final xcodeProject = iosApp == null
+        ? null
+        : PbxProjectReader(
+            target.host.fileSystem,
+            p.context,
+          ).findParsedPbxprojIn(iosApp)?.project;
+    final entitlementSettings = <String, String>{
+      ...?project.iosConfig?.buildSettings,
+      'PRODUCT_BUNDLE_IDENTIFIER': project.bundleId,
+      'PRODUCT_NAME': project.appName,
+    };
+    final declared =
+        ComposeEntitlements(target.host.fileSystem, warn: log.logWarn).read(
+          project.root,
+          project.appName,
+          appDir: project.swiftAppDir,
+          iosAppDir: iosApp,
+          project: xcodeProject,
+          configuration: project.iosConfig?.configuration ?? 'Debug',
+          expand: (value) => expandBuildSettings(
+            value,
+            entitlementSettings,
+            preserveUnknown: true,
+          ),
+        );
     final capabilities = AscCapabilities.forEntitlements(declared ?? const {});
     final runnerDest = p.join(stagingPath, 'Runner');
     await runner.copy(target.host.fileSystem.file(runnerDest).path);
@@ -248,6 +280,7 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
         packages?.deploymentTarget ?? composeMinimumIosVersion;
     final infoPlist = ComposeInfoPlist(target.host.fileSystem, log).build(
       minimumOsVersion: minimumOsVersion,
+      sdk: _sdkMetadata,
       project: project,
       target: target.buildPlatform,
       extras: {
@@ -346,6 +379,7 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
           device: sdkName.startsWith('iphoneos'),
         ),
         platform,
+        _sdkMetadata,
       ),
     );
     await embedder.copyMissingFrameworks(build.frameworkPaths, frameworksDir);
@@ -357,7 +391,7 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
       build.dylibPaths,
       frameworksDir,
       simulator: !sdkName.startsWith('iphoneos'),
-      sdkVersion: composePlistSdkVersion,
+      sdkVersion: _sdkMetadata.sdkVersion(platform),
     );
     await embedder.copyResourceBundles(
       build.resourceBundles,
@@ -372,6 +406,7 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
           paths: p.context,
         ),
         platform,
+        _sdkMetadata,
       ),
     );
   }

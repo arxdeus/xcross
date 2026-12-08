@@ -82,17 +82,20 @@ final class XcodeBuildMetadata {
     return paths.join(contents, 'version.plist');
   }
 
-  Map<String, XmlElement> values() => {
-    if (xcodeVersion != null || sdkBuild != null)
-      'DTCompiler': PlistXml.element('string', compiler),
-    if (sdkBuild != null) ...{
-      'DTPlatformBuild': PlistXml.element('string', sdkBuild),
-      'DTSDKBuild': PlistXml.element('string', sdkBuild),
+  /// The provenance keys as plist strings; unknown ones are omitted.
+  Map<String, String> strings() => {
+    if (xcodeVersion != null || sdkBuild != null) 'DTCompiler': compiler,
+    if (sdkBuild case final build?) ...{
+      'DTPlatformBuild': build,
+      'DTSDKBuild': build,
     },
-    if (xcodeVersion != null)
-      'DTXcode': PlistXml.element('string', xcodeVersion),
-    if (xcodeBuild != null)
-      'DTXcodeBuild': PlistXml.element('string', xcodeBuild),
+    'DTXcode': ?xcodeVersion,
+    'DTXcodeBuild': ?xcodeBuild,
+  };
+
+  Map<String, XmlElement> values() => {
+    for (final MapEntry(:key, :value) in strings().entries)
+      key: PlistXml.element('string', value),
   };
 
   static String? _string(String? xml, String key) {

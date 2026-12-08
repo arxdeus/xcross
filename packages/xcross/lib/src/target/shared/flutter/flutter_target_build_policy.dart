@@ -6,8 +6,8 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:darwin_sdk_kit/target/shared/ios_target.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/apple/platform/xcode_build_metadata.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
-import 'package:xcross/src/target/shared/flutter/xcode_build_metadata.dart';
 import 'package:xcross/src/target/shared/swiftpm/swiftpm_target_policy.dart';
 
 @internal
