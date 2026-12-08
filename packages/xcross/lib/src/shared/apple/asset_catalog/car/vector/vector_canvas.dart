@@ -7,6 +7,8 @@ import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/bitmap_source.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/car/vector/raster_blend.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/car/vector/raster_filter.dart';
 
 /// A 2D affine transform. Maps (x, y) to
 /// (a * x + c * y + e, b * x + d * y + f), the SVG and PDF matrix layout.
@@ -535,6 +537,46 @@ final class RadialGradientPaint extends VectorPaint {
   final bool extendEnd;
 }
 
+/// A tiling pattern. One cell spans 0..[width] x 0..[height] in pattern
+/// space; [draw] paints it (in pattern space), [transform] maps pattern
+/// space to the user space of the painted shape (SVG `patternTransform`,
+/// PDF pattern `Matrix`). Cells repeat every [width] / [height] (PDF
+/// XStep/YStep). The cell is rendered at device resolution.
+@internal
+final class PatternPaint extends VectorPaint {
+  const PatternPaint({
+    required this.width,
+    required this.height,
+    required this.draw,
+    this.transform = Affine.identity,
+  });
+
+  final double width;
+  final double height;
+  final void Function(VectorCanvas canvas) draw;
+  final Affine transform;
+}
+
+/// How [VectorCanvas.renderMask] turns content into coverage.
+@internal
+enum MaskType {
+  /// Luminance of the premultiplied color (SVG `mask-type: luminance`,
+  /// PDF `/S /Luminosity`).
+  luminance,
+
+  /// Alpha (SVG `mask-type: alpha`, PDF `/S /Alpha`).
+  alpha,
+}
+
+/// Per-pixel coverage 0..1 of a canvas, from [VectorCanvas.renderMask].
+@internal
+final class VectorMask {
+  VectorMask(this.coverage);
+
+  /// `width * height` values.
+  final Float32List coverage;
+}
+
 /// Immediate-mode rasterizer onto a transparent [width] x [height] pixel
 /// surface. Paths are given in user space and mapped to pixels through the
 /// current [transform]. Anti-aliased, source-over compositing.
@@ -555,7 +597,7 @@ final class VectorCanvas {
   /// User space to pixel space. Starts as identity.
   Affine transform = Affine.identity;
   final List<(Affine, Float32List?)> _saves = [];
-  final List<(Float32List, double, int)> _layers = [];
+  final List<RasterLayer> _layers = [];
 
   /// Sets the transform to `transform.multiply(m)`.
   void concat(Affine m) => transform = transform.multiply(m);
@@ -596,17 +638,29 @@ final class VectorCanvas {
     _clip = mask;
   }
 
+  /// Intersects the clip with [mask]; undone by [restore].
+  void clipToMask(VectorMask mask) {
+    final m = mask.coverage;
+    final old = _clip;
+    final out = Float32List(width * height);
+    for (var i = 0; i < out.length; i++) {
+      out[i] = old == null ? m[i] : m[i] * old[i];
+    }
+    _clip = out;
+  }
+
   void fill(
     VectorPath path,
     VectorPaint paint, {
     FillRule rule = FillRule.nonZero,
     double opacity = 1,
+    BlendMode blendMode = BlendMode.normal,
   }) {
     final cov = _rasterize(
       _deviceEdges(path._flatten(transform, _tolerance), closeAll: true),
       rule,
     );
-    if (cov != null) _paint(cov, paint, opacity);
+    if (cov != null) _paint(cov, paint, opacity, blendMode);
   }
 
   void stroke(
@@ -614,6 +668,7 @@ final class VectorCanvas {
     StrokeStyle style,
     VectorPaint paint, {
     double opacity = 1,
+    BlendMode blendMode = BlendMode.normal,
   }) {
     var alpha = opacity;
     var width = style.width;
@@ -639,39 +694,112 @@ final class VectorCanvas {
       _addPolygon(edges, poly, m);
     }
     final cov = _rasterize(edges, FillRule.nonZero);
-    if (cov != null) _paint(cov, paint, alpha);
+    if (cov != null) _paint(cov, paint, alpha, blendMode);
   }
 
   /// Starts an offscreen layer; drawing goes there until [endLayer], which
   /// composites it with [opacity] (group opacity: SVG `opacity` on a group,
   /// PDF transparency groups). Layers nest. Also does [save]/[restore].
-  void beginLayer({double opacity = 1}) {
+  ///
+  /// At [endLayer] the content goes through [filter] (if any), is
+  /// multiplied by [mask] and [opacity], then composited with [blendMode].
+  void beginLayer({
+    double opacity = 1,
+    BlendMode blendMode = BlendMode.normal,
+    VectorMask? mask,
+    LayerFilter? filter,
+  }) {
     save();
-    _layers.add((_surface, opacity, _saves.length));
+    _layers.add(
+      RasterLayer(_surface, opacity, _saves.length, blendMode, mask, filter),
+    );
     _surface = Float32List(width * height * 4);
   }
 
   void endLayer() {
     if (_layers.isEmpty) return;
-    final layer = _surface;
-    final (parent, opacity, depth) = _layers.removeLast();
-    _surface = parent;
-    final o = opacity.clamp(0.0, 1.0);
-    if (o > 0) {
-      for (var i = 0; i < layer.length; i += 4) {
-        final sa = layer[i + 3] * o;
-        if (sa <= 0) continue;
-        final inv = 1 - sa;
-        parent[i] = layer[i] * o + parent[i] * inv;
-        parent[i + 1] = layer[i + 1] * o + parent[i + 1] * inv;
-        parent[i + 2] = layer[i + 2] * o + parent[i + 2] * inv;
-        parent[i + 3] = sa + parent[i + 3] * inv;
+    var layer = _surface;
+    final info = _layers.removeLast();
+    final parent = _surface = info.parent;
+    final filter = info.filter;
+    if (filter != null) {
+      final result = filter(RasterImage(width, height, layer));
+      if (result.width == width && result.height == height) {
+        layer = result.pixels;
       }
     }
-    while (_saves.length > depth) {
+    final o = info.opacity.clamp(0.0, 1.0);
+    final mask = info.mask?.coverage;
+    final mode = info.blendMode;
+    if (o > 0) {
+      for (var i = 0; i < layer.length; i += 4) {
+        var k = o;
+        if (mask != null) k *= mask[i >> 2];
+        final sa = layer[i + 3] * k;
+        if (sa <= 0) continue;
+        blendPixel(
+          parent,
+          i,
+          layer[i] * k,
+          layer[i + 1] * k,
+          layer[i + 2] * k,
+          sa,
+          mode,
+        );
+      }
+    }
+    while (_saves.length > info.depth) {
       _saves.removeLast();
     }
     restore();
+  }
+
+  /// Renders [draw] (on this canvas, starting from the current transform
+  /// and no clip; both are restored afterwards) into a scratch surface and
+  /// converts it to a mask. [backdrop] (PDF `/BC`) is an opaque color
+  /// under the content for [MaskType.luminance]; default black.
+  VectorMask renderMask(
+    void Function() draw, {
+    MaskType type = MaskType.luminance,
+    VectorColor? backdrop,
+  }) {
+    final saved = _surface;
+    final layers = _layers.length;
+    _surface = Float32List(width * height * 4);
+    if (backdrop != null && type == MaskType.luminance) {
+      final s = _surface;
+      for (var i = 0; i < s.length; i += 4) {
+        s[i] = backdrop.red;
+        s[i + 1] = backdrop.green;
+        s[i + 2] = backdrop.blue;
+        s[i + 3] = 1;
+      }
+    }
+    save();
+    _clip = null;
+    final depth = _saves.length;
+    try {
+      draw();
+    } finally {
+      while (_layers.length > layers) {
+        endLayer();
+      }
+      while (_saves.length > depth) {
+        _saves.removeLast();
+      }
+      restore();
+    }
+    final s = _surface;
+    _surface = saved;
+    final out = Float32List(width * height);
+    for (var i = 0; i < out.length; i++) {
+      final o = i * 4;
+      final v = type == MaskType.alpha
+          ? s[o + 3]
+          : 0.2125 * s[o] + 0.7154 * s[o + 1] + 0.0721 * s[o + 2];
+      out[i] = v.clamp(0.0, 1.0);
+    }
+    return VectorMask(out);
   }
 
   /// Draws a [pixelWidth] x [pixelHeight] image of non-premultiplied RGBA
@@ -684,6 +812,7 @@ final class VectorCanvas {
     Uint8List rgba,
     Affine imageToUser, {
     double opacity = 1,
+    BlendMode blendMode = BlendMode.normal,
   }) {
     if (pixelWidth <= 0 || pixelHeight <= 0) return;
     final m = transform.multiply(imageToUser);
@@ -767,12 +896,7 @@ final class VectorCanvas {
         }
         final sa = a * k;
         if (sa <= 0) continue;
-        final o = p * 4;
-        final inv1 = 1 - sa;
-        s[o] = r * k + s[o] * inv1;
-        s[o + 1] = g * k + s[o + 1] * inv1;
-        s[o + 2] = b * k + s[o + 2] * inv1;
-        s[o + 3] = sa + s[o + 3] * inv1;
+        blendPixel(s, p * 4, r * k, g * k, b * k, sa, blendMode);
       }
     }
   }
@@ -956,7 +1080,12 @@ final class VectorCanvas {
     return RasterCoverage(bx0, by0, bx1, by1, data);
   }
 
-  void _paint(RasterCoverage cov, VectorPaint paint, double opacity) {
+  void _paint(
+    RasterCoverage cov,
+    VectorPaint paint,
+    double opacity,
+    BlendMode mode,
+  ) {
     final op = opacity.clamp(0.0, 1.0);
     if (op <= 0) return;
     final shader = RasterShader.create(paint, transform);
@@ -981,6 +1110,10 @@ final class VectorCanvas {
         final sa = color[3] * c;
         if (sa <= 0) continue;
         final o = p * 4;
+        if (mode != BlendMode.normal) {
+          blendPixel(s, o, color[0] * c, color[1] * c, color[2] * c, sa, mode);
+          continue;
+        }
         final inv = 1 - sa;
         s[o] = color[0] * c + s[o] * inv;
         s[o + 1] = color[1] * c + s[o + 1] * inv;
@@ -1018,6 +1151,8 @@ abstract class RasterShader {
         final inv = ctm.multiply(paint.transform).invert();
         if (inv == null) return null;
         return RasterRadialShader(paint, inv);
+      case PatternPaint():
+        return RasterPatternShader.create(paint, ctm);
     }
   }
 
@@ -1455,5 +1590,82 @@ final class RasterStroker {
       }
     }
     _emit([x, y, ax, ay, bx, by]);
+  }
+}
+
+@internal
+final class RasterLayer {
+  RasterLayer(
+    this.parent,
+    this.opacity,
+    this.depth,
+    this.blendMode,
+    this.mask,
+    this.filter,
+  );
+
+  final Float32List parent;
+  final double opacity;
+  final int depth;
+  final BlendMode blendMode;
+  final VectorMask? mask;
+  final LayerFilter? filter;
+}
+
+/// Samples a device-resolution rendering of one pattern cell, repeated.
+@internal
+final class RasterPatternShader implements RasterShader {
+  RasterPatternShader._(
+    this.inv,
+    this.tw,
+    this.th,
+    this.tile,
+    this.sx,
+    this.sy,
+  );
+
+  static RasterPatternShader? create(PatternPaint paint, Affine ctm) {
+    if (!(paint.width > 0 && paint.height > 0)) return null;
+    final m = ctm.multiply(paint.transform);
+    final inv = m.invert();
+    if (inv == null) return null;
+    final scaleX = math.sqrt(m.a * m.a + m.b * m.b);
+    final scaleY = math.sqrt(m.c * m.c + m.d * m.d);
+    final tw = (paint.width * scaleX).ceil().clamp(1, 4096);
+    final th = (paint.height * scaleY).ceil().clamp(1, 4096);
+    final sx = tw / paint.width;
+    final sy = th / paint.height;
+    final canvas = VectorCanvas(tw, th)..transform = Affine.scaling(sx, sy);
+    paint.draw(canvas);
+    return RasterPatternShader._(inv, tw, th, canvas._surface, sx, sy);
+  }
+
+  final Affine inv;
+  final int tw;
+  final int th;
+  final Float32List tile;
+  final double sx;
+  final double sy;
+
+  @override
+  void shade(double x, double y, Float64List out) {
+    // Pattern space -> tile pixels, centered sampling with wrap.
+    final u = (inv.a * x + inv.c * y + inv.e) * sx - 0.5;
+    final v = (inv.b * x + inv.d * y + inv.f) * sy - 0.5;
+    final iu = u.floor();
+    final iv = v.floor();
+    final fu = u - iu;
+    final fv = v - iv;
+    out.fillRange(0, 4, 0);
+    for (var j = 0; j < 4; j++) {
+      final px = (iu + (j & 1)) % tw;
+      final py = (iv + (j >> 1)) % th;
+      final w = ((j & 1) == 1 ? fu : 1 - fu) * ((j >> 1) == 1 ? fv : 1 - fv);
+      final q = (py * tw + px) * 4;
+      out[0] += tile[q] * w;
+      out[1] += tile[q + 1] * w;
+      out[2] += tile[q + 2] * w;
+      out[3] += tile[q + 3] * w;
+    }
   }
 }
