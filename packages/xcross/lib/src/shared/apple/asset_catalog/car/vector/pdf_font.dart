@@ -282,7 +282,11 @@ final class PdfFont {
     final w = _widths[code];
     if (w != null) return w;
     if (!composite && defaultWidth == 0 && outlines != null) {
-      return outlines!.advanceWidth(gid(code)) * matrix.a;
+      try {
+        return outlines!.advanceWidth(gid(code)) * matrix.a;
+      } on Object {
+        return defaultWidth;
+      }
     }
     return defaultWidth;
   }
@@ -295,7 +299,16 @@ final class PdfFont {
     final f = outlines;
     if (f == null) return null;
     final id = gid(code);
-    return _paths[id] ??= f.glyphPath(id);
+    return _paths[id] ??= _safePath(f, id);
+  }
+
+  /// A corrupt glyph program yields an empty glyph, not a failed page.
+  static VectorPath _safePath(GlyphFont f, int id) {
+    try {
+      return f.glyphPath(id);
+    } on Object {
+      return VectorPath();
+    }
   }
 
   PdfStream? proc(PdfDocument doc, int code) {

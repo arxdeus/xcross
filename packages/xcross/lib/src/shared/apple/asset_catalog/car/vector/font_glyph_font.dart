@@ -21,6 +21,19 @@ abstract class GlyphFont {
   /// Detects the format of [bytes]. Throws [FormatException] when the data
   /// is not a supported font program.
   static GlyphFont parse(Uint8List bytes) {
+    try {
+      return _parse(bytes);
+      // Truncated tables surface as typed-data range errors.
+      // ignore: avoid_catching_errors
+    } on RangeError catch (e) {
+      throw FormatException('truncated or corrupt font program ($e)');
+      // ignore: avoid_catching_errors
+    } on ArgumentError catch (e) {
+      throw FormatException('corrupt font program ($e)');
+    }
+  }
+
+  static GlyphFont _parse(Uint8List bytes) {
     if (bytes.length < 4) throw const FormatException('font data too short');
     final tag = String.fromCharCodes(bytes.sublist(0, 4));
     final sfnt =

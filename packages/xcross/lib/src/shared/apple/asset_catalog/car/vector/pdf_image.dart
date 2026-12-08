@@ -11,6 +11,14 @@ import 'package:xcross/src/shared/apple/asset_catalog/car/vector/pdf_renderer.da
 import 'package:xcross/src/shared/apple/asset_catalog/car/vector/vector_canvas.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/vector/vector_image.dart';
 
+/// Largest page side, in points and in rendered pixels.
+@internal
+const pdfMaxSide = 16384;
+
+/// Largest rendered pixel count.
+@internal
+const pdfMaxPixels = 64 << 20;
+
 /// The first page of a PDF rendered through VectorCanvas.
 @internal
 final class PdfImage implements VectorImage {
@@ -31,7 +39,28 @@ final class PdfImage implements VectorImage {
     Uint8List bytes,
     String path, {
     void Function(String warning)? onWarning,
-  }) {
+  }) => _guard(path, () => _parse(bytes, path, onWarning));
+
+  /// Turns any non-[FormatException] failure on untrusted data (range
+  /// errors on truncated data, stack overflow, ...) into one naming [path].
+  static T _guard<T>(String path, T Function() body) {
+    try {
+      return body();
+    } on FormatException {
+      rethrow;
+      // ignore: avoid_catching_errors
+    } on OutOfMemoryError {
+      rethrow;
+    } on Object catch (e) {
+      throw FormatException('$path: corrupt PDF file ($e)');
+    }
+  }
+
+  static PdfImage _parse(
+    Uint8List bytes,
+    String path,
+    void Function(String warning)? onWarning,
+  ) {
     final doc = PdfDocument.open(bytes, path);
     final root = doc.dict(doc.trailer['Root']);
     final page = _firstPage(doc, doc.dict(root?['Pages']), {}, 0);
@@ -58,6 +87,12 @@ final class PdfImage implements VectorImage {
     final h = box[3] - box[1];
     if (!(w > 0 && h > 0)) {
       throw FormatException('$path: the first page has an empty size');
+    }
+    if (!(w <= pdfMaxSide && h <= pdfMaxSide)) {
+      throw FormatException(
+        '$path: the page is too large (${w.round()} x ${h.round()} pt, '
+        'at most $pdfMaxSide)',
+      );
     }
     final rotate =
         (((doc.number(attr('Rotate')) ?? 0) / 90).round() % 4 + 4) % 4;
@@ -152,9 +187,21 @@ final class PdfImage implements VectorImage {
   final double height;
 
   @override
-  BitmapSource rasterize(double scale) {
-    var pw = (width * scale).round();
-    var ph = (height * scale).round();
+  BitmapSource rasterize(double scale) =>
+      _guard(_doc.path, () => _rasterize(scale));
+
+  BitmapSource _rasterize(double scale) {
+    final sw = width * scale;
+    final sh = height * scale;
+    if (!(sw <= pdfMaxSide && sh <= pdfMaxSide && sw * sh <= pdfMaxPixels)) {
+      throw FormatException(
+        '${_doc.path}: rendering at ${scale}x needs ${sw.round()} x ${sh.round()} '
+        'pixels, more than the $pdfMaxSide px / '
+        '${pdfMaxPixels >> 20}M pixel limit',
+      );
+    }
+    var pw = sw.round();
+    var ph = sh.round();
     if (pw < 1) pw = 1;
     if (ph < 1) ph = 1;
     final canvas = VectorCanvas(pw, ph)

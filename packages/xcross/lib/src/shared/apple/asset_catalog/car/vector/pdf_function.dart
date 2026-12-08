@@ -199,7 +199,13 @@ final class PdfSampledFunction extends PdfFunction {
     final data = doc.decodeStream(s).$1;
     var total = n;
     for (final s in size) {
+      if (s < 1 || s > 1 << 16) {
+        throw const FormatException('bad sampled function Size');
+      }
       total *= s;
+      if (total > 1 << 22) {
+        throw const FormatException('sampled function too large');
+      }
     }
     final samples = Float64List(total);
     final max = (math.pow(2, bps) - 1).toDouble();

@@ -146,8 +146,25 @@ final class PdfRenderer {
   /// PDF page space to pixels.
   void run(Uint8List content, Map<String, Object?>? resources) {
     _pageBase = canvas?.transform ?? Affine.identity;
-    _execute(content, PdfScope(resources, Affine.identity));
+    try {
+      _execute(content, PdfScope(resources, Affine.identity));
+    } on PdfBudgetExceeded {
+      warn(
+        'content beyond $_maxOps operators or $_maxPaints paint '
+        'operations (self-referencing forms, patterns or glyphs?)',
+      );
+      while (_stack.isNotEmpty) {
+        _restore();
+      }
+    }
   }
+
+  /// Work limits: nested forms, patterns and Type 3 glyphs can multiply
+  /// a small file into exponential work.
+  static const _maxOps = 1000000;
+  static const _maxPaints = 100000;
+  int _ops = 0;
+  int _paints = 0;
 
   void _execute(Uint8List content, PdfScope scope) {
     final lx = PdfLexer(content);
@@ -168,6 +185,7 @@ final class PdfRenderer {
         operands.add(t);
         continue;
       }
+      if (++_ops > _maxOps) throw const PdfBudgetExceeded();
       try {
         if (t.name == 'BI') {
           _inlineImage(lx, scope);
@@ -176,6 +194,8 @@ final class PdfRenderer {
         }
       } on PdfEof {
         break;
+      } on PdfBudgetExceeded {
+        rethrow;
       } on Object {
         // A bad operand list: skip this operator.
       }
@@ -476,6 +496,7 @@ final class PdfRenderer {
     final type3 = f.charProcs != null;
     final combined = VectorPath();
     for (final (code, isSpace) in f.codes(s.bytes)) {
+      _countPaint();
       var glyphMatrix = _tm.multiply(params);
       double w0;
       if (f.vertical) {
@@ -573,6 +594,29 @@ final class PdfRenderer {
       _glyphClipBase = savedBase;
       _clipOnly = savedClipOnly;
     }
+  }
+
+  /// (width, height) from a JPEG's first SOF marker.
+  static (int, int)? _jpegSize(Uint8List d) {
+    var i = 2;
+    while (i + 9 < d.length) {
+      if (d[i] != 0xff) return null;
+      final m = d[i + 1];
+      if (m == 0xff) {
+        i++;
+        continue;
+      }
+      final len = (d[i + 2] << 8) | d[i + 3];
+      if (m >= 0xc0 && m <= 0xcf && m != 0xc4 && m != 0xc8 && m != 0xcc) {
+        return ((d[i + 7] << 8) | d[i + 8], (d[i + 5] << 8) | d[i + 6]);
+      }
+      i += 2 + len;
+    }
+    return null;
+  }
+
+  void _countPaint() {
+    if (++_paints > _maxPaints) throw const PdfBudgetExceeded();
   }
 
   void _ensureStart() {
@@ -732,6 +776,7 @@ final class PdfRenderer {
   // ---- painting ---------------------------------------------------------
 
   void _paint({required PdfScope scope, FillRule? fill, bool stroke = false}) {
+    _countPaint();
     final path = _path;
     final sink = _glyphClip;
     if (sink != null && (fill != null || stroke)) {
@@ -962,6 +1007,7 @@ final class PdfRenderer {
   }
 
   void _shFill(Object? name, PdfScope scope) {
+    _countPaint();
     if (name is! String) return;
     final sh = doc.dict(scope.resources?['Shading'])?[name];
     _rasterShading = null;
@@ -997,6 +1043,7 @@ final class PdfRenderer {
   // ---- XObjects ---------------------------------------------------------
 
   void _doXObject(Object? name, PdfScope scope) {
+    _countPaint();
     if (name is! String) return;
     final x = doc.resolve(doc.dict(scope.resources?['XObject'])?[name]);
     if (x is! PdfStream) return;
@@ -1193,6 +1240,10 @@ final class PdfRenderer {
     if (d['ImageMask'] == true) {
       rgba = _stencil(d, data, w, h);
     } else if (imageFilter == 'DCTDecode') {
+      final size = _jpegSize(data);
+      if (size == null || size.$1 * size.$2 > 1 << 26) {
+        return warn('broken JPEG images');
+      }
       final j = img.decodeJpg(data);
       if (j == null) return warn('broken JPEG images');
       final conv = j.convert(numChannels: 4, format: img.Format.uint8);
@@ -1443,4 +1494,9 @@ final class PdfRenderer {
     }
     return out;
   }
+}
+
+@internal
+final class PdfBudgetExceeded implements Exception {
+  const PdfBudgetExceeded();
 }

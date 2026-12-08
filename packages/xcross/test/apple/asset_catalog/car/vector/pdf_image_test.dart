@@ -582,6 +582,86 @@ void main() {
     });
   });
 
+  group('hostile input', () {
+    test('page and render size limits', () {
+      expect(
+        () => _parse(_page('', pageExtra: '/MediaBox [0 0 20000 10]')),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            contains('too large'),
+          ),
+        ),
+      );
+      final big = _parse(_page('', pageExtra: '/MediaBox [0 0 9000 9000]'));
+      expect(() => big.rasterize(1), throwsFormatException);
+    });
+
+    test('exponential self-referencing forms stop with a warning', () {
+      const body = '0 0 1 1 re f /X Do /X Do /X Do /X Do';
+      final warnings = <String>[];
+      final sw = Stopwatch()..start();
+      _parse(
+        _pdf([
+          '<< /Type /Catalog /Pages 2 0 R >>',
+          '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+          [
+            '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] ',
+            '/Contents 4 0 R /Resources << /XObject << /X 5 0 R >> >> >>',
+          ].join(),
+          _stream('/X Do'),
+          _stream(
+            body,
+            '/Type /XObject /Subtype /Form /BBox [0 0 10 10] '
+            '/Resources << /XObject << /X 5 0 R >> >>',
+          ),
+        ]),
+        warnings,
+      ).rasterize(1);
+      expect(sw.elapsed, lessThan(const Duration(seconds: 20)));
+      expect(warnings.join(), contains('content beyond'));
+    });
+
+    test('deeply nested arrays do not overflow the stack', () {
+      final b = _parse(
+        _page('0 0 m ${'[' * 100000} 0 0 10 10 re f'),
+      ).rasterize(1);
+      expect(b.width, 10);
+    });
+
+    test('Flate decompression bombs are rejected', () {
+      final bomb = ZLibCodec(level: 9).encode(Uint8List(200 << 20));
+      final content = latin1.decode(bomb);
+      expect(
+        () => _parse(
+          _pdf([
+            '<< /Type /Catalog /Pages 2 0 R >>',
+            '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+            '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 4 0 R >>',
+            _stream(content, '/Filter /FlateDecode'),
+          ]),
+        ),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            allOf(startsWith('icon.pdf:'), contains('MiB')),
+          ),
+        ),
+      );
+    });
+
+    test('non-finite coordinates are harmless', () {
+      _parse(
+        _page(
+          '0 0 m 1e400 5 l 3 4 l f 1e308 0 0 1e308 0 0 cm 0 0 1 1 re f '
+          '1e300 w 0 0 m 5 5 l S',
+        ),
+      ).rasterize(1);
+    });
+  });
+
   group('fixtures vs rsvg-convert and sips', () {
     for (final (name, scale) in [
       ('shapes', 4.0),

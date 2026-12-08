@@ -94,12 +94,20 @@ int _hexValue(int c) {
   return -1;
 }
 
+/// Upper bound for one decoded stream, against decompression bombs.
+@internal
+const pdfMaxStreamBytes = 128 << 20;
+
+/// Nesting limit for arrays and dictionaries (stack overflow guard).
+const _maxNesting = 256;
+
 @internal
 final class PdfLexer {
   PdfLexer(this.bytes, [this.pos = 0]);
 
   final Uint8List bytes;
   int pos;
+  int _nesting = 0;
 
   bool get atEnd {
     skipWs();
@@ -124,6 +132,18 @@ final class PdfLexer {
 
   /// Parses the next object. With [refs], `N G R` becomes a [PdfRef].
   Object? parse({bool refs = true}) {
+    if (_nesting > _maxNesting) {
+      throw const FormatException('PDF objects nested too deeply');
+    }
+    _nesting++;
+    try {
+      return _parse(refs);
+    } finally {
+      _nesting--;
+    }
+  }
+
+  Object? _parse(bool refs) {
     skipWs();
     final b = bytes;
     if (pos >= b.length) throw const PdfEof();
@@ -717,10 +737,15 @@ final class PdfDocument {
       final p = i < parms.length ? dict(parms[i]) : null;
       switch (f) {
         case 'FlateDecode' || 'Fl':
-          data = applyPredictor(inflate(data), p);
+          try {
+            data = applyPredictor(inflate(data), p);
+          } on FormatException catch (e) {
+            throw FormatException('$path: ${e.message}');
+          }
         case 'LZWDecode' || 'LZW':
           final early = (number(p?['EarlyChange']) ?? 1).toInt();
           data = applyPredictor(lzwDecode(data, early), p);
+          _checkSize(data);
         case 'ASCIIHexDecode' || 'AHx':
           data = asciiHexDecode(data);
         case 'ASCII85Decode' || 'A85':
@@ -733,6 +758,9 @@ final class PdfDocument {
           return (data, 'JPXDecode');
         case 'CCITTFaxDecode' || 'CCF':
           final cols = (number(p?['Columns']) ?? 1728).toInt();
+          if (cols < 1 || cols > 1 << 16) {
+            throw FormatException('$path: CCITT image is $cols columns wide');
+          }
           data = ccittDecode(
             data,
             k: (number(p?['K']) ?? 0).toInt(),
@@ -753,6 +781,15 @@ final class PdfDocument {
     return (data, null);
   }
 
+  void _checkSize(Uint8List data) {
+    if (data.length >= pdfMaxStreamBytes) {
+      throw FormatException(
+        '$path: a stream decompresses to more than '
+        '${pdfMaxStreamBytes >> 20} MiB',
+      );
+    }
+  }
+
   static List<Object?> _asList(Object? o) =>
       o == null ? const [] : (o is List<Object?> ? o : [o]);
 }
@@ -766,10 +803,53 @@ Uint8List inflate(Uint8List data) {
       ((data[0] << 8) | data[1]) % 31 == 0) {
     start = 2;
   }
+  final out = PdfCappedOutput();
   try {
-    return archive.Inflate(Uint8List.sublistView(data, start)).getBytes();
+    archive.Inflate(Uint8List.sublistView(data, start), output: out);
+  } on PdfStreamTooLarge {
+    throw const FormatException(
+      'a stream decompresses to more than ${pdfMaxStreamBytes >> 20} MiB',
+    );
   } on Object {
-    return Uint8List(0);
+    // Truncated or corrupt: keep what was decoded.
+  }
+  return out.getBytes();
+}
+
+@internal
+final class PdfStreamTooLarge implements Exception {
+  const PdfStreamTooLarge();
+}
+
+/// Stops inflating (by throwing [PdfStreamTooLarge]) at [pdfMaxStreamBytes].
+@internal
+final class PdfCappedOutput extends archive.OutputMemoryStream {
+  void _check(int more) {
+    if (length + more > pdfMaxStreamBytes) throw const PdfStreamTooLarge();
+  }
+
+  @override
+  void writeByte(int value) {
+    _check(1);
+    super.writeByte(value);
+  }
+
+  @override
+  void writeBytes(List<int> bytes, {int? length}) {
+    _check(length ?? bytes.length);
+    super.writeBytes(bytes, length: length);
+  }
+
+  @override
+  void writeStream(archive.InputStream stream) {
+    _check(stream.length);
+    super.writeStream(stream);
+  }
+
+  @override
+  void writeBackReference(int distance, int count) {
+    _check(count);
+    super.writeBackReference(distance, count);
   }
 }
 
@@ -903,6 +983,8 @@ Uint8List lzwDecode(Uint8List data, int earlyChange) {
       break;
     }
     prev = code;
+    // Stop at the cap; decodeStream then rejects the stream.
+    if (out.length >= pdfMaxStreamBytes) break;
     if (next + earlyChange >= (1 << codeLen) && codeLen < 12) codeLen++;
   }
   return out.takeBytes();
