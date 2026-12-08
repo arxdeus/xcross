@@ -7,12 +7,12 @@ library;
 
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:darwin_sdk_kit/target/iphone/iphone_build_platform.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
-import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/compose/build/compose_info_plist.dart';
 import 'package:xcross/src/shared/compose/project/ios_app_config.dart';
@@ -48,7 +48,7 @@ void main() {
       final fixture = ComposeFixture.create()..writePartialPlist();
       addTearDown(fixture.dispose);
 
-      final xml =
+      final plist =
           ComposeInfoPlist(
             session.fixtureRunner.host.fileSystem,
             session.fixtureLog,
@@ -61,8 +61,6 @@ void main() {
             },
             target: const IPhoneBuildPlatform(),
           );
-      final plist =
-          PropertyListSerialization.propertyListWithString(xml) as Map;
 
       expect(plist['CFBundleExecutable'], 'Runner');
       expect(plist['CFBundleIdentifier'], 'dev.example.shared');
@@ -93,17 +91,10 @@ void main() {
     final fixture = ComposeFixture.create();
     addTearDown(fixture.dispose);
 
-    final plist =
-        PropertyListSerialization.propertyListWithString(
-              ComposeInfoPlist(
-                session.fixtureRunner.host.fileSystem,
-                session.fixtureLog,
-              ).build(
-                project: fixture.project,
-                target: const IPhoneBuildPlatform(),
-              ),
-            )
-            as Map;
+    final plist = ComposeInfoPlist(
+      session.fixtureRunner.host.fileSystem,
+      session.fixtureLog,
+    ).build(project: fixture.project, target: const IPhoneBuildPlatform());
 
     expect(plist['CADisableMinimumFrameDurationOnPhone'], isTrue);
   });
@@ -113,17 +104,14 @@ void main() {
     addTearDown(fixture.dispose);
 
     final plist =
-        PropertyListSerialization.propertyListWithString(
-              ComposeInfoPlist(
-                session.fixtureRunner.host.fileSystem,
-                session.fixtureLog,
-              ).build(
-                target: const IPhoneBuildPlatform(),
-                project: fixture.project,
-                extras: {'CADisableMinimumFrameDurationOnPhone': false},
-              ),
-            )
-            as Map;
+        ComposeInfoPlist(
+          session.fixtureRunner.host.fileSystem,
+          session.fixtureLog,
+        ).build(
+          target: const IPhoneBuildPlatform(),
+          project: fixture.project,
+          extras: {'CADisableMinimumFrameDurationOnPhone': false},
+        );
 
     expect(plist['CADisableMinimumFrameDurationOnPhone'], isFalse);
   });
@@ -143,17 +131,10 @@ void main() {
 ''');
     final output = TestLogOutput();
 
-    final plist =
-        PropertyListSerialization.propertyListWithString(
-              ComposeInfoPlist(
-                session.fixtureRunner.host.fileSystem,
-                Log(output: output),
-              ).build(
-                project: fixture.project,
-                target: const IPhoneBuildPlatform(),
-              ),
-            )
-            as Map;
+    final plist = ComposeInfoPlist(
+      session.fixtureRunner.host.fileSystem,
+      Log(output: output),
+    ).build(project: fixture.project, target: const IPhoneBuildPlatform());
 
     expect(plist['XCROSSPackageType'], 'APPL');
     expect(plist['XCROSSDelegate'], 'Runner.SceneDelegate');
@@ -179,11 +160,10 @@ void main() {
       ),
     );
 
-    final xml = ComposeInfoPlist(
+    final plist = ComposeInfoPlist(
       session.fixtureRunner.host.fileSystem,
       session.fixtureLog,
     ).build(project: project, target: const IPhoneBuildPlatform());
-    final plist = PropertyListSerialization.propertyListWithString(xml) as Map;
 
     expect(plist['CFBundleIdentifier'], 'dev.example.override');
     expect(plist['CFBundleName'], 'OverrideApp');
@@ -199,12 +179,10 @@ void main() {
         p.join(_repoRoot, 'examples', 'kmp_swift_app'),
       );
 
-      final xml = ComposeInfoPlist(
+      final plist = ComposeInfoPlist(
         session.fixtureRunner.host.fileSystem,
         session.fixtureLog,
       ).build(project: project, target: const IPhoneBuildPlatform());
-      final plist =
-          PropertyListSerialization.propertyListWithString(xml) as Map;
 
       expect(project.entryKind, KmpEntryKind.swiftApp);
       expect(plist['XCROSSPreservedExampleKey'], 'kept from example partial');
@@ -217,14 +195,10 @@ void main() {
   );
 
   group('UILaunchScreen (#217)', () {
-    Map<Object?, Object?> build(KmpProject project) =>
-        PropertyListSerialization.propertyListWithString(
-              ComposeInfoPlist(
-                session.fixtureRunner.host.fileSystem,
-                session.fixtureLog,
-              ).build(project: project, target: const IPhoneBuildPlatform()),
-            )
-            as Map;
+    Map<Object?, Object?> build(KmpProject project) => ComposeInfoPlist(
+      session.fixtureRunner.host.fileSystem,
+      session.fixtureLog,
+    ).build(project: project, target: const IPhoneBuildPlatform());
 
     const launchScreen =
         '<key>UILaunchScreen</key><dict>'
@@ -246,7 +220,7 @@ void main() {
     test('extras UILaunchScreen is kept too', () {
       final fixture = ComposeFixture.create();
       addTearDown(fixture.dispose);
-      final xml =
+      final plist =
           ComposeInfoPlist(
             session.fixtureRunner.host.fileSystem,
             session.fixtureLog,
@@ -257,8 +231,6 @@ void main() {
               'UILaunchScreen': {'UIColorName': 'Brand'},
             },
           );
-      final plist =
-          PropertyListSerialization.propertyListWithString(xml) as Map;
       expect(plist['UILaunchScreen'], {'UIColorName': 'Brand'});
     });
 
@@ -293,14 +265,10 @@ void main() {
   });
 
   group('scene manifest (#184)', () {
-    Map<Object?, Object?> build(KmpProject project) =>
-        PropertyListSerialization.propertyListWithString(
-              ComposeInfoPlist(
-                session.fixtureRunner.host.fileSystem,
-                session.fixtureLog,
-              ).build(project: project, target: const IPhoneBuildPlatform()),
-            )
-            as Map;
+    Map<Object?, Object?> build(KmpProject project) => ComposeInfoPlist(
+      session.fixtureRunner.host.fileSystem,
+      session.fixtureLog,
+    ).build(project: project, target: const IPhoneBuildPlatform());
 
     const ourRole = [
       {
@@ -337,16 +305,13 @@ void main() {
       });
       final output = TestLogOutput();
       final plist =
-          PropertyListSerialization.propertyListWithString(
-                ComposeInfoPlist(
-                  session.fixtureRunner.host.fileSystem,
-                  Log(output: output),
-                ).build(
-                  project: fixture.projectOf(KmpEntryKind.runnableApp),
-                  target: const IPhoneBuildPlatform(),
-                ),
-              )
-              as Map;
+          ComposeInfoPlist(
+            session.fixtureRunner.host.fileSystem,
+            Log(output: output),
+          ).build(
+            project: fixture.projectOf(KmpEntryKind.runnableApp),
+            target: const IPhoneBuildPlatform(),
+          );
       expect(plist, isNot(contains('UIMainStoryboardFile')));
       expect(plist, isNot(contains('NSMainNibFile')));
       expect(output.messages, isNot(contains(contains('PRODUCT_MODULE_NAME'))));
@@ -383,7 +348,7 @@ void main() {
     });
   });
 
-  test('rejects unsafe extra and partial plist values', () {
+  test('rejects unsafe extras, keeps partial plist data (#221)', () {
     final fixture = ComposeFixture.create();
     addTearDown(fixture.dispose);
 
@@ -394,7 +359,7 @@ void main() {
             session.fixtureLog,
           ).build(
             project: fixture.project,
-            extras: {'UnsafeDate': DateTime(2026)},
+            extras: {'Unsafe': Object()},
             target: const IPhoneBuildPlatform(),
           ),
       throwsA(isA<XcrossError>()),
@@ -407,13 +372,11 @@ void main() {
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict><key>UnsafeData</key><data>AA==</data></dict></plist>
 ''');
-    expect(
-      () => ComposeInfoPlist(
-        session.fixtureRunner.host.fileSystem,
-        session.fixtureLog,
-      ).build(project: fixture.project, target: const IPhoneBuildPlatform()),
-      throwsA(isA<XcrossError>()),
-    );
+    final plist = ComposeInfoPlist(
+      session.fixtureRunner.host.fileSystem,
+      session.fixtureLog,
+    ).build(project: fixture.project, target: const IPhoneBuildPlatform());
+    expect(plist['UnsafeData'], isA<ByteData>());
   });
 }
 

@@ -13,14 +13,14 @@ import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/asset_catalog_reader.dart';
 import 'package:xcross/src/shared/apple/build_settings/build_setting_expander.dart';
-import 'package:xcross/src/shared/apple/bundle/bundle_pkg_info.dart';
+import 'package:xcross/src/shared/apple/info_plist/info_plist_context.dart';
+import 'package:xcross/src/shared/apple/info_plist/info_plist_pipeline.dart';
 import 'package:xcross/src/shared/apple/launch_screen/launch_screen_assets.dart';
 import 'package:xcross/src/shared/apple/platform/sdk_plist_metadata.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/ios_bundle_resources.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
 import 'package:xcross/src/shared/artifact/app_capabilities.dart';
 import 'package:xcross/src/shared/artifact/app_entitlements.dart';
-import 'package:xcross/src/shared/artifact/plist_storyboard_policy.dart';
 import 'package:xcross/src/shared/compose/build/compose_entitlements.dart';
 import 'package:xcross/src/shared/compose/build/compose_info_plist.dart';
 import 'package:xcross/src/shared/compose/compose_ios_constants.dart';
@@ -278,11 +278,16 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
     await runner.copy(target.host.fileSystem.file(runnerDest).path);
     final minimumOsVersion =
         packages?.deploymentTarget ?? composeMinimumIosVersion;
-    final infoPlist = ComposeInfoPlist(target.host.fileSystem, log).build(
+    final plists = ComposeInfoPlist(target.host.fileSystem, log);
+    final context = plists.context(
       minimumOsVersion: minimumOsVersion,
       sdk: _sdkMetadata,
       project: project,
       target: target.buildPlatform,
+    );
+    final infoPlist = plists.resolve(
+      project: project,
+      context: context,
       extras: {
         // Read back at signing time, when the project may be long gone.
         if (capabilities.isNotEmpty) AppCapabilities.infoPlistKey: capabilities,
@@ -292,18 +297,28 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
           AppEntitlements.infoPlistKey: declared,
       },
     );
-    final compiledPlist = await _compileAppResources(
+    final pipeline = InfoPlistPipeline(
+      fileSystem: target.host.fileSystem,
+      paths: p.context,
+    );
+    final resources = await _compileAppResources(
       project: project,
       stagingPath: stagingPath,
       infoPlist: infoPlist,
       deploymentTarget: minimumOsVersion,
     );
-    await target.host.fileSystem
-        .file(p.join(stagingPath, 'Info.plist'))
-        .writeAsString(compiledPlist);
-    await target.host.fileSystem
-        .file(p.join(stagingPath, BundlePkgInfo.fileName))
-        .writeAsString(BundlePkgInfo.contentsFor(compiledPlist));
+    await pipeline.write(
+      pipeline.finish(
+        infoPlist,
+        context: context,
+        resources: resources,
+        // A launch storyboard neither compiled nor translated (unreadable)
+        // is dropped for an empty UILaunchScreen unless the plist declares
+        // one.
+        bundleDir: stagingPath,
+      ),
+      stagingPath,
+    );
 
     // A static framework is linked into Runner, so there is nothing to embed;
     // copying it would ship a ~400 MB archive inside the .app for no reason.
@@ -417,16 +432,16 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
   /// screen keys. A launch storyboard xcross cannot compile becomes a
   /// `UILaunchScreen` translated from it; one it cannot read at all is
   /// dropped for the `UILaunchScreen` the plist declares (empty by default).
-  Future<String> _compileAppResources({
+  Future<AppResourceResult?> _compileAppResources({
     required KmpProject project,
     required String stagingPath,
-    required String infoPlist,
+    required InfoPlistDict infoPlist,
     required String deploymentTarget,
   }) async {
     final staged = await _stageXcodeResources(project, stagingPath);
     final launchName = staged == null
         ? null
-        : AppResourceCompiler.launchStoryboardNameOf(infoPlist);
+        : AppResourceCompiler.launchStoryboardNameOfDict(infoPlist);
     final launchStoryboard = launchName == null
         ? null
         : staged!.storyboard(launchName, p.context);
@@ -440,22 +455,21 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
         : [?fallback];
     // Only the project's own UILaunchScreen: one translated from the
     // storyboard below may name a color the compiler synthesizes.
-    LaunchScreenAssets.warnings(
+    LaunchScreenAssets.warningsForDict(
       infoPlist: infoPlist,
       catalogs: catalogs,
       reader: AssetCatalogReader(target.host.fileSystem, p.context),
     ).forEach(log.logWarn);
-    var plist = infoPlist;
+    AppResourceResult? resources;
     if (catalogs.isNotEmpty || launchStoryboard != null) {
       final settings = project.iosConfig?.buildSettings ?? const {};
-      plist =
+      resources =
           await AppResourceCompiler(
             fileSystem: target.host.fileSystem,
             paths: p.context,
             log: log,
-          ).compile(
+          ).compileResources(
             bundleDir: stagingPath,
-            infoPlistXml: plist,
             catalogs: catalogs,
             deploymentTarget: deploymentTarget,
             appIconName: settings['ASSETCATALOG_COMPILER_APPICON_NAME'],
@@ -471,18 +485,12 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
             accentColorName:
                 settings['ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME'],
             launchStoryboard: launchStoryboard,
-            deviceFamilies: AppResourceCompiler.deviceFamiliesOf(plist),
+            deviceFamilies: AppResourceCompiler.deviceFamiliesOfValue(
+              infoPlist['UIDeviceFamily'],
+            ),
           );
     }
-    if (staged != null) {
-      // A launch storyboard neither compiled nor translated (unreadable) is
-      // dropped for an empty UILaunchScreen unless the plist declares one.
-      plist = PlistStoryboardPolicy(
-        target.host.fileSystem,
-        p.context,
-      ).stripUnsatisfiableStoryboards(plist, stagingPath);
-    }
-    return plist;
+    return resources;
   }
 
   Future<StagedIosResources?> _stageXcodeResources(
