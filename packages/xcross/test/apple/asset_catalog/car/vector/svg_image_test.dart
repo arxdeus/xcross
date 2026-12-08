@@ -76,8 +76,7 @@ void main() {
       'icon.svg: filter is not supported, it is left out',
       'icon.svg: pattern is not supported, it is left out',
       'icon.svg: mask is not supported, it is left out',
-      ('icon.svg: <image> referencing an external file is not supported, '
-          'it is left out'),
+      'icon.svg: <image> referencing an external file is not supported, it is left out',
     ]);
   });
 
