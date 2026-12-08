@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/car/vector/pdf_font.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/vector/pdf_function.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/vector/pdf_objects.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/vector/pdf_shading.dart';
@@ -37,8 +38,10 @@ final class PdfGState {
   double strokeAlpha = 1;
   BlendMode blend = BlendMode.normal;
   PdfSoftMask? softMask;
+  PdfTextState text = PdfTextState();
 
   PdfGState copy() => PdfGState()
+    ..text = text.copy()
     ..ctm = ctm
     ..fillCs = fillCs
     ..strokeCs = strokeCs
@@ -112,6 +115,13 @@ final class PdfRenderer {
   /// The last shading that [_shadingPaint] could not express as a paint
   /// (types 1, 4-7), with its shading-to-user transform.
   (Object?, Affine)? _rasterShading;
+
+  /// Text object state: text matrix, line matrix, accumulated clip.
+  Affine _tm = Affine.identity;
+  Affine _tlm = Affine.identity;
+  VectorPath? _textClip;
+  final _fonts = <Object, PdfFont>{};
+  int _type3Depth = 0;
 
   /// Set inside uncolored tiling pattern cells.
   VectorColor? _forcedColor;
@@ -336,10 +346,183 @@ final class PdfRenderer {
       case 'Do':
         _doXObject(ops.last, scope);
       case 'BT':
-        warn('text');
+        _tm = _tlm = Affine.identity;
+        _textClip = null;
+      case 'ET':
+        final clip = _textClip;
+        _textClip = null;
+        if (clip != null) canvas?.clip(clip);
+      case 'Tf':
+        if (ops.length < 2) return;
+        _gs.text
+          ..font = _font(ops[ops.length - 2], scope)
+          ..size = _n(ops, 1);
+      case 'Tc':
+        _gs.text.charSpacing = _n(ops, 1);
+      case 'Tw':
+        _gs.text.wordSpacing = _n(ops, 1);
+      case 'Tz':
+        _gs.text.hScale = _n(ops, 1) / 100;
+      case 'TL':
+        _gs.text.leading = _n(ops, 1);
+      case 'Ts':
+        _gs.text.rise = _n(ops, 1);
+      case 'Tr':
+        _gs.text.renderMode = _n(ops, 1).toInt();
+      case 'Td':
+        _newLine(_n(ops, 2), _n(ops, 1));
+      case 'TD':
+        _gs.text.leading = -_n(ops, 1);
+        _newLine(_n(ops, 2), _n(ops, 1));
+      case 'Tm':
+        if (ops.length < 6) return;
+        _tm = _tlm = Affine(
+          _n(ops, 6),
+          _n(ops, 5),
+          _n(ops, 4),
+          _n(ops, 3),
+          _n(ops, 2),
+          _n(ops, 1),
+        );
+      case 'T*':
+        _newLine(0, -_gs.text.leading);
+      case 'Tj':
+        _showText(ops.last, scope);
+      case "'":
+        _newLine(0, -_gs.text.leading);
+        _showText(ops.last, scope);
+      case '"':
+        if (ops.length < 3) return;
+        _gs.text
+          ..wordSpacing = _n(ops, 3)
+          ..charSpacing = _n(ops, 2);
+        _newLine(0, -_gs.text.leading);
+        _showText(ops.last, scope);
+      case 'TJ':
+        final arr = ops.last;
+        if (arr is! List) return;
+        for (final e in arr) {
+          if (e is num) {
+            _adjust(e.toDouble());
+          } else {
+            _showText(e, scope);
+          }
+        }
       case 'd0' || 'd1' || 'ri' || 'i' || 'BX' || 'EX' || 'MP' || 'DP':
       case 'BMC' || 'BDC' || 'EMC':
         break;
+    }
+  }
+
+  // ---- text -------------------------------------------------------------
+
+  void _newLine(double tx, double ty) {
+    _tm = _tlm = _tlm.multiply(Affine.translation(tx, ty));
+  }
+
+  PdfFont? _font(Object? name, PdfScope scope) {
+    if (name is! String) return null;
+    final ref = doc.dict(scope.resources?['Font'])?[name];
+    final d = doc.dict(ref);
+    if (d == null) {
+      warn('missing font /$name');
+      return null;
+    }
+    return _fonts[ref ?? d] ??= PdfFont.load(doc, d, warn);
+  }
+
+  /// A TJ number: moves the text position by -[v]/1000 em.
+  void _adjust(double v) {
+    final t = _gs.text;
+    final f = t.font;
+    final d = -v / 1000 * t.size;
+    if (f != null && f.vertical) {
+      _tm = _tm.multiply(Affine.translation(0, d));
+    } else {
+      _tm = _tm.multiply(Affine.translation(d * t.hScale, 0));
+    }
+  }
+
+  void _showText(Object? s, PdfScope scope) {
+    if (s is! PdfString) return;
+    final t = _gs.text;
+    final f = t.font;
+    if (f == null) return;
+    final mode = t.renderMode;
+    final fill = mode == 0 || mode == 2 || mode == 4 || mode == 6;
+    final stroke = mode == 1 || mode == 2 || mode == 5 || mode == 6;
+    final clip = mode >= 4;
+    final c = canvas;
+    final params = Affine(t.size * t.hScale, 0, 0, t.size, 0, t.rise);
+    final type3 = f.charProcs != null;
+    final combined = VectorPath();
+    for (final (code, isSpace) in f.codes(s.bytes)) {
+      var glyphMatrix = _tm.multiply(params);
+      double w0;
+      if (f.vertical) {
+        final (w1, vx, vy) = f.verticalMetrics(code);
+        glyphMatrix = _tm
+            .multiply(Affine.translation(-vx * t.size, -vy * t.size))
+            .multiply(params);
+        w0 = w1;
+      } else {
+        w0 = f.width(code);
+      }
+      if (c != null && type3) {
+        if (fill || stroke) _type3Glyph(f, code, glyphMatrix, scope);
+      } else if (c != null) {
+        final p = f.path(code);
+        if (p != null && !p.isEmpty) {
+          combined.addPath(p, glyphMatrix.multiply(f.matrix));
+        }
+      }
+      final spacing = t.charSpacing + (isSpace ? t.wordSpacing : 0);
+      if (f.vertical) {
+        _tm = _tm.multiply(Affine.translation(0, w0 * t.size + spacing));
+      } else {
+        _tm = _tm.multiply(
+          Affine.translation((w0 * t.size + spacing) * t.hScale, 0),
+        );
+      }
+    }
+    if (c == null || combined.isEmpty) return;
+    if (fill || stroke) {
+      _composite(
+        () => _paintPath(
+          c,
+          combined,
+          fill ? FillRule.nonZero : null,
+          stroke,
+          scope,
+        ),
+      );
+    }
+    if (clip) (_textClip ??= VectorPath()).addPath(combined);
+  }
+
+  void _type3Glyph(PdfFont f, int code, Affine m, PdfScope scope) {
+    final proc = f.proc(doc, code);
+    if (proc == null || _type3Depth > 4) return;
+    final savedPath = _path;
+    final savedTm = _tm;
+    final savedTlm = _tlm;
+    final savedClip = _textClip;
+    _save();
+    _concat(m.multiply(f.matrix));
+    _path = VectorPath();
+    _type3Depth++;
+    try {
+      _execute(
+        doc.decodeStream(proc).$1,
+        PdfScope(f.resources ?? scope.resources, scope.base),
+      );
+    } finally {
+      _type3Depth--;
+      _restore();
+      _path = savedPath;
+      _tm = savedTm;
+      _tlm = savedTlm;
+      _textClip = savedClip;
     }
   }
 
