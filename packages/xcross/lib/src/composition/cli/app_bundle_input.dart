@@ -58,7 +58,7 @@ final class AppBundleInput {
     return id;
   }
 
-  /// Replaces `CFBundleIdentifier` (, `xcross sign --bundle-id`).
+  /// Sets `CFBundleIdentifier` for `xcross sign --bundle-id`.
   /// Extensions keep their suffix under the new id.
   void setBundleId(String appPath, String bundleId) {
     final old = this.bundleId(appPath);

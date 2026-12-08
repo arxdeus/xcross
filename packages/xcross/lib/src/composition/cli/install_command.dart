@@ -1,5 +1,4 @@
-// `xcross install <ipa|app>`: sign with the user's account and
-// install any app bundle (Sideloadly replacement, part 2).
+// `xcross install <ipa|app>` signs and installs an app bundle.
 @internal
 library;
 
