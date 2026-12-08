@@ -153,6 +153,10 @@ final class ComposeInfoPlist {
     Map<String, Object?> extras = const {},
   }) => InfoPlistPipeline(fileSystem: files, paths: p.context).resolve(
     source: _readPartial(project),
+    // A Compose app without an Info.plist declared no orientations before
+    // the shared pipeline: keep that instead of Flutter's portrait-only
+    // fallback (the empty UILaunchScreen still comes from step 10).
+    fallback: const {},
     context: context,
     contributor: ComposeInfoPlistContributor(
       this,

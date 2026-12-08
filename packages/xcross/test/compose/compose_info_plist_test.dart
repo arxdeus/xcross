@@ -237,7 +237,10 @@ void main() {
     test('defaults to an empty UILaunchScreen without a partial plist', () {
       final fixture = ComposeFixture.create();
       addTearDown(fixture.dispose);
-      expect(build(fixture.project)['UILaunchScreen'], isEmpty);
+      final plist = build(fixture.project);
+      expect(plist['UILaunchScreen'], isEmpty);
+      // No portrait lock: that fallback is Flutter's template, not Compose's.
+      expect(plist.containsKey('UISupportedInterfaceOrientations'), isFalse);
     });
 
     test('a device-specific UILaunchScreen counts as declared', () {
