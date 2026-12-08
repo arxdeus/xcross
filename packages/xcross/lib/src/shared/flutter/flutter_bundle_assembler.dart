@@ -303,6 +303,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
       projectRoot: projectRoot,
       bundleDir: bundleDir,
       configuration: _xcodeConfiguration,
+      warn: runtime.runner.log.logWarn,
     );
     await _writeInfoPlist(
       bundleDir,
