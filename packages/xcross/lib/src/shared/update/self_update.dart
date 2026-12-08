@@ -16,7 +16,7 @@ import 'package:xcross/src/shared/update/internal/file_swap.dart';
 import 'package:xcross/src/shared/update/internal/release_payload.dart';
 import 'package:xcross/src/shared/update/release_lookup.dart';
 import 'package:xcross/src/shared/update/semver.dart';
-import 'package:xcross/src/shared/update/sim_payload.dart'; // studio: 050
+import 'package:xcross/src/shared/update/sim_payload.dart';
 import 'package:xcross/src/shared/update/update_check.dart';
 import 'package:xcross/src/shared/update/update_host_policy.dart';
 import 'package:xcross/src/shared/update/update_progress.dart';
@@ -174,9 +174,8 @@ final class SelfUpdate {
       final installLabel =
           progress?.nextLabel('Install $label') ?? 'Installing $label';
       await runner.log.logStep(installLabel, () async {
-        // studio: 050 — the simulator payload first (P7-S-1, P7-S-10): a
-        // simulator folder Windows will not rename (a file inside held open)
-        // then stops the update before any file changed.
+        // Replace the simulator payload first. If Windows cannot rename the
+        // folder because a file inside is open, stop before changing files.
         await _swapSimulator(swap, bundleRoot: bundleRoot, layout: layout);
         await swap.replace(
           source: host.paths.context.join(
@@ -221,7 +220,7 @@ final class SelfUpdate {
     await swap.discardBackups();
   }
 
-  // studio: 050 — `libexec/sim`: the bundle's pinned simulator replaces the
+  // `libexec/sim`: the bundle's pinned simulator replaces the
   // installed one as a whole; a bundle without one removes an old one (it
   // would not match the new engine). Checked against its manifest first.
   Future<void> _swapSimulator(
@@ -254,7 +253,7 @@ final class SelfUpdate {
   /// Best-effort removal of backups a previous update could not delete.
   void sweepStaleBackups(InstallLayout layout) {
     _backupCleaner.sweep([layout.binDir, layout.libDir]);
-    _backupCleaner.sweepTrees([layout.libexecDir]); // studio: 050
+    _backupCleaner.sweepTrees([layout.libexecDir]);
   }
 
   // ------------------------------------------------------------ privileges

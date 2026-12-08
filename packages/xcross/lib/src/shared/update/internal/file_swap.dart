@@ -8,7 +8,7 @@ import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
-import 'package:xcross/src/shared/errors/errors.dart'; // studio: 050
+import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/update/internal/swap_entry.dart';
 import 'package:xcross/src/shared/update/update_host_policy.dart';
 
@@ -68,12 +68,10 @@ final class FileSwap {
   static String _sibling(String target, String suffix) =>
       p.join(p.dirname(target), '.${p.basename(target)}$suffix');
 
-  // studio: 050 — the simulator payload `libexec/sim` is replaced as one
-  // folder (P7-S-1, P7-S-10): the new copy is staged next to it, the old one
-  // renamed aside, the new one renamed in. Measured on Windows 11 (pack1):
-  // the folder of a running simulator CAN be renamed (its programs are
-  // mapped with delete sharing); the running session keeps its old files
-  // and the parked folder is left for the sweep of a later run. Windows
+  // The simulator payload `libexec/sim` is replaced as one folder. The new
+  // copy is staged next to it; the old one is renamed aside before the new
+  // one is installed. A running simulator keeps using its old files, and the
+  // parked folder is left for the sweep of a later run. Windows
   // refuses only while a file inside is open without delete sharing; then
   // the update stops before anything else was touched (callers swap the
   // folder first).
@@ -173,7 +171,7 @@ final class FileSwap {
     for (final entry in _done.reversed) {
       try {
         if (entry.tree) {
-          await _rollbackTree(entry); // studio: 050
+          await _rollbackTree(entry);
           continue;
         }
         final backup = entry.backup;
@@ -218,7 +216,7 @@ final class FileSwap {
       final backup = entry.backup;
       if (backup == null) continue;
       if (entry.tree) {
-        // studio: 050 — a folder still mapped by a closing program is left
+        // a folder still mapped by a closing program is left
         // for the sweep of a later run.
         if (!await _tryDeleteTree(_trees(entry.target), backup)) {
           log.logTrace('leaving $backup for a later sweep');
@@ -279,7 +277,7 @@ final class StaleBackupCleaner {
     }
   }
 
-  // studio: 050 — parked or half-staged simulator folders in libexec/.
+  // parked or half-staged simulator folders in libexec/.
   void sweepTrees(Iterable<String> directories) {
     final now = DateTime.now();
     for (final directory in directories.toSet()) {

@@ -19,8 +19,8 @@ abstract interface class FileSwapOperations {
   Future<void> delete(String path);
 }
 
-// studio: 050 — whole folders, for the simulator payload `libexec/sim`
-// (P7-S-1). Only hosts whose releases ship that payload (Windows) implement
+// Whole-folder operations for the simulator payload at `libexec/sim`.
+// Only hosts whose releases ship that payload (Windows) implement
 // it; [FileSwap.replaceTree] refuses on the others.
 @internal
 abstract interface class TreeSwapOperations {

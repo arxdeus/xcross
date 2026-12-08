@@ -7,7 +7,7 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/update/internal/archive_entry_path.dart';
-import 'package:xcross/src/shared/update/sim_payload.dart'; // studio: 050
+import 'package:xcross/src/shared/update/sim_payload.dart';
 
 /// The `bin/` + `lib/` (+ `libexec/sim/`) payload unpacked from a release
 /// archive.
@@ -24,8 +24,8 @@ final class ReleasePayload {
   /// Directories an update replaces. The Windows zip also ships `LICENSE` and
   /// `THIRD_PARTY_LICENSES/`, which the installers place but updates leave
   /// alone.
-  // studio: 050 — `libexec/` holds the simulator payload (P7-S-1), checked
-  // against its own manifest like the archive is against SHA256SUMS.txt.
+  // `libexec/` holds the simulator payload, checked against its own manifest
+  // like the archive is against SHA256SUMS.txt.
   static const payloadDirs = {'bin', 'lib', SimPayload.directory};
 
   /// Unpacks [bytes] into [destination] and checks the result is a usable
@@ -114,7 +114,7 @@ final class ReleasePayload {
     if (!libDir.existsSync() || libDir.listSync().isEmpty) {
       throw XcrossError('$asset is missing its lib/ payload');
     }
-    // studio: 050 — optional: a bundle without libexec/ has no simulator.
+    // optional: a bundle without libexec/ has no simulator.
     final paths = host.paths.context;
     final libexec = host.fileSystem.directory(
       paths.join(destination, SimPayload.directory),

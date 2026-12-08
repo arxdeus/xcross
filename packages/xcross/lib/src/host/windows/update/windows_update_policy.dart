@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
-import 'dart:io'; // studio: 050
+import 'dart:io';
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
@@ -47,7 +47,7 @@ final class WindowsFileSwapOperations
   const WindowsFileSwapOperations(this.host);
   final PlatformHostInterface host;
 
-  // studio: 050 — the simulator payload folder (libexec\sim).
+  // the simulator payload folder (libexec\sim).
   @override
   Future<bool> treeExists(String path) =>
       Future.value(host.fileSystem.directory(path).existsSync());

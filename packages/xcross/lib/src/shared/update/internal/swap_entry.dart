@@ -21,6 +21,6 @@ final class SwapEntry {
   /// The renamed-aside previous file, or null when [target] is new.
   final String? backup;
 
-  // studio: 050 — a whole folder (the simulator payload), moved as one.
+  // a whole folder (the simulator payload), moved as one.
   final bool tree;
 }

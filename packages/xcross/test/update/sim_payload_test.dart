@@ -1,5 +1,5 @@
-// studio: 050 — the simulator inside the engine bundle (P7-S-1, P7-S-10):
-// its manifest check, the release payload with libexec/sim, the bundle step,
+// The simulator inside the engine bundle: its manifest check, the release
+// payload with libexec/sim, the bundle step,
 // and the folder swap of the updater. Runs on the host's own paths (Windows
 // and POSIX).
 import 'dart:convert';

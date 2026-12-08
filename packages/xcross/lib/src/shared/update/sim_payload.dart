@@ -1,5 +1,5 @@
-// studio: 050 — the simulator inside the engine bundle (P7-S-1, P7-S-10).
-//
+// Describes the simulator payload shipped inside the engine bundle.
+
 // The bundle ships one pinned simulator at `<engine root>/libexec/sim/`: the
 // window program, the engine program and the guest libraries, plus
 // `sim-manifest.json` with the path, size and SHA-256 of every other file

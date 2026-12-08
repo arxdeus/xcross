@@ -72,11 +72,11 @@ $InstallDir = if ($env:XCROSS_INSTALL_DIR) {
 
 # Directories shipped inside the zip. They are wiped before extraction so an
 # upgrade cannot leave stale files from an older release behind.
-# studio: 050 — libexec\sim is the simulator (P7-S-1): replaced as a whole, so
+# The simulator payload is replaced as a whole, so
 # nothing of the user's lives there (its data is in %LOCALAPPDATA%\xcross\sim).
 $PayloadDirs = @('bin', 'lib', 'libexec', 'THIRD_PARTY_LICENSES')
 
-# studio: 050 — the simulator payload's own file list (path, size, SHA-256).
+# the simulator payload's own file list (path, size, SHA-256).
 $SimManifest = 'libexec\sim\sim-manifest.json'
 
 # ---------------------------------------------------------------------------
@@ -199,7 +199,7 @@ try {
     Fail 'archive missing bin\xcrun.exe'
   }
 
-  # studio: 050 — the simulator is optional; when the archive has libexec\,
+  # the simulator is optional; when the archive has libexec\,
   # every file of libexec\sim must match sim-manifest.json and nothing else
   # may be there.
   $stagedLibexec = Join-Path $staged 'libexec'
@@ -235,11 +235,9 @@ try {
   Info "Installing to $InstallDir"
   New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 
-  # studio: 050 — the old simulator folder is renamed aside before anything
-  # is removed. Windows allows that while the simulator runs (measured: its
-  # programs are mapped with delete sharing; the running session keeps its
-  # files) and refuses only while a file inside is held open; then nothing
-  # has been removed yet and the old install still works. The parked folder
+  # The old simulator folder is renamed before cleanup so a running simulator
+  # can keep using its mapped files. If an open file prevents the rename, the
+  # update stops before removing anything. The parked folder
   # is deleted at the end, or left for the next install when still in use.
   foreach ($old in Get-ChildItem -LiteralPath $InstallDir -Directory -Filter '.libexec.old-*' -Force -ErrorAction SilentlyContinue) {
     Remove-Item -Recurse -Force -LiteralPath $old.FullName -ErrorAction SilentlyContinue

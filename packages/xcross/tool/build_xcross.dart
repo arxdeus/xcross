@@ -8,12 +8,12 @@ import 'dart:typed_data';
 
 import 'package:cli_kit/composition/native_host.dart';
 import 'package:cli_kit/shared/logging/logging.dart';
-import 'package:cli_kit/shared/platform/platform_host.dart'; // studio: 050
+import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/update/semver.dart';
-import 'package:xcross/src/shared/update/sim_payload.dart'; // studio: 050
+import 'package:xcross/src/shared/update/sim_payload.dart';
 
 // Release builds inject these with -D; see release.yml.
 // ignore: do_not_use_environment
@@ -66,7 +66,7 @@ Future<void> main() async {
     // The environment flips this per build; it only looks constant here.
     // ignore: avoid_redundant_argument_values
     bundleMacros: _bundleMacros,
-    // studio: 050 — a simulator payload folder to put at libexec/sim.
+    // a simulator payload folder to put at libexec/sim.
     simPayload: switch (Platform.environment[simPayloadVariable]?.trim()) {
       final String path when path.isNotEmpty => path,
       _ => null,
@@ -74,13 +74,13 @@ Future<void> main() async {
   );
 }
 
-/// studio: 050 — names the simulator payload folder (made by the simulator's
+/// names the simulator payload folder (made by the simulator's
 /// payload step, with `sim-manifest.json`) that the bundle ships at
-/// `libexec/sim` (P7-S-1). Unset: the bundle has no simulator.
+/// `libexec/sim`. Unset when the bundle has no simulator.
 @internal
 const simPayloadVariable = 'XCROSS_SIM_PAYLOAD';
 
-/// studio: 050 — puts the simulator payload [payload] at `libexec/sim` of
+/// puts the simulator payload [payload] at `libexec/sim` of
 /// [bundleRoot] after checking it against its manifest, and its licences at
 /// `THIRD_PARTY_LICENSES/simulator/`. The copy is checked again. Without a
 /// payload the bundle has no simulator and `--sim` keeps its plain refusal.
@@ -157,7 +157,7 @@ Future<int> buildXcross({
   required bool released,
   bool bundleMacros = false,
   BuildCliRun? runBuild,
-  String? simPayload, // studio: 050
+  String? simPayload,
 }) async {
   final version = _normalizeVersion(Uri.decodeComponent(encodedVersion));
   _validateIdentity(packageRoot, version, released: released);

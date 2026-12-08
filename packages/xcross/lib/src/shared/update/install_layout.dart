@@ -85,8 +85,8 @@ final class InstallLayout {
   /// OpenAppleMacrosServer.
   final String libDir;
 
-  // studio: 050 — sibling directory of helper programs: the simulator payload
-  // `libexec/sim` (P7-S-1). Optional; a bundle without it has no simulator.
+  // Sibling directory for helper programs, including the optional simulator
+  // payload at `libexec/sim`.
   String get libexecDir =>
       host.paths.context.join(host.paths.context.dirname(binDir), 'libexec');
   static bool _isPayloadDirectory(String libDir, PlatformHostInterface host) {
@@ -142,7 +142,7 @@ final class InstallLayout {
   bool get isWritable =>
       _isWritable(binDir) &&
       _isWritable(libDir) &&
-      // studio: 050 — and libexec/, when this installation has one.
+      // and libexec/, when this installation has one.
       (!host.fileSystem.directory(libexecDir).existsSync() ||
           _isWritable(libexecDir));
 

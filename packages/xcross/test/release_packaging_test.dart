@@ -71,7 +71,7 @@ void main() {
     expect(installer, isNot(contains('x64-only')));
   });
 
-  // studio: 050 — the simulator inside the engine bundle (P7-S-1).
+  // The simulator inside the engine bundle.
   test(r'P7-S-1 T-M2-215 Windows installer replaces libexec\sim as a payload '
       'folder and checks it against its manifest first', () {
     final installer = File('$_repoRoot/install.ps1').readAsStringSync();
