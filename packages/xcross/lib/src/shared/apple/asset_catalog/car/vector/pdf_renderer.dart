@@ -9,6 +9,7 @@ import 'package:image/image.dart' as img;
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/vector/pdf_function.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/vector/pdf_objects.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/car/vector/raster_blend.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/vector/vector_canvas.dart';
 
 // PDF content stream interpreter. With a null canvas it only walks the
@@ -33,6 +34,8 @@ final class PdfGState {
   double dashPhase = 0;
   double fillAlpha = 1;
   double strokeAlpha = 1;
+  BlendMode blend = BlendMode.normal;
+  PdfSoftMask? softMask;
 
   PdfGState copy() => PdfGState()
     ..ctm = ctm
@@ -49,7 +52,9 @@ final class PdfGState {
     ..dash = dash
     ..dashPhase = dashPhase
     ..fillAlpha = fillAlpha
-    ..strokeAlpha = strokeAlpha;
+    ..strokeAlpha = strokeAlpha
+    ..blend = blend
+    ..softMask = softMask;
 }
 
 /// Resource scope of a content stream: its resources and the CTM that maps
@@ -60,6 +65,20 @@ final class PdfScope {
 
   final Map<String, Object?>? resources;
   final Affine base;
+}
+
+/// An ExtGState /SMask: the group [group] rendered with the CTM [ctm] that
+/// was current when the state was set.
+@internal
+final class PdfSoftMask {
+  PdfSoftMask(this.group, this.type, this.backdrop, this.ctm, this.scope);
+
+  final PdfStream group;
+  final MaskType type;
+  final VectorColor? backdrop;
+  final Affine ctm;
+  final PdfScope scope;
+  VectorMask? cached;
 }
 
 @internal
@@ -76,9 +95,16 @@ final class PdfRenderer {
   FillRule? _pendingClip;
   int _formDepth = 0;
 
+  /// The canvas transform for PDF page space (identity CTM).
+  Affine _pageBase = Affine.identity;
+
+  /// Set inside uncolored tiling pattern cells.
+  VectorColor? _forcedColor;
+
   /// Runs [content] with [resources]. The canvas transform must already map
   /// PDF page space to pixels.
   void run(Uint8List content, Map<String, Object?>? resources) {
+    _pageBase = canvas?.transform ?? Affine.identity;
     _execute(content, PdfScope(resources, Affine.identity));
   }
 
@@ -352,12 +378,88 @@ final class PdfRenderer {
           if (v is num) _gs.fillAlpha = v.toDouble().clamp(0, 1);
         case 'BM':
           final bm = v is List && v.isNotEmpty ? doc.resolve(v.first) : v;
-          if (bm != 'Normal' && bm != 'Compatible') warn('blend modes');
+          _gs.blend = _blendMode(bm);
         case 'SMask':
-          if (v != 'None' && v != null) warn('soft masks');
+          _gs.softMask = _softMask(v, scope);
       }
     }
   }
+
+  BlendMode _blendMode(Object? name) {
+    if (name is! String || name == 'Normal' || name == 'Compatible') {
+      return BlendMode.normal;
+    }
+    final lower = name.isEmpty
+        ? name
+        : name[0].toLowerCase() + name.substring(1);
+    for (final m in BlendMode.values) {
+      if (m.name == lower) return m;
+    }
+    warn('blend mode /$name');
+    return BlendMode.normal;
+  }
+
+  PdfSoftMask? _softMask(Object? v, PdfScope scope) {
+    final d = doc.dict(v);
+    if (d == null) return null;
+    final g = doc.resolve(d['G']);
+    if (g is! PdfStream) return null;
+    final type = d['S'] == 'Alpha' ? MaskType.alpha : MaskType.luminance;
+    VectorColor? backdrop;
+    final bc = doc.numbers(d['BC']);
+    if (bc != null) {
+      final cs = PdfColorSpace.from(
+        doc,
+        doc.dict(g.dict['Group'])?['CS'],
+        scope.resources,
+        warn,
+      );
+      backdrop = cs?.toRgb(bc) ?? PdfColorSpace.gray.toRgb(bc);
+    }
+    if (d['TR'] != null && doc.resolve(d['TR']) != 'Identity') {
+      warn('soft mask transfer functions');
+    }
+    return PdfSoftMask(g, type, backdrop, _gs.ctm, scope);
+  }
+
+  /// Runs [body] (which paints) inside a masked layer when a soft mask is
+  /// active.
+  void _composite(void Function() body) {
+    final c = canvas;
+    final sm = _gs.softMask;
+    if (c == null || sm == null || _formDepth > 24) {
+      body();
+      return;
+    }
+    final mask = _maskFor(sm, c);
+    final bm = _gs.blend;
+    c.beginLayer(blendMode: bm, mask: mask);
+    _gs
+      ..softMask = null
+      ..blend = BlendMode.normal;
+    try {
+      body();
+    } finally {
+      _gs
+        ..softMask = sm
+        ..blend = bm;
+      c.endLayer();
+    }
+  }
+
+  VectorMask _maskFor(PdfSoftMask sm, VectorCanvas c) =>
+      sm.cached ??= c.renderMask(
+        () {
+          c.transform = _pageBase.multiply(sm.ctm);
+          final sub = PdfRenderer(doc, c, warn)
+            .._pageBase = _pageBase
+            .._formDepth = _formDepth + 1;
+          sub._gs.ctm = sm.ctm;
+          sub._form(sm.group, sm.scope);
+        },
+        type: sm.type,
+        backdrop: sm.backdrop,
+      );
 
   // ---- painting ---------------------------------------------------------
 
@@ -365,10 +467,36 @@ final class PdfRenderer {
     final path = _path;
     final c = canvas;
     if (c != null && !path.isEmpty) {
+      _composite(() => _paintPath(c, path, fill, stroke, scope));
+    } else if (c == null) {
+      if (fill != null) _fillPaint(scope);
+      if (stroke) _strokePaint(scope);
+    }
+    if (_pendingClip != null) {
+      c?.clip(path, rule: _pendingClip!);
+      _pendingClip = null;
+    }
+    _path = VectorPath();
+  }
+
+  void _paintPath(
+    VectorCanvas c,
+    VectorPath path,
+    FillRule? fill,
+    bool stroke,
+    PdfScope scope,
+  ) {
+    {
       if (fill != null) {
         final paint = _fillPaint(scope);
         if (paint != null) {
-          c.fill(path, paint, rule: fill, opacity: _gs.fillAlpha);
+          c.fill(
+            path,
+            paint,
+            rule: fill,
+            opacity: _gs.fillAlpha,
+            blendMode: _gs.blend,
+          );
         }
       }
       if (stroke) {
@@ -392,18 +520,11 @@ final class PdfRenderer {
             ),
             paint,
             opacity: _gs.strokeAlpha,
+            blendMode: _gs.blend,
           );
         }
       }
-    } else if (c == null) {
-      if (fill != null) _fillPaint(scope);
-      if (stroke) _strokePaint(scope);
     }
-    if (_pendingClip != null) {
-      c?.clip(path, rule: _pendingClip!);
-      _pendingClip = null;
-    }
-    _path = VectorPath();
   }
 
   VectorPaint? _fillPaint(PdfScope scope) =>
@@ -413,17 +534,14 @@ final class PdfRenderer {
       _paintFor(_gs.strokeCs, _gs.strokeColor, _gs.strokePattern);
 
   VectorPaint? _paintFor(PdfColorSpace cs, List<double> color, Object? pat) {
+    final forced = _forcedColor;
+    if (forced != null) return SolidPaint(forced);
     if (cs is! PdfPatternSpace) return SolidPaint(cs.toRgb(color));
     if (pat is! (Object, PdfScope)) return null;
     final (pattern, pScope) = pat;
     final d = doc.dict(pattern);
     if (d == null) return null;
     final type = doc.number(d['PatternType'])?.toInt();
-    if (type != 2) {
-      warn('tiling patterns');
-      // Approximate uncolored tiling patterns with their color.
-      return cs.under != null ? SolidPaint(cs.toRgb(color)) : null;
-    }
     final m = doc.numbers(d['Matrix']);
     final patMatrix = m != null && m.length == 6
         ? Affine(m[0], m[1], m[2], m[3], m[4], m[5])
@@ -431,9 +549,49 @@ final class PdfRenderer {
     final inv = _gs.ctm.invert();
     if (inv == null) return null;
     final t = inv.multiply(pScope.base).multiply(patMatrix);
+    if (type == 1) return _tilingPaint(pattern, d, t, cs, color);
     final gsName = d['ExtGState'];
     if (gsName != null) warn('pattern graphics states');
     return _shadingPaint(d['Shading'], t);
+  }
+
+  VectorPaint? _tilingPaint(
+    Object pattern,
+    Map<String, Object?> d,
+    Affine transform,
+    PdfPatternSpace cs,
+    List<double> color,
+  ) {
+    if (pattern is! PdfStream || _formDepth > 24) return null;
+    final xs = (doc.number(d['XStep']) ?? 0).abs();
+    final ys = (doc.number(d['YStep']) ?? 0).abs();
+    if (xs == 0 || ys == 0) return null;
+    final content = doc.decodeStream(pattern).$1;
+    final res = doc.dict(d['Resources']);
+    final bbox = doc.numbers(d['BBox']);
+    final forced = doc.number(d['PaintType']) == 2 ? cs.toRgb(color) : null;
+    return PatternPaint(
+      width: xs,
+      height: ys,
+      transform: transform,
+      draw: (pc) {
+        if (bbox != null && bbox.length == 4) {
+          pc.clip(
+            VectorPath()..addRect(
+              math.min(bbox[0], bbox[2]),
+              math.min(bbox[1], bbox[3]),
+              (bbox[2] - bbox[0]).abs(),
+              (bbox[3] - bbox[1]).abs(),
+            ),
+          );
+        }
+        final sub = PdfRenderer(doc, pc, warn)
+          .._pageBase = pc.transform
+          .._forcedColor = forced
+          .._formDepth = _formDepth + 1;
+        sub._execute(content, PdfScope(res, Affine.identity));
+      },
+    );
   }
 
   VectorPaint? _shadingPaint(Object? obj, Affine transform) {
@@ -508,7 +666,9 @@ final class PdfRenderer {
       }
     }
     path.close();
-    c.fill(path, paint, opacity: _gs.fillAlpha);
+    _composite(
+      () => c.fill(path, paint, opacity: _gs.fillAlpha, blendMode: _gs.blend),
+    );
   }
 
   // ---- XObjects ---------------------------------------------------------
@@ -530,6 +690,11 @@ final class PdfRenderer {
   void _form(PdfStream x, PdfScope scope) {
     if (_formDepth > 24) return;
     final d = x.dict;
+    if (canvas != null && _gs.softMask != null && d['Group'] == null) {
+      // Non-group form under a soft mask: mask the whole form.
+      _composite(() => _form(x, scope));
+      return;
+    }
     _save();
     final m = doc.numbers(d['Matrix']);
     if (m != null && m.length == 6) {
@@ -547,12 +712,26 @@ final class PdfRenderer {
       canvas!.clip(r);
     }
     final group = doc.dict(d['Group']);
-    final layer = group != null && _gs.fillAlpha < 1 && canvas != null;
+    final layer =
+        group != null &&
+        canvas != null &&
+        (_gs.fillAlpha < 1 ||
+            _gs.blend != BlendMode.normal ||
+            _gs.softMask != null);
     if (layer) {
-      canvas!.beginLayer(opacity: _gs.fillAlpha);
+      final sm = _gs.softMask;
+      VectorMask? mask;
+      if (sm != null) mask = _maskFor(sm, canvas!);
+      canvas!.beginLayer(
+        opacity: _gs.fillAlpha,
+        blendMode: _gs.blend,
+        mask: mask,
+      );
       _gs
         ..fillAlpha = 1
-        ..strokeAlpha = 1;
+        ..strokeAlpha = 1
+        ..blend = BlendMode.normal
+        ..softMask = null;
     }
     final res = doc.dict(d['Resources']) ?? scope.resources;
     final savedPath = _path;
@@ -719,12 +898,16 @@ final class PdfRenderer {
     }
     if (rgba == null) return;
     _applyMasks(d, rgba, w, h, data, scope);
-    c.drawImage(
-      w,
-      h,
-      rgba,
-      Affine(1 / w, 0, 0, -1 / h, 0, 1),
-      opacity: _gs.fillAlpha,
+    final pixels = rgba;
+    _composite(
+      () => c.drawImage(
+        w,
+        h,
+        pixels,
+        Affine(1 / w, 0, 0, -1 / h, 0, 1),
+        opacity: _gs.fillAlpha,
+        blendMode: _gs.blend,
+      ),
     );
   }
 

@@ -200,14 +200,14 @@ void main() {
       _parse(
         _page(
           'BT /F1 12 Tf (a) Tj ET BT (b) Tj ET /G gs',
-          resources: '<< /ExtGState << /G << /BM /Multiply >> >> >>',
+          resources: '<< /ExtGState << /G << /BM /Bogus >> >> >>',
         ),
         warnings,
       );
       expect(warnings, hasLength(2));
       expect(warnings.every((w) => w.startsWith('icon.pdf:')), isTrue);
       expect(warnings.first, contains('text'));
-      expect(warnings.last, contains('blend modes'));
+      expect(warnings.last, contains('blend mode /Bogus'));
     });
   });
 
@@ -332,6 +332,60 @@ void main() {
         ]),
       ).rasterize(1);
       expect(_px(b, 5, 5), [255, 0, 0, 255]);
+    });
+
+    test('multiply blend mode', () {
+      final b = _parse(
+        _page(
+          '1 1 0 rg 0 0 10 10 re f /M gs 0 1 1 rg 0 0 10 10 re f',
+          resources: '<< /ExtGState << /M << /BM /Multiply >> >> >>',
+        ),
+      ).rasterize(1);
+      expect(_px(b, 5, 5), [0, 255, 0, 255]);
+    });
+
+    test('alpha soft mask from a group', () {
+      final b = _parse(
+        _pdf([
+          '<< /Type /Catalog /Pages 2 0 R >>',
+          '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+          [
+            '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] ',
+            '/Contents 4 0 R /Resources << /ExtGState << /S << /SMask ',
+            '<< /S /Alpha /G 5 0 R >> >> >> >> >>',
+          ].join(),
+          _stream('/S gs 1 0 0 rg 0 0 10 10 re f'),
+          _stream(
+            '0 g 0 0 5 10 re f',
+            '/Type /XObject /Subtype /Form /BBox [0 0 10 10] '
+                '/Group << /S /Transparency >>',
+          ),
+        ]),
+      ).rasterize(1);
+      expect(_px(b, 2, 5), [255, 0, 0, 255]);
+      expect(_px(b, 7, 5)[3], 0);
+    });
+
+    test('colored tiling pattern', () {
+      final b = _parse(
+        _pdf([
+          '<< /Type /Catalog /Pages 2 0 R >>',
+          '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+          [
+            '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] ',
+            '/Contents 4 0 R /Resources << /Pattern << /P 5 0 R >> >> >>',
+          ].join(),
+          _stream('/Pattern cs /P scn 0 0 10 10 re f'),
+          _stream(
+            '0 0 1 rg 0 0 1 2 re f',
+            '/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 2 2] '
+                '/XStep 2 /YStep 2 /Resources << >>',
+          ),
+        ]),
+      ).rasterize(1);
+      // Columns 0, 2, 4 ... are blue; 1, 3, ... empty.
+      expect(_px(b, 4, 5), [0, 0, 255, 255]);
+      expect(_px(b, 5, 5)[3], 0);
     });
 
     test('inline image', () {
