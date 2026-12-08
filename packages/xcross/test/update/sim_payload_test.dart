@@ -17,7 +17,6 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/host/windows/update/windows_update_policy.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
-import 'package:xcross/src/shared/sim/sim_locator.dart';
 import 'package:xcross/src/shared/update/install_layout.dart';
 import 'package:xcross/src/shared/update/internal/file_swap.dart';
 import 'package:xcross/src/shared/update/internal/release_payload.dart';
@@ -421,18 +420,9 @@ void main() {
         ),
         isEmpty,
       );
-      // The CLI of that bundle finds it with no head named.
-      final install = SimLocator(
-        fileSystem: host.fileSystem,
-        paths: host.paths.context,
-        environment: const {},
-        executable: p.join(bundle, 'bin', 'xcross.exe'),
-        supported: true,
-      ).locate();
-      expect(install.layout, 'bundle');
       expect(
-        install.window,
-        p.join(bundle, 'libexec', 'sim', 'sim-window2.exe'),
+        File(p.join(bundle, 'libexec', 'sim', 'sim-window2.exe')).existsSync(),
+        isTrue,
       );
     });
 

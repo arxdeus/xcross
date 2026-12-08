@@ -232,6 +232,7 @@ Future<int> buildXcross({
         if (!ownedByXcrun && File(target).existsSync()) continue;
         await entity.copy(target);
       }
+    }
     if (simPayload != null) {
       await bundleSimPayload(
         host: runner.host,
