@@ -6,8 +6,8 @@ import 'package:args/command_runner.dart';
 import 'package:cli_kit/composition/native_host.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
-import 'package:xcross/src/shared/flutter/project/project_inspection.dart';
 import 'package:xcross/src/shared/cli/project_inspect_command.dart';
+import 'package:xcross/src/shared/flutter/project/project_inspection.dart';
 
 String _plist(String body) =>
     '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -131,9 +131,6 @@ void main() {
     file.parent.createSync(recursive: true);
     file.writeAsStringSync(text);
   }
-
-  String read(String relative) =>
-      File(p.joinAll([root.path, ...relative.split('/')])).readAsStringSync();
 
   /// A healthy project with push and Firebase.
   void project({String pbx = '', String? info}) {
