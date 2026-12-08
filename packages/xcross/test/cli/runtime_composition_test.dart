@@ -321,6 +321,17 @@ void main() {
       expect(dap.rest, ['--machine']);
       expect(XcrossCli.ownsMachineStdout(arguments, runner), isTrue);
       expect(
+        XcrossCli.ownsMachineStdout(
+          ['inspect', 'devices', '--watch', '--json'],
+          runner,
+        ),
+        isTrue,
+      );
+      expect(
+        XcrossCli.ownsMachineStdout(['inspect', 'devices', '--watch'], runner),
+        isFalse,
+      );
+      expect(
         XcrossCli.ownsMachineStdout(['--verbose', 'completion'], runner),
         isTrue,
       );
