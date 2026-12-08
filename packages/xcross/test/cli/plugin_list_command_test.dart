@@ -69,7 +69,7 @@ void main() {
             currentDirectory: temp.path,
             paths: AbsoluteTestPaths(temp.path),
           ).fileSystem,
-          paths: p.Context(style: p.Style.windows, current: temp.path),
+          paths: p.Context(current: temp.path),
           environment: LinuxHost(
             environment: {'HOME': p.join(temp.path, 'home')},
           ).environment.values,
