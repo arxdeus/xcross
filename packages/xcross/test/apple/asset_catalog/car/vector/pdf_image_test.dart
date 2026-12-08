@@ -478,6 +478,83 @@ void main() {
     });
   });
 
+  group('text', () {
+    // Type 3 font: /a is a full 1x1 em box, /b a lower-half box. Code 97
+    // maps to /a via Differences, 98 to /b. Widths: a=1 em, b=0.5 em.
+    const t3 =
+        '<< /F1 << /Type /Font /Subtype /Type3 /FontBBox [0 0 1000 1000] '
+        '/FontMatrix [0.001 0 0 0.001 0 0] /FirstChar 97 /LastChar 98 '
+        '/Widths [1000 500] /Encoding << /Differences [97 /a /b] >> '
+        '/CharProcs << /a 5 0 R /b 6 0 R >> >> >>';
+    Uint8List doc(String content) => _pdf([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 4 0 R '
+          '/Resources << /Font $t3 >> >>',
+      _stream(content),
+      _stream('1000 0 0 0 1000 1000 d1 0 0 1000 1000 re f'),
+      _stream('500 0 0 0 500 500 d1 0 0 500 500 re f'),
+    ]);
+    int alpha(BitmapSource b, int x, int y) => _px(b, x, y)[3];
+
+    test('Type 3 glyphs advance by Widths', () {
+      final b = _parse(doc('BT /F1 2 Tf 1 1 Td (ab) Tj ET')).rasterize(1);
+      expect(alpha(b, 1, 7), 255); // a covers x 1..3, y 1..3 (page)
+      expect(alpha(b, 2, 7), 255);
+      expect(alpha(b, 3, 8), 255); // b at x 3..4, y 1..2
+      expect(alpha(b, 3, 7), 0);
+      expect(alpha(b, 5, 8), 0);
+    });
+
+    test('TJ adjustments, Tc, Tz and Ts', () {
+      var b = _parse(doc('BT /F1 2 Tf [(a) -1000 (a)] TJ ET')).rasterize(1);
+      expect(alpha(b, 3, 9), 0);
+      expect(alpha(b, 4, 9), 255);
+      b = _parse(doc('BT /F1 2 Tf 1 Tc (aa) Tj ET')).rasterize(1);
+      expect(alpha(b, 2, 9), 0);
+      expect(alpha(b, 3, 9), 255);
+      b = _parse(doc('BT /F1 2 Tf 50 Tz (aa) Tj ET')).rasterize(1);
+      expect(alpha(b, 1, 9), 255);
+      expect(alpha(b, 2, 9), 0);
+      b = _parse(doc('BT /F1 2 Tf 5 Ts (a) Tj ET')).rasterize(1);
+      expect(alpha(b, 0, 9), 0);
+      expect(alpha(b, 0, 4), 255);
+    });
+
+    test('TL, T*, quote operators and Tm', () {
+      final b = _parse(
+        doc("BT /F1 2 Tf 3 TL 0 6 Td (a) Tj (a) ' 2 0 0 2 6 6 Tm (b) Tj ET"),
+      ).rasterize(1);
+      expect(alpha(b, 0, 3), 255); // first line y 6..8
+      expect(alpha(b, 0, 6), 255); // second line y 3..5
+      expect(alpha(b, 6, 3), 255); // Tm glyph x 6..8, y 6..8
+    });
+
+    test('invisible and clip render modes', () {
+      var b = _parse(doc('BT /F1 2 Tf 3 Tr (a) Tj ET')).rasterize(1);
+      expect(alpha(b, 0, 9), 0);
+      b = _parse(
+        doc('BT /F1 4 Tf 7 Tr 1 1 Td (b) Tj ET 0 0 10 10 re f'),
+      ).rasterize(1);
+      // Type 3 glyphs do not clip; whole page is painted.
+      expect(alpha(b, 8, 1), 255);
+    });
+
+    test('non-embedded font warns once with its name', () {
+      final warnings = <String>[];
+      _parse(
+        _page(
+          'BT /F1 12 Tf (x) Tj ET',
+          resources:
+              '<< /Font << /F1 << /Type /Font /Subtype /Type1 '
+              '/BaseFont /Helvetica >> >> >>',
+        ),
+        warnings,
+      ).rasterize(1);
+      expect(warnings.where((w) => w.contains('Helvetica')), hasLength(1));
+    });
+  });
+
   group('fixtures vs rsvg-convert and sips', () {
     for (final (name, scale) in [
       ('shapes', 4.0),
@@ -486,6 +563,10 @@ void main() {
       ('fax_g4', 200.0 / 48),
       ('fax_g3_1d', 1.0),
       ('fax_g3_2d', 1.0),
+      ('text_truetype', 256 / 48),
+      // sips color-manages DeviceRGB green (#080 -> #3b8624).
+      ('text_cid', 256 / 48),
+      ('text_macroman', 256 / 792),
     ]) {
       test(name, () {
         final image = _parse(File('$_fixtures/$name.pdf').readAsBytesSync());
@@ -494,7 +575,12 @@ void main() {
         final ref = img.decodePng(
           File('$_fixtures/${refName}_ref.png').readAsBytesSync(),
         )!;
-        expect(_diff(b, ref), lessThan(4));
+        final warnings = <String>[];
+        _parse(File('$_fixtures/$name.pdf').readAsBytesSync(), warnings);
+        expect(warnings, isEmpty);
+        final d = _diff(b, ref);
+        printOnFailure('$name diff $d');
+        expect(d, lessThan(name == 'text_cid' ? 7 : 4));
       });
     }
   });
