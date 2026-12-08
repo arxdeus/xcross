@@ -206,7 +206,7 @@ void main() {
       );
       expect(warnings, hasLength(2));
       expect(warnings.every((w) => w.startsWith('icon.pdf:')), isTrue);
-      expect(warnings.first, contains('text'));
+      expect(warnings.first, contains('missing font /F1'));
       expect(warnings.last, contains('blend mode /Bogus'));
     });
   });
@@ -489,8 +489,10 @@ void main() {
     Uint8List doc(String content) => _pdf([
       '<< /Type /Catalog /Pages 2 0 R >>',
       '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 4 0 R '
-          '/Resources << /Font $t3 >> >>',
+      [
+        '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 4 0 R ',
+        '/Resources << /Font $t3 >> >>',
+      ].join(),
       _stream(content),
       _stream('1000 0 0 0 1000 1000 d1 0 0 1000 1000 re f'),
       _stream('500 0 0 0 500 500 d1 0 0 500 500 re f'),
