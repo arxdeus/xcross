@@ -269,11 +269,10 @@ void writeLargeCatalog(String root) {
 /// Real-file catalogs: name, sets (image set name to fixture), whether
 /// actool compiles them (it leaves AVIF out), and the verifier tolerance.
 ///
-/// ICC-tagged bitmaps must match ImageIO's color-managed decode within the
-/// default tolerance. HEIC/AVIF are YUV: the HEVC/AV1 samples are decoded
-/// exactly, but ImageIO's YCbCr to RGB conversion (fixed point, chroma
-/// filter) differs from ours by up to 5 levels on 8-bit 4:2:0 photos, so
-/// those allow 6.
+/// All must match ImageIO's decode within the verifier's default tolerance,
+/// except a Display P3 HEIC with colors outside sRGB: ColorSync maps those
+/// differently from our clip in linear sRGB (up to 16 levels on about 6% of
+/// this fixture's pixels; in-gamut pixels agree within 2).
 const _mediaCatalogs = [
   (
     'Color',
@@ -295,8 +294,9 @@ const _mediaCatalogs = [
       'HeicGrid': 'heif/sips_grid.heic',
     },
     true,
-    6,
+    null,
   ),
+  ('HeicP3', {'HeicP3': 'color/display_p3.heic'}, true, 16),
   (
     'Avif',
     {
@@ -305,7 +305,7 @@ const _mediaCatalogs = [
       'AvifGrid': 'heif/avif_grid.avif',
     },
     false,
-    6,
+    null,
   ),
 ];
 

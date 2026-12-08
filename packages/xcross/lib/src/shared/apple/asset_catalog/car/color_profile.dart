@@ -152,6 +152,39 @@ final class ColorProfile {
     );
   }
 
+  /// Converts [r], [g], [b] (nominally `0..1`, but values decoded from
+  /// YCbCr may lie outside: they are converted, not clipped, like
+  /// ColorSync) and writes 8-bit sRGB to [out] at [o].
+  void convertInto(double r, double g, double b, Uint8List out, int o) {
+    double lin(Float64List lut, double v) {
+      if (v < 0) return -lin(lut, -v);
+      if (v > 1) {
+        // Extend with the curve's slope at 1.
+        final slope = (lut[_lutSize - 1] - lut[_lutSize - 2]) * (_lutSize - 1);
+        return lut[_lutSize - 1] + (v - 1) * slope;
+      }
+      final x = v * (_lutSize - 1);
+      final i = x.floor();
+      if (i >= _lutSize - 1) return lut[_lutSize - 1];
+      return lut[i] + (lut[i + 1] - lut[i]) * (x - i);
+    }
+
+    if (gray) {
+      final v = _encode(lin(_lut[0], r));
+      out[o] = v;
+      out[o + 1] = v;
+      out[o + 2] = v;
+      return;
+    }
+    final lr = lin(_lut[0], r);
+    final lg = lin(_lut[1], g);
+    final lb = lin(_lut[2], b);
+    final m = _matrix!;
+    out[o] = _encode(m[0] * lr + m[1] * lg + m[2] * lb);
+    out[o + 1] = _encode(m[3] * lr + m[4] * lg + m[5] * lb);
+    out[o + 2] = _encode(m[6] * lr + m[7] * lg + m[8] * lb);
+  }
+
   /// [source] converted to sRGB (premultiplied in, premultiplied out).
   BitmapSource convertBitmap(BitmapSource source) {
     final src = source.bgra;

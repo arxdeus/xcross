@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/bitmap_source.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/car/color_profile.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/heif/av1_decoder.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/heif/heif_color.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/heif/hevc_decoder.dart';
@@ -162,6 +163,14 @@ final class ClapProperty extends HeifProperty {
 final class AuxCProperty extends HeifProperty {
   const AuxCProperty(this.auxType);
   final String auxType;
+}
+
+/// A `colr` box carrying an ICC profile (`prof` or `rICC`), as iPhone
+/// photos (Display P3) have.
+@internal
+final class ColrIccProperty extends HeifProperty {
+  const ColrIccProperty(this.icc);
+  final Uint8List icc;
 }
 
 @internal
@@ -417,7 +426,11 @@ final class HeifFile {
         b.fullBox();
         return IspeProperty(b.u32(), b.u32());
       case 'colr':
-        if (b.fourCc() != 'nclx') return const OtherProperty('colr');
+        final colrType = b.fourCc();
+        if (colrType == 'prof' || colrType == 'rICC') {
+          return ColrIccProperty(b.rest());
+        }
+        if (colrType != 'nclx') return const OtherProperty('colr');
         final primaries = b.u16();
         final transfer = b.u16();
         final matrix = b.u16();
@@ -718,18 +731,24 @@ final class HeifRenderer {
       case 'hvc1' || 'av01':
         final yuv = _decodeCoded(item);
         final colr = item.property<ColrNclxProperty>();
+        final icc = alpha ? null : item.property<ColrIccProperty>();
+        final profile = icc == null ? null : ColorProfile.parse(icc.icc, '');
         raster = alpha
             ? YuvConverter.toAlpha(yuv, fullRange: colr?.fullRange)
             : YuvConverter.toRgb(
                 yuv,
                 matrix: colr?.matrix,
                 fullRange: colr?.fullRange,
-                transform: HeifColorTransform.of(
-                  colr?.primaries ?? yuv.colorInfo.colourPrimaries,
-                  colr?.transfer ?? yuv.colorInfo.transferCharacteristics,
-                ),
+                // An ICC profile describes the primaries itself.
+                transform: profile != null
+                    ? null
+                    : HeifColorTransform.of(
+                        colr?.primaries ?? yuv.colorInfo.colourPrimaries,
+                        colr?.transfer ?? yuv.colorInfo.transferCharacteristics,
+                      ),
                 visibleWidth: visible?.$1,
                 visibleHeight: visible?.$2,
+                unclipped: profile?.convertInto,
               );
       case 'iovl' || 'tmap' when !alpha:
         raster = item.type == 'iovl'

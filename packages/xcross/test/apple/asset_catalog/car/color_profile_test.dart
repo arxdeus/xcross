@@ -46,6 +46,24 @@ void main() {
     });
   }
 
+  test('a Display P3 HEIC (colr prof) is converted to sRGB', () {
+    // Reference: ImageIO matched to sRGB (`sips -m sRGB`). Colors outside
+    // sRGB are mapped differently by ColorSync, so only most pixels agree.
+    final s = BitmapSource.decode(
+      File('$_dir/display_p3.heic').readAsBytesSync(),
+      'p3.heic',
+    );
+    final r = BitmapSource.fromImage(
+      img.decodePng(File('$_dir/display_p3_heic_srgb.png').readAsBytesSync())!,
+    );
+    expect((s.width, s.height), (r.width, r.height));
+    var close = 0;
+    for (var i = 0; i < s.bgra.length; i++) {
+      if ((s.bgra[i] - r.bgra[i]).abs() <= 2) close++;
+    }
+    expect(close / s.bgra.length, greaterThan(0.95));
+  });
+
   test('untagged images are unchanged', () {
     final image = img.Image(width: 2, height: 1)
       ..setPixelRgb(0, 0, 10, 200, 30)

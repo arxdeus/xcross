@@ -46,6 +46,8 @@ abstract final class YuvConverter {
     HeifColorTransform? transform,
     int? visibleWidth,
     int? visibleHeight,
+    void Function(double r, double g, double b, Uint8List out, int o)?
+    unclipped,
   }) {
     final info = image.colorInfo;
     final mc = matrix ?? info.matrixCoefficients ?? 2;
@@ -106,7 +108,9 @@ abstract final class YuvConverter {
           final r = yf + 2 * (1 - kr) * cr;
           final b = yf + 2 * (1 - kb) * cb;
           final g = (yf - kr * r - kb * b) / kg;
-          if (transform != null) {
+          if (unclipped != null) {
+            unclipped(r, g, b, o, p);
+          } else if (transform != null) {
             transform.apply(r, g, b, o, p);
           } else {
             o[p] = _clip(r);
@@ -138,7 +142,7 @@ abstract final class YuvConverter {
 
   /// Bilinear chroma upsampling to luma size. Horizontal siting is
   /// co-sited with even luma columns (MPEG-2/HEVC default "left"),
-  /// vertical siting is centered between luma rows.
+  /// vertical siting is co-sited with even luma rows like ImageIO.
   static Uint16List _upsample(
     Uint16List c,
     int stride,
@@ -177,8 +181,10 @@ abstract final class YuvConverter {
         r1 = y;
         yf = 0;
       } else {
-        // Position (y + 0.5) / 2 - 0.5 in chroma rows, in 1/16 units.
-        final p = y * 8 - 4;
+        // Position y / 2 in chroma rows (co-sited, "top-left"), in 1/16
+        // units: what ImageIO does, within 2 levels on sips HEICs where
+        // centered siting was off by up to 5.
+        final p = y * 8;
         if (p < 0) {
           r0 = 0;
           r1 = 0;
