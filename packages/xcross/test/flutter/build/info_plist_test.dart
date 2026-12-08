@@ -722,6 +722,41 @@ APP[sdk=iphoneos*] = $(inherited).device
 
     test(
       testOn: '!windows',
+      'keeps the project UILaunchScreen through plist post-processing (#217)',
+      () {
+        const xml =
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<plist version="1.0">\n'
+            '<dict>\n'
+            '\t<key>UILaunchScreen</key>\n'
+            '\t<dict>\n'
+            '\t\t<key>UIColorName</key>\n'
+            '\t\t<string>LaunchScreenBackground</string>\n'
+            '\t\t<key>UIImageName</key>\n'
+            '\t\t<string>splash_logo</string>\n'
+            '\t</dict>\n'
+            '</dict>\n'
+            '</plist>\n';
+
+        var result = testIPhoneRuntime().storyboards
+            .stripUnsatisfiableStoryboards(xml, tmp.path);
+        result = InfoPlist.applySceneLifecycle(result);
+        result = InfoPlist.normalizeObjCClassNames(result);
+
+        final launch = XmlDocument.parse(result)
+            .findAllElements('key')
+            .firstWhere((k) => k.innerText == 'UILaunchScreen')
+            .nextElementSibling!;
+        expect(launch.findElements('string').map((s) => s.innerText), [
+          'LaunchScreenBackground',
+          'splash_logo',
+        ]);
+        expect('UILaunchScreen'.allMatches(result), hasLength(1));
+      },
+    );
+
+    test(
+      testOn: '!windows',
       'keeps UIMainStoryboardFile when the storyboard is compiled',
       () {
         const xml = '<key>UIMainStoryboardFile</key>\n\t<string>Main</string>';
