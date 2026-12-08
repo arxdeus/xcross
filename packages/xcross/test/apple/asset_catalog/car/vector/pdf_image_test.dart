@@ -9,8 +9,8 @@ import 'dart:typed_data';
 import 'package:image/image.dart' as img;
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/bitmap_source.dart';
-import 'package:xcross/src/shared/apple/asset_catalog/car/vector/pdf_objects.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/vector/pdf_image.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/car/vector/pdf_objects.dart';
 
 const _fixtures = 'test/apple/asset_catalog/car/fixtures/pdf';
 
@@ -47,8 +47,10 @@ Uint8List _page(
 }) => _pdf([
   '<< /Type /Catalog /Pages 2 0 R >>',
   '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-  '<< /Type /Page /Parent 2 0 R $pageExtra /Contents 4 0 R '
-      '/Resources $resources >>',
+  [
+    '<< /Type /Page /Parent 2 0 R $pageExtra /Contents 4 0 R ',
+    '/Resources $resources >>',
+  ].join(),
   _stream(content),
 ]);
 
@@ -121,10 +123,14 @@ void main() {
     test('size from MediaBox, CropBox and inherited Rotate', () {
       final bytes = _pdf([
         '<< /Type /Catalog /Pages 2 0 R >>',
-        '<< /Type /Pages /Kids [3 0 R] /Count 1 /Rotate 90 '
-            '/MediaBox [0 0 200 100] >>',
-        '<< /Type /Page /Parent 2 0 R /CropBox [10 10 110 60] '
-            '/Contents 4 0 R >>',
+        [
+          '<< /Type /Pages /Kids [3 0 R] /Count 1 /Rotate 90 ',
+          '/MediaBox [0 0 200 100] >>',
+        ].join(),
+        [
+          '<< /Type /Page /Parent 2 0 R /CropBox [10 10 110 60] ',
+          '/Contents 4 0 R >>',
+        ].join(),
         _stream(''),
       ]);
       final image = _parse(bytes);
@@ -243,9 +249,11 @@ void main() {
       final doc = PdfDocument.open(
         _pdf([
           '<< /Type /Catalog >>',
-          '<< /Length ${z.length} /Filter /FlateDecode '
-              '/DecodeParms << /Predictor 12 /Columns 2 >> >>\nstream\n'
-              '${latin1.decode(z)}\nendstream',
+          [
+            '<< /Length ${z.length} /Filter /FlateDecode ',
+            '/DecodeParms << /Predictor 12 /Columns 2 >> >>\nstream\n',
+            '${latin1.decode(z)}\nendstream',
+          ].join(),
         ]),
         'x.pdf',
       );
@@ -314,9 +322,11 @@ void main() {
         _pdf([
           '<< /Type /Catalog /Pages 2 0 R >>',
           '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-          '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] '
-              '/Contents 4 0 R /Resources << /ColorSpace << /CS0 '
-              '[/Separation /Spot /DeviceRGB 5 0 R] >> >> >>',
+          [
+            '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] ',
+            '/Contents 4 0 R /Resources << /ColorSpace << /CS0 ',
+            '[/Separation /Spot /DeviceRGB 5 0 R] >> >> >>',
+          ].join(),
           _stream('/CS0 cs 1 scn 0 0 10 10 re f'),
           _stream(fn, '/FunctionType 4 /Domain [0 1] /Range [0 1 0 1 0 1]'),
         ]),
