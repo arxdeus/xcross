@@ -14,6 +14,7 @@ import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/asset_catalog_reader.dart';
 import 'package:xcross/src/shared/apple/bundle/bundle_pkg_info.dart';
 import 'package:xcross/src/shared/apple/launch_screen/launch_screen_assets.dart';
+import 'package:xcross/src/shared/apple/platform/sdk_plist_metadata.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/ios_bundle_resources.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
 import 'package:xcross/src/shared/artifact/app_capabilities.dart';
@@ -113,6 +114,16 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
   /// Darwin SDK), the source of the Swift back-deployment libraries. Null
   /// leaves any the app links unembedded, with a warning.
   final String? sdkPath;
+
+  /// `DTSDKName`/`DTXcode`/... from [sdkPath], or the fallback constants.
+  late final SdkPlistMetadata _sdkMetadata = switch (sdkPath) {
+    final path? => SdkPlistMetadata.load(
+      target.host.fileSystem,
+      p.context,
+      path,
+    ),
+    null => const SdkPlistMetadata(),
+  };
   final ComposeCopyDirectory _copyDirectory;
   final ComposeMakeExecutable _makeExecutable;
   final ComposeRenameDirectory _renameDirectory;
@@ -248,6 +259,7 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
         packages?.deploymentTarget ?? composeMinimumIosVersion;
     final infoPlist = ComposeInfoPlist(target.host.fileSystem, log).build(
       minimumOsVersion: minimumOsVersion,
+      sdk: _sdkMetadata,
       project: project,
       target: target.buildPlatform,
       extras: {
@@ -346,6 +358,7 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
           device: sdkName.startsWith('iphoneos'),
         ),
         platform,
+        _sdkMetadata,
       ),
     );
     await embedder.copyMissingFrameworks(build.frameworkPaths, frameworksDir);
@@ -357,7 +370,7 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
       build.dylibPaths,
       frameworksDir,
       simulator: !sdkName.startsWith('iphoneos'),
-      sdkVersion: composePlistSdkVersion,
+      sdkVersion: _sdkMetadata.sdkVersion(platform),
     );
     await embedder.copyResourceBundles(
       build.resourceBundles,
@@ -372,6 +385,7 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
           paths: p.context,
         ),
         platform,
+        _sdkMetadata,
       ),
     );
   }

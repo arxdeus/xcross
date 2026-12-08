@@ -8,6 +8,7 @@ import 'package:darwin_sdk_kit/target/shared/ios_build_platform.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:propertylistserialization/propertylistserialization.dart';
+import 'package:xcross/src/shared/apple/platform/sdk_plist_metadata.dart';
 import 'package:xcross/src/shared/compose/compose_ios_constants.dart';
 import 'package:xcross/src/shared/compose/project/ios_app_config.dart';
 import 'package:xcross/src/shared/compose/project/kmp_project.dart';
@@ -18,25 +19,28 @@ import 'package:xcross/src/shared/errors/errors.dart';
 /// (`CFBundleSupportedPlatforms`, `DTPlatformName`, `DTSDKName`,
 /// `DTPlatformVersion`), so every bundle in the app names the same platform.
 @internal
-String composePlatformPlist(String xml, IosBuildPlatformInterface target) {
+String composePlatformPlist(
+  String xml,
+  IosBuildPlatformInterface target, [
+  SdkPlistMetadata sdk = const SdkPlistMetadata(),
+]) {
   final parsed = PropertyListSerialization.propertyListWithString(xml);
   if (parsed is! Map) {
     throw const FormatException('Info.plist has no root dict');
   }
   return PropertyListSerialization.stringWithPropertyList({
     ...parsed.cast<String, Object?>(),
-    ...composePlatformKeys(target),
+    ...composePlatformKeys(target, sdk),
   });
 }
 
-/// The platform keys of a Compose bundle's `Info.plist` for [target].
+/// The platform and SDK provenance keys of a Compose bundle's `Info.plist`
+/// for [target], from the real [sdk] metadata when known.
 @internal
-Map<String, Object?> composePlatformKeys(IosBuildPlatformInterface target) => {
-  'CFBundleSupportedPlatforms': [target.platformName],
-  'DTPlatformName': target.sdkName,
-  'DTSDKName': '${target.sdkName}$composePlistSdkVersion',
-  'DTPlatformVersion': composePlistSdkVersion,
-};
+Map<String, Object?> composePlatformKeys(
+  IosBuildPlatformInterface target, [
+  SdkPlistMetadata sdk = const SdkPlistMetadata(),
+]) => sdk.keys(target);
 
 /// Scene delegate class the generated ObjC runner defines.
 @internal
@@ -95,6 +99,7 @@ final class ComposeInfoPlist {
     required IosBuildPlatformInterface target,
     Map<String, Object?> extras = const {},
     String minimumOsVersion = composeMinimumIosVersion,
+    SdkPlistMetadata sdk = const SdkPlistMetadata(),
   }) {
     final merged = <String, Object?>{..._composeDefaults};
     final runnable = project.entryKind == KmpEntryKind.runnableApp;
@@ -111,7 +116,7 @@ final class ComposeInfoPlist {
         merged['UIApplicationSceneManifest'],
       );
     }
-    merged.addAll(_required(project, target, minimumOsVersion));
+    merged.addAll(_required(project, target, minimumOsVersion, sdk));
     _addDefaultLaunchScreen(merged);
     return PropertyListSerialization.stringWithPropertyList(merged);
   }
@@ -172,6 +177,7 @@ final class ComposeInfoPlist {
     KmpProject project,
     IosBuildPlatformInterface target,
     String minimumOsVersion,
+    SdkPlistMetadata sdk,
   ) {
     final config = project.iosConfig;
     final appName = project.appName;
@@ -188,7 +194,7 @@ final class ComposeInfoPlist {
       'MinimumOSVersion': minimumOsVersion,
       'UIRequiredDeviceCapabilities': ['arm64'],
       'UIDeviceFamily': deviceFamilyOf(config?.buildSettings),
-      ...composePlatformKeys(target),
+      ...composePlatformKeys(target, sdk),
     };
   }
 

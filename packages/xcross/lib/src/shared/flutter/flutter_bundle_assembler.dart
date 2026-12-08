@@ -10,6 +10,7 @@ import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/asset_catalog_reader.dart';
 import 'package:xcross/src/shared/apple/bundle/bundle_pkg_info.dart';
 import 'package:xcross/src/shared/apple/launch_screen/launch_screen_assets.dart';
+import 'package:xcross/src/shared/apple/platform/xcode_build_metadata.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/ios_bundle_resources.dart';
 import 'package:xcross/src/shared/artifact/plist_mutations.dart';
 import 'package:xcross/src/shared/flutter/build/app_extension_builder.dart';
@@ -26,7 +27,6 @@ import 'package:xcross/src/shared/swiftpm/dynamic_product.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/shared/swiftpm/resource_manifest.dart';
 import 'package:xcross/src/shared/swiftpm/static_framework_stubs.dart';
-import 'package:xcross/src/target/shared/flutter/xcode_build_metadata.dart';
 
 @internal
 final class FlutterBundleAssembler<T extends PlatformHostInterface>

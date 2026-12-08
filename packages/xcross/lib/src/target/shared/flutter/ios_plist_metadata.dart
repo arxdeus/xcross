@@ -4,9 +4,9 @@
 
 import 'package:darwin_sdk_kit/target/shared/ios_build_platform.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/apple/platform/sdk_plist_metadata.dart';
+import 'package:xcross/src/shared/apple/platform/xcode_build_metadata.dart';
 import 'package:xcross/src/shared/artifact/plist_xml.dart';
-import 'package:xcross/src/shared/flutter/constants.dart';
-import 'package:xcross/src/target/shared/flutter/xcode_build_metadata.dart';
 import 'package:xml/xml.dart';
 
 @internal
@@ -15,21 +15,7 @@ abstract final class IosPlistMetadata {
     IosBuildPlatformInterface platform,
     String? sdkName, [
     XcodeBuildMetadata? build,
-  ]) {
-    final selectedSdk =
-        sdkName ?? '${platform.sdkName}${IosDeploymentConstants.sdkVersion}';
-    final version =
-        RegExp(r'[0-9].*$').firstMatch(selectedSdk)?.group(0) ??
-        IosDeploymentConstants.sdkVersion;
-    return {
-      'CFBundleSupportedPlatforms': PlistXml.element('array')
-        ..children.add(PlistXml.element('string', platform.platformName)),
-      'DTPlatformName': PlistXml.element('string', platform.sdkName),
-      'DTSDKName': PlistXml.element('string', selectedSdk),
-      'DTPlatformVersion': PlistXml.element('string', version),
-      ...?build?.values(),
-    };
-  }
+  ]) => SdkPlistMetadata(sdkName: sdkName, build: build).xmlKeys(platform);
 
   static String fillMissing(
     String xml, {

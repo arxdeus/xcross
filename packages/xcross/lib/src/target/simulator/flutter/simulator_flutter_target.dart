@@ -5,9 +5,9 @@
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:darwin_sdk_kit/target/shared/ios_target.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/apple/platform/xcode_build_metadata.dart';
 import 'package:xcross/src/target/shared/flutter/flutter_target_build_policy.dart';
 import 'package:xcross/src/target/shared/flutter/ios_plist_metadata.dart';
-import 'package:xcross/src/target/shared/flutter/xcode_build_metadata.dart';
 import 'package:xcross/src/target/simulator/swiftpm/simulator_swiftpm_target.dart';
 
 @internal

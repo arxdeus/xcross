@@ -4,8 +4,8 @@
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:xcross/src/shared/apple/platform/xcode_build_metadata.dart';
 import 'package:xcross/src/shared/cli/shared/ipa_packager.dart';
-import 'package:xcross/src/target/shared/flutter/xcode_build_metadata.dart';
 
 void main() {
   group('IpaPackager.entryMode', () {
