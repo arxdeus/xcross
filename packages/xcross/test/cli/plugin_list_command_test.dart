@@ -64,7 +64,7 @@ void main() {
 
   CommandRunner<void> runner() =>
       CommandRunner<void>('xcross', 'test')..addCommand(
-        PluginListCommand(
+        PluginCommand(
           fileSystem: LinuxHost(
             currentDirectory: temp.path,
             paths: AbsoluteTestPaths(temp.path),
@@ -98,7 +98,7 @@ void main() {
       );
       writeMetadata(roots);
 
-      await runner().run(['list', '--project', project]);
+      await runner().run(['plugin', 'list', '--project', project]);
 
       expect(output.single, contains('✖ legacy_plugin 1.2.3  (podspec only)'));
       expect(output.single, contains('✔ overridden_plugin 1.2.3  (override)'));
@@ -110,13 +110,13 @@ void main() {
 
   test('reports an empty iOS plugin list', () async {
     writeMetadata(const {});
-    await runner().run(['list', '--project', project]);
+    await runner().run(['plugin', 'list', '--project', project]);
     expect(output.single, 'No iOS plugins.\n');
   });
 
   test('missing Flutter metadata gives a next step', () async {
     await expectLater(
-      runner().run(['list', '--project', project]),
+      runner().run(['plugin', 'list', '--project', project]),
       throwsA(
         isA<Exception>().having(
           (error) => error.toString(),

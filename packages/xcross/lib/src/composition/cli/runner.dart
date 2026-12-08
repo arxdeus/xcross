@@ -158,7 +158,7 @@ abstract final class XcrossCli {
       IdeCommand(ideLauncher),
       UpdateCommand(runtime),
       CompletionCommand(write: runtime.log.output.write),
-      PluginListCommand(
+      PluginCommand(
         fileSystem: runtime.host.fileSystem,
         paths: runtime.host.paths.context,
         environment: runtime.runner.effectiveEnvironment,

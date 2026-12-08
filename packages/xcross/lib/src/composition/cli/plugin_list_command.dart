@@ -10,6 +10,32 @@ import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/flutter/build/ios_plugins.dart';
 import 'package:xcross/src/shared/flutter/build/plugin_overrides.dart';
 
+/// Namespace for project plugin inspection and package override commands.
+@internal
+final class PluginCommand extends Command<void> {
+  PluginCommand({
+    required HostFileSystemInterface fileSystem,
+    required p.Context paths,
+    required Map<String, String> environment,
+    required void Function(String) write,
+  }) {
+    addSubcommand(
+      PluginListCommand(
+        fileSystem: fileSystem,
+        paths: paths,
+        environment: environment,
+        write: write,
+      ),
+    );
+  }
+
+  @override
+  String get name => 'plugin';
+
+  @override
+  String get description => 'List and configure project iOS plugins.';
+}
+
 /// Lists each resolved iOS plugin and how its native package is supplied.
 @internal
 final class PluginListCommand extends Command<void> {
