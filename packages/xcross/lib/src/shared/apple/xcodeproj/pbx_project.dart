@@ -8,16 +8,6 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_parser.dart';
-import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
-
-/// The base Xcode configuration name for [mode]
-/// (`Debug`/`Profile`/`Release`), before any flavor suffix.
-@internal
-String xcodeBaseConfiguration(FlutterBuildMode mode) => switch (mode) {
-  FlutterBuildMode.debug => 'Debug',
-  FlutterBuildMode.profile => 'Profile',
-  FlutterBuildMode.release => 'Release',
-};
 
 /// One object in the `objects = { ... }` map of a `project.pbxproj` file.
 ///

@@ -17,10 +17,10 @@ import 'package:path/path.dart' as p;
 import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/apple/mach_o_code_signature.dart';
+import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
 import 'package:xcross/src/shared/artifact/app_capabilities.dart';
 import 'package:xcross/src/shared/artifact/app_entitlements.dart';
 import 'package:xcross/src/shared/flutter/build/bundle_entitlements.dart';
-import 'package:xcross/src/shared/flutter/project/pbx_project_reader.dart';
 
 import '../../apple/support/linkable_macho_fixture.dart';
 import '../flutter_test_runtime.dart';
