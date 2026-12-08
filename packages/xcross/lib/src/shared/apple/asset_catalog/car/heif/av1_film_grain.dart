@@ -430,7 +430,10 @@ void av1ApplyFilmGrain(
 
 // dart format off
 
-/// `Gaussian_Sequence[2048]` (AV1 spec 7.18.3.2).
+/// `Gaussian_Sequence[2048]` (AV1 spec 7.18.3.2). Values are the
+/// normative table of the AV1 specification; they were extracted from and
+/// verified byte-identical against dav1d's `dav1d_gaussian_sequence`
+/// (dav1d is BSD-2-Clause, Copyright (c) 2018 VideoLAN and dav1d authors).
 const _gaussian = <int>[
   56, 568, -180, 172, 124, -84, 172, -64, -900, 24, 820, 224,
   1248, 996, 272, -8, -916, -388, -732, -104, -188, 800, 112, -652,

@@ -431,6 +431,12 @@ final class Av1FrameHeader {
     h.upscaledWidth = h.frameWidth;
     h.frameWidth =
         (h.upscaledWidth * 8 + (h.superresDenom ~/ 2)) ~/ h.superresDenom;
+    // Reject absurd sizes before tile info or plane allocation.
+    if (h.upscaledWidth > 16384 ||
+        h.frameHeight > 16384 ||
+        h.upscaledWidth * h.frameHeight > 64 * 1024 * 1024) {
+      throw const FormatException('AV1: frame exceeds pixel limit');
+    }
     h
       ..miCols = 2 * ((h.frameWidth + 7) >> 3)
       ..miRows = 2 * ((h.frameHeight + 7) >> 3);

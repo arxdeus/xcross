@@ -28,6 +28,24 @@ abstract final class Av1Decoder {
     Uint8List sample, {
     bool applyFilmGrain = true,
   }) {
+    try {
+      return _decode(configObus, sample, applyFilmGrain);
+    } on FormatException {
+      rethrow;
+    } on Exception catch (e) {
+      throw FormatException('AV1: corrupt bitstream ($e)');
+      // ignore: avoid_catching_errors
+    } on Error catch (e) {
+      if (e is OutOfMemoryError || e is StackOverflowError) rethrow;
+      throw FormatException('AV1: corrupt bitstream (${e.runtimeType})');
+    }
+  }
+
+  static YuvImage _decode(
+    Uint8List configObus,
+    Uint8List sample,
+    bool applyFilmGrain,
+  ) {
     Av1SequenceHeader? seq;
     Av1FrameDecoder? decoder;
     var nextTile = 0;
@@ -66,7 +84,9 @@ abstract final class Av1Decoder {
             throw const FormatException('AV1: multiple frames in image item');
           }
           final f = Av1FrameHeader.parse(r, seq);
-          if (f.upscaledWidth * f.frameHeight > 32 * 1024 * 1024) {
+          if (f.upscaledWidth > 16384 ||
+              f.frameHeight > 16384 ||
+              f.upscaledWidth * f.frameHeight > 64 * 1024 * 1024) {
             throw const FormatException('AV1: frame exceeds pixel limit');
           }
           decoder = Av1FrameDecoder(seq, f);

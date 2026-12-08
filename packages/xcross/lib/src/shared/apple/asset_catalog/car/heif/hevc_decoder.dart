@@ -77,6 +77,20 @@ abstract final class HevcDecoder {
 
   /// Decodes the first picture found in [nals] (raw NAL units).
   static YuvImage decodeNals(List<Uint8List> nals) {
+    try {
+      return _decodeNals(nals);
+    } on FormatException {
+      rethrow;
+    } on Exception catch (e) {
+      throw FormatException('HEVC: corrupt bitstream ($e)');
+      // ignore: avoid_catching_errors
+    } on Error catch (e) {
+      if (e is OutOfMemoryError || e is StackOverflowError) rethrow;
+      throw FormatException('HEVC: corrupt bitstream (${e.runtimeType})');
+    }
+  }
+
+  static YuvImage _decodeNals(List<Uint8List> nals) {
     final spss = <int, HevcSps>{};
     final ppss = <int, HevcPps>{};
     HevcPictureDecoder? pic;

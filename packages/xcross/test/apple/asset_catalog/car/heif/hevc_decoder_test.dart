@@ -21,6 +21,8 @@ const _goldens = {
   'lossless':
       'de57724c416c949d634babf4ee753caa5cf4ad09990c60b0bf850d67ddf1d1b5',
   'slices': '9d373694407d7b9bf9c7b982a5564123aa2708348bcacd6752b119a3eb000d6c',
+  // 4:2:2 10-bit, CTU 16, QP 4: exercises the Table 8-3 chroma mode map.
+  'c422nxn': 'c5138d657edc65caa6efaa57c12f216fd8c486627df7b1fa41c97d0d3e2d94c1',
   'scl': '766b2db697ce261fa31ca4418bc8224597d502588afdba1ff715b759bd990285',
 };
 
@@ -61,6 +63,25 @@ void main() {
       expect(sha256.convert(bytes.toBytes()).toString(), g.value);
     });
   }
+  test('random corruption only throws FormatException', () {
+    final data = File('$_fixtures/c422nxn.hevc').readAsBytesSync();
+    var seed = 7;
+    for (var i = 0; i < 60; i++) {
+      final b = Uint8List.fromList(data);
+      for (var k = 0; k < 4; k++) {
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+        // Keep the parameter sets intact so slice data gets decoded.
+        final pos = 200 + seed % (b.length - 200);
+        b[pos] ^= 1 << (seed % 8);
+      }
+      try {
+        HevcDecoder.decodeNals(HevcDecoder.splitAnnexB(b));
+      } on FormatException {
+        // expected for most mutations
+      }
+    }
+  });
+
   test('rejects malformed length prefix and missing parameter sets', () {
     for (final bytes in [
       [0, 0],

@@ -177,6 +177,42 @@ void main() {
       );
     });
 
+    test('oversized frame is rejected before allocation', () {
+      // Reduced still-picture sequence header claiming 65536x65536,
+      // followed by a frame OBU.
+      final stream = Uint8List.fromList([
+        10, 9, 24, 63, 255, 255, 255, 255, 219, 0, 128, //
+        50, 32, ...List.filled(32, 0),
+      ]);
+      expect(
+        () => Av1Decoder.decode(Uint8List(0), stream),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            contains('pixel limit'),
+          ),
+        ),
+      );
+    });
+
+    test('random corruption only throws FormatException', () {
+      final bytes = File('$_av1/delta_q_lf.obu').readAsBytesSync();
+      var seed = 1;
+      for (var i = 0; i < 60; i++) {
+        final b = Uint8List.fromList(bytes);
+        for (var k = 0; k < 4; k++) {
+          seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+          b[seed % b.length] ^= 1 << (seed % 8);
+        }
+        try {
+          Av1Decoder.decode(Uint8List(0), b);
+        } on FormatException {
+          // expected for most mutations
+        }
+      }
+    });
+
     test('truncated tile data throws FormatException', () {
       final bytes = File('$_av1/palette_444.avif').readAsBytesSync();
       final f = HeifFile.parse(bytes);
