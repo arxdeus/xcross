@@ -2,8 +2,6 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:apple_developer_kit/shared/errors/errors.dart';
@@ -12,7 +10,7 @@ import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
-import 'package:propertylistserialization/propertylistserialization.dart';
+import 'package:xcross/src/shared/apple/entitlements/entitlements_resolver.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
 
@@ -70,6 +68,12 @@ final class BundleEntitlements {
   final PbxProjectReader projects;
   final Log log;
 
+  late final EntitlementsResolver _resolver = EntitlementsResolver(
+    fileSystem,
+    paths: paths,
+    warn: log.logWarn,
+  );
+
   static const _applicationType = 'com.apple.product-type.application';
   static const _extensionType = 'com.apple.product-type.app-extension';
 
@@ -126,8 +130,14 @@ final class BundleEntitlements {
       target,
       preferredConfiguration: configuration,
     );
-    final declaredPath = settings['CODE_SIGN_ENTITLEMENTS'];
-    if (declaredPath is! String || declaredPath.trim().isEmpty) return null;
+    if (_resolver.declaredSetting(
+          project,
+          target,
+          configuration: configuration,
+        ) ==
+        null) {
+      return null;
+    }
 
     final info = _infoPlist(bundlePath);
     if (info == null) return null;
@@ -144,19 +154,16 @@ final class BundleEntitlements {
       'TARGET_NAME': ?target.string('name'),
       'CONFIGURATION': configuration,
     };
-    final resolvedPath = _expand(declaredPath, variables);
-    final absolute = paths.isAbsolute(resolvedPath)
-        ? resolvedPath
-        : paths.normalize(paths.join(project.projectDirectory, resolvedPath));
     final rel = paths.relative(bundlePath, from: paths.dirname(bundlePath));
-    if (resolvedPath.contains(r'$(')) {
-      log.logWarn(
-        'Entitlements of $rel were not embedded: CODE_SIGN_ENTITLEMENTS '
-        '"$declaredPath" uses an unknown build setting.',
-      );
-      return null;
-    }
-    final declared = _readPlist(absolute, rel);
+    final declared = _resolver
+        .resolve(
+          project: project,
+          target: target,
+          configuration: configuration,
+          expand: (value) => _expand(value, variables),
+          subject: rel,
+        )
+        ?.entitlements;
     if (declared == null) return null;
 
     final dropped = <String>[];
@@ -236,52 +243,10 @@ final class BundleEntitlements {
     }
   }
 
-  Map<String, Object?>? _readPlist(String path, String bundle) {
-    final file = fileSystem.file(path);
-    final Uint8List bytes;
-    try {
-      bytes = file.readAsBytesSync();
-    } on FileSystemException catch (error) {
-      log.logWarn(
-        'Entitlements file "$path" of $bundle could not be read '
-        '(${error.message}); the app is built without its entitlements.',
-      );
-      return null;
-    }
-    final Object? object;
-    try {
-      object = parsePlist(bytes);
-    } on Object catch (error) {
-      log.logWarn(
-        'Entitlements file "$path" of $bundle is not a valid plist '
-        '($error); the app is built without its entitlements.',
-      );
-      return null;
-    }
-    if (object is! Map) {
-      log.logWarn('Entitlements file "$path" of $bundle is not a dictionary.');
-      return null;
-    }
-    return object.cast<String, Object?>();
-  }
-
-  /// Parses a plist file's [bytes]: binary (`bplist00`) or XML, tolerating
-  /// the UTF-8 byte-order mark Windows editors prepend (the XML reader
-  /// rejects it). CRLF line endings are handled by the XML reader itself.
-  static Object parsePlist(Uint8List bytes) {
-    const binaryMagic = [0x62, 0x70, 0x6c, 0x69, 0x73, 0x74]; // bplist
-    if (bytes.length >= binaryMagic.length &&
-        Iterable<int>.generate(
-          binaryMagic.length,
-        ).every((i) => bytes[i] == binaryMagic[i])) {
-      return PropertyListSerialization.propertyListWithData(
-        ByteData.sublistView(bytes),
-      );
-    }
-    var xml = utf8.decode(bytes);
-    if (xml.startsWith('\uFEFF')) xml = xml.substring(1);
-    return PropertyListSerialization.propertyListWithString(xml);
-  }
+  /// Parses a plist file's bytes, binary or XML. See
+  /// [EntitlementsResolver.parsePlist].
+  static Object parsePlist(Uint8List bytes) =>
+      EntitlementsResolver.parsePlist(bytes);
 
   static final _variable = RegExp(r'\$\(([A-Za-z0-9_]+)(?::[^)]*)?\)');
 
