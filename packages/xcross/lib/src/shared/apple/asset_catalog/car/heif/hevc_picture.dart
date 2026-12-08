@@ -1315,7 +1315,11 @@ final class HevcPictureDecoder {
           }
           firstRem = false;
           level = base + rem;
-          if (level > 3 * (1 << rice) && rice < 4) rice++;
+          // RExt: no cap at 4 with persistent_rice_adaptation (9.3.3.11).
+          if (level > 3 * (1 << rice) &&
+              (rice < 4 || sps.persistentRiceAdaptation)) {
+            rice++;
+          }
         }
         sum += level;
         var neg = (signs >> (nSig - 1 - k)) & 1 == 1;
