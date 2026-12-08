@@ -954,6 +954,7 @@ final class SvgRenderer {
       stops: paint.stops,
       spread: paint.spread,
       transform: m.multiply(paint.transform),
+      interpolation: paint.interpolation,
     ),
     RadialGradientPaint() => RadialGradientPaint(
       cx: paint.cx,
@@ -965,6 +966,7 @@ final class SvgRenderer {
       stops: paint.stops,
       spread: paint.spread,
       transform: m.multiply(paint.transform),
+      interpolation: paint.interpolation,
     ),
     PatternPaint() => PatternPaint(
       width: paint.width,
@@ -1135,13 +1137,12 @@ final class SvgRenderer {
       return null;
     }
 
-    // Stops interpolate as straight (non-premultiplied) sRGB, as in SVG 1.1
-    // and rsvg. actool (CoreSVG) differs: it treats stop colors as Generic RGB
-    // (gamma 1.8, wider primaries), interpolates there, converts to sRGB and
-    // dithers. A #000-#fff ramp is 147 at t=0.5 (not 128) and a #f00 stop
-    // comes out (255, 38, 1). It also interpolates straight, like us, and
-    // ignores color-interpolation="linearRGB". Solid fills are not affected.
-    // We keep the spec result: up to ~25 per channel mid-ramp versus actool.
+    // Stops blend like actool's CoreSVG (GradientInterpolation.coreSvg), not
+    // in sRGB as SVG 1.1 and rsvg do: straight (not premultiplied) in Generic
+    // RGB, gamma 1.8. So a #000-#fff ramp is 146 at t=0.5 (spec 128) and #f00
+    // (outside Generic RGB) comes out (255, 38, 1). CoreSVG also ignores
+    // color-interpolation and dithers (not reproduced). Solid fills and PDF
+    // shadings are plain sRGB.
     final stops = <GradientStop>[];
     final stopSource = chain.firstWhere(
       (n) => n.children.any((c) => c.tag == 'stop'),
@@ -1196,6 +1197,7 @@ final class SvgRenderer {
         stops: stops,
         spread: spread,
         transform: transform,
+        interpolation: GradientInterpolation.coreSvg,
       );
     }
     final cx = coord('cx', '50%', _vp.w);
@@ -1212,6 +1214,7 @@ final class SvgRenderer {
       stops: stops,
       spread: spread,
       transform: transform,
+      interpolation: GradientInterpolation.coreSvg,
     );
   }
 

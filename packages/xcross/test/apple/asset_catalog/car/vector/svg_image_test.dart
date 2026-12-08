@@ -152,7 +152,8 @@ void main() {
         final svg = File('$dir/$name.svg').readAsBytesSync();
         final bitmap = SvgImage.parse(svg, '$name.svg').rasterize(2);
         final d = _compare(bitmap, '$dir/$name@2x.png', name);
-        expect(d.mean, lessThan(3));
+        // Gradients follow actool, not rsvg's sRGB blending (see below).
+        expect(d.mean, lessThan(name == 'shapes' ? 4 : 3));
         expect(d.bad, lessThan(0.01));
       });
     }
@@ -161,6 +162,44 @@ void main() {
   // Real-world icons and tool exports against what actool (CoreSVG) renders.
   // Only documents within CoreSVG's feature set: it ignores markers, filters,
   // spreadMethod and most CSS, where we follow the spec (see rsvg group).
+  test('gradients blend like CoreSVG (Generic RGB, gamma 1.8)', () {
+    // Pixels at x = 0, 64, 128, 192 of 256-wide ramps rendered by actool.
+    List<int> ramp(String stops) {
+      final bitmap = SvgImage.parse(
+        utf8.encode(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="1"> '
+          '<linearGradient id="g" x2="256" gradientUnits="userSpaceOnUse">'
+          '$stops</linearGradient>'
+          '<rect width="256" height="1" fill="url(#g)"/></svg>',
+        ),
+        'ramp.svg',
+      ).rasterize(1);
+      return [
+        for (final x in [0, 64, 128, 192])
+          for (final c in [2, 1, 0]) bitmap.bgra[x * 4 + c],
+      ];
+    }
+
+    void near(List<int> actual, List<int> expected) {
+      for (var i = 0; i < expected.length; i++) {
+        expect(
+          (actual[i] - expected[i]).abs(),
+          lessThanOrEqualTo(2),
+          reason: '$actual vs $expected',
+        );
+      }
+    }
+
+    near(
+      ramp('<stop stop-color="#000"/><stop offset="1" stop-color="#fff"/>'),
+      [1, 1, 1, 82, 82, 82, 147, 147, 147, 204, 204, 204],
+    );
+    near(
+      ramp('<stop stop-color="#f00"/><stop offset="1" stop-color="#0f0"/>'),
+      [255, 38, 1, 209, 86, 3, 160, 145, 2, 103, 199, 3],
+    );
+  });
+
   group('matches actool', () {
     const dir = 'test/apple/asset_catalog/car/fixtures/svg/actool';
     for (final (name, mean) in [
@@ -171,9 +210,9 @@ void main() {
       ('ms-settings', 0.5),
       ('ms-home', 0.5),
       ('illustrator-logo', 1.0),
-      // CoreSVG interpolates gradients slightly off sRGB and softens shadows.
-      ('inkscape-badge', 3.0),
-      ('figma-card', 2.5),
+      ('inkscape-badge', 1.0),
+      // CoreSVG renders Figma's drop shadow softer.
+      ('figma-card', 2.0),
     ]) {
       test(name, () {
         final svg = SvgImage.parse(

@@ -473,6 +473,20 @@ final class GradientStop {
 @internal
 enum GradientSpread { pad, reflect, repeat }
 
+/// How a gradient ramp blends between stops (always straight, not
+/// premultiplied).
+@internal
+enum GradientInterpolation {
+  /// Component-wise in sRGB, as SVG 1.1 and PDF specify.
+  srgb,
+
+  /// What actool's CoreSVG does: stops are converted to Generic RGB
+  /// (gamma 1.8, Trinitron primaries, clipped to its gamut), blended there
+  /// and converted back to sRGB. Fitted against actool renders to about one
+  /// unit per channel. CoreGraphics PDF shadings blend in sRGB.
+  coreSvg,
+}
+
 @internal
 @immutable
 sealed class VectorPaint {
@@ -501,6 +515,7 @@ final class LinearGradientPaint extends VectorPaint {
     this.transform = Affine.identity,
     this.extendStart = true,
     this.extendEnd = true,
+    this.interpolation = GradientInterpolation.srgb,
   });
 
   final double x1;
@@ -515,6 +530,7 @@ final class LinearGradientPaint extends VectorPaint {
   /// t = 1 (PDF `Extend`). When false that side is left unpainted.
   final bool extendStart;
   final bool extendEnd;
+  final GradientInterpolation interpolation;
 }
 
 /// Two-point conical gradient: focal circle (fx, fy, fr) to end circle
@@ -534,6 +550,7 @@ final class RadialGradientPaint extends VectorPaint {
     this.transform = Affine.identity,
     this.extendStart = true,
     this.extendEnd = true,
+    this.interpolation = GradientInterpolation.srgb,
   }) : fx = fx ?? cx,
        fy = fy ?? cy;
 
@@ -551,6 +568,7 @@ final class RadialGradientPaint extends VectorPaint {
   /// t = 1 (PDF `Extend`). When false that side is left unpainted.
   final bool extendStart;
   final bool extendEnd;
+  final GradientInterpolation interpolation;
 }
 
 /// A tiling pattern. One cell spans 0..[width] x 0..[height] in pattern
@@ -1203,36 +1221,45 @@ final class RasterSolidShader implements RasterShader {
 @internal
 final class RasterRamp {
   RasterRamp(
-    List<GradientStop> stops,
+    List<GradientStop> source,
     this.spread, {
     required this.extendStart,
     required this.extendEnd,
+    GradientInterpolation interpolation = GradientInterpolation.srgb,
   }) : lut = Float64List(_size * 4) {
-    if (stops.isEmpty) {
+    if (source.isEmpty) {
       empty = true;
       return;
     }
+    final coreSvg = interpolation == GradientInterpolation.coreSvg;
+    final stops = coreSvg
+        ? [
+            for (final s in source)
+              GradientStop(s.offset, _srgbToGeneric(s.color)),
+          ]
+        : source;
     var j = 0;
     for (var i = 0; i < _size; i++) {
       final t = i / (_size - 1);
       while (j < stops.length - 1 && stops[j + 1].offset < t) {
         j++;
       }
-      final VectorColor c;
+      final VectorColor mixed;
       final a = stops[j];
       if (t <= a.offset || j == stops.length - 1) {
-        c = a.color;
+        mixed = a.color;
       } else {
         final b = stops[j + 1];
         final span = b.offset - a.offset;
         final f = span <= 0 ? 1.0 : (t - a.offset) / span;
-        c = VectorColor(
+        mixed = VectorColor(
           a.color.red + (b.color.red - a.color.red) * f,
           a.color.green + (b.color.green - a.color.green) * f,
           a.color.blue + (b.color.blue - a.color.blue) * f,
           a.color.alpha + (b.color.alpha - a.color.alpha) * f,
         );
       }
+      final VectorColor c = coreSvg ? _genericToSrgb(mixed) : mixed;
       final alpha = c.alpha.clamp(0.0, 1.0);
       lut[i * 4] = c.red.clamp(0.0, 1.0) * alpha;
       lut[i * 4 + 1] = c.green.clamp(0.0, 1.0) * alpha;
@@ -1242,6 +1269,69 @@ final class RasterRamp {
   }
 
   static const _size = 1024;
+
+  // Generic RGB Profile.icc: gamma 1.80078125; linear Generic RGB to linear
+  // sRGB via the D50 profile colorants (sRGB Profile.icc inverse times
+  // Generic RGB colorants).
+  static const _genericGamma = 1.80078125;
+  static const _toSrgb = [
+    1.025252, -0.026562, 0.001301, //
+    0.019408, 0.948043, 0.032593, //
+    -0.001763, -0.001436, 1.003215,
+  ];
+  static final _toGeneric = _invert3(_toSrgb);
+
+  static VectorColor _srgbToGeneric(VectorColor c) {
+    final l = [_srgbDecode(c.red), _srgbDecode(c.green), _srgbDecode(c.blue)];
+    double ch(int r) => math
+        .pow(
+          (_toGeneric[r * 3] * l[0] +
+                  _toGeneric[r * 3 + 1] * l[1] +
+                  _toGeneric[r * 3 + 2] * l[2])
+              .clamp(0.0, 1.0),
+          1 / _genericGamma,
+        )
+        .toDouble();
+    return VectorColor(ch(0), ch(1), ch(2), c.alpha);
+  }
+
+  static VectorColor _genericToSrgb(VectorColor c) {
+    final l = [
+      for (final v in [c.red, c.green, c.blue])
+        math.pow(v.clamp(0.0, 1.0), _genericGamma).toDouble(),
+    ];
+    double ch(int r) => _srgbEncode(
+      _toSrgb[r * 3] * l[0] +
+          _toSrgb[r * 3 + 1] * l[1] +
+          _toSrgb[r * 3 + 2] * l[2],
+    );
+    return VectorColor(ch(0), ch(1), ch(2), c.alpha);
+  }
+
+  static double _srgbDecode(double v) =>
+      v <= 0.04045 ? v / 12.92 : math.pow((v + 0.055) / 1.055, 2.4).toDouble();
+
+  static double _srgbEncode(double l) {
+    final v = l.clamp(0.0, 1.0);
+    return v <= 0.0031308 ? 12.92 * v : 1.055 * math.pow(v, 1 / 2.4) - 0.055;
+  }
+
+  static List<double> _invert3(List<double> m) {
+    final [a, b, c, d, e, f, g, h, i] = m;
+    final det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+    return [
+      (e * i - f * h) / det,
+      (c * h - b * i) / det,
+      (b * f - c * e) / det,
+      (f * g - d * i) / det,
+      (a * i - c * g) / det,
+      (c * d - a * f) / det,
+      (d * h - e * g) / det,
+      (b * g - a * h) / det,
+      (a * e - b * d) / det,
+    ];
+  }
+
   final Float64List lut;
   final GradientSpread spread;
   final bool extendStart;
@@ -1292,6 +1382,7 @@ final class RasterLinearShader implements RasterShader {
         p.spread,
         extendStart: p.extendStart,
         extendEnd: p.extendEnd,
+        interpolation: p.interpolation,
       ),
       x1 = p.x1,
       y1 = p.y1,
@@ -1323,6 +1414,7 @@ final class RasterRadialShader implements RasterShader {
         p.spread,
         extendStart: p.extendStart,
         extendEnd: p.extendEnd,
+        interpolation: p.interpolation,
       ),
       fx = p.fx,
       fy = p.fy,
