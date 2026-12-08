@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:meta/meta.dart';
 
-/// Encodes [json] deterministically (research R9).
+/// Encodes [json] deterministically.
 ///
 /// Two-space indentation, LF only, exactly one trailing newline, and every
 /// code unit above `0x7e` escaped as `\uXXXX`. The result is pure ASCII, so

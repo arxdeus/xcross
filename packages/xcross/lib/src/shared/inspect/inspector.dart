@@ -11,7 +11,7 @@ import 'package:xcross/src/shared/inspect/macho_reader.dart';
 import 'package:xcross/src/shared/inspect/plist_reader.dart';
 import 'package:xcross/src/shared/inspect/profile_reader.dart';
 
-/// Info.plist keys whose values are reported (research R8). Every other key
+/// Info.plist keys whose values are reported. Every other key
 /// is reported by name only.
 @internal
 const inspectPlistAllowList = [

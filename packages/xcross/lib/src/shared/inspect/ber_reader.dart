@@ -21,7 +21,7 @@ abstract final class BerTag {
   static const set = 17;
 }
 
-/// One decoded BER/DER element (research R7).
+/// One decoded BER/DER element.
 ///
 /// Supports definite and indefinite lengths, low and high tag numbers, and
 /// constructed encodings. Children of constructed elements are parsed

@@ -17,7 +17,7 @@
     "sortedStrings": { "type": "array", "items": { "type": "string" } },
     "plistObject": {
       "type": "object",
-      "description": "Plist dict mapped per research R3: keys sorted; dates as ISO-8601 UTC strings; data as {\"$data\": base64}."
+      "description": "Plist dictionaries use sorted keys; dates are ISO-8601 UTC strings; data is encoded as {\"$data\": base64}."
     },
     "signatureKind": { "enum": ["none", "adhoc", "certificate"] },
     "report": {
@@ -74,7 +74,7 @@
         "plist": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Allow-listed Info.plist values only (research R8).",
+          "description": "Allow-listed Info.plist values only.",
           "properties": {
             "CFBundleIcons": { "$ref": "#/$defs/plistObject" },
             "CFBundleIcons~ipad": { "$ref": "#/$defs/plistObject" },

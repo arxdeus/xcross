@@ -1,5 +1,5 @@
 // Synthetic, deterministic iOS bundle fixtures for `xcross inspect` tests
-// (research R13). Nothing here is an Apple binary: every Mach-O, signature,
+// Nothing here is an Apple binary: every Mach-O, signature,
 // profile and plist is assembled from scratch so the bytes are reviewable and
 // identical on every host.
 
@@ -460,7 +460,7 @@ Uint8List encodeZip(
 }
 
 // ---------------------------------------------------------------------------
-// The three golden fixtures (research R13).
+// The three golden fixtures.
 
 /// xcross v2.0.9-style unsigned build: XML Info.plist with an empty
 /// `UILaunchScreen`, no icons, no Assets.car, unsigned Runner, linker-signed

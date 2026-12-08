@@ -27,7 +27,7 @@ abstract final class CodeSignatureMagic {
   static const teamIdVersion = 0x20200;
 }
 
-/// What one slice's code signature says (research R5, R6).
+/// What one slice's code signature says.
 @internal
 final class CodeSignatureInfo {
   const CodeSignatureInfo({

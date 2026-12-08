@@ -1,7 +1,7 @@
 import 'package:meta/meta.dart';
 
 /// Returns a copy of the report JSON [report] with volatile fields replaced
-/// (research R10, FR-005), so two builds of the same source compare equal.
+/// so two builds of the same source compare equal.
 ///
 /// Replaced: `input.sizeBytes`, `input.sha256` and
 /// `resources.assetsCar.sizeBytes` become null; profile `uuid` becomes

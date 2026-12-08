@@ -6,7 +6,7 @@ const _ok = '✔';
 const _bad = '✖';
 const _labelWidth = 21;
 
-/// Short ✔/✖ summary for humans (research R14, contracts/cli.md).
+/// Short ✔/✖ summary for humans.
 ///
 /// Uses only allow-listed report values: never UDIDs, profile UUIDs,
 /// certificate data or non-allow-listed Info.plist values. Its exact layout is

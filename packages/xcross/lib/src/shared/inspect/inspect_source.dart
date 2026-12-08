@@ -10,8 +10,7 @@ import 'package:xcross/src/shared/inspect/inspect_codes.dart';
 import 'package:xcross/src/shared/inspect/inspect_failure.dart';
 import 'package:xcross/src/shared/inspect/inspect_report.dart';
 
-/// Read-only view of one app bundle inside an `.ipa` or a `.app` directory
-/// (research R11).
+/// Read-only view of one app bundle inside an `.ipa` or a `.app` directory.
 ///
 /// Paths are POSIX and relative to the bundle root, e.g.
 /// `Frameworks/Flutter.framework/Info.plist`.

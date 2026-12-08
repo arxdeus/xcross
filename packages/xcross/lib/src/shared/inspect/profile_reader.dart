@@ -8,8 +8,8 @@ import 'package:xcross/src/shared/inspect/plist_reader.dart';
 
 const _signedDataOid = '1.2.840.113549.1.7.2';
 
-/// Reads a redacted summary of an `embedded.mobileprovision` (research R7,
-/// R8). Returns null when the bytes are not a readable CMS profile.
+/// Reads a redacted summary of an `embedded.mobileprovision`. Returns null
+/// when the bytes are not a readable CMS profile.
 ///
 /// Only allow-listed fields are copied: device UDIDs, certificate data, team
 /// name and App ID name never leave this function.

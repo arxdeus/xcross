@@ -33,7 +33,7 @@ final class PlistDocument {
 
 const _binaryMagic = 'bplist00';
 
-/// Parses [bytes] as a binary or XML property list (research R3).
+/// Parses [bytes] as a binary or XML property list.
 ///
 /// Returns null when the bytes are neither format or fail to parse. The
 /// parser library prints a stack trace before rethrowing; that output is
@@ -63,7 +63,7 @@ PlistDocument? readPlist(Uint8List bytes) {
   }, zoneSpecification: ZoneSpecification(print: (_, _, _, _) {}));
 }
 
-/// Maps a parsed plist value to a deterministic JSON value (research R3).
+/// Maps a parsed plist value to a deterministic JSON value.
 ///
 /// Dictionaries get sorted keys, dates become ISO-8601 UTC strings with
 /// second precision, data becomes `{"$data": "<base64>"}`, and non-finite

@@ -13,7 +13,7 @@ final class MachOSlice {
     required this.codeSignatureSize,
   });
 
-  /// Name per research R4, e.g. `arm64`, or `cpu:<type>/<subtype>`.
+  /// Architecture name, e.g. `arm64`, or `cpu:<type>/<subtype>`.
   final String architecture;
 
   /// Slice start within the file (0 for thin files).
@@ -70,7 +70,7 @@ bool hasMachOMagic(Uint8List head) {
       {_mhMagic, _mhMagic64, _mhCigam, _mhCigam64}.contains(little);
 }
 
-/// Parses the slices of a thin or fat Mach-O file (research R4).
+/// Parses the slices of a thin or fat Mach-O file.
 ///
 /// Throws [FormatException] for unknown magic or truncated structures.
 @internal
@@ -183,7 +183,7 @@ MachOSlice _readThin(Uint8List bytes, ByteData data, int offset, int size) {
   );
 }
 
-/// Architecture name for a Mach-O cputype/cpusubtype pair (research R4).
+/// Architecture name for a Mach-O cputype/cpusubtype pair.
 @internal
 String architectureName(int cpuType, int cpuSubtype) {
   final subtype = cpuSubtype & 0x00ffffff;
