@@ -78,6 +78,37 @@ img.Image _translucent(int w, int h) {
 }
 
 @internal
+/// A one-page 10x6 pt PDF: a green background with a red 4x2 pt square.
+String get minimalPdf {
+  const content = '0 0.6 0.2 rg 0 0 10 6 re f 1 0 0 rg 2 2 4 2 re f';
+  const page =
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 6] '
+      '/Contents 4 0 R /Resources << >> >>';
+  final objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    page,
+    '<< /Length ${content.length} >>\nstream\n$content\nendstream',
+  ];
+  final out = StringBuffer('%PDF-1.4\n');
+  final offsets = <int>[];
+  for (final (i, body) in objects.indexed) {
+    offsets.add(out.length);
+    out.write('${i + 1} 0 obj\n$body\nendobj\n');
+  }
+  final xref = out.length;
+  out.write('xref\n0 ${objects.length + 1}\n0000000000 65535 f \n');
+  for (final o in offsets) {
+    out.write('${o.toString().padLeft(10, '0')} 00000 n \n');
+  }
+  out.write(
+    'trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\n'
+    'startxref\n$xref\n%%EOF\n',
+  );
+  return out.toString();
+}
+
+@internal
 /// Writes the fixture catalog to [root] (an `.xcassets` directory).
 void writeFixtureCatalog(String root) {
   void put(String rel, Object content) {
@@ -111,6 +142,33 @@ void writeFixtureCatalog(String root) {
     pics.add({'idiom': 'universal', 'scale': '${scale}x', 'filename': name});
   }
   put('Glass.imageset/Contents.json', jsonEncode({'images': pics}));
+  // Vector sets: pixel-aligned shapes, so any rasterizer agrees with
+  // CoreSVG/CoreGraphics exactly.
+  put(
+    'Vector.imageset/v.svg',
+    '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="8"> '
+        '<rect width="12" height="8" fill="#204080"/> '
+        '<rect x="2" y="2" width="4" height="4" fill="#f0c020"/></svg>',
+  );
+  put(
+    'Vector.imageset/Contents.json',
+    jsonEncode({
+      'images': [
+        {'idiom': 'universal', 'filename': 'v.svg'},
+      ],
+      'properties': {'template-rendering-intent': 'original'},
+    }),
+  );
+  put('Doc.imageset/d.pdf', minimalPdf);
+  put(
+    'Doc.imageset/Contents.json',
+    jsonEncode({
+      'images': [
+        {'idiom': 'universal', 'filename': 'd.pdf'},
+      ],
+      'properties': {'preserves-vector-representation': true},
+    }),
+  );
   put(
     'Brand.colorset/Contents.json',
     jsonEncode({

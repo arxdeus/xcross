@@ -81,6 +81,7 @@ base class AssetsCarWriter {
       String name,
       Iterable<(String, int, int?)> files, {
       bool icon = false,
+      int Function(bool fromVector)? flagsFor,
     }) {
       try {
         return [
@@ -94,6 +95,7 @@ base class AssetsCarWriter {
               warn,
               icon: icon,
               pixels: pixels,
+              flagsFor: flagsFor,
             ),
         ];
       } on AssetsCarException catch (error) {
@@ -105,18 +107,48 @@ base class AssetsCarWriter {
       }
     }
 
+    final vectorRenditions = <(ImageSetAsset, ImageSetEntry, Uint8List)>[];
     final imageBitmaps =
         Map<ImageSetAsset, List<(ImageSetEntry, int, Uint8List)>>.identity();
     for (final set in catalog.imageSets) {
       if (set.images.isEmpty) continue;
       final slots = _imageSlots(set);
-      final bitmaps = decode(set.name, [
-        for (final (e, scale) in slots) (e.filePath, scale, null),
-      ]);
-      if (bitmaps != null) {
-        imageBitmaps[set] = [
-          for (final (i, (e, scale)) in slots.indexed) (e, scale, bitmaps[i]),
-        ];
+      final mode = switch (set.templateRenderingIntent) {
+        TemplateRenderingIntent.original => 0,
+        TemplateRenderingIntent.template => 1,
+        null => 2,
+      };
+      final bitmaps = decode(
+        set.name,
+        [for (final (e, scale) in slots) (e.filePath, scale, null)],
+        flagsFor: (fromVector) => CsiWriter.imageFlags(
+          fromVector: fromVector,
+          renderingMode: mode,
+          preservesVector: fromVector && set.preservesVectorRepresentation,
+        ),
+      );
+      if (bitmaps == null) continue;
+      imageBitmaps[set] = [
+        for (final (i, (e, scale)) in slots.indexed) (e, scale, bitmaps[i]),
+      ];
+      // actool also stores each vector document once per idiom and
+      // appearance: a scale 1 part 42 rendition when the set preserves
+      // vector data, else a part 181 rendition without scale.
+      final seen = <(AssetIdiom, AssetAppearance)>{};
+      for (final e in set.images) {
+        final vector = vectors[e.filePath];
+        if (vector == null || !seen.add((e.idiom, e.appearance))) continue;
+        vectorRenditions.add((
+          set,
+          e,
+          CsiWriter.vector(
+            name: e.filePath.split(RegExp(r'[/\\]')).last,
+            pdf:
+                BitmapSource.extensionOf(e.filePath) == 'pdf' ||
+                _isPdf(readFile(e.filePath)),
+            document: readFile(e.filePath),
+          ),
+        ));
       }
     }
     final iconBitmaps = Map<AppIconSetAsset, Map<String, Uint8List>>.identity();
@@ -220,6 +252,17 @@ base class AssetsCarWriter {
           CarAttribute.part: CarPart.image,
         }, csi);
       }
+    }
+    for (final (set, entry, csi) in vectorRenditions) {
+      final preserve = set.preservesVectorRepresentation;
+      add({
+        CarAttribute.appearance: appearanceId(entry.appearance),
+        if (preserve) CarAttribute.scale: 1,
+        CarAttribute.idiom: _idiom(entry.idiom),
+        CarAttribute.identifier: identifiers[set.name]!,
+        CarAttribute.element: CarPart.element,
+        CarAttribute.part: preserve ? CarPart.vectorImage : CarPart.image,
+      }, csi);
     }
 
     for (final iconSet in iconSets) {
@@ -372,29 +415,33 @@ base class AssetsCarWriter {
     }
   }
 
-  /// The (entry, scale) renditions of [set]. A single-scale vector slot
-  /// expands to every scale of its idiom that no explicit slot of the same
-  /// idiom and appearance already provides, the way `actool` rasterizes PDF
-  /// and SVG assets that do not preserve vector data.
+  /// The (entry, scale) bitmap renditions of [set]. Like `actool`, a
+  /// vector slot (single-scale or not) is rasterized from its point size at
+  /// every scale of its idiom that no other slot of the same idiom and
+  /// appearance provides explicitly.
   static List<(ImageSetEntry, int)> _imageSlots(ImageSetAsset set) {
-    final explicit = {
-      for (final e in set.images)
-        if (!e.singleScale || !_isVectorPath(e.filePath))
-          (e.idiom, e.appearance, e.scale),
-    };
-    return [
-      for (final e in set.images)
-        if (!e.singleScale || !_isVectorPath(e.filePath))
-          (e, e.scale)
-        else
-          for (final scale in _vectorScales(e.idiom))
-            if (!explicit.contains((e.idiom, e.appearance, scale))) (e, scale),
-    ];
+    final out = <(ImageSetEntry, int)>[];
+    final taken = <(AssetIdiom, AssetAppearance, int)>{};
+    for (final e in set.images) {
+      if (e.singleScale && _isVectorPath(e.filePath)) continue;
+      if (taken.add((e.idiom, e.appearance, e.scale))) out.add((e, e.scale));
+    }
+    for (final e in set.images) {
+      if (!_isVectorPath(e.filePath)) continue;
+      for (final scale in _vectorScales(e.idiom)) {
+        if (taken.add((e.idiom, e.appearance, scale))) out.add((e, scale));
+      }
+    }
+    return out;
   }
 
+  /// Scales `actool` rasterizes a vector slot at. Checked with actool for
+  /// iphoneos (universal, iphone, ipad, car: 1x 2x 3x) and macosx (mac:
+  /// 1x 2x). watch, tv and vision could not be checked (no simulator
+  /// runtimes on the reference machine); this writer only targets iOS, so
+  /// they keep the iOS scales.
   static List<int> _vectorScales(AssetIdiom idiom) => switch (idiom) {
-    AssetIdiom.watch => const [2],
-    AssetIdiom.mac || AssetIdiom.tv || AssetIdiom.vision => const [1, 2],
+    AssetIdiom.mac => const [1, 2],
     _ => const [1, 2, 3],
   };
 
@@ -437,6 +484,7 @@ base class AssetsCarWriter {
     void Function(String) warn, {
     bool icon = false,
     int? pixels,
+    int Function(bool fromVector)? flagsFor,
   }) {
     BitmapSource raster(VectorImage vector) {
       final edge = vector.width > vector.height ? vector.width : vector.height;
@@ -473,6 +521,7 @@ base class AssetsCarWriter {
       opaque: source.opaque,
       bgra: source.bgra,
       icon: icon,
+      flags: flagsFor?.call(vectors.containsKey(path)),
     );
   }
 

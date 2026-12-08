@@ -749,7 +749,11 @@ void main() {
   group('vector and HEIF image sets', () {
     List<(Uint8List, Uint8List)> images(Uint8List car) => [
       for (final (key, csi) in BomTestReader(car).tree('RENDITIONS'))
-        if (_token(key, _partPos) == 181) (key, csi),
+        if (_token(key, _partPos) == 181 && _u16(csi, 36) != 9) (key, csi),
+    ];
+    List<(Uint8List, Uint8List)> vectors(Uint8List car) => [
+      for (final (key, csi) in BomTestReader(car).tree('RENDITIONS'))
+        if (_u16(csi, 36) == 9) (key, csi),
     ];
 
     test('a single-scale vector expands to 1x, 2x and 3x like actool', () {
@@ -814,7 +818,7 @@ void main() {
       ]);
     });
 
-    test('a vector at an explicit scale rasterizes at that scale', () {
+    test('a vector at an explicit scale expands like actool', () {
       final rasterized = <double>[];
       AssetsCarWriter(
         parseVector: (_, _, _) => FakeVector(4, 4, rasterized),
@@ -831,7 +835,7 @@ void main() {
         readFile: (_) => Uint8List(0),
         deploymentTarget: '15.0',
       );
-      expect(rasterized, [3]);
+      expect(rasterized, [3, 1, 2]);
     });
 
     test('a single-scale bitmap stays a single 1x rendition', () {
@@ -849,6 +853,83 @@ void main() {
         deploymentTarget: '15.0',
       );
       expect(images(car), hasLength(1));
+    });
+
+    test('stores the SVG document like actool', () {
+      final svg = Uint8List.fromList(_actoolSvg.codeUnits);
+      final car =
+          AssetsCarWriter(
+            parseVector: (_, _, _) => FakeVector(10, 20, []),
+          ).write(
+            const AssetCatalog(
+              path: '/c',
+              imageSets: [
+                ImageSetAsset(
+                  name: 'V',
+                  images: [
+                    ImageSetEntry(filePath: '/c/v.svg', singleScale: true),
+                  ],
+                ),
+              ],
+            ),
+            readFile: (_) => svg,
+            deploymentTarget: '15.0',
+          );
+      final [(key, csi)] = vectors(car);
+      expect(_token(key, _scalePos), 0);
+      expect(_token(key, _partPos), 181);
+      // Recorded from actool (Xcode 26) for the same document.
+      expect(_hex(csi), _actoolSvgCsi);
+      for (final (_, bitmap) in images(car)) {
+        expect(_u32(bitmap, 8), 0x14, reason: 'vector-based, automatic');
+      }
+    });
+
+    test('preserved vector data and template intent set actool flags', () {
+      final car =
+          AssetsCarWriter(parseVector: (_, _, _) => FakeVector(4, 4, [])).write(
+            const AssetCatalog(
+              path: '/c',
+              imageSets: [
+                ImageSetAsset(
+                  name: 'P',
+                  preservesVectorRepresentation: true,
+                  images: [
+                    ImageSetEntry(filePath: '/c/p.pdf', singleScale: true),
+                  ],
+                ),
+                ImageSetAsset(
+                  name: 'T',
+                  templateRenderingIntent: TemplateRenderingIntent.template,
+                  images: [
+                    ImageSetEntry(filePath: '/c/t.svg', singleScale: true),
+                  ],
+                ),
+                ImageSetAsset(
+                  name: 'O',
+                  templateRenderingIntent: TemplateRenderingIntent.original,
+                  images: [ImageSetEntry(filePath: '/c/o.png', scale: 2)],
+                ),
+              ],
+            ),
+            readFile: (path) => path.endsWith('.png')
+                ? img.encodePng(img.Image(width: 2, height: 2))
+                : Uint8List.fromList('%PDF-1.4'.codeUnits),
+            deploymentTarget: '15.0',
+          );
+      final pdf = [
+        for (final v in vectors(car))
+          if (_token(v.$1, _partPos) == 42) v,
+      ];
+      expect(pdf, hasLength(1));
+      expect(_token(pdf.single.$1, _scalePos), 1);
+      expect(String.fromCharCodes(pdf.single.$2, 24, 28), ' FDP');
+      // P: 0x114 (vector, automatic, preserved), T: 0x0c (vector,
+      // template), O: 0x00 (bitmap, original).
+      expect(
+        {for (final (_, csi) in images(car)) _u32(csi, 8)},
+        {0x114, 0x0c, 0x00},
+      );
     });
   });
 }
@@ -884,3 +965,25 @@ final class FakeVector implements VectorImage {
     );
   }
 }
+
+String _hex(Uint8List bytes) =>
+    [for (final b in bytes) b.toRadixString(16).padLeft(2, '0')].join();
+
+const _actoolSvg =
+    // ignore: missing_whitespace_between_adjacent_strings
+    '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="20">'
+    '<rect width="10" height="20" fill="red"/></svg>\n';
+
+/// The CSI `actool` writes for [_actoolSvg] stored as `v.svg`.
+const _actoolSvgCsi =
+    '4953544301000000040000000000000000000000000000002047565300000000'
+    '0000000009000000762e73766700000000000000000000000000000000000000'
+    '0000000000000000000000000000000000000000000000000000000000000000'
+    '0000000000000000000000000000000000000000000000000000000000000000'
+    '0000000000000000000000000000000000000000000000000000000000000000'
+    '00000000000000001c00000001000000000000007b000000ec03000008000000'
+    '000000000000803fee030000040000000100000044574152000000006f000000'
+    '3c73766720786d6c6e733d22687474703a2f2f7777772e77332e6f72672f3230'
+    '30302f737667222077696474683d22313022206865696768743d223230223e3c'
+    '726563742077696474683d22313022206865696768743d223230222066696c6c'
+    '3d22726564222f3e3c2f7376673e0a';

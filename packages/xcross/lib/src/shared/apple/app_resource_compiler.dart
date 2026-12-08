@@ -496,6 +496,8 @@ final class AppResourceCompiler {
         for (final set in catalog.imageSets)
           [
             set.name,
+            set.preservesVectorRepresentation,
+            set.templateRenderingIntent?.name,
             for (final e in set.images)
               [
                 file(e.filePath),
