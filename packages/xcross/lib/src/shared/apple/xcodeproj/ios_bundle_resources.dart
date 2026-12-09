@@ -8,8 +8,8 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:propertylistserialization/propertylistserialization.dart';
-import 'package:xcross/src/shared/flutter/build/pbxproj.dart';
-import 'package:xcross/src/shared/flutter/project/pbx_project_reader.dart';
+import 'package:xcross/src/shared/apple/xcodeproj/pbx_project.dart';
+import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
 import 'package:xcross/src/shared/swiftpm/recursive_directory_copy.dart';
 
 /// What [IosBundleResources.stage] could not copy as-is and left for the
@@ -25,6 +25,7 @@ final class StagedIosResources {
     this.includeAllAppIcons = false,
     this.accentColorName,
     this.deviceFamily,
+    this.infoPlistPath,
   });
 
   /// Absolute paths of the target's `.xcassets`, in build phase order.
@@ -52,6 +53,9 @@ final class StagedIosResources {
   /// `UIDeviceFamily` and passes to `actool` as target devices. Null when
   /// unset or unreadable.
   final List<int>? deviceFamily;
+
+  /// Resolved INFOPLIST_FILE of the selected application target.
+  final String? infoPlistPath;
 
   /// The uncompiled storyboard named [name] (`LaunchScreen`), or null.
   String? storyboard(String name, p.Context paths) => storyboards
@@ -104,7 +108,11 @@ final class IosBundleResources {
 
     final infoPlist = _resolveBuildSettingPath(
       project,
-      project.buildSetting(target, 'INFOPLIST_FILE'),
+      project.buildSetting(
+        target,
+        'INFOPLIST_FILE',
+        configuration: configuration,
+      ),
     );
     final resources = <String>{
       ...project.buildPhaseFiles(target, 'PBXResourcesBuildPhase'),
@@ -226,6 +234,7 @@ final class IosBundleResources {
       accentColorName: literal(
         'ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME',
       ),
+      infoPlistPath: infoPlist,
       deviceFamily: family == null || family.isEmpty ? null : family,
     );
   }

@@ -19,7 +19,7 @@ settings | `Info.plist` | icons, `DT*`, device family
 ```cards
 package | Asset catalogs | `UIImage(named:)` and `UIColor(named:)` resolve exactly as on a Mac.
 smartphone | App icon | Classic per-size or single 1024 px, dark, tinted and alternate icons.
-play | Launch screen | Flutter's default storyboard compiles, others fall back to `UILaunchScreen`.
+play | Launch screen | Simple launch storyboards compile, others fall back to `UILaunchScreen`.
 wrench | Never fails the build | What xcross cannot reproduce is skipped with a warning.
 ```
 
@@ -103,7 +103,7 @@ iOS crashes at launch if `Info.plist` names a storyboard that is not in the bund
 - `UIMainStoryboardFile` and `UISceneStoryboardFile` are kept only when compiled.
 - `UILaunchStoryboardName` is kept when compiled. Otherwise it is replaced by an empty `UILaunchScreen` dictionary, unless one is already there.
 
-For Compose, uncompiled storyboards in Copy Bundle Resources are skipped with a warning, and a skipped launch storyboard falls back to `UILaunchScreen`.
+Compose apps with an Xcode project get the same launch storyboard handling as Flutter: it is compiled or translated into `UILaunchScreen`. Other uncompiled storyboards in Copy Bundle Resources are skipped with a warning.
 
 </details>
 

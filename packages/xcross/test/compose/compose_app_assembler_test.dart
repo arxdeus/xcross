@@ -154,7 +154,6 @@ void main() {
 
   test(
     testOn: '!windows',
-
     'assembles clean app bundle with runner plist framework and executable bits',
     () async {
       final fixture = ComposeFixture.create()..createInputs();
@@ -852,9 +851,81 @@ Future<void> main() async {
       expect(plist, contains('UILaunchScreen'));
     },
   );
+
+  test(
+    testOn: '!windows',
+    'compiles a simple launch storyboard and keeps UILaunchStoryboardName',
+    () async {
+      final fixture = ComposeFixture.create()..createInputs();
+      addTearDown(fixture.dispose);
+      final iosApp = p.join(fixture.root, 'iosApp');
+      _writeSwiftUiProject(
+        iosApp,
+        extras: true,
+        launchStoryboard: _simpleLaunchStoryboard,
+      );
+      final app =
+          await ComposeAppAssembler.withSeams(
+            session.fixtureSimulatorTarget,
+            ProcessRunner(
+              log: session.fixtureLog,
+              session.fixtureSimulatorTarget.host,
+              stdinStream: const Stream<List<int>>.empty(),
+              stdoutSink: session.stdoutSink,
+              stderrSink: session.stderrSink,
+            ),
+            log: session.fixtureLog,
+            finishBundle: (_) async {},
+          ).assemble(
+            project: KmpProject(
+              root: fixture.root,
+              modulePath: p.join(fixture.root, 'shared'),
+              moduleName: 'shared',
+              baseName: 'Shared',
+              entryKind: KmpEntryKind.swiftApp,
+              bundleId: 'dev.example.shared',
+              appName: 'Example',
+              iosAppDir: iosApp,
+            ),
+            runnerPath: fixture.runnerPath,
+            frameworkPath: fixture.frameworkPath,
+          );
+      final plist = File(p.join(app, 'Info.plist')).readAsStringSync();
+      expect(plist, contains('UILaunchStoryboardName'));
+      expect(
+        Directory(p.join(app, 'LaunchScreen.storyboardc')).existsSync(),
+        isTrue,
+      );
+    },
+  );
 }
 
-void _writeSwiftUiProject(String iosApp, {bool extras = false}) {
+const _simpleLaunchStoryboard = '''
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<document initialViewController="01J-lp-oVM">
+<scenes><scene sceneID="EHf-IW-A2E"><objects>
+<viewController id="01J-lp-oVM">
+<view key="view" contentMode="scaleToFill" id="Ze5-6b-2t3">
+<subviews>
+<imageView contentMode="center" image="LaunchImage" id="YRO-k0-Ey4"/>
+</subviews>
+<color key="backgroundColor" red="1" green="1" blue="1" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+<constraints>
+<constraint firstItem="YRO-k0-Ey4" firstAttribute="centerX" secondItem="Ze5-6b-2t3" secondAttribute="centerX" id="1a2-6s-vTC"/>
+<constraint firstItem="YRO-k0-Ey4" firstAttribute="centerY" secondItem="Ze5-6b-2t3" secondAttribute="centerY" id="4X2-HB-R7a"/>
+</constraints>
+</view>
+</viewController>
+</objects></scene></scenes>
+<resources><image name="LaunchImage" width="168" height="185"/></resources>
+</document>
+''';
+
+void _writeSwiftUiProject(
+  String iosApp, {
+  bool extras = false,
+  String launchStoryboard = '<document/>',
+}) {
   void file(String path, String contents) => File(p.join(iosApp, path))
     ..createSync(recursive: true)
     ..writeAsStringSync(contents);
@@ -873,7 +944,7 @@ void _writeSwiftUiProject(String iosApp, {bool extras = false}) {
   if (extras) {
     file('iosApp/Sub/moved.json', 'moved');
     file('.build/stale/moved.json', 'stale');
-    file('iosApp/LaunchScreen.storyboard', '<document/>');
+    file('iosApp/LaunchScreen.storyboard', launchStoryboard);
   }
   file('iosApp/Preview Content/Preview.json', 'preview');
   file('iosApp.xcodeproj/project.pbxproj', r'''

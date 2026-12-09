@@ -2,18 +2,8 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import 'dart:io';
-
-import 'package:darwin_sdk_kit/target/iphone/iphone_build_platform.dart';
-import 'package:darwin_sdk_kit/target/simulator/simulator_build_platform.dart';
-import 'package:meta/meta.dart';
-import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/artifact/plist_mutations.dart';
-import 'package:xcross/src/shared/flutter/build/info_plist.dart';
-import 'package:xcross/src/shared/flutter/constants.dart';
-import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
-import 'package:xml/xml.dart';
 
 import '../flutter_test_runtime.dart';
 
@@ -40,14 +30,7 @@ void main() {
 
   test('forces simulator platform metadata over stale device template keys', () {
     final xml = testSimulatorRuntime().policy.transformPlist(
-      InfoPlist.applyIosRequiredKeys(
-        '<plist><dict><key>DTPlatformName</key><string>iphoneos</string><key>DTSDKName</key><string>iphoneos26.5</string><key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array></dict></plist>',
-        bundleId: 'dev.test.simulator',
-        deploymentTarget: const IosDeploymentTarget(
-          '15.0',
-          platform: SimulatorBuildPlatform(),
-        ),
-      ),
+      '<plist><dict><key>DTPlatformName</key><string>iphoneos</string><key>DTSDKName</key><string>iphoneos26.5</string><key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array></dict></plist>',
     );
     expect(xml, contains('<string>iphonesimulator</string>'));
     expect(xml, contains('<string>iPhoneSimulator</string>'));
@@ -887,69 +870,6 @@ APP[sdk=iphoneos*] = $(inherited).device
     });
   });
 
-  group('applyDebugVmServiceDiscovery', () {
-    test('fills an empty service array and remains idempotent', () {
-      const xml =
-          '<plist><dict><key>NSBonjourServices</key><array/></dict></plist>';
-      final updated = InfoPlist.applyDebugVmServiceDiscovery(xml);
-      expect(RegExp('_dartVmService._tcp').allMatches(updated).length, 1);
-      expect(InfoPlist.applyDebugVmServiceDiscovery(updated), updated);
-    });
-    test('adds VM discovery without overwriting app values', () {
-      const xml = '''
-<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict>
-  <key>NSBonjourServices</key><array><string>_custom._tcp</string></array>
-  <key>NSLocalNetworkUsageDescription</key><string>Custom text</string>
-</dict></plist>''';
-
-      final result = InfoPlist.applyDebugVmServiceDiscovery(xml);
-
-      expect(result, contains('<string>_custom._tcp</string>'));
-      expect(result, contains('<string>_dartVmService._tcp</string>'));
-      expect(result, contains('<string>Custom text</string>'));
-    });
-
-    test('adds both keys when the template lacks them', () {
-      final result = InfoPlist.applyDebugVmServiceDiscovery(_minimalPlist);
-
-      expect(result, contains('<key>NSBonjourServices</key>'));
-      expect(result, contains('<string>_dartVmService._tcp</string>'));
-      expect(result, contains('<key>NSLocalNetworkUsageDescription</key>'));
-    });
-  });
-
-  group('debug discovery plist structure', () {
-    test('keeps a following array separate from an empty service array', () {
-      const source = '''
-<plist version="1.0"><dict>
-<key>NSBonjourServices</key><array />
-<key>UISupportedInterfaceOrientations</key><array><string>Portrait</string></array>
-<key>Nested</key><dict><key>NSBonjourServices</key><array/></dict>
-</dict></plist>''';
-      final result = InfoPlist.applyDebugVmServiceDiscovery(source);
-      final dict = XmlDocument.parse(result).rootElement.getElement('dict')!;
-      final entries = dict.childElements.toList();
-      expect(entries[1].name.local, 'array');
-      expect(entries[1].childElements.single.innerText, '_dartVmService._tcp');
-      expect(entries[3].childElements.single.innerText, 'Portrait');
-      expect(entries[5].getElement('array')!.childElements, isEmpty);
-      for (var i = 0; i < entries.length; i += 2) {
-        expect(entries[i].name.local, 'key');
-      }
-      expect(InfoPlist.applyDebugVmServiceDiscovery(result), result);
-    });
-
-    test('rejects an invalid service value instead of duplicating its key', () {
-      expect(
-        () => InfoPlist.applyDebugVmServiceDiscovery(
-          '<plist><dict><key>NSBonjourServices</key><string>invalid</string></dict></plist>',
-        ),
-        throwsFormatException,
-      );
-    });
-  });
-
   group('rewriteUrlSchemes', () {
     const xml =
         '<?xml version="1.0"?>\n'
@@ -1023,25 +943,4 @@ APP[sdk=iphoneos*] = $(inherited).device
       );
     });
   });
-
-  group('fallback', () {
-    test('is a well-formed plist that includes UILaunchScreen', () {
-      expect(InfoPlist.fallback, contains('UILaunchScreen'));
-      expect(InfoPlist.fallback, contains('<plist'));
-      expect(InfoPlist.fallback, contains('</plist>'));
-    });
-  });
 }
-
-@internal
-String applyIPhoneRequiredKeys(
-  String xml, {
-  required String bundleId,
-  required IosDeploymentTarget deploymentTarget,
-}) => testIPhoneRuntime().policy.transformPlist(
-  InfoPlist.applyIosRequiredKeys(
-    xml,
-    bundleId: bundleId,
-    deploymentTarget: deploymentTarget,
-  ),
-);

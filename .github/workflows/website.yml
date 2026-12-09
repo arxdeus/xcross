@@ -43,6 +43,7 @@ on:
         required: false
         default: main
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - docs/**
       - .github/scripts/check_docs.py
@@ -54,6 +55,7 @@ permissions:
 jobs:
   check-docs:
     name: Check docs
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout

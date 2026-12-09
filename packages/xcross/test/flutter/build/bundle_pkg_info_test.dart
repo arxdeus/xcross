@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import 'package:test/test.dart';
-import 'package:xcross/src/shared/flutter/build/bundle_pkg_info.dart';
+import 'package:xcross/src/shared/apple/bundle/bundle_pkg_info.dart';
 
 void main() {
   test('default iOS app yields APPL????', () {

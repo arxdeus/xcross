@@ -7,16 +7,24 @@ import 'dart:io';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
-import 'package:xcross/src/shared/artifact/plist_mutations.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/asset_catalog_reader.dart';
+import 'package:xcross/src/shared/apple/build_settings/build_setting_expander.dart';
+import 'package:xcross/src/shared/apple/info_plist/info_plist_context.dart';
+import 'package:xcross/src/shared/apple/info_plist/info_plist_contributor.dart';
+import 'package:xcross/src/shared/apple/info_plist/info_plist_pipeline.dart';
+import 'package:xcross/src/shared/apple/info_plist/vm_service_discovery.dart';
+import 'package:xcross/src/shared/apple/launch_screen/launch_screen_assets.dart';
+import 'package:xcross/src/shared/apple/platform/sdk_plist_metadata.dart';
+import 'package:xcross/src/shared/apple/platform/xcode_build_metadata.dart';
+import 'package:xcross/src/shared/apple/xcodeproj/ios_bundle_resources.dart';
+import 'package:xcross/src/shared/artifact/embedded_extension.dart';
 import 'package:xcross/src/shared/flutter/build/app_extension_builder.dart';
 import 'package:xcross/src/shared/flutter/build/build_warnings.dart';
 import 'package:xcross/src/shared/flutter/build/bundle_pkg_info.dart';
 import 'package:xcross/src/shared/flutter/build/info_plist.dart';
 import 'package:xcross/src/shared/flutter/build/internal/staged_directory_swap.dart';
-import 'package:xcross/src/shared/flutter/build/ios_bundle_resources.dart';
 import 'package:xcross/src/shared/flutter/build/ios_bundle_versions.dart';
 import 'package:xcross/src/shared/flutter/constants.dart';
-import 'package:xcross/src/shared/flutter/extensions/app_extension_plist.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
@@ -25,7 +33,6 @@ import 'package:xcross/src/shared/swiftpm/dynamic_product.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/shared/swiftpm/resource_manifest.dart';
 import 'package:xcross/src/shared/swiftpm/static_framework_stubs.dart';
-import 'package:xcross/src/target/shared/flutter/xcode_build_metadata.dart';
 
 @internal
 final class FlutterBundleAssembler<T extends PlatformHostInterface>
@@ -387,9 +394,10 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
     }
   }
 
-  /// Generate and write `Info.plist` into [bundleDir] with `$(VAR)`
-  /// substitution, mandatory iOS keys, compiled app icon and launch screen,
-  /// storyboard stripping, and ObjC class name normalization.
+  /// Generate and write `Info.plist` into [bundleDir] through the shared
+  /// [InfoPlistPipeline]: `$(VAR)` substitution, mandatory iOS keys,
+  /// compiled app icon and launch screen, storyboard stripping, the scene
+  /// manifest and ObjC class name normalization.
   Future<void> _writeInfoPlist(
     String bundleDir, {
     required IosDeploymentTarget deploymentTarget,
@@ -398,62 +406,61 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
     required StagedIosResources resources,
     required BuildWarnings warnings,
   }) async {
-    var plistXml = await _loadPlistTemplate();
-
-    // ORDER MATTERS: vars must be expanded before forcing keys so that forced
-    // keys see already-substituted values from the template, and before
-    // storyboard stripping so $(VAR)-valued storyboard names are resolved
-    // before the .storyboardc filesystem probe.
+    final fileSystem = runtime.host.fileSystem;
+    final paths = runtime.host.paths.context;
     final substitutions = await buildSubstitutionMap(sdkName: sdkName);
-    plistXml = InfoPlist.expandXmlVars(plistXml, substitutions);
-    if (options.buildName != null ||
-        !plistXml.contains('<key>CFBundleShortVersionString</key>')) {
-      plistXml = PlistMutations.setPlistString(
-        plistXml,
-        'CFBundleShortVersionString',
-        _versions.shortVersion,
-      );
-    }
-    if (options.buildNumber != null ||
-        !plistXml.contains('<key>CFBundleVersion</key>')) {
-      plistXml = PlistMutations.setPlistString(
-        plistXml,
-        'CFBundleVersion',
-        _versions.bundleVersion,
-      );
-    }
-    plistXml = InfoPlist.applyIosRequiredKeys(
-      plistXml,
+    final pipeline = InfoPlistPipeline(fileSystem: fileSystem, paths: paths);
+    final context = InfoPlistContext(
       bundleId: bundleId,
-      deploymentTarget: deploymentTarget,
-      deviceFamily: resources.deviceFamily,
+      minimumOsVersion: deploymentTarget.version,
+      marketingVersion: _versions.shortVersion,
+      bundleVersion: _versions.bundleVersion,
+      forceMarketingVersion: options.buildName != null,
+      forceBundleVersion: options.buildNumber != null,
+      deviceFamilies: resources.deviceFamily,
+      platformKeys: SdkPlistMetadata(
+        sdkName: sdkName,
+        build: sdkPath == null
+            ? null
+            : XcodeBuildMetadata.load(fileSystem, paths, sdkPath),
+      ).keys(runtime.target.buildPlatform),
+      scene: const ScenePolicy.insertRole(
+        delegateClass: 'SceneDelegate',
+        configurationName: 'flutter',
+      ),
+      expand: (value) => expandBuildSettings(
+        value,
+        substitutions,
+        onUnknown: _warnUnknownSetting,
+      ),
     );
-    plistXml = runtime.policy.transformPlist(
-      plistXml,
-      sdkName: sdkName,
-      build: sdkPath == null
-          ? null
-          : XcodeBuildMetadata.load(
-              runtime.host.fileSystem,
-              runtime.host.paths.context,
-              sdkPath,
-            ),
+    final plist = pipeline.resolve(
+      source: await _loadPlistTemplate(resources.infoPlistPath),
+      context: context,
+      contributor: FlutterInfoPlistContributor(
+        vmServiceDiscovery: options.buildMode != FlutterBuildMode.release,
+        // Carry the app's own App Groups forward so the sign/install stage
+        // can provision them alongside its extensions'.
+        appGroups: _hostAppGroups(),
+      ),
     );
-    if (options.buildMode != FlutterBuildMode.release) {
-      plistXml = InfoPlist.applyDebugVmServiceDiscovery(plistXml);
-    }
     // Before storyboard stripping: a launch storyboard that cannot be
     // compiled is translated into `UILaunchScreen` here, and stripping then
     // only removes what could not be translated.
-    plistXml = await _compileAppResources(
-      plistXml,
+    final compiled = await _compileAppResources(
+      plist,
       bundleDir: bundleDir,
       deploymentTarget: deploymentTarget,
       resources: resources,
       substitutions: substitutions,
     );
-    plistXml = runtime.storyboards.stripUnsatisfiableStoryboards(
-      plistXml,
+    await pipeline.write(
+      pipeline.finish(
+        plist,
+        context: context,
+        resources: compiled,
+        bundleDir: bundleDir,
+      ),
       bundleDir,
       onRemoved: (key, name) => warnings.warn(
         'build.storyboard_skipped',
@@ -464,41 +471,37 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
         hint: 'Restore the storyboard or remove its Info.plist reference.',
       ),
     );
-    plistXml = InfoPlist.applySceneLifecycle(plistXml);
-    plistXml = InfoPlist.normalizeObjCClassNames(plistXml);
-    // Carry the app's own App Groups forward so the sign/install stage can
-    // provision them alongside its extensions'.
-    plistXml = AppExtensionPlist.setAppGroups(plistXml, _hostAppGroups());
-
-    await runtime.host.fileSystem
-        .file(runtime.host.paths.context.join(bundleDir, 'Info.plist'))
-        .writeAsString(plistXml);
-    await runtime.host.fileSystem
-        .file(
-          runtime.host.paths.context.join(bundleDir, BundlePkgInfo.fileName),
-        )
-        .writeAsString(BundlePkgInfo.contentsFor(plistXml));
   }
 
   /// Compiles the target's asset catalogs into `Assets.car` and loose app
   /// icons, and translates an uncompiled launch storyboard into
-  /// `UILaunchScreen`, returning [plistXml] with the matching keys.
-  Future<String> _compileAppResources(
-    String plistXml, {
+  /// `UILaunchScreen`, returning the Info.plist keys they need.
+  Future<AppResourceResult> _compileAppResources(
+    InfoPlistDict plist, {
     required String bundleDir,
     required IosDeploymentTarget deploymentTarget,
     required StagedIosResources resources,
     required Map<String, String> substitutions,
   }) {
     final paths = runtime.host.paths.context;
-    final launchName = AppResourceCompiler.launchStoryboardNameOf(plistXml);
+    final launchName = AppResourceCompiler.launchStoryboardNameOfDict(plist);
     final appIconName = resources.appIconName == null
         ? null
-        : InfoPlist.expandVars(resources.appIconName!, substitutions);
+        : expandBuildSettings(
+            resources.appIconName!,
+            substitutions,
+            onUnknown: _warnUnknownSetting,
+          );
+    // Only the project's own UILaunchScreen: one translated from the launch
+    // storyboard may name a color the compiler synthesizes into Assets.car.
+    LaunchScreenAssets.warningsForDict(
+      infoPlist: plist,
+      catalogs: resources.assetCatalogs,
+      reader: AssetCatalogReader(runtime.host.fileSystem, paths),
+    ).forEach(runtime.runner.log.logWarn);
 
-    return runtime.resourceCompiler.compile(
+    return runtime.resourceCompiler.compileResources(
       bundleDir: bundleDir,
-      infoPlistXml: plistXml,
       catalogs: resources.assetCatalogs,
       deploymentTarget: deploymentTarget.version,
       appIconName: appIconName,
@@ -508,7 +511,9 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
       launchStoryboard: launchName == null
           ? null
           : resources.storyboard(launchName, paths),
-      deviceFamilies: AppResourceCompiler.deviceFamiliesOf(plistXml),
+      deviceFamilies: AppResourceCompiler.deviceFamiliesOfValue(
+        plist['UIDeviceFamily'],
+      ),
       carCacheDirectory: runtime.policy.buildDirectory(
         projectRoot,
         'xcross-asset-catalog',
@@ -524,22 +529,36 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
     return runtime.extensions.readAppGroups(extensionGroups);
   }
 
-  /// Read `ios/Runner/Info.plist`, falling back to [InfoPlist.fallback].
-  Future<String> _loadPlistTemplate() async {
-    final plistFile = runtime.host.fileSystem.file(
-      runtime.host.paths.context.join(
-        projectRoot,
-        'ios',
-        'Runner',
-        'Info.plist',
-      ),
+  /// Read the target's `INFOPLIST_FILE` ([targetPlist]), else
+  /// `ios/Runner/Info.plist`; null (the pipeline's fallback plist) when the
+  /// project has neither. A missing `INFOPLIST_FILE` warns and falls back to
+  /// `ios/Runner/Info.plist` rather than the minimal fallback.
+  Future<InfoPlistDict?> _loadPlistTemplate(String? targetPlist) async {
+    final files = runtime.host.fileSystem;
+    final runnerPlist = runtime.host.paths.context.join(
+      projectRoot,
+      'ios',
+      'Runner',
+      'Info.plist',
     );
-    if (plistFile.existsSync()) {
-      final plistSource = await plistFile.readAsString();
-      return plistSource;
+    var plistFile = files.file(targetPlist ?? runnerPlist);
+    if (targetPlist != null && !plistFile.existsSync()) {
+      runtime.runner.log.logWarn(
+        'INFOPLIST_FILE $targetPlist does not exist. Using $runnerPlist.',
+      );
+      plistFile = files.file(runnerPlist);
     }
-    return InfoPlist.fallback;
+    if (!plistFile.existsSync()) return null;
+    return InfoPlistPipeline.parse(
+      await plistFile.readAsString(),
+      source: plistFile.path,
+    );
   }
+
+  void _warnUnknownSetting(String name) => runtime.runner.log.logWarn(
+    'Info.plist references \$($name), which no build setting defines. '
+    'It expands to an empty string.',
+  );
 
   /// Build the `$(VAR)` substitution map.
   ///
@@ -637,4 +656,28 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
       'CURRENT_PROJECT_VERSION': number,
     },
   };
+}
+
+/// Flutter's Info.plist contribution: the Debug VM Service discovery keys
+/// and the app's App Groups hand-off key.
+@internal
+final class FlutterInfoPlistContributor extends InfoPlistContributor {
+  const FlutterInfoPlistContributor({
+    required this.vmServiceDiscovery,
+    this.appGroups = const [],
+  });
+
+  final bool vmServiceDiscovery;
+  final List<String> appGroups;
+
+  @override
+  InfoPlistDict extras(InfoPlistContext context) => {
+    if (appGroups.isNotEmpty)
+      AppExtensionEntitlements.appGroupsInfoKey: [...appGroups],
+  };
+
+  @override
+  void merge(InfoPlistDict plist, InfoPlistContext context) {
+    if (vmServiceDiscovery) VmServiceDiscovery.merge(plist);
+  }
 }

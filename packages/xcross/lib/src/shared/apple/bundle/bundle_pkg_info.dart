@@ -27,4 +27,20 @@ abstract final class BundlePkgInfo {
     return field('CFBundlePackageType', 'APPL') +
         field('CFBundleSignature', '????');
   }
+
+  /// [contentsFor] for a plist already held as a dict: a non-string or
+  /// empty value falls back like a missing one.
+  static String contentsForDict(Map<String, Object?> infoPlist) {
+    String field(String key, String fallback) {
+      final text = switch (infoPlist[key]) {
+        final String value => value,
+        _ => '',
+      };
+      final chosen = text.isEmpty ? fallback : text;
+      return chosen.padRight(4, '?').substring(0, 4);
+    }
+
+    return field('CFBundlePackageType', 'APPL') +
+        field('CFBundleSignature', '????');
+  }
 }
