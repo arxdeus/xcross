@@ -5,8 +5,8 @@
 import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
+import 'package:image_codec/shared/bitmap_source.dart';
 import 'package:test/test.dart';
-import 'package:xcross/src/shared/apple/asset_catalog/car/bitmap_source.dart';
 
 /// A 4x3 RGBA image: pixel (x, y) = (60x, 80y, 100, alpha).
 img.Image _rgba({int alpha = 255}) {
@@ -141,7 +141,7 @@ void main() {
     expect([last.b, last.g, last.r], isNot([p.b, p.g, p.r]));
   });
 
-  for (final ext in ['heic', 'pdf', 'svg']) {
+  for (final ext in ['pdf', 'svg']) {
     test('$ext fails with a clear error naming the file', () {
       expect(
         () => BitmapSource.decode(Uint8List(16), 'Assets/x.$ext'),

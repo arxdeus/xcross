@@ -116,7 +116,7 @@ alert | Troubleshooting | Fixes by symptom. | troubleshooting.md
 
 ```cards
 layers | Architecture | Packages, layering and the build pipelines. | architecture.md
-package | Packages | The six Dart packages and how they compose. | packages.md
+package | Packages | The seven Dart packages and how they compose. | packages.md
 shield | Security | Credentials, verification and network endpoints. | security.md
 ```
 

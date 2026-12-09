@@ -14,6 +14,7 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -78,6 +79,37 @@ img.Image _translucent(int w, int h) {
 }
 
 @internal
+/// A one-page 10x6 pt PDF: a green background with a red 4x2 pt square.
+String get minimalPdf {
+  const content = '0 0.6 0.2 rg 0 0 10 6 re f 1 0 0 rg 2 2 4 2 re f';
+  const page =
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 6] '
+      '/Contents 4 0 R /Resources << >> >>';
+  final objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    page,
+    '<< /Length ${content.length} >>\nstream\n$content\nendstream',
+  ];
+  final out = StringBuffer('%PDF-1.4\n');
+  final offsets = <int>[];
+  for (final (i, body) in objects.indexed) {
+    offsets.add(out.length);
+    out.write('${i + 1} 0 obj\n$body\nendobj\n');
+  }
+  final xref = out.length;
+  out.write('xref\n0 ${objects.length + 1}\n0000000000 65535 f \n');
+  for (final o in offsets) {
+    out.write('${o.toString().padLeft(10, '0')} 00000 n \n');
+  }
+  out.write(
+    'trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\n'
+    'startxref\n$xref\n%%EOF\n',
+  );
+  return out.toString();
+}
+
+@internal
 /// Writes the fixture catalog to [root] (an `.xcassets` directory).
 void writeFixtureCatalog(String root) {
   void put(String rel, Object content) {
@@ -111,6 +143,33 @@ void writeFixtureCatalog(String root) {
     pics.add({'idiom': 'universal', 'scale': '${scale}x', 'filename': name});
   }
   put('Glass.imageset/Contents.json', jsonEncode({'images': pics}));
+  // Vector sets: pixel-aligned shapes, so any rasterizer agrees with
+  // CoreSVG/CoreGraphics exactly.
+  put(
+    'Vector.imageset/v.svg',
+    '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="8"> '
+        '<rect width="12" height="8" fill="#204080"/> '
+        '<rect x="2" y="2" width="4" height="4" fill="#f0c020"/></svg>',
+  );
+  put(
+    'Vector.imageset/Contents.json',
+    jsonEncode({
+      'images': [
+        {'idiom': 'universal', 'filename': 'v.svg'},
+      ],
+      'properties': {'template-rendering-intent': 'original'},
+    }),
+  );
+  put('Doc.imageset/d.pdf', minimalPdf);
+  put(
+    'Doc.imageset/Contents.json',
+    jsonEncode({
+      'images': [
+        {'idiom': 'universal', 'filename': 'd.pdf'},
+      ],
+      'properties': {'preserves-vector-representation': true},
+    }),
+  );
   put(
     'Brand.colorset/Contents.json',
     jsonEncode({
@@ -208,6 +267,73 @@ void writeLargeCatalog(String root) {
   }
 }
 
+/// Real-file catalogs: name, sets (image set name to fixture), whether
+/// actool compiles them (it leaves AVIF out), and the verifier tolerance.
+///
+/// All must match ImageIO's decode within the verifier's default tolerance,
+/// except a Display P3 HEIC with colors outside sRGB: ColorSync maps those
+/// differently from our clip in linear sRGB (up to 16 levels on about 6% of
+/// this fixture's pixels; in-gamut pixels agree within 2).
+const _mediaCatalogs = [
+  (
+    'Color',
+    {
+      'P3Png': 'color/display_p3.png',
+      'P3Jpeg': 'color/display_p3.jpg',
+      'AdobeRgb': 'color/adobe_rgb.png',
+      'Bt2020': 'color/bt2020.png',
+      'Gray': 'color/gray.png',
+    },
+    true,
+    null,
+  ),
+  (
+    'Heic',
+    {
+      'HeicRgb': 'heif/sips_rgb.heic',
+      'HeicRgba': 'heif/sips_rgba.heic',
+      'HeicGrid': 'heif/sips_grid.heic',
+    },
+    true,
+    null,
+  ),
+  ('HeicP3', {'HeicP3': 'color/display_p3.heic'}, true, 16),
+  (
+    'Avif',
+    {
+      'Avif420': 'heif/avif420.avif',
+      'AvifAlpha': 'heif/avif444_alpha.avif',
+      'AvifGrid': 'heif/avif_grid.avif',
+    },
+    false,
+    null,
+  ),
+];
+
+/// Writes a catalog of [sets] (one universal 1x image each) to [root].
+void _writeMediaCatalog(String root, Map<String, String> sets) {
+  // Resolved through the package, so the working directory does not matter.
+  final fixtures = Isolate.resolvePackageUriSync(
+    Uri.parse('package:image_codec/'),
+  )!.resolve('../test/fixtures').toFilePath();
+  File(p.join(root, 'Contents.json'))
+    ..parent.createSync(recursive: true)
+    ..writeAsStringSync('{"info":{"version":1,"author":"xcode"}}');
+  for (final MapEntry(key: name, value: rel) in sets.entries) {
+    final file = p.basename(rel);
+    final dir = p.join(root, '$name.imageset');
+    Directory(dir).createSync(recursive: true);
+    File(p.join(fixtures, rel)).copySync(p.join(dir, file));
+    File(p.join(dir, 'Contents.json')).writeAsStringSync(
+      jsonEncode({
+        'images': [
+          {'idiom': 'universal', 'scale': '1x', 'filename': file},
+        ],
+      }),
+    );
+  }
+}
+
 String? _skipReason() {
   if (!Platform.isMacOS) return 'macOS only';
   if (Platform.environment['XCROSS_COREUI_VERIFY'] != '1') {
@@ -246,7 +372,12 @@ void main() {
     }
   });
 
-  Map<String, Object?> verify(String car, String label, {String? source}) {
+  Map<String, Object?> verify(
+    String car,
+    String label, {
+    String? source,
+    num? tolerance,
+  }) {
     final report = p.join(work.path, '$label.json');
     final r = Process.runSync(script, [
       car,
@@ -254,6 +385,7 @@ void main() {
       source ?? xcassets,
       '--png-dir',
       p.join(work.path, '$label-png'),
+      if (tolerance != null) ...['--tolerance', '$tolerance'],
       '--json',
       report,
     ]);
@@ -345,4 +477,46 @@ void main() {
       verify(car, 'xcross-large', source: large);
     }, skip: skip);
   });
+
+  for (final (label, sets, actool, tolerance) in _mediaCatalogs) {
+    group('$label images', () {
+      late String media;
+      setUpAll(() {
+        if (skip != null) return;
+        media = p.join(work.path, '$label.xcassets');
+        if (Directory(media).existsSync()) {
+          Directory(media).deleteSync(recursive: true);
+        }
+        _writeMediaCatalog(media, sets);
+      });
+
+      test('actool output passes the CoreUI verifier (control)', () {
+        final out = p.join(work.path, 'actool-$label');
+        Directory(out).createSync(recursive: true);
+        final r = Process.runSync('xcrun', [
+          'actool',
+          media,
+          '--compile',
+          out,
+          '--platform',
+          'iphoneos',
+          '--minimum-deployment-target',
+          '13.0',
+          '--target-device',
+          'iphone',
+          '--output-partial-info-plist',
+          p.join(out, 'partial.plist'),
+        ]);
+        if (r.exitCode != 0) markTestSkipped('actool unavailable: ${r.stderr}');
+        if (r.exitCode != 0) return;
+        verify(p.join(out, 'Assets.car'), 'actool-$label', source: media);
+      }, skip: skip ?? (actool ? null : 'actool leaves $label out'));
+
+      test('xcross output matches the sources through CoreUI', () {
+        final car = p.join(work.path, 'xcross-$label', 'Assets.car');
+        writeXcrossCar(media, car);
+        verify(car, 'xcross-$label', source: media, tolerance: tolerance);
+      }, skip: skip);
+    });
+  }
 }
