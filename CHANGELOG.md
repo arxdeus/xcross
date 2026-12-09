@@ -1,6 +1,7 @@
 ## Unreleased
 
 - Add `xcross compose install` to build (default: `--configuration release`), sign, and install a persistent Compose Multiplatform iOS app onto a connected device without launching a CoreDevice debugger session or requiring `xcross tunnel` over USB. Accepts `--configuration debug` or `--app <path.app>` to sign and install a prebuilt bundle.
+- Image sets and app icons in `Assets.xcassets` can use SVG, PDF, HEIC, HEIF and AVIF files. The native asset catalog compiler decodes them in pure Dart on any host. SVG and the first page of a PDF are rasterized at 1x, 2x and 3x from their point size, like `actool` does for a single-scale vector slot, and the document is stored too. PDF text with embedded fonts is drawn. Features xcross cannot draw, such as SVG `<text>`, animation or PDF text in fonts that are not embedded, are left out with one warning per file and feature. HEIC and AVIF are decoded instead of being left out of `Assets.car`. `actool` itself silently drops AVIF images. PNG, JPEG and HEIC images with an embedded ICC profile, such as Display P3 iPhone photos, Adobe RGB or gray, are converted to sRGB the way `actool` does instead of showing washed-out or oversaturated colors. Corrupt, oversized (more than 16384 px on a side or 64 megapixels) or malicious files only drop themselves with a warning. The decoders live in the new `image_codec` package, which any Dart program can use. ([#218](https://github.com/arxdeus/xcross/issues/218))
 
 ## 2.2.2
 

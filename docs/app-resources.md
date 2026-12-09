@@ -42,7 +42,10 @@ Symbol, data, sprite atlas | skipped with a warning
 Image format | In `Assets.car`
 PNG (any bit depth, gray, palette), JPEG (EXIF orientation) | yes
 GIF, BMP, TIFF, WebP, TGA, ICO | yes
-HEIC, AVIF, PDF, SVG | left out, warning names the file
+HEIC, HEIF, AVIF (decoded in pure Dart; `actool` drops AVIF) | yes
+Embedded ICC profile (Display P3, Adobe RGB, BT.2020, gray) | converted to sRGB like `actool`'s 8-bit rendition. LUT-based and CMYK profiles are taken as sRGB with a warning
+SVG, PDF (first page) | rasterized at 1x, 2x and 3x from their point size like `actool`, plus the document itself (also with "Preserve Vector Data"). PDF text needs embedded fonts. Unsupported features (SVG `<text>`, `<foreignObject>`, animation, some filter primitives, external images; PDF text in non-embedded fonts, JPEG 2000 and JBIG2 images) are left out with one warning each
+Corrupt or undecodable file, or larger than 16384 px a side or 64 megapixels | left out, warning names the file
 ```
 
 An undecodable image only drops itself, not the rest of the catalog (in the next release, after 2.1.3):
@@ -158,7 +161,7 @@ At sign time xcross also edits the built `Info.plist`, never your source: `CFBun
 <details>
 <summary>The app icon is blank on the Home Screen</summary>
 
-Look for `App icon "…" has no usable iPhone or iPad image` or `is not in the asset catalogs` in the build output. Check `ASSETCATALOG_COMPILER_APPICON_NAME` matches the set's folder name and that the images are not HEIC, AVIF, PDF or SVG.
+Look for `App icon "…" has no usable iPhone or iPad image` or `is not in the asset catalogs` in the build output. Check `ASSETCATALOG_COMPILER_APPICON_NAME` matches the set's folder name and that the build printed no `Assets.car: skipping` warning for the icon.
 
 </details>
 
@@ -172,7 +175,7 @@ The storyboard has more than a background and one image, so xcross used `UILaunc
 <details>
 <summary>UIImage(named:) returns nil</summary>
 
-The image set was skipped. Search the build output for `Asset catalog` and `Assets.car: skipping` warnings, and convert the image to PNG or JPEG.
+The image set was skipped. Search the build output for `Asset catalog` and `Assets.car: skipping` warnings. Re-export the file, or convert it to PNG.
 
 </details>
 

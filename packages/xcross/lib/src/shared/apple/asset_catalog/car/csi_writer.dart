@@ -43,12 +43,18 @@ abstract final class CarPart {
   static const color = 217;
   static const multisizedImage = 218;
   static const iconImage = 220;
+
+  /// The vector rendition `actool` keeps when an image set preserves vector
+  /// data (with scale 1); without it the vector copy is a part [image]
+  /// rendition with no scale.
+  static const vectorImage = 42;
 }
 
 /// CSI rendition layouts.
 @internal
 abstract final class CarLayout {
   static const image = 12;
+  static const vector = 9;
   static const color = 1009;
   static const multisizedImage = 1010;
 }
@@ -76,6 +82,7 @@ abstract final class CsiWriter {
     required Uint8List bgra,
     bool icon = false,
     bool compress = true,
+    int? flags,
   }) {
     final tlv = CarByteSink()
       // Slices: one slice covering the whole image.
@@ -137,7 +144,7 @@ abstract final class CsiWriter {
     return _rendition(
       name: name,
       // actool sets bit 4 (template mode "automatic") on image set bitmaps.
-      flags: icon ? 0 : 0x10,
+      flags: flags ?? (icon ? 0 : imageFlags()),
       width: width,
       height: height,
       scale: scale * 100,
@@ -274,6 +281,54 @@ abstract final class CsiWriter {
       payload: payload.toBytes(),
     );
   }
+
+  /// CSI header flags of an image set bitmap, as `actool` writes them:
+  /// bit 2 marks a bitmap rasterized from a vector, bits 3-4 hold the
+  /// template rendering mode (0 original, 1 template, 2 automatic) and
+  /// bit 8 marks a set that preserves its vector representation.
+  static int imageFlags({
+    bool fromVector = false,
+    int renderingMode = 2,
+    bool preservesVector = false,
+  }) =>
+      (fromVector ? 0x4 : 0) |
+      renderingMode << 3 |
+      (preservesVector ? 0x100 : 0);
+
+  /// The vector copy of an SVG or PDF image (`actool` layout 9): pixel
+  /// format `SVG ` or `PDF `, no size or scale, and the document bytes
+  /// unchanged in a `DWAR` payload.
+  static Uint8List vector({
+    required String name,
+    required bool pdf,
+    required Uint8List document,
+  }) => _rendition(
+    name: name,
+    flags: 0x4,
+    width: 0,
+    height: 0,
+    scale: 0,
+    pixelFormat: pdf ? 0x50444620 : 0x53564720, // 'PDF ' / 'SVG '
+    colorSpace: 0,
+    layout: CarLayout.vector,
+    tlv:
+        (CarByteSink()
+              ..u32(0x3EC)
+              ..u32(8)
+              ..u32(0)
+              ..f32(1)
+              ..u32(0x3EE)
+              ..u32(4)
+              ..u32(1))
+            .toBytes(),
+    payload:
+        (CarByteSink()
+              ..ascii('DWAR')
+              ..u32(0)
+              ..u32(document.length)
+              ..bytes(document))
+            .toBytes(),
+  );
 
   static Uint8List _plainTlv() =>
       (CarByteSink()

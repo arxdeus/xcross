@@ -1,9 +1,9 @@
 ---
 title: Packages
-description: Know what each of the six Dart packages in the xcross monorepo does, what it exposes, and how they fit together.
+description: Know what each of the seven Dart packages in the xcross monorepo does, what it exposes, and how they fit together.
 ---
 
-xcross is a Dart workspace of six packages. Five are reusable libraries with no knowledge of Flutter or Compose. The sixth, `xcross`, composes them into the CLI.
+xcross is a Dart workspace of seven packages. Six are reusable libraries with no knowledge of Flutter or Compose. The seventh, `xcross`, composes them into the CLI.
 
 ```flow
 wrench | `cli_kit` | host model · processes · logs
@@ -11,9 +11,10 @@ archive | `darwin_sdk_kit` | Xcode.xip → SDK
 lock | `apple_developer_kit` | login · provisioning · sign
 smartphone | `dart_mobile_device` | tunnel · launch · gdb-remote
 zap | `frontend_server_kit` | incremental kernel
+image | `image_codec` | SVG · PDF · HEIC · AVIF → pixels
 ```
 
-All five feed `xcross`, which owns the CLI, both packers, the SwiftPM engine, the DAP server and the bundled `xcrun`.
+All six feed `xcross`, which owns the CLI, both packers, the SwiftPM engine, the DAP server and the bundled `xcrun`.
 
 ## Dependency graph
 
@@ -23,10 +24,11 @@ xcross 2.1.3
  ├─ darwin_sdk_kit 1.0.0 ──────┤
  ├─ dart_mobile_device 1.0.0 ──┼─ cli_kit 1.0.0
  ├─ frontend_server_kit 1.0.0 ─┘
+ ├─ image_codec 1.0.0
  └─ cli_kit 1.0.0
 ```
 
-`cli_kit` is the only foundation. The four domain kits depend on it and never on each other. Only `xcross` sees all of them.
+`cli_kit` is the only foundation. The four domain kits depend on it and never on each other. `image_codec` depends on no other kit. Only `xcross` sees all of them.
 
 ## Layout every package follows
 
@@ -119,6 +121,19 @@ package | Package URIs | `PackageUris` and `PackageUriLoader` read `package_conf
 
 Failures raise `FrontendServerException`. Dependencies: `async`, `cli_kit`, `package_config`.
 
+## image_codec
+
+> Pure-Dart image decoding: SVG and PDF rasterization, HEIC, HEIF and AVIF decoding, and ICC color conversion to sRGB. No native code.
+
+```cards
+image | Bitmaps | `BitmapSource` decodes PNG, JPEG, GIF, BMP, TIFF, WebP, TGA, ICO and the HEIF family to premultiplied BGRA, honoring EXIF orientation and ICC profiles.
+layers | Vectors | `VectorImage` with `SvgImage` (renders like `actool`'s CoreSVG) and `PdfImage` (first page, shadings, soft masks, embedded-font text).
+cpu | HEIF | `HeifDecoder` with a pure-Dart HEVC intra decoder for HEIC/HEIF and an AV1 decoder for AVIF: grids, alpha, transforms, PQ/HLG to SDR.
+```
+
+- **Limits**: 16384 px on a side and 64 megapixels. Bad input throws a `FormatException` naming the file, and undrawable features go to `onWarning`.
+- Dependencies: `archive`, `image`, `meta`, `xml`.
+
 ## xcross
 
 > Build, run, and hot-reload Flutter iOS apps natively from Linux and Windows with official Swift and LLVM toolchains. The same CLI also builds Compose Multiplatform iOS apps.
@@ -135,7 +150,7 @@ smartphone | `lib/src/target/{iphone,simulator,shared}/` | device and simulator 
 - **Build features**: `composeBuildFeatures()` returns `IPhoneBuildFeatures` or `SimulatorBuildFeatures` for `--target-platform iphone|simulator`.
 - **Flutter target policies**: `IPhoneFlutterTarget` and `SimulatorFlutterTarget`.
 - **Everything is `@internal`**: `xcross` exposes no public library API. Its public surface is the CLI.
-- Notable third-party dependencies: `dds` and `vm_service` (DAP, hot reload), `image` (pure-Dart `actool`), `yaml_edit` (config editing), `ffi`, `completion`.
+- Notable third-party dependencies: `dds` and `vm_service` (DAP, hot reload), `image` and `image_codec` (pure-Dart `actool`), `yaml_edit` (config editing), `ffi`, `completion`.
 
 ## Tool: repo analyzer
 
