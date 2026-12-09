@@ -10,7 +10,9 @@ import 'package:image_codec/src/shared/heif/hevc_decoder.dart';
 import 'package:image_codec/src/shared/heif/yuv_image.dart';
 import 'package:test/test.dart';
 
-const _fixtures = 'test/fixtures/hevc';
+import '../fixture_path.dart';
+
+final _fixtures = fixturePath('hevc');
 
 // SHA-256 of FFmpeg's native-format, little-endian planar YUV output.
 const _goldens = {

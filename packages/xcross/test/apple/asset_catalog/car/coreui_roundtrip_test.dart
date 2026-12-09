@@ -14,6 +14,7 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -311,7 +312,10 @@ const _mediaCatalogs = [
 
 /// Writes a catalog of [sets] (one universal 1x image each) to [root].
 void _writeMediaCatalog(String root, Map<String, String> sets) {
-  const fixtures = '../image_codec/test/fixtures';
+  // Resolved through the package, so the working directory does not matter.
+  final fixtures = Isolate.resolvePackageUriSync(
+    Uri.parse('package:image_codec/'),
+  )!.resolve('../test/fixtures').toFilePath();
   File(p.join(root, 'Contents.json'))
     ..parent.createSync(recursive: true)
     ..writeAsStringSync('{"info":{"version":1,"author":"xcode"}}');

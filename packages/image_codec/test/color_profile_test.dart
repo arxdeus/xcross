@@ -8,7 +8,9 @@ import 'package:image/image.dart' as img;
 import 'package:image_codec/shared/bitmap_source.dart';
 import 'package:test/test.dart';
 
-const _dir = 'test/fixtures/color';
+import 'fixture_path.dart';
+
+final _dir = fixturePath('color');
 
 void main() {
   // `<name>_srgb.png` is the 8-bit rendition actool wrote for `<name>`,

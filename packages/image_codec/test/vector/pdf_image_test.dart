@@ -12,7 +12,9 @@ import 'package:image_codec/shared/vector/pdf_image.dart';
 import 'package:image_codec/src/shared/vector/pdf_objects.dart';
 import 'package:test/test.dart';
 
-const _fixtures = 'test/fixtures/pdf';
+import '../fixture_path.dart';
+
+final _fixtures = fixturePath('pdf');
 
 /// Builds a PDF from object bodies (object i+1 = bodies[i]) with a correct
 /// classic xref table.

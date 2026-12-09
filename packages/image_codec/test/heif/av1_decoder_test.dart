@@ -10,8 +10,10 @@ import 'package:image_codec/src/shared/heif/heif_container.dart';
 import 'package:image_codec/src/shared/heif/yuv_image.dart';
 import 'package:test/test.dart';
 
-const _av1 = 'test/fixtures/av1';
-const _heif = 'test/fixtures/heif';
+import '../fixture_path.dart';
+
+final _av1 = fixturePath('av1');
+final _heif = fixturePath('heif');
 
 /// FNV-1a (32-bit) over every sample of Y, U, V in order. The expected
 /// values were computed from dav1d 1.x raw output (film grain applied).

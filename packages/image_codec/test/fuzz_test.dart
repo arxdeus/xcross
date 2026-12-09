@@ -22,7 +22,9 @@ import 'package:image_codec/src/shared/heif/av1_decoder.dart';
 import 'package:image_codec/src/shared/vector/font_glyph_font.dart';
 import 'package:test/test.dart';
 
-const _fixtures = 'test/fixtures';
+import 'fixture_path.dart';
+
+final _fixtures = fixturePath();
 const _budget = Duration(seconds: 10);
 
 final _iterations =

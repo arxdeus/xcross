@@ -8,11 +8,13 @@ import 'package:image_codec/src/shared/vector/font_glyph_font.dart';
 import 'package:image_codec/src/shared/vector/vector_canvas.dart';
 import 'package:test/test.dart';
 
+import '../fixture_path.dart';
+
 void main() {
   for (final ext in ['ttf', 'otf']) {
     test('$ext: mapped, positioned and scaled outlines', () {
       final font = GlyphFont.parse(
-        File('test/fixtures/fonts/box.$ext').readAsBytesSync(),
+        File(fixturePath('fonts/box.$ext')).readAsBytesSync(),
       );
       final gid = font.glyphForUnicode(0x10100)!;
       expect(gid, font.glyphForName('doubleBox'));

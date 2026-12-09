@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
@@ -16,7 +17,11 @@ import 'lzfse_writer_test.dart';
 
 /// End to end: real SVG and PDF documents through the default
 /// [AssetsCarWriter] (real parsers and rasterizers), read back from the BOM.
-const _fixtures = '../image_codec/test/fixtures';
+/// The image_codec fixtures are resolved through its package URI, so the
+/// working directory does not matter.
+final _fixtures = Isolate.resolvePackageUriSync(
+  Uri.parse('package:image_codec/'),
+)!.resolve('../test/fixtures').toFilePath();
 
 int _u16(Uint8List b, int o) =>
     ByteData.sublistView(b).getUint16(o, Endian.little);
@@ -106,7 +111,7 @@ Uint8List _compile(
 void main() {
   group('SVG image sets match actool at 1x, 2x and 3x', () {
     // Same documents and tolerances as svg_image_test's actool group.
-    const dir = '$_fixtures/svg/actool';
+    final dir = '$_fixtures/svg/actool';
     for (final (name, mean) in [
       ('feather-anchor', 0.5),
       ('hero-academic-cap', 0.5),

@@ -13,6 +13,8 @@ import 'package:image_codec/src/shared/vector/svg_color.dart';
 import 'package:image_codec/src/shared/vector/svg_geometry.dart';
 import 'package:test/test.dart';
 
+import '../fixture_path.dart';
+
 SvgImage _parse(String svg, [List<String>? warnings]) => SvgImage.parse(
   Uint8List.fromList(utf8.encode(svg)),
   'icon.svg',
@@ -139,7 +141,7 @@ void main() {
   });
 
   group('matches rsvg-convert', () {
-    const dir = 'test/fixtures/svg';
+    final dir = fixturePath('svg');
     for (final name in [
       'shapes',
       'icon',
@@ -304,7 +306,7 @@ void main() {
   });
 
   group('matches actool', () {
-    const dir = 'test/fixtures/svg/actool';
+    final dir = fixturePath('svg/actool');
     for (final (name, mean) in [
       ('feather-anchor', 0.5),
       ('feather-globe', 0.5),

@@ -16,7 +16,9 @@ import 'package:image_codec/src/shared/heif/yuv_to_rgb.dart';
 import 'package:meta/meta.dart';
 import 'package:test/test.dart';
 
-const _fixtures = 'test/fixtures/heif';
+import '../fixture_path.dart';
+
+final _fixtures = fixturePath('heif');
 
 // --- ISOBMFF builders -------------------------------------------------------
 
