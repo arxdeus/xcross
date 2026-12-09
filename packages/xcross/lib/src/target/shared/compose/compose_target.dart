@@ -28,7 +28,6 @@ abstract interface class ComposeTarget<T extends PlatformHostInterface> {
   String? sdkVersion(String sdkPath);
   String runnerDirectory(String projectRoot, String language);
   String generatedRunnerDirectory(String projectRoot);
-  List<String> gradleArguments(String kotlinHome);
   Iterable<String> resourceCandidates(String modulePath, String frameworkPath);
   void validateOutput({required bool ipa});
   Future<void> finishBundle(String appPath, ProcessRunner<T> runner);
