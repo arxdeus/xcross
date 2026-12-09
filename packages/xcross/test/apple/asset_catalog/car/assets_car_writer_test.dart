@@ -5,12 +5,12 @@
 import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
+import 'package:image_codec/shared/bitmap_source.dart';
+import 'package:image_codec/shared/vector/vector_image.dart';
 import 'package:meta/meta.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/asset_catalog.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/assets_car_writer.dart';
-import 'package:xcross/src/shared/apple/asset_catalog/car/bitmap_source.dart';
-import 'package:xcross/src/shared/apple/asset_catalog/car/vector/vector_image.dart';
 
 import 'lzfse_writer_test.dart';
 

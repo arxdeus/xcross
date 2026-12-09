@@ -311,7 +311,7 @@ const _mediaCatalogs = [
 
 /// Writes a catalog of [sets] (one universal 1x image each) to [root].
 void _writeMediaCatalog(String root, Map<String, String> sets) {
-  const fixtures = 'test/apple/asset_catalog/car/fixtures';
+  const fixtures = '../image_codec/test/fixtures';
   File(p.join(root, 'Contents.json'))
     ..parent.createSync(recursive: true)
     ..writeAsStringSync('{"info":{"version":1,"author":"xcode"}}');

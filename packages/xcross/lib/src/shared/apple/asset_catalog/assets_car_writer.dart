@@ -5,15 +5,15 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:image_codec/shared/bitmap_source.dart';
+import 'package:image_codec/shared/vector/pdf_image.dart';
+import 'package:image_codec/shared/vector/svg_image.dart';
+import 'package:image_codec/shared/vector/vector_image.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/asset_catalog.dart';
-import 'package:xcross/src/shared/apple/asset_catalog/car/bitmap_source.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/bom_writer.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/car_index.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/csi_writer.dart';
-import 'package:xcross/src/shared/apple/asset_catalog/car/vector/pdf_image.dart';
-import 'package:xcross/src/shared/apple/asset_catalog/car/vector/svg_image.dart';
-import 'package:xcross/src/shared/apple/asset_catalog/car/vector/vector_image.dart';
 
 /// Thrown when an asset cannot be compiled into `Assets.car`.
 @internal

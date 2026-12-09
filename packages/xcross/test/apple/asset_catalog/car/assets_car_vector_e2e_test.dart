@@ -6,17 +6,17 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
+import 'package:image_codec/shared/vector/pdf_image.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/asset_catalog.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/assets_car_writer.dart';
-import 'package:xcross/src/shared/apple/asset_catalog/car/vector/pdf_image.dart';
 
 import 'assets_car_writer_test.dart';
 import 'lzfse_writer_test.dart';
 
 /// End to end: real SVG and PDF documents through the default
 /// [AssetsCarWriter] (real parsers and rasterizers), read back from the BOM.
-const _fixtures = 'test/apple/asset_catalog/car/fixtures';
+const _fixtures = '../image_codec/test/fixtures';
 
 int _u16(Uint8List b, int o) =>
     ByteData.sublistView(b).getUint16(o, Endian.little);
