@@ -1,14 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:xcross:devicelog:schema:1",
-  "title": "xcross logs / app info / app list / crashes --json events (v 1)",
+  "title": "xcross inspect logs / crash --json events (v 1)",
   "description": "One JSON object per line (NDJSON). Every object has v=1 and a type. Additive optional fields keep v=1.",
   "oneOf": [
     { "$ref": "#/$defs/devicelog" },
     { "$ref": "#/$defs/diagnosis" },
     { "$ref": "#/$defs/crash" },
     { "$ref": "#/$defs/appinfo" },
-    { "$ref": "#/$defs/app" },
     { "$ref": "#/$defs/notice" }
   ],
   "$defs": {

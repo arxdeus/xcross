@@ -7,7 +7,7 @@ import 'package:xcross/src/target/iphone/device/diagnostics/crash_tools.dart';
 import 'package:xcross/src/target/iphone/device/diagnostics/device_codes.dart';
 import 'package:xcross/src/target/iphone/device/diagnostics/log_output.dart';
 
-/// `xcross crashes list|pull` (feature 010).
+/// `xcross inspect crash list|pull` (feature 010).
 @internal
 final class CrashesCommand extends Command<void> {
   CrashesCommand({
@@ -29,13 +29,13 @@ final class CrashesCommand extends Command<void> {
   }
 
   @override
-  String get name => 'crashes';
+  String get name => 'crash';
 
   @override
   String get description => 'List and pull crash reports from the iPhone.';
 }
 
-/// `xcross crashes list [--app <bundle-id>] [--json]`.
+/// `xcross inspect crash list [--app <bundle-id>] [--json]`.
 @internal
 final class CrashesListCommand extends Command<void> {
   CrashesListCommand(this._tools) {
@@ -93,7 +93,7 @@ final class CrashesListCommand extends Command<void> {
   }
 }
 
-/// `xcross crashes pull (<name> | --latest) [--app] [--out <dir>]`.
+/// `xcross inspect crash pull (<name> | --latest) [--app] [--out <dir>]`.
 @internal
 final class CrashesPullCommand extends Command<void> {
   CrashesPullCommand(this._tools) {
@@ -119,7 +119,7 @@ final class CrashesPullCommand extends Command<void> {
 
   @override
   String get invocation =>
-      'xcross crashes pull (<name> | --latest) [--app <bundle-id>] '
+      'xcross inspect crash pull (<name> | --latest) [--app <bundle-id>] '
       '[--out <dir>]';
 
   @override

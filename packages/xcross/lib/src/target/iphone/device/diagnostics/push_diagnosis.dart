@@ -72,7 +72,7 @@ final class PushDiagnosis {
     PushVerdict.missingEntitlement =>
       'The installed app has no aps-environment entitlement, so iOS never '
           'registers it with APNs. Re-sign with the Push Notifications '
-          'capability (feature 003) and check `xcross app info $bundleId`.',
+          'capability (feature 003) and check `xcross inspect logs --preset push --app $bundleId`.',
     PushVerdict.permissionDenied =>
       'Notifications are not allowed for this app. Enable them in Settings → '
           'Notifications, or reinstall to see the permission prompt again.',

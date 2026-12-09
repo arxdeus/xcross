@@ -6,7 +6,7 @@ import 'package:args/command_runner.dart';
 import 'package:cli_kit/shared/errors/errors.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
-import 'package:xcross/src/target/iphone/cli/basic/diagnostics/app_command.dart';
+import 'package:xcross/src/shared/cli/basic/inspect_command.dart';
 import 'package:xcross/src/target/iphone/cli/basic/diagnostics/crashes_command.dart';
 import 'package:xcross/src/target/iphone/cli/basic/diagnostics/logs_command.dart';
 import 'package:xcross/src/target/iphone/device/diagnostics/crash_reports.dart';
@@ -51,26 +51,29 @@ void main() {
     Duration pushCheckpoint = const Duration(seconds: 30),
   }) => CommandRunner<void>('xcross', 'test')
     ..addCommand(
-      LogsCommand(
-        backend: backend,
+      InspectCommand(
         fileSystem: const IoFileSystem(),
-        writeBytes: out.addAll,
-        interrupts: () => interrupts.stream,
-        pushCheckpoint: pushCheckpoint,
-      ),
-    )
-    ..addCommand(AppCommand(backend: backend, writeBytes: out.addAll))
-    ..addCommand(
-      CrashesCommand(
-        backend: backend,
-        fileSystem: const IoFileSystem(),
-        paths: p.context,
-        cacheRoot: temp.path,
-        writeBytes: out.addAll,
+        write: (value) => out.addAll(utf8.encode(value)),
+        subcommands: [
+          LogsCommand(
+            backend: backend,
+            fileSystem: const IoFileSystem(),
+            writeBytes: out.addAll,
+            interrupts: () => interrupts.stream,
+            pushCheckpoint: pushCheckpoint,
+          ),
+          CrashesCommand(
+            backend: backend,
+            fileSystem: const IoFileSystem(),
+            paths: p.context,
+            cacheRoot: temp.path,
+            writeBytes: out.addAll,
+          ),
+        ],
       ),
     );
 
-  group('xcross logs', () {
+  group('xcross inspect logs', () {
     test('AC-010-1 AC-010-3 app lines stream, across a relaunch', () async {
       final backend = FakeDeviceBackend(
         apps: apps,
@@ -81,7 +84,7 @@ void main() {
           syslogLine(process: 'Runner', message: 'after relaunch', pid: 11),
         ],
       );
-      await runner(backend).run(['logs', '--app', appId]);
+      await runner(backend).run(['inspect', 'logs', '--app', appId]);
       final shown = text();
       expect(shown, startsWith('Waiting for Runner logs'));
       expect(shown, contains('Runner[10] N first launch'));
@@ -101,6 +104,7 @@ void main() {
           ],
         ),
       ).run([
+        'inspect',
         'logs',
         '--process',
         'apsd',
@@ -121,7 +125,7 @@ void main() {
         keepOpen: true,
         lines: [syslogLine(process: 'apsd', message: 'hello')],
       );
-      final run = runner(backend).run(['logs']);
+      final run = runner(backend).run(['inspect', 'logs']);
       await Future<void>.delayed(const Duration(milliseconds: 50));
       interrupts.add(null);
       await run;
@@ -130,7 +134,7 @@ void main() {
 
       out.clear();
       final timed = FakeDeviceBackend(keepOpen: true);
-      await runner(timed).run(['logs', '--duration', '1']);
+      await runner(timed).run(['inspect', 'logs', '--duration', '1']);
       expect(timed.session!.stopped, isTrue);
     });
 
@@ -145,7 +149,7 @@ void main() {
       final run = runner(
         backend,
         pushCheckpoint: const Duration(milliseconds: 50),
-      ).run(['logs', '--app', appId, '--preset', 'push']);
+      ).run(['inspect', 'logs', '--app', appId, '--preset', 'push']);
       await Future<void>.delayed(const Duration(milliseconds: 200));
       interrupts.add(null);
       await run;
@@ -164,7 +168,7 @@ void main() {
           apps: apps,
           lines: [syslogLine(process: 'Runner', message: 'push token م')],
         ),
-      ).run(['logs', '--app', appId, '--preset', 'push', '--json']);
+      ).run(['inspect', 'logs', '--app', appId, '--preset', 'push', '--json']);
       final events = const LineSplitter().convert(text());
       expect(events.map((e) => (jsonDecode(e) as Map)['type']), [
         'notice',
@@ -187,7 +191,7 @@ void main() {
             ),
           ],
         ),
-      ).run(['logs']);
+      ).run(['inspect', 'logs']);
       expect(text(), isNot(contains('00008020')));
       expect(text(), isNot(contains('abab')));
       out.clear();
@@ -195,17 +199,21 @@ void main() {
         FakeDeviceBackend(
           lines: [syslogLine(process: 'apsd', message: 'token ${'ab' * 32}')],
         ),
-      ).run(['logs', '--show-sensitive']);
+      ).run(['inspect', 'logs', '--show-sensitive']);
       expect(text(), contains('ab' * 32));
     });
 
     test('usage and coded errors', () async {
       await expectLater(
-        runner(FakeDeviceBackend()).run(['logs', '--preset', 'push']),
+        runner(
+          FakeDeviceBackend(),
+        ).run(['inspect', 'logs', '--preset', 'push']),
         throwsA(isA<UsageException>()),
       );
       await expectLater(
-        runner(FakeDeviceBackend()).run(['logs', '--app', 'missing.app']),
+        runner(
+          FakeDeviceBackend(),
+        ).run(['inspect', 'logs', '--app', 'missing.app']),
         throwsA(
           isA<CliError>().having(
             (e) => e.message,
@@ -219,7 +227,7 @@ void main() {
           FakeDeviceBackend(
             ensureError: DeviceFailure(DeviceCodes.notTrusted, 'locked'),
           ),
-        ).run(['logs']),
+        ).run(['inspect', 'logs']),
         throwsA(
           isA<CliError>().having(
             (e) => e.message,
@@ -231,37 +239,7 @@ void main() {
     });
   });
 
-  group('xcross app info', () {
-    test('AC-010-6 human and JSON output', () async {
-      await runner(FakeDeviceBackend(apps: apps)).run(['app', 'info', appId]);
-      expect(text(), contains('signer: development · team TEAMID1234'));
-      expect(text(), contains('✔ push entitlement'));
-      expect(text(), contains('✖ associated domains'));
-      expect(text(), isNot(contains('Planted Person')));
-      out.clear();
-      await runner(
-        FakeDeviceBackend(apps: apps),
-      ).run(['app', 'info', appId, '--json']);
-      final json = jsonDecode(text()) as Map;
-      expect(json['push'], 'development');
-      expect(schema.validate(json), isEmpty);
-    });
-  });
-
-  test('xcross app list emits one JSON record per installed app', () async {
-    await runner(FakeDeviceBackend(apps: apps)).run(['app', 'list', '--json']);
-    final records = text()
-        .trim()
-        .split('\n')
-        .map((line) => jsonDecode(line) as Map<String, Object?>)
-        .toList();
-    expect(records, hasLength(1));
-    expect(records.single['type'], 'app');
-    expect(records.single['bundleId'], appId);
-    expect(records.single['name'], 'Fixture');
-  });
-
-  group('xcross crashes', () {
+  group('xcross inspect crash', () {
     const ips =
         '{"app_name":"Runner"}\n'
         '{"exception":{"type":"EXC_BAD_ACCESS","signal":"SIGSEGV"},'
@@ -296,14 +274,14 @@ void main() {
             'Runner-2026-09-01-070000.ips': ips,
           },
         ),
-      ).run(['crashes', 'list', '--app', appId]);
+      ).run(['inspect', 'crash', 'list', '--app', appId]);
       final lines = const LineSplitter().convert(text());
       expect(lines, hasLength(2));
       expect(lines.last, contains('Runner-2026-09-01-070000.ips'));
     });
 
     test('AC-010-9 list newest first with exception types', () async {
-      await runner(backend()).run(['crashes', 'list', '--app', appId]);
+      await runner(backend()).run(['inspect', 'crash', 'list', '--app', appId]);
       final lines = const LineSplitter().convert(text());
       expect(lines, hasLength(2));
       expect(
@@ -311,7 +289,7 @@ void main() {
         startsWith('2026-11-01 09:00:00  Runner  EXC_BAD_ACCESS'),
       );
       out.clear();
-      await runner(backend()).run(['crashes', 'list', '--json']);
+      await runner(backend()).run(['inspect', 'crash', 'list', '--json']);
       for (final line in const LineSplitter().convert(text())) {
         expect(schema.validate(jsonDecode(line)), isEmpty, reason: line);
       }
@@ -325,7 +303,7 @@ void main() {
           crashes: ['/Retired', '/Retired/Runner-2026-11-01-090000.ips'],
           crashFiles: {'Runner-2026-11-01-090000.ips': ips},
         ),
-      ).run(['crashes', 'pull', '--latest', '--out', dir]);
+      ).run(['inspect', 'crash', 'pull', '--latest', '--out', dir]);
       final saved = File('$dir/Retired/Runner-2026-11-01-090000.ips');
       expect(saved.existsSync(), isTrue);
       expect(
@@ -337,10 +315,12 @@ void main() {
 
     test('AC-010-9 --app also takes the process name of an app that is '
         'no longer installed', () async {
-      await runner(backend()).run(['crashes', 'list', '--app', 'Runner']);
+      await runner(
+        backend(),
+      ).run(['inspect', 'crash', 'list', '--app', 'Runner']);
       expect(const LineSplitter().convert(text()), hasLength(2));
       await expectLater(
-        runner(backend()).run(['crashes', 'list', '--app', 'Nothing']),
+        runner(backend()).run(['inspect', 'crash', 'list', '--app', 'Nothing']),
         throwsA(
           isA<CliError>().having(
             (e) => e.message,
@@ -375,7 +355,14 @@ void main() {
             apps: apps,
             crashes: ['/Runner-2026-11-01-090000.ips'],
           ),
-        ).run(['crashes', 'pull', '--latest', '--out', '${temp.path}/x']),
+        ).run([
+          'inspect',
+          'crash',
+          'pull',
+          '--latest',
+          '--out',
+          '${temp.path}/x',
+        ]),
         throwsA(
           isA<CliError>().having(
             (e) => e.message,
@@ -389,16 +376,23 @@ void main() {
 
     test('AC-010-9 pull --latest saves and summarises', () async {
       final dir = '${temp.path}/reports';
-      await runner(
-        backend(),
-      ).run(['crashes', 'pull', '--latest', '--app', appId, '--out', dir]);
+      await runner(backend()).run([
+        'inspect',
+        'crash',
+        'pull',
+        '--latest',
+        '--app',
+        appId,
+        '--out',
+        dir,
+      ]);
       expect(File('$dir/Runner-2026-11-01-090000.ips').existsSync(), isTrue);
       expect(text(), contains('exception: EXC_BAD_ACCESS (SIGSEGV)'));
       expect(text(), contains('Runner  +64'));
       await expectLater(
         runner(
           backend(),
-        ).run(['crashes', 'pull', 'Nope-2026-01-01-000000.ips']),
+        ).run(['inspect', 'crash', 'pull', 'Nope-2026-01-01-000000.ips']),
         throwsA(
           isA<CliError>().having(
             (e) => e.message,
@@ -422,7 +416,7 @@ void main() {
     final stopwatch = Stopwatch()..start();
     await runner(
       FakeDeviceBackend(apps: apps, lines: lines),
-    ).run(['logs', '--app', appId]);
+    ).run(['inspect', 'logs', '--app', appId]);
     stopwatch.stop();
     expect(
       const LineSplitter().convert(text()).where((l) => l.contains('Runner[')),

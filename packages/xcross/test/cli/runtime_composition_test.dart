@@ -308,7 +308,7 @@ void main() {
         testApplication(),
         configTerminal: TestTerminal(),
       );
-      expect(runner.commands.keys, containsAll(['logs', 'app', 'crashes']));
+      expect(runner.commands.keys, contains('inspect'));
       const arguments = [
         '--verbose',
         'flutter',
@@ -338,26 +338,26 @@ void main() {
         XcrossCli.ownsMachineStdout(['--verbose', 'completion'], runner),
         isTrue,
       );
-      expect(XcrossCli.ownsMachineStdout(['logs', '--json'], runner), isTrue);
+      expect(
+        XcrossCli.ownsMachineStdout(['inspect', 'logs', '--json'], runner),
+        isTrue,
+      );
       expect(
         XcrossCli.ownsMachineStdout([
-          'app',
-          'info',
-          'com.example.app',
+          'inspect',
+          'crash',
+          'list',
           '--json',
         ], runner),
         isTrue,
       );
       expect(
-        XcrossCli.ownsMachineStdout(['app', 'list', '--json'], runner),
-        isTrue,
-      );
-      expect(
-        XcrossCli.ownsMachineStdout(['crashes', 'list', '--json'], runner),
-        isTrue,
-      );
-      expect(
-        XcrossCli.ownsMachineStdout(['crashes', 'pull', '--latest'], runner),
+        XcrossCli.ownsMachineStdout([
+          'inspect',
+          'crash',
+          'pull',
+          '--latest',
+        ], runner),
         isFalse,
       );
       expect(

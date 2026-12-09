@@ -46,7 +46,6 @@ import 'package:xcross/src/shared/update/install_layout.dart';
 import 'package:xcross/src/shared/update/self_update.dart';
 import 'package:xcross/src/shared/update/update_check.dart';
 import 'package:xcross/src/target/iphone/cli/basic/devices_command.dart';
-import 'package:xcross/src/target/iphone/cli/basic/diagnostics/app_command.dart';
 import 'package:xcross/src/target/iphone/cli/basic/diagnostics/crashes_command.dart';
 import 'package:xcross/src/target/iphone/cli/basic/diagnostics/device_log_backend.dart';
 import 'package:xcross/src/target/iphone/cli/basic/diagnostics/logs_command.dart';
@@ -127,19 +126,25 @@ abstract final class XcrossCli {
         ),
       ),
       TunnelCommand(DevicePrepare(pymd)),
-      LogsCommand(
-        backend: PymdDeviceLogBackend(pymd),
+      InspectCommand(
         fileSystem: runtime.host.fileSystem,
-        writeBytes: stdout.add,
-        interrupts: () => pymd.console.interrupts,
-      ),
-      AppCommand(backend: PymdDeviceLogBackend(pymd), writeBytes: stdout.add),
-      CrashesCommand(
-        backend: PymdDeviceLogBackend(pymd),
-        fileSystem: runtime.host.fileSystem,
-        paths: runtime.host.paths.context,
-        cacheRoot: runtime.host.paths.temporaryRoot,
-        writeBytes: stdout.add,
+        write: runtime.log.output.write,
+        subcommands: [
+          devicesCommand,
+          LogsCommand(
+            backend: PymdDeviceLogBackend(pymd),
+            fileSystem: runtime.host.fileSystem,
+            writeBytes: stdout.add,
+            interrupts: () => pymd.console.interrupts,
+          ),
+          CrashesCommand(
+            backend: PymdDeviceLogBackend(pymd),
+            fileSystem: runtime.host.fileSystem,
+            paths: runtime.host.paths.context,
+            cacheRoot: runtime.host.paths.temporaryRoot,
+            writeBytes: stdout.add,
+          ),
+        ],
       ),
       ConfigCommand(
         terminal: configTerminal,
@@ -189,11 +194,14 @@ abstract final class XcrossCli {
       IdeCommand(ideLauncher),
       UpdateCommand(runtime),
       CompletionCommand(write: runtime.log.output.write),
+<<<<<<< HEAD
       InspectCommand(
         fileSystem: runtime.host.fileSystem,
         write: runtime.log.output.write,
         subcommands: [devicesCommand],
       ),
+=======
+>>>>>>> 57cc586e (refactor(cli): group device diagnostics under inspect)
     ];
     for (final command in commands) {
       if (!excluded.contains(command.name.toLowerCase())) {
@@ -283,21 +291,14 @@ abstract final class XcrossCli {
           command?.name == 'flutter' && command?.command?.name == 'dap') {
         return true;
       }
-      return switch (command?.name) {
-        'logs' => command?.flag('json') ?? false,
-        'app' => command?.command?.flag('json') ?? false,
-        'crashes' when command?.command?.name == 'list' =>
-          command?.command?.flag('json') ?? false,
-        'inspect' when command?.command?.name == 'logs' =>
-          command?.command?.flag('json') ?? false,
-        'inspect' when command?.command?.name == 'crash' &&
-            command?.command?.command?.name == 'list' =>
-          command?.command?.command?.flag('json') ?? false,
-        'inspect' when command?.command?.name == 'devices' =>
-          command?.command?['json'] == true,
-        'inspect' => command?['json'] == true,
-        _ => false,
-      };
+      if (command?.name != 'inspect') return false;
+      final subcommand = command?.command;
+      if (subcommand?.name == 'logs') return subcommand?.flag('json') ?? false;
+      if (subcommand?.name == 'crash' && subcommand?.command?.name == 'list') {
+        return subcommand?.command?.flag('json') ?? false;
+      }
+      if (subcommand?.name == 'devices') return subcommand?['json'] == true;
+      return command?['json'] == true;
     } on FormatException {
       return false;
     }

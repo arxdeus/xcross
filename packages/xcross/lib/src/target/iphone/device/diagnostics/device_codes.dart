@@ -11,7 +11,7 @@ final class DeviceCode {
   final String hint;
 }
 
-/// Codes used by `xcross logs`, `xcross app info` and `xcross crashes`. The
+/// Codes used by `xcross inspect logs`, `xcross inspect logs --preset push` and `xcross inspect crash`. The
 /// device codes match feature 002.
 @internal
 abstract final class DeviceCodes {
@@ -31,12 +31,12 @@ abstract final class DeviceCodes {
   );
   static const appNotInstalled = DeviceCode(
     'app.not_installed',
-    'Check the bundle id (see the app list with `xcross app list`), or '
+    'Check the bundle id (provide a bundle id with `--app`), or '
         'install the app first.',
   );
   static const crashNotFound = DeviceCode(
     'crash.not_found',
-    'Run `xcross crashes list` to see the available reports.',
+    'Run `xcross inspect crash list` to see the available reports.',
   );
 }
 

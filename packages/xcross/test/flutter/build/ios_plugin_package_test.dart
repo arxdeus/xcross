@@ -5066,7 +5066,13 @@ module FirebaseFirestore {
             'resolve',
           ],
         );
-        expect(await _windowsRuntime.processPolicy.swiftProcessEnvironment(), {
+        final environment = await _windowsRuntime.processPolicy
+            .swiftProcessEnvironment();
+        final manifestCompiler = environment.remove('SWIFT_EXEC_MANIFEST');
+        final manifestPolicy = environment.remove('XCROSS_MANIFEST_POLICY');
+        expect(manifestCompiler, isNotNull);
+        expect(manifestPolicy, isNotNull);
+        expect(environment, {
           ...SwiftPmProcessPolicy.nonInteractiveGitEnvironment,
           'GIT_CONFIG_COUNT': '8',
           'GIT_CONFIG_KEY_0': 'credential.helper',

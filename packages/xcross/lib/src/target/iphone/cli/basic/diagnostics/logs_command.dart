@@ -13,7 +13,7 @@ import 'package:xcross/src/target/iphone/device/diagnostics/log_output.dart';
 import 'package:xcross/src/target/iphone/device/diagnostics/push_diagnosis.dart';
 import 'package:xcross/src/target/iphone/device/diagnostics/syslog_entry.dart';
 
-/// `xcross logs`: stream the iPhone's live log over plain USB.
+/// `xcross inspect logs`: stream the iPhone's live log over plain USB.
 ///
 /// Read-only toward the device. Runs until the stream ends, `--duration`
 /// passes or the user presses Ctrl+C ([interrupts]).
@@ -72,7 +72,7 @@ final class LogsCommand extends Command<void> {
 
   @override
   String get invocation =>
-      'xcross logs [--app <bundle-id>] [--preset push|crash|flutter] '
+      'xcross inspect logs [--app <bundle-id>] [--preset push|crash|flutter] '
       '[--process <name>] [--grep <regex>] [--level <level>] [--save <file>] '
       '[--json] [--duration <seconds>]';
 

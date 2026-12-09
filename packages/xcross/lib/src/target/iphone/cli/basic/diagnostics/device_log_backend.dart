@@ -154,7 +154,7 @@ final class PymdDeviceLogBackend implements DeviceLogBackend {
   }
 
   // Depth 2: iOS moves a report into /Retired once it has been copied off
-  // (our own `crashes list` copies the newest ones), and a top-level listing
+  // (our own `inspect crash list` copies the newest ones), and a top-level listing
   // would then lose it (found on the iPhone X, 2026-11-02).
   @override
   Future<List<String>> crashNames(String udid) async => [
