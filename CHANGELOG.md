@@ -1,3 +1,7 @@
+## Unreleased
+
+- Add `xcross compose install` to build (default: `--configuration release`), sign, and install a persistent Compose Multiplatform iOS app onto a connected device without launching a CoreDevice debugger session or requiring `xcross tunnel` over USB. Accepts `--configuration debug` or `--app <path.app>` to sign and install a prebuilt bundle.
+
 ## 2.2.2
 
 - The GitHub Action (`uses: arxdeus/xcross@v2`) is listed on GitHub Marketplace as [xcross iOS build](https://github.com/marketplace/actions/xcross-ios-build). Its description is shortened to fit the Marketplace limit. Inputs, outputs and behavior are unchanged.
