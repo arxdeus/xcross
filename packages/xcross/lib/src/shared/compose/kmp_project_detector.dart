@@ -85,6 +85,7 @@ final class KmpProjectDetector {
       );
     }
     final defaults = _defaultIdentity(root);
+    final explicitAppName = _nonEmpty(appNameOverride);
     return KmpProject(
       root: root,
       modulePath: chosen.modulePath,
@@ -102,6 +103,7 @@ final class KmpProjectDetector {
           appNameOverride ??
           _nonEmpty(iosConfig?.productName) ??
           defaults.appName,
+      appNameOverridden: explicitAppName != null,
       entryClass: found.entryClass,
       entrySelector: found.entrySelector,
       swiftAppDir: found.swiftAppDir,

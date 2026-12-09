@@ -20,6 +20,7 @@ final class KmpProject {
     required this.entryKind,
     required this.bundleId,
     required this.appName,
+    this.appNameOverridden = false,
     this.isStaticFramework = false,
     this.entryClass,
     this.entrySelector,
@@ -43,6 +44,10 @@ final class KmpProject {
   final bool isStaticFramework;
   final String bundleId;
   final String appName;
+
+  /// Whether [appName] was passed explicitly via `--app-name`, so it should
+  /// also override `CFBundleDisplayName` and `CFBundleName` from `Info.plist`.
+  final bool appNameOverridden;
   final String? entryClass;
   final String? entrySelector;
   final String? swiftAppDir;
@@ -84,6 +89,7 @@ final class KmpProject {
     entryKind: KmpEntryKind.frameworkOnly,
     bundleId: bundleId,
     appName: appName,
+    appNameOverridden: appNameOverridden,
     isStaticFramework: isStaticFramework,
     iosAppDir: iosAppDir,
     iosConfig: iosConfig,

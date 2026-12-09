@@ -1114,6 +1114,7 @@ kotlin {
 
       expect(project.bundleId, 'org.example.cli');
       expect(project.appName, 'CLI App');
+      expect(project.appNameOverridden, isTrue);
     });
 
     test('resolves identity from xcconfig before sanitized root defaults', () {
@@ -1130,6 +1131,7 @@ kotlin {
 
       expect(project.bundleId, 'org.example.config');
       expect(project.appName, 'Config App');
+      expect(project.appNameOverridden, isFalse);
     });
 
     test('reads the app target settings of the build configuration', () {
