@@ -194,14 +194,6 @@ abstract final class XcrossCli {
       IdeCommand(ideLauncher),
       UpdateCommand(runtime),
       CompletionCommand(write: runtime.log.output.write),
-<<<<<<< HEAD
-      InspectCommand(
-        fileSystem: runtime.host.fileSystem,
-        write: runtime.log.output.write,
-        subcommands: [devicesCommand],
-      ),
-=======
->>>>>>> 57cc586e (refactor(cli): group device diagnostics under inspect)
     ];
     for (final command in commands) {
       if (!excluded.contains(command.name.toLowerCase())) {
