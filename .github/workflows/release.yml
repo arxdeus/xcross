@@ -74,7 +74,7 @@ jobs:
         run: |
           set -euo pipefail
           for package in xcross cli_kit apple_developer_kit darwin_sdk_kit \
-            dart_mobile_device frontend_server_kit; do
+            dart_mobile_device frontend_server_kit image_codec; do
             (cd "packages/$package" && dart test)
           done
 
@@ -230,7 +230,7 @@ jobs:
           dart pub get
           dart analyze
           for package in xcross cli_kit apple_developer_kit darwin_sdk_kit \
-            dart_mobile_device frontend_server_kit; do
+            dart_mobile_device frontend_server_kit image_codec; do
             (cd "packages/$package" && dart test)
           done
 

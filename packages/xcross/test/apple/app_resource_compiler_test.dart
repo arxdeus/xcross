@@ -172,8 +172,8 @@ void main() {
     }
 
     imageSet('Logo.imageset', 'logo.png', png(8));
-    imageSet('ic_add.imageset', 'ic_add.svg', '<svg/>');
-    imageSet('LaunchImage.imageset', 'launch.svg', '<svg/>');
+    imageSet('ic_add.imageset', 'ic_add.svg', '<svg broken');
+    imageSet('LaunchImage.imageset', 'launch.svg', '<svg broken');
     write(
       p.join(cat, 'Brand.colorset', 'Contents.json'),
       jsonEncode({
@@ -206,7 +206,7 @@ void main() {
         ],
       }),
     );
-    write(p.join(cat, 'AppIcon.appiconset', 'icon.svg'), '<svg/>');
+    write(p.join(cat, 'AppIcon.appiconset', 'icon.svg'), '<svg broken');
     write(p.join('Base.lproj', 'LaunchScreen.storyboard'), _storyboard);
     final bundle = Directory(p.join(tmp.path, 'Runner.app'))..createSync();
 
@@ -240,9 +240,9 @@ void main() {
         .where((l) => l.contains('skipping 3 undecodable asset(s)'))
         .toList();
     expect(warnings, hasLength(1));
-    expect(log, contains('convert them to PNG'));
+    expect(log, contains('re-export'));
     expect(log, contains('ic_add: '));
-    expect(log, contains('SVG images are not supported'));
+    expect(log, contains('ic_add.svg'));
     expect(log, contains('LaunchImage: '));
     expect(log, contains('AppIcon (app icon): '));
     expect(log, isNot(contains('Could not compile the asset catalog')));
@@ -402,6 +402,7 @@ final class CountingCarWriter extends AssetsCarWriter {
     Iterable<String> alternateAppIconNames = const [],
     Set<AssetIdiom> targetDevices = const {AssetIdiom.iphone, AssetIdiom.ipad},
     void Function(String name, String reason)? onSkipped,
+    void Function(String warning)? onWarning,
   }) {
     calls++;
     return super.write(
@@ -412,6 +413,7 @@ final class CountingCarWriter extends AssetsCarWriter {
       alternateAppIconNames: alternateAppIconNames,
       targetDevices: targetDevices,
       onSkipped: onSkipped,
+      onWarning: onWarning,
     );
   }
 }

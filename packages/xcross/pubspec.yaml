@@ -39,6 +39,7 @@ dependencies:
   frontend_server_kit: ^1.0.0
   http: ^1.6.0
   image: ^4.13.1
+  image_codec: ^1.0.0
   meta: ^1.19.0
   package_config: ^3.0.0
   path: ^1.9.1

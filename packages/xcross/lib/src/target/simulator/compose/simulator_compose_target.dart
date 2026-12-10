@@ -46,10 +46,6 @@ final class SimulatorComposeTarget<T extends PlatformHostInterface>
   String generatedRunnerDirectory(String root) =>
       p.join(root, 'build', outputDirectory, 'generated-runner');
   @override
-  List<String> gradleArguments(String kotlinHome) => [
-    '-Pkotlin.native.home=$kotlinHome',
-  ];
-  @override
   Iterable<String> resourceCandidates(
     String modulePath,
     String frameworkPath,

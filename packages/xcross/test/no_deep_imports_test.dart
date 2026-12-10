@@ -22,6 +22,7 @@ const _packages = {
   'darwin_sdk_kit',
   'dart_mobile_device',
   'frontend_server_kit',
+  'image_codec',
 };
 
 @internal
