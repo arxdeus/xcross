@@ -213,7 +213,35 @@ SwiftPmRuntime<WindowsHost> testWindowsSwiftPmRuntime({
   String architecture = 'x64',
   SwiftEnvironmentHostInterface swiftEnvironment =
       const InheritedSwiftEnvironment(),
+  bool withManifestCompilerToolStubs = false,
 }) {
+  var hostEnvironment = environment ?? Platform.environment;
+  if (withManifestCompilerToolStubs) {
+    final toolDirectory = Directory.systemTemp
+        .createTempSync('xcross-windows-manifest-tools-')
+        .path;
+    for (final name in [
+      'xcross.exe',
+      'swift.exe',
+      'swift-package.exe',
+      // Windows PATHEXT uses .EXE; include that exact spelling because this
+      // simulated Windows host may run on a case-sensitive POSIX filesystem.
+      'swift-package.EXE',
+      'swiftc.exe',
+    ]) {
+      File(p.join(toolDirectory, name)).writeAsStringSync('test tool stub');
+    }
+    final environmentWithTools = {...hostEnvironment};
+    final pathKey = environmentWithTools.keys.firstWhere(
+      (key) => key.toUpperCase() == 'PATH',
+      orElse: () => 'PATH',
+    );
+    // This fixture models a Windows host even when the test itself runs on
+    // POSIX. Keep its PATH in the Windows format and isolated from the native
+    // runner's PATH, whose entries use a different path-list separator.
+    environmentWithTools[pathKey] = toolDirectory;
+    hostEnvironment = environmentWithTools;
+  }
   final native = MacOSHost(
     environment: Platform.environment,
     currentDirectory: currentDirectory ?? Directory.current.path,
@@ -224,9 +252,9 @@ SwiftPmRuntime<WindowsHost> testWindowsSwiftPmRuntime({
     ),
   );
   final host = WindowsHost(
-    environment: environment ?? Platform.environment,
+    environment: hostEnvironment,
     architecture: architecture,
-    paths: WindowsTestPaths(native.paths, environment ?? Platform.environment),
+    paths: WindowsTestPaths(native.paths, hostEnvironment),
     fileSystem: native.fileSystem,
     processes: native.processes,
   );
