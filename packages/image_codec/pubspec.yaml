@@ -22,7 +22,7 @@ dependencies:
   archive: ^4.7.1
   image: ^4.13.1
   meta: ^1.19.0
-  xml: ^7.1.0
+  xml: ^7.2.0
 
 dev_dependencies:
   crypto: ^3.0.8
