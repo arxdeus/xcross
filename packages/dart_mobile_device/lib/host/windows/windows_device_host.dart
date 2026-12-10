@@ -48,9 +48,13 @@ final class WindowsDeviceHost implements DeviceHostPolicy {
   static const defaultUsbmuxAddress = '127.0.0.1:27015';
 
   @override
+  String get defaultDeviceServiceAddress => defaultUsbmuxAddress;
+
+  @override
   Future<String?> deviceServiceProblem(String? usbmuxAddress) async {
     final address = usbmuxAddress ?? defaultUsbmuxAddress;
-    if (await usbmuxServiceReachable(address)) return null;
+    final serviceIsReachable = await usbmuxServiceReachable(address);
+    if (serviceIsReachable) return null;
     return 'Apple Mobile Device Service is not reachable at $address. '
         'Install Apple Devices or iTunes and make sure "Apple Mobile Device '
         'Service" is running (Administrator PowerShell: Start-Service '

@@ -207,6 +207,9 @@ final class WirelessFixtureFileSystem implements HostFileSystemInterface {
 @internal
 final class WirelessHostPolicy implements DeviceHostPolicy {
   @override
+  String get defaultDeviceServiceAddress => '127.0.0.1:27015';
+
+  @override
   String get preparationDeniedMessage => 'selected preparation denial';
 
   @override

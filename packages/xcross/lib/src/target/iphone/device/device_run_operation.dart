@@ -80,7 +80,7 @@ final class DeviceRunOperation {
       terminate: launcher.terminateIfRunning,
       launch: launcher.launch,
       serviceProblem: () =>
-          pymd.hostPolicy.deviceServiceProblem(pymd.resolvedUsbmuxAddress()),
+          pymd.hostPolicy.deviceServiceProblem(pymd.usbmuxListenAddress()),
     );
   }
 

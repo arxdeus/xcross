@@ -42,9 +42,13 @@ abstract base class PosixDeviceHost implements DeviceHostPolicy {
   static const defaultUsbmuxAddress = '/var/run/usbmuxd';
 
   @override
+  String get defaultDeviceServiceAddress => defaultUsbmuxAddress;
+
+  @override
   Future<String?> deviceServiceProblem(String? usbmuxAddress) async {
     final address = usbmuxAddress ?? defaultUsbmuxAddress;
-    if (await usbmuxServiceReachable(address)) return null;
+    final serviceIsReachable = await usbmuxServiceReachable(address);
+    if (serviceIsReachable) return null;
     return 'usbmuxd is not reachable at $address. Install usbmuxd and start '
         'it: sudo systemctl start usbmuxd (and add the udev rules shipped '
         'with usbmuxd if the device is not detected).';
