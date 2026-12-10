@@ -49,13 +49,15 @@ final class CrashTools {
     }
     // A report can be listed both at the top level and under /Retired.
     final seen = <String>{};
-    return [
+    final reports = [
       for (final entry in names)
         if (CrashName.tryParse(entry) case final name?
             when (process == null || name.process == process) &&
                 seen.add(name.name))
           name,
-    ]..sort(CrashName.newestFirst);
+    ];
+    reports.sort(CrashName.newestFirst);
+    return reports;
   }
 
   /// Pulls [names] into [directory] and reads their summaries, keyed by

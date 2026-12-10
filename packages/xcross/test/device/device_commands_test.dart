@@ -288,6 +288,7 @@ void main() {
         lines.first,
         startsWith('2026-11-01 09:00:00  Runner  EXC_BAD_ACCESS'),
       );
+      expect(lines.last, contains('Runner-2026-10-01-101500.ips'));
       out.clear();
       await runner(backend()).run(['inspect', 'crash', 'list', '--json']);
       for (final line in const LineSplitter().convert(text())) {

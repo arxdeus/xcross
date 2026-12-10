@@ -1,11 +1,15 @@
 import 'package:args/command_runner.dart';
+import 'package:build_cli_annotations/build_cli_annotations.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/cli/internal/parsed_command.dart';
 import 'package:xcross/src/target/iphone/cli/basic/diagnostics/device_log_backend.dart';
 import 'package:xcross/src/target/iphone/device/diagnostics/crash_tools.dart';
 import 'package:xcross/src/target/iphone/device/diagnostics/device_codes.dart';
 import 'package:xcross/src/target/iphone/device/diagnostics/log_output.dart';
+
+part 'crashes_command.g.dart';
 
 /// `xcross inspect crash list|pull` (feature 010).
 @internal
@@ -37,16 +41,32 @@ final class CrashesCommand extends Command<void> {
 
 /// `xcross inspect crash list [--app <bundle-id>] [--json]`.
 @internal
-final class CrashesListCommand extends Command<void> {
-  CrashesListCommand(this._tools) {
-    argParser
-      ..addOption('udid', help: 'Device UDID (when several are connected).')
-      ..addOption('app', help: "Only this app's crashes (bundle id).")
-      ..addFlag('json', negatable: false, help: 'NDJSON crash events.');
-  }
+@CliOptions()
+final class CrashesListArgs {
+  @CliOption(help: 'Device UDID (when several are connected).')
+  late String? udid;
+
+  @CliOption(help: "Only this app's crashes (bundle id).")
+  late String? app;
+
+  @CliOption(negatable: false, help: 'NDJSON crash events.')
+  late bool json;
+}
+
+@internal
+final class CrashesListCommand extends ParsedCommand<CrashesListArgs, void> {
+  CrashesListCommand(this._tools);
 
   final CrashTools _tools;
   static const _detailLimit = 20;
+
+  @override
+  ArgParser populateOptions(ArgParser parser) =>
+      _$populateCrashesListArgsParser(parser);
+
+  @override
+  CrashesListArgs parseOptions(ArgResults results) =>
+      _$parseCrashesListArgsResult(results);
 
   @override
   String get name => 'list';
@@ -56,10 +76,10 @@ final class CrashesListCommand extends Command<void> {
 
   @override
   Future<void> run() async {
-    final args = argResults!;
+    final args = options;
     try {
-      final udid = await _tools.backend.ensureDevice(args.option('udid'));
-      final reports = await _tools.reports(udid, args.option('app'));
+      final udid = await _tools.backend.ensureDevice(args.udid);
+      final reports = await _tools.reports(udid, args.app);
       final detailed = reports.take(_detailLimit).toList();
       final summaries = detailed.isEmpty
           ? const <String, PulledCrash>{}
@@ -68,13 +88,13 @@ final class CrashesListCommand extends Command<void> {
               detailed,
               _tools.paths.join(_tools.cacheRoot, 'xcross-crash-cache'),
             );
-      if (reports.isEmpty && !args.flag('json')) {
+      if (reports.isEmpty && !args.json) {
         _tools.write('No crash reports.\n');
       }
       for (final report in reports) {
         final type = summaries[report.name]?.summary.exceptionType;
         _tools.write(
-          args.flag('json')
+          args.json
               ? ndjsonLine({
                   'v': 1,
                   'type': 'crash',
@@ -95,20 +115,38 @@ final class CrashesListCommand extends Command<void> {
 
 /// `xcross inspect crash pull (<name> | --latest) [--app] [--out <dir>]`.
 @internal
-final class CrashesPullCommand extends Command<void> {
-  CrashesPullCommand(this._tools) {
-    argParser
-      ..addOption('udid', help: 'Device UDID (when several are connected).')
-      ..addOption('app', help: 'Limit --latest to this app (bundle id).')
-      ..addFlag('latest', negatable: false, help: 'The newest report.')
-      ..addOption('out', defaultsTo: 'crash-reports', help: 'Directory.');
-  }
+@CliOptions()
+final class CrashesPullArgs {
+  @CliOption(help: 'Device UDID (when several are connected).')
+  late String? udid;
+
+  @CliOption(help: 'Limit --latest to this app (bundle id).')
+  late String? app;
+
+  @CliOption(negatable: false, help: 'The newest report.')
+  late bool latest;
+
+  @CliOption(defaultsTo: 'crash-reports', help: 'Directory.')
+  late String out;
+}
+
+@internal
+final class CrashesPullCommand extends ParsedCommand<CrashesPullArgs, void> {
+  CrashesPullCommand(this._tools);
 
   final CrashTools _tools;
 
   static const _shareNote =
       'Note: the saved report can contain device identifiers; mask them '
       'before sharing it publicly.';
+
+  @override
+  ArgParser populateOptions(ArgParser parser) =>
+      _$populateCrashesPullArgsParser(parser);
+
+  @override
+  CrashesPullArgs parseOptions(ArgResults results) =>
+      _$parseCrashesPullArgsResult(results);
 
   @override
   String get name => 'pull';
@@ -124,15 +162,16 @@ final class CrashesPullCommand extends Command<void> {
 
   @override
   Future<void> run() async {
-    final args = argResults!;
-    final latest = args.flag('latest');
-    if (latest == args.rest.isNotEmpty || args.rest.length > 1) {
+    final args = options;
+    final positional = argResults!.rest;
+    final latest = args.latest;
+    if (latest == positional.isNotEmpty || positional.length > 1) {
       usageException('Pass one report name, or --latest.');
     }
     try {
-      final udid = await _tools.backend.ensureDevice(args.option('udid'));
-      final reports = await _tools.reports(udid, args.option('app'));
-      final wanted = latest ? null : args.rest.single.split('/').last;
+      final udid = await _tools.backend.ensureDevice(args.udid);
+      final reports = await _tools.reports(udid, args.app);
+      final wanted = latest ? null : positional.single.split('/').last;
       final report = latest
           ? (reports.isEmpty ? null : reports.first)
           : reports.where((r) => r.name == wanted).firstOrNull;
@@ -142,10 +181,9 @@ final class CrashesPullCommand extends Command<void> {
           latest ? 'No crash report found.' : '$wanted is not on the device.',
         );
       }
-      final out = args.option('out')!;
       final pulled = (await _tools.pullAndRead(udid, [
         report,
-      ], out))[report.name];
+      ], args.out))[report.name];
       if (pulled == null) {
         throw DeviceFailure(
           DeviceCodes.crashNotFound,
