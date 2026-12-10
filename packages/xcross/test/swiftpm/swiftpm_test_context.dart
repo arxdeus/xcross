@@ -224,6 +224,9 @@ SwiftPmRuntime<WindowsHost> testWindowsSwiftPmRuntime({
       'xcross.exe',
       'swift.exe',
       'swift-package.exe',
+      // Windows PATHEXT uses .EXE; include that exact spelling because this
+      // simulated Windows host may run on a case-sensitive POSIX filesystem.
+      'swift-package.EXE',
       'swiftc.exe',
     ]) {
       File(p.join(toolDirectory, name)).writeAsStringSync('test tool stub');
