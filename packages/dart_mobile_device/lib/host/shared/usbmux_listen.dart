@@ -217,6 +217,7 @@ final class UsbmuxListener {
 
   /// The event for [message], a [UsbmuxUnavailable] for a refused `Listen`,
   /// or `null` for messages that change nothing (`Result` 0, `Paired`).
+  // TODO(arxdeus): prettify usbmux event handling
   static Object? _event(Map<String, Object?> message) {
     final id = message['DeviceID'];
     switch (message['MessageType']) {
