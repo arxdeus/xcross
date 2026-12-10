@@ -3,8 +3,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 
 require "fastlane/action"
-require_relative "../helper/xcross_helper"
-require_relative "xcross_auth_action"
+require_relative "../helper/xcross_build_support"
 
 module Fastlane
   module Actions
@@ -24,10 +23,10 @@ module Fastlane
         # Never leave the previous upload id attached to a dry run or failure.
         ctx.delete(SharedValues::XCROSS_UPLOAD_ID)
         ipa = params[:ipa] || ctx[SharedValues::XCROSS_IPA_PATH] || ctx[SharedValues::IPA_OUTPUT_PATH]
-        UI.user_error!("No .ipa to upload: pass ipa or run xcross_build with export_method app-store first") if h.blank?(ipa)
+        UI.user_error!("No .ipa to upload: pass ipa or run xcross_flutter_build or xcross_compose_build with export_method app-store first") if h.blank?(ipa)
         built_method = ctx[SharedValues::XCROSS_EXPORT_METHOD]
         if params[:ipa].nil? && ipa == ctx[SharedValues::XCROSS_IPA_PATH] && built_method && built_method != "app-store"
-          UI.user_error!("The last xcross_build used export_method #{built_method}; App Store Connect only accepts app-store builds. Build with export_method: \"app-store\" or pass ipa")
+          UI.user_error!("The last xcross build used export_method #{built_method}; App Store Connect only accepts app-store builds. Build with export_method: \"app-store\" or pass ipa")
         end
         ipa = File.expand_path(ipa.to_s)
         UI.user_error!("ipa #{ipa} does not exist") unless File.file?(ipa)
@@ -68,7 +67,7 @@ module Fastlane
         c = FastlaneCore::ConfigItem
         [
           c.new(key: :ipa, env_name: "XCROSS_UPLOAD_IPA", optional: true,
-                description: "The .ipa (default: the one from xcross_build / IPA_OUTPUT_PATH)"),
+                description: "The .ipa (default: the one from the last xcross build or IPA_OUTPUT_PATH)"),
           c.new(key: :app_id, env_name: "XCROSS_APP_STORE_APP_ID", optional: true, skip_type_validation: true,
                 description: "App Store Connect app id (default: looked up by bundle id)"),
           c.new(key: :wait, env_name: "XCROSS_UPLOAD_WAIT", type: Boolean, default_value: true,

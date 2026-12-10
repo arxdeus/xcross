@@ -2,7 +2,28 @@
 # xcross: https://github.com/arxdeus/xcross
 # SPDX-License-Identifier: AGPL-3.0-only
 
-describe Fastlane::Actions::XcrossBuildAction do
+describe "Fastlane build actions" do
+  let(:flutter) { Fastlane::Actions::XcrossFlutterBuildAction }
+  let(:compose) { Fastlane::Actions::XcrossComposeBuildAction }
+
+  it "exposes only the selected framework's options and no framework selector" do
+    flutter_keys = flutter.available_options.map(&:key)
+    compose_keys = compose.available_options.map(&:key)
+    expect(flutter_keys - compose_keys).to contain_exactly(:target, :flavor, :build_name, :build_number,
+                                                          :dart_defines, :dart_define_from_file, :split_debug_info,
+                                                          :obfuscate, :tree_shake_icons, :pub)
+    expect(compose_keys - flutter_keys).to contain_exactly(:bundle_id, :app_name, :entry, :ios_app_dir)
+    expect(flutter_keys | compose_keys).not_to include(:framework)
+  end
+
+  it "rejects options from the other framework before running xcross" do
+    err = FastlaneCore::Interface::FastlaneError
+    expect { config(flutter, bundle_id: "com.example.app") }.to raise_error(err, /option 'bundle_id'/)
+    expect { config(compose, build_number: 1) }.to raise_error(err, /option 'build_number'/)
+  end
+end
+
+describe Fastlane::Actions::XcrossFlutterBuildAction do
   let(:project) { File.join(ENV["HOME"], "app") }
   let(:out_dir) { File.join(project, "build", "xcross-ios") }
   let(:ctx) { Fastlane::Actions.lane_context }
@@ -10,7 +31,7 @@ describe Fastlane::Actions::XcrossBuildAction do
 
   before do
     FileUtils.mkdir_p(out_dir)
-    File.write(File.join(project, "pubspec.yaml"), "name: app")
+    File.write(File.join(project, "settings.gradle.kts"), "")
   end
 
   it "runs flutter build in the project dir and sets lane context" do
@@ -53,6 +74,26 @@ describe Fastlane::Actions::XcrossBuildAction do
     stub_xcross(code: 1)
     expect { described_class.run(config(described_class, project_dir: project)) }
       .to raise_error(FastlaneCore::Interface::FastlaneError, /exit code 1/)
+  end
+end
+
+describe Fastlane::Actions::XcrossComposeBuildAction do
+  it "runs compose in the project dir even when a Flutter project is present" do
+    project = File.join(ENV["HOME"], "mixed-project")
+    app = File.join(project, "build", "xcross-ios-simulator", "Example.app")
+    FileUtils.mkdir_p(app)
+    File.write(File.join(project, "pubspec.yaml"), "name: app")
+    calls = stub_xcross(output: "Wrote #{app}\n")
+    result = described_class.run(config(described_class, project_dir: project, configuration: "debug",
+                                       ipa: false, target_platform: "simulator", bundle_id: "com.example.app",
+                                       app_name: "Example", entry: "swift", ios_app_dir: "iosApp"))
+
+    expect(calls.first[:argv]).to eq(%w[xcross compose build --configuration debug --bundle-id com.example.app
+                                       --app-name Example --entry swift --ios-app-dir iosApp --target-platform simulator
+                                       --export-method development])
+    expect(calls.first[:opts][:chdir]).to eq(project)
+    expect(result).to eq(app)
+    expect(Fastlane::Actions.lane_context[Fastlane::Actions::SharedValues::XCROSS_APP_PATH]).to eq(app)
   end
 end
 
