@@ -109,14 +109,17 @@ final class Pymd {
     }
 
     // Fallback: Python launcher -m pymobiledevice3.
-    final py = await _resolvePython();
-    if (py == null) throw TunnelError(_notFoundMessage);
-
-    final probe = await runner.run(py, ['-c', 'import pymobiledevice3']);
-    if (probe.exitCode != 0) throw TunnelError(_notFoundMessage);
-
-    _cached = PymdInvocation(py, ['-m', 'pymobiledevice3']);
-    return _cached!;
+    // Probe every interpreter in order: one without the module must not hide
+    // a later Python that can import pymobiledevice3.
+    for (final name in const ['python3', 'python', 'py']) {
+      final py = await runner.which(name);
+      if (py == null) continue;
+      final probe = await runner.run(py, ['-c', 'import pymobiledevice3']);
+      if (probe.exitCode != 0) continue;
+      _cached = PymdInvocation(py, ['-m', 'pymobiledevice3']);
+      return _cached!;
+    }
+    throw TunnelError(_notFoundMessage);
   }
 
   /// One-line probe: succeeds (printing the real interpreter path) only on
@@ -246,11 +249,6 @@ final class Pymd {
     runner.log.logError(installHint);
     return false;
   }
-
-  Future<String?> _resolvePython() async =>
-      await runner.which('python3') ??
-      await runner.which('python') ??
-      await runner.which('py');
 
   /// Launch [bundleId] suspended via DVT ProcessControl, returning the device
   /// PID.
