@@ -321,10 +321,12 @@ void main() {
       expect(dap.rest, ['--machine']);
       expect(XcrossCli.ownsMachineStdout(arguments, runner), isTrue);
       expect(
-        XcrossCli.ownsMachineStdout(
-          ['inspect', 'devices', '--watch', '--json'],
-          runner,
-        ),
+        XcrossCli.ownsMachineStdout([
+          'inspect',
+          'devices',
+          '--watch',
+          '--json',
+        ], runner),
         isTrue,
       );
       expect(

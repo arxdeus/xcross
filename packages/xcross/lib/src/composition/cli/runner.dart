@@ -10,14 +10,12 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/tui/tui.dart';
 import 'package:completion/completion.dart';
 import 'package:dart_mobile_device/host/shared/usbmux_listen.dart';
-import 'package:dart_mobile_device/shared/device/models/device.dart';
 import 'package:dart_mobile_device/shared/errors/errors.dart';
 import 'package:dart_mobile_device/target/iphone/device/device_prepare.dart';
 import 'package:dart_mobile_device/target/iphone/device/pymd/pymd_devices.dart';
 import 'package:dart_mobile_device/target/iphone/diagnostics/pymd_device_diagnostics.dart';
 import 'package:darwin_sdk_kit/shared/errors/errors.dart';
 import 'package:meta/meta.dart';
-import 'package:xcross/src/shared/cli/basic/inspect_command.dart';
 import 'package:xcross/src/composition/cli/cache_command.dart';
 import 'package:xcross/src/composition/cli/compose_command.dart';
 import 'package:xcross/src/composition/cli/doctor_sections.dart';
@@ -30,6 +28,7 @@ import 'package:xcross/src/shared/cli/basic/completion_command.dart';
 import 'package:xcross/src/shared/cli/basic/config_command.dart';
 import 'package:xcross/src/shared/cli/basic/doctor_command.dart';
 import 'package:xcross/src/shared/cli/basic/doctor_environment_checks.dart';
+import 'package:xcross/src/shared/cli/basic/inspect_command.dart';
 import 'package:xcross/src/shared/cli/basic/sdk_command.dart';
 import 'package:xcross/src/shared/cli/basic/setup_command.dart';
 import 'package:xcross/src/shared/cli/basic/update_command.dart';
@@ -68,8 +67,9 @@ abstract final class XcrossCli {
     final physical = composePhysicalFeatures(runtime);
     final devices = PymdDevices(pymd);
     final devicesCommand = DevicesCommand(
-      list: () => devices.devices(mode: DeviceSearchMode.all),
-      listen: () => UsbmuxListener(address: pymd.usbmuxListenAddress()).listen(),
+      list: devices.devices,
+      listen: () =>
+          UsbmuxListener(address: pymd.usbmuxListenAddress()).listen(),
       write: runtime.log.output.write,
       logVerbose: runtime.log.logTrace,
     );

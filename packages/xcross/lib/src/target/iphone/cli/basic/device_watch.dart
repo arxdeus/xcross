@@ -48,10 +48,14 @@ final class DeviceWatch {
 
   /// Runs until [stop] completes.
   Future<void> run(Future<void> stop) async {
-    var stopped = false;
-    unawaited(stop.then((_) => stopped = true));
+    final stopped = Completer<void>();
+    unawaited(
+      stop.then((_) {
+        if (!stopped.isCompleted) stopped.complete();
+      }),
+    );
     var down = false;
-    while (!stopped) {
+    while (!stopped.isCompleted) {
       final session = DeviceWatchSession(this);
       final ended = Completer<void>();
       final subscription = listen().listen(
@@ -69,18 +73,18 @@ final class DeviceWatch {
       // A first read as soon as the service answers; it also covers a
       // computer with no device, which gets no Attached message at all.
       final connected = session.relistSoon(Duration.zero);
-      await Future.any([ended.future, stop]);
+      await Future.any([ended.future, stopped.future]);
       refresh.cancel();
       session.close();
       await subscription.cancel();
       await connected.catchError((Object _) {});
-      if (stopped) break;
+      if (stopped.isCompleted) break;
       if (!down) {
         down = true;
         onNotice(unreachable);
         _emit(const []);
       }
-      await Future.any([Future<void>.delayed(retry), stop]);
+      await Future.any([Future<void>.delayed(retry), stopped.future]);
       if (session.everConnected) down = false;
     }
   }

@@ -5,7 +5,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:args/command_runner.dart';
 import 'package:build_cli_annotations/build_cli_annotations.dart';
 import 'package:dart_mobile_device/host/shared/usbmux_listen.dart';
 import 'package:dart_mobile_device/shared/device/models/device.dart';
@@ -93,9 +92,7 @@ final class DevicesCommand extends ParsedCommand<DevicesArgs, void> {
         }
         previous = devices;
       },
-      onNotice: (message) {
-        _logVerbose(message);
-      },
+      onNotice: _logVerbose,
     ).run(_untilStopped());
   }
 

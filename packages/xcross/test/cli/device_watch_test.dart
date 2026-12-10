@@ -46,14 +46,15 @@ void main() {
 
   DeviceWatch watch({Duration refreshInterval = const Duration(seconds: 5)}) =>
       DeviceWatch(
-    listen: listen,
-    list: () async => List.of(connected),
-    onSnapshot: (devices) => snapshots.add([for (final d in devices) d.name]),
-    onNotice: notices.add,
-    debounce: const Duration(milliseconds: 10),
-    retry: const Duration(milliseconds: 20),
-    refreshInterval: refreshInterval,
-  );
+        listen: listen,
+        list: () async => List.of(connected),
+        onSnapshot: (devices) =>
+            snapshots.add([for (final d in devices) d.name]),
+        onNotice: notices.add,
+        debounce: const Duration(milliseconds: 10),
+        retry: const Duration(milliseconds: 20),
+        refreshInterval: refreshInterval,
+      );
 
   Future<void> settle() =>
       Future<void>.delayed(const Duration(milliseconds: 40));
@@ -93,18 +94,21 @@ void main() {
     await Future.wait([for (final session in sessions) session.close()]);
   });
 
-  test('periodic refresh discovers Wi-Fi devices without a usbmux event', () async {
-    final running = watch(
-      refreshInterval: const Duration(milliseconds: 10),
-    ).run(stop.future);
-    await settle();
-    connected.add(_wifiPhone);
-    await settle();
-    expect(snapshots.last, ['Wi-Fi Phone']);
-    stop.complete();
-    await running;
-    await Future.wait([for (final session in sessions) session.close()]);
-  });
+  test(
+    'periodic refresh discovers Wi-Fi devices without a usbmux event',
+    () async {
+      final running = watch(
+        refreshInterval: const Duration(milliseconds: 10),
+      ).run(stop.future);
+      await settle();
+      connected.add(_wifiPhone);
+      await settle();
+      expect(snapshots.last, ['Wi-Fi Phone']);
+      stop.complete();
+      await running;
+      await Future.wait([for (final session in sessions) session.close()]);
+    },
+  );
 
   test('devices --watch --json writes snapshots', () async {
     final output = StringBuffer();
@@ -133,6 +137,31 @@ void main() {
         {'udid': _phone.udid, 'name': _phone.name, 'connection': 'usb'},
       ],
     });
+    await Future.wait([for (final session in sessions) session.close()]);
+  });
+
+  test('devices watch sends service diagnostics to verbose logging', () async {
+    final output = StringBuffer();
+    final verbose = <String>[];
+    final command = DevicesCommand(
+      list: () async => const [],
+      listen: listen,
+      write: output.write,
+      logVerbose: verbose.add,
+      untilStopped: () => stop.future,
+    );
+    final running = (CommandRunner<void>(
+      'xcross',
+      'test',
+    )..addCommand(command)).run(['devices', '--watch']);
+    await settle();
+    sessions.single.addError(const UsbmuxUnavailable('closed'));
+    await settle();
+    stop.complete();
+    await running;
+
+    expect(output.toString(), 'No connected iPhone was found.\n');
+    expect(verbose, [DeviceWatch.unreachable]);
     await Future.wait([for (final session in sessions) session.close()]);
   });
 }

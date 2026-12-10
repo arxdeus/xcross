@@ -1,6 +1,6 @@
-import 'package:xcross/src/shared/cli/basic/inspect_command.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/composition/cli/runner.dart';
+import 'package:xcross/src/shared/cli/basic/inspect_command.dart';
 
 import 'runtime_fixture.dart';
 
@@ -13,7 +13,10 @@ void main() {
   test('the top-level runner registers inspect', () {
     final inspect = runner.commands['inspect']!;
     expect(inspect, isA<InspectCommand>());
-    expect(inspect.commands['devices'], isNotNull);
+    expect(
+      runner.argParser.parse(['inspect', 'devices']).command?.command?.name,
+      'devices',
+    );
   });
 
   test('inspect --json owns stdout; the plain summary does not', () {
@@ -29,10 +32,12 @@ void main() {
 
   test('inspect devices --json owns stdout', () {
     expect(
-      XcrossCli.ownsMachineStdout(
-        ['inspect', 'devices', '--watch', '--json'],
-        runner,
-      ),
+      XcrossCli.ownsMachineStdout([
+        'inspect',
+        'devices',
+        '--watch',
+        '--json',
+      ], runner),
       isTrue,
     );
     expect(
