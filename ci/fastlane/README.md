@@ -40,8 +40,6 @@ end
 
 For Compose Multiplatform, call `xcross_compose_build(project_dir: "path/to/gradle-root", configuration: "release")` instead.
 
-Migrating from `xcross_build`: choose the new action for your project and remove `framework:` and `XCROSS_FRAMEWORK`. There is no framework auto-detection. Shared signing options and lane outputs are unchanged.
-
 Signed development build for one registered device:
 
 ```ruby
