@@ -59,5 +59,5 @@ dev_dependencies:
   analyzer: 14.7.0
   build_cli: ^2.2.13
   build_runner: ^2.16.2
-  embed: ^1.7.1
+  embed: ^1.7.2
   test: ^1.33.0
