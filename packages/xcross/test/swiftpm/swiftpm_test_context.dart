@@ -220,7 +220,12 @@ SwiftPmRuntime<WindowsHost> testWindowsSwiftPmRuntime({
     final toolDirectory = Directory.systemTemp
         .createTempSync('xcross-windows-manifest-tools-')
         .path;
-    for (final name in ['xcross.exe', 'swift.exe', 'swiftc.exe']) {
+    for (final name in [
+      'xcross.exe',
+      'swift.exe',
+      'swift-package.exe',
+      'swiftc.exe',
+    ]) {
       File(p.join(toolDirectory, name)).writeAsStringSync('test tool stub');
     }
     final environmentWithTools = {...hostEnvironment};
@@ -228,11 +233,10 @@ SwiftPmRuntime<WindowsHost> testWindowsSwiftPmRuntime({
       (key) => key.toUpperCase() == 'PATH',
       orElse: () => 'PATH',
     );
-    final existingPath = environmentWithTools[pathKey];
-    environmentWithTools[pathKey] = [
-      toolDirectory,
-      if (existingPath != null && existingPath.isNotEmpty) existingPath,
-    ].join(';');
+    // This fixture models a Windows host even when the test itself runs on
+    // POSIX. Keep its PATH in the Windows format and isolated from the native
+    // runner's PATH, whose entries use a different path-list separator.
+    environmentWithTools[pathKey] = toolDirectory;
     hostEnvironment = environmentWithTools;
   }
   final native = MacOSHost(
