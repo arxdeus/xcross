@@ -18,7 +18,9 @@ import 'package:xcross/src/shared/apple/platform/sdk_plist_metadata.dart';
 import 'package:xcross/src/shared/apple/platform/xcode_build_metadata.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/ios_bundle_resources.dart';
 import 'package:xcross/src/shared/artifact/embedded_extension.dart';
+import 'package:xcross/src/shared/diagnostics/xcross_diagnostics.dart';
 import 'package:xcross/src/shared/flutter/build/app_extension_builder.dart';
+import 'package:xcross/src/shared/flutter/build/flutter_app_entitlements.dart';
 import 'package:xcross/src/shared/flutter/build/internal/staged_directory_swap.dart';
 import 'package:xcross/src/shared/flutter/build/ios_bundle_versions.dart';
 import 'package:xcross/src/shared/flutter/constants.dart';
@@ -437,15 +439,14 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
       resources: resources,
       substitutions: substitutions,
     );
-    await pipeline.write(
-      pipeline.finish(
-        plist,
-        context: context,
-        resources: compiled,
-        bundleDir: bundleDir,
-      ),
-      bundleDir,
+    final finished = pipeline.finish(
+      plist,
+      context: context,
+      resources: compiled,
+      bundleDir: bundleDir,
     );
+    _addDeclaredEntitlements(finished);
+    await pipeline.write(finished, bundleDir);
   }
 
   /// Compiles the target's asset catalogs into `Assets.car` and loose app
@@ -494,6 +495,30 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
         'xcross-asset-catalog',
       ),
     );
+  }
+
+  // push, associated domains, … reach the signer (#149).
+  void _addDeclaredEntitlements(Map<String, Object?> infoPlist) {
+    final entitlements = FlutterAppEntitlements(
+      runtime.host.fileSystem,
+      runtime.host.paths.context,
+    );
+    final path = entitlements.locate(
+      projectRoot,
+      fromProject: runtime.extensions.applicationEntitlements(projectRoot),
+    );
+    if (path == null) return;
+    try {
+      FlutterAppEntitlements.addSigningKeys(infoPlist, entitlements.read(path));
+    } on FormatException catch (error) {
+      runtime.warnings.warn(
+        XcrossCodes.buildEntitlementsUnreadable,
+        subject: path,
+        message:
+            '${runtime.host.paths.context.basename(path)} is ignored: '
+            '${error.message}.',
+      );
+    }
   }
 
   /// App Groups declared by the application target's entitlements file.

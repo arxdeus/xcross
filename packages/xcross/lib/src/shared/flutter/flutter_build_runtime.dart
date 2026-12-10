@@ -15,6 +15,7 @@ import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
 import 'package:xcross/src/shared/apple/build_settings/xcconfig.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/ios_bundle_resources.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
+import 'package:xcross/src/shared/diagnostics/xcross_diagnostics.dart';
 import 'package:xcross/src/shared/flutter/build/adhoc_signature_refresher.dart';
 import 'package:xcross/src/shared/flutter/build/apple_debug_symbols.dart';
 import 'package:xcross/src/shared/flutter/build/bundle_entitlements.dart';
@@ -144,6 +145,7 @@ final class FlutterBuildRuntime<T extends PlatformHostInterface> {
     host.fileSystem,
     host.paths.context,
   );
+  late final BuildWarnings warnings = BuildWarnings(runner.log);
   late final IosBundleResources resources = IosBundleResources(
     host.fileSystem,
     host.paths.context,
