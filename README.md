@@ -244,6 +244,7 @@ Save your signing identity once so CI never issues a new certificate per run. Te
 | `xcross flutter precache` / `clean` | Prefetch engine artifacts / clear this project's xcross caches |
 | `xcross compose setup` / `doctor` | Install Kotlin/Native helpers / check a Compose project |
 | `xcross compose build` / `run [--watch]` | Build a KMP framework, `.app` or `.ipa` / run it on a device |
+| `xcross compose install` | Build (release by default), sign, and install a Compose app without a debugger |
 | `xcross upload <ipa>` | Upload an App Store-signed IPA to App Store Connect |
 | `xcross ide vscode` / `ide idea` | Set up IDE debugging |
 | `xcross config` / `config show` / `config validate` | Edit, print, or validate the config |

@@ -103,7 +103,23 @@ final class AssetCatalogReader {
       switch (ext) {
         case 'imageset':
           _readSet(sub, prefix + stem, diagnostics, (json, name) {
-            images.add(ImageSetAsset(name: name, images: _images(sub, json)));
+            final props = json['properties'];
+            images.add(
+              ImageSetAsset(
+                name: name,
+                images: _images(sub, json),
+                preservesVectorRepresentation:
+                    props is Map &&
+                    props['preserves-vector-representation'] == true,
+                templateRenderingIntent: props is Map
+                    ? switch (props['template-rendering-intent']) {
+                        'template' => TemplateRenderingIntent.template,
+                        'original' => TemplateRenderingIntent.original,
+                        _ => null,
+                      }
+                    : null,
+              ),
+            );
           });
         case 'colorset':
           _readSet(sub, prefix + stem, diagnostics, (json, name) {
@@ -231,6 +247,7 @@ final class AssetCatalogReader {
                 AssetIdiom.tryParse(e['idiom'] as String?) ??
                 AssetIdiom.universal,
             appearance: appearance,
+            singleScale: e['scale'] == null,
           ),
   ];
 

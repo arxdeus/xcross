@@ -7,6 +7,7 @@ import 'package:dart_mobile_device/shared/device/models/device.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/composition/cli/compose_build_command.dart';
 import 'package:xcross/src/composition/cli/compose_command.dart';
+import 'package:xcross/src/composition/cli/compose_install_command.dart';
 import 'package:xcross/src/composition/cli/compose_run_command.dart';
 import 'package:xcross/src/composition/cli/compose_setup_command.dart';
 import 'package:xcross/src/composition/cli/runner.dart';
@@ -42,7 +43,7 @@ void main() {
       expect(runner.usage, contains('flutter'));
     });
 
-    test('groups build, run, and setup', () {
+    test('groups build, install, run, and setup', () {
       final application = testApplication();
       expect(
         ComposeCommand(
@@ -50,7 +51,7 @@ void main() {
           application.pymd,
           application.sockets,
         ).subcommands.keys,
-        containsAll(['build', 'run', 'setup']),
+        containsAll(['build', 'install', 'run', 'setup']),
       );
     });
   });
@@ -402,6 +403,345 @@ void main() {
       await runner.run(['build', '--ipa']);
 
       expect(writes, ['Wrote build/Shared.framework']);
+    });
+  });
+
+  group('ComposeInstallCommand', () {
+    late List<
+      ({
+        ComposeBuildOptions options,
+        bool requireRunnableApp,
+        String targetPlatform,
+      })
+    >
+    packed;
+    late List<
+      ({
+        String appPath,
+        String bundleId,
+        String? projectRoot,
+        String? selector,
+        DeviceSearchMode mode,
+      })
+    >
+    installed;
+
+    Future<void> run(
+      List<String> args, {
+      PackResult packResult = const PackResult(
+        outputPath: 'build/xcross-ios/Demo.app',
+        bundleId: 'dev.example.demo',
+      ),
+    }) {
+      final application = testApplication();
+      final runner = CommandRunner<void>('xcross', 'test')
+        ..addCommand(
+          ComposeInstallCommand.withSeams(
+            application.runtime,
+            application.pymd,
+            packOperation:
+                ({
+                  required options,
+                  required requireRunnableApp,
+                  required targetPlatform,
+                }) async {
+                  packed.add((
+                    options: options,
+                    requireRunnableApp: requireRunnableApp,
+                    targetPlatform: targetPlatform,
+                  ));
+                  return packResult;
+                },
+            installDevice:
+                ({
+                  required appPath,
+                  required bundleId,
+                  required projectRoot,
+                  required selector,
+                  required mode,
+                }) async {
+                  installed.add((
+                    appPath: appPath,
+                    bundleId: bundleId,
+                    projectRoot: projectRoot,
+                    selector: selector,
+                    mode: mode,
+                  ));
+                  return (bundleId: bundleId, deviceName: 'Test iPhone');
+                },
+          ),
+        );
+      return runner.run(['install', ...args]);
+    }
+
+    setUp(() {
+      packed = [];
+      installed = [];
+    });
+
+    test('defaults to release configuration and installs on device', () async {
+      await run([]);
+
+      expect(packed.single.options.configuration, ComposeConfiguration.release);
+      expect(packed.single.options.entry, ComposeEntryPreference.auto);
+      expect(packed.single.requireRunnableApp, isTrue);
+      expect(packed.single.targetPlatform, 'iphone');
+      expect(installed.single.appPath, 'build/xcross-ios/Demo.app');
+      expect(installed.single.bundleId, 'dev.example.demo');
+      expect(installed.single.selector, isNull);
+      expect(installed.single.mode, DeviceSearchMode.all);
+    });
+
+    test('passes compose build and device options through', () async {
+      await run([
+        '--configuration',
+        'debug',
+        '--bundle-id',
+        'dev.example.custom',
+        '--app-name',
+        'CustomApp',
+        '--entry',
+        'swift',
+        '--ios-app-dir',
+        'mobile/iosApp',
+        '-u',
+        'ABCD1234',
+        '--usb',
+      ]);
+
+      expect(packed.single.options.configuration, ComposeConfiguration.debug);
+      expect(packed.single.options.bundleId, 'dev.example.custom');
+      expect(packed.single.options.appName, 'CustomApp');
+      expect(packed.single.options.entry, ComposeEntryPreference.swift);
+      expect(packed.single.options.iosAppDir, 'mobile/iosApp');
+      expect(installed.single.selector, 'ABCD1234');
+      expect(installed.single.mode, DeviceSearchMode.usb);
+    });
+
+    test('--udid wins over --device-id and --wifi selects wireless', () async {
+      await run(['-d', 'iPhone', '-u', 'UDID1234', '--wifi']);
+
+      expect(installed.single.selector, 'UDID1234');
+      expect(installed.single.mode, DeviceSearchMode.wifi);
+    });
+
+    test('rejects framework-only KMP builds', () async {
+      await expectLater(
+        run(
+          [],
+          packResult: const PackResult(
+            outputPath: 'build/xcross-ios/Shared.framework',
+            bundleId: 'dev.example.demo',
+            kind: PackOutputKind.framework,
+          ),
+        ),
+        throwsA(
+          isA<XcrossError>().having(
+            (e) => e.message,
+            'message',
+            contains('needs an app, but this project built a framework'),
+          ),
+        ),
+      );
+      expect(installed, isEmpty);
+    });
+
+    for (final flags in [
+      ['--app', 'build/Demo.app', '--configuration', 'debug'],
+      ['--app', 'build/Demo.app', '--app-name', 'Demo'],
+      ['--app', 'build/Demo.app', '--entry', 'swift'],
+      ['--app', 'build/Demo.app', '--ios-app-dir', 'iosApp'],
+    ]) {
+      test('rejects --app combined with build-only flags $flags', () async {
+        await expectLater(
+          run(flags),
+          throwsA(
+            isA<UsageException>().having(
+              (e) => e.message,
+              'message',
+              contains('cannot be used with --app'),
+            ),
+          ),
+        );
+      });
+    }
+
+    test('--app installs a prebuilt bundle without rebuilding', () async {
+      final application = testApplication();
+      const appDir = '/tmp/xcross-test/Demo.app';
+      application.runtime.host.fileSystem
+          .directory(appDir)
+          .createSync(recursive: true);
+      application.runtime.host.fileSystem
+          .file('$appDir/Info.plist')
+          .writeAsStringSync('''
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>dev.example.prebuilt</string>
+</dict>
+</plist>
+''');
+      final runner = CommandRunner<void>('xcross', 'test')
+        ..addCommand(
+          ComposeInstallCommand.withSeams(
+            application.runtime,
+            application.pymd,
+            packOperation:
+                ({
+                  required options,
+                  required requireRunnableApp,
+                  required targetPlatform,
+                }) async {
+                  packed.add((
+                    options: options,
+                    requireRunnableApp: requireRunnableApp,
+                    targetPlatform: targetPlatform,
+                  ));
+                  return const PackResult(
+                    outputPath: 'unused',
+                    bundleId: 'unused',
+                  );
+                },
+            installDevice:
+                ({
+                  required appPath,
+                  required bundleId,
+                  required projectRoot,
+                  required selector,
+                  required mode,
+                }) async {
+                  installed.add((
+                    appPath: appPath,
+                    bundleId: bundleId,
+                    projectRoot: projectRoot,
+                    selector: selector,
+                    mode: mode,
+                  ));
+                  return (bundleId: bundleId, deviceName: 'Test iPhone');
+                },
+          ),
+        );
+
+      await runner.run(['install', '--app', appDir]);
+
+      expect(packed, isEmpty);
+      expect(installed.single.appPath, appDir);
+      expect(installed.single.bundleId, 'dev.example.prebuilt');
+    });
+
+    test('--app with --bundle-id overrides Info.plist bundle id', () async {
+      final application = testApplication();
+      const appDir = '/tmp/xcross-test/DemoOverride.app';
+      application.runtime.host.fileSystem
+          .directory(appDir)
+          .createSync(recursive: true);
+      application.runtime.host.fileSystem
+          .file('$appDir/Info.plist')
+          .writeAsStringSync('''
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>dev.example.original</string>
+</dict>
+</plist>
+''');
+      final runner = CommandRunner<void>('xcross', 'test')
+        ..addCommand(
+          ComposeInstallCommand.withSeams(
+            application.runtime,
+            application.pymd,
+            packOperation:
+                ({
+                  required options,
+                  required requireRunnableApp,
+                  required targetPlatform,
+                }) async => throw StateError('unexpected pack'),
+            installDevice:
+                ({
+                  required appPath,
+                  required bundleId,
+                  required projectRoot,
+                  required selector,
+                  required mode,
+                }) async {
+                  installed.add((
+                    appPath: appPath,
+                    bundleId: bundleId,
+                    projectRoot: projectRoot,
+                    selector: selector,
+                    mode: mode,
+                  ));
+                  return (bundleId: bundleId, deviceName: 'Test iPhone');
+                },
+          ),
+        );
+
+      await runner.run([
+        'install',
+        '--app',
+        appDir,
+        '--bundle-id',
+        'dev.example.override',
+      ]);
+
+      expect(installed.single.bundleId, 'dev.example.override');
+    });
+
+    test('--app rejects a missing bundle directory', () async {
+      await expectLater(
+        run(['--app', '/nonexistent/Demo.app']),
+        throwsA(
+          isA<XcrossError>().having(
+            (e) => e.message,
+            'message',
+            contains('--app must point to an existing .app directory'),
+          ),
+        ),
+      );
+    });
+
+    test('--app rejects a bundle without Info.plist', () async {
+      final application = testApplication();
+      const appDir = '/tmp/xcross-test/NoPlist.app';
+      application.runtime.host.fileSystem
+          .directory(appDir)
+          .createSync(recursive: true);
+      final runner = CommandRunner<void>('xcross', 'test')
+        ..addCommand(
+          ComposeInstallCommand.withSeams(
+            application.runtime,
+            application.pymd,
+            packOperation:
+                ({
+                  required options,
+                  required requireRunnableApp,
+                  required targetPlatform,
+                }) async => throw StateError('unexpected pack'),
+            installDevice:
+                ({
+                  required appPath,
+                  required bundleId,
+                  required projectRoot,
+                  required selector,
+                  required mode,
+                }) async => throw StateError('unexpected install'),
+          ),
+        );
+
+      await expectLater(
+        runner.run(['install', '--app', appDir]),
+        throwsA(
+          isA<XcrossError>().having(
+            (e) => e.message,
+            'message',
+            contains('Missing Info.plist'),
+          ),
+        ),
+      );
     });
   });
 
