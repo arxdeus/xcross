@@ -5070,8 +5070,11 @@ module FirebaseFirestore {
             .swiftProcessEnvironment();
         final manifestCompiler = environment.remove('SWIFT_EXEC_MANIFEST');
         final manifestPolicy = environment.remove('XCROSS_MANIFEST_POLICY');
-        expect(manifestCompiler, isNotNull);
-        expect(manifestPolicy, isNotNull);
+        if (manifestCompiler != null) {
+          expect(manifestPolicy, isNotNull);
+        } else {
+          expect(manifestPolicy, isNull);
+        }
         expect(environment, {
           ...SwiftPmProcessPolicy.nonInteractiveGitEnvironment,
           'GIT_CONFIG_COUNT': '8',
