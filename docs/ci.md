@@ -8,7 +8,7 @@ xcross ships three official CI integrations. Each one installs a verified xcross
 ```cards
 code | GitHub Action | `uses: arxdeus/xcross@v2`, Linux and Windows runners. | #github-actions
 layers | GitLab component | `include: component:` or `include: remote:`, Linux runners. | #gitlab-ci
-zap | fastlane plugin | `fastlane-plugin-xcross`: `xcross_setup`, `xcross_auth`, `xcross_build`. | #fastlane
+zap | fastlane plugin | `fastlane-plugin-xcross`: `xcross_setup`, `xcross_auth`, `xcross_flutter_build`, `xcross_compose_build`. | #fastlane
 ```
 
 ```flow
@@ -181,7 +181,7 @@ lane :ios_dev do
     key_content: ENV["ASC_PRIVATE_KEY"],
     is_key_content_base64: true
   )
-  xcross_build(
+  xcross_flutter_build(
     configuration: "release",
     sign: true,
     udid: ENV["TEST_DEVICE_UDID"],
@@ -196,16 +196,19 @@ end
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `xcross_setup`                | Installs a verified xcross release and, on Linux, the pinned Swift. Optionally runs `xcross setup --yes` and `xcross sdk install`                           |
 | `xcross_auth`                 | `xcross auth` with an API key: the `app_store_connect_api_key` lane value, a key JSON file, or explicit options. Restores a `signing_state`                 |
-| `xcross_build`                | `xcross flutter build` / `compose build`. Sets `XCROSS_OUTPUT_PATH`, `XCROSS_IPA_PATH`, `IPA_OUTPUT_PATH`, `DSYM_OUTPUT_PATH` and `XCROSS_SIGNED_BUNDLE_ID` |
+| `xcross_flutter_build`        | Runs `xcross flutter build` with Flutter options                                                                                                             |
+| `xcross_compose_build`        | Runs `xcross compose build` with Compose options                                                                                                             |
 | `xcross_export_signing_state` | Packs the identity for a CI secret, run locally                                                                                                             |
 | `xcross_cleanup`              | `xcross auth clean` and deletes the key files, for `after_all` and `error`                                                                                  |
 | `xcross_upload`               | Uploads `IPA_OUTPUT_PATH` to App Store Connect and waits for processing                                                                                     |
+
+Both build actions expose the same lane outputs, including `XCROSS_OUTPUT_PATH`, `IPA_OUTPUT_PATH` and `DSYM_OUTPUT_PATH`.
 
 For TestFlight, sign and upload without a Mac:
 
 ```ruby
 lane :beta do
-  xcross_build(configuration: "release", export_method: "app-store", build_number: ENV["BUILD_NUMBER"])
+  xcross_flutter_build(configuration: "release", export_method: "app-store", build_number: ENV["BUILD_NUMBER"])
   xcross_upload
 end
 ```

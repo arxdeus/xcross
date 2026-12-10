@@ -4,7 +4,7 @@
 
 describe "distribution builds" do
   let(:h) { Fastlane::Helper::XcrossHelper }
-  let(:action) { Fastlane::Actions::XcrossBuildAction }
+  let(:action) { Fastlane::Actions::XcrossFlutterBuildAction }
   let(:sv) { Fastlane::Actions::SharedValues }
   let(:ctx) { Fastlane::Actions.lane_context }
   let(:project) { File.join(ENV["HOME"], "app") }
@@ -26,15 +26,14 @@ describe "distribution builds" do
     end
   end
 
-  it "clears a previous IPA before an app-only build" do
-    ctx[sv::XCROSS_IPA_PATH] = ipa
-    ctx[sv::IPA_OUTPUT_PATH] = ipa
-    ctx[sv::XCROSS_SIGNED_BUNDLE_ID] = "old.app"
-    ENV["IPA_OUTPUT_PATH"] = ipa
+  it "clears a previous Flutter IPA before an app-only Compose build" do
+    stub_xcross(output: "Wrote #{ipa} (signed as old.app)\n")
+    action.run(config(action, project_dir: project))
     app = File.join(project, "build", "xcross-ios", "Runner.app")
     FileUtils.mkdir_p(app)
     stub_xcross(output: "Wrote unsigned #{app} (use --sign)\n")
-    action.run(config(action, project_dir: project, ipa: false))
+    compose = Fastlane::Actions::XcrossComposeBuildAction
+    compose.run(config(compose, project_dir: project, ipa: false))
     expect(ctx[sv::XCROSS_IPA_PATH]).to be_nil
     expect(ctx[sv::IPA_OUTPUT_PATH]).to be_nil
     expect(ctx[sv::XCROSS_SIGNED_BUNDLE_ID]).to be_nil
@@ -166,6 +165,17 @@ describe Fastlane::Actions::XcrossUploadAction do
     calls = stub_xcross
     described_class.run(config(described_class, {}))
     expect(calls.first[:argv][2]).to eq(ipa)
+  end
+
+  it "uploads the IPA published by a Compose app-store build" do
+    compose = Fastlane::Actions::XcrossComposeBuildAction
+    calls = stub_xcross(output: "Wrote #{ipa}\n")
+    compose.run(config(compose, project_dir: ENV["HOME"], export_method: "app-store"))
+    expect(calls.first[:argv]).to eq(%w[xcross compose build --configuration release --ipa --export-method app-store])
+
+    calls = stub_xcross(output: "Upload id UP1\n")
+    expect(described_class.run(config(described_class, {}))).to eq("UP1")
+    expect(calls.first[:argv]).to eq(["xcross", "upload", ipa, "--timeout", "30"])
   end
 
   it "passes all options with the CLI spellings" do
