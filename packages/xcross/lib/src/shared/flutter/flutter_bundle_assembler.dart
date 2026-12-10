@@ -20,8 +20,6 @@ import 'package:xcross/src/shared/apple/xcodeproj/ios_bundle_resources.dart';
 import 'package:xcross/src/shared/artifact/embedded_extension.dart';
 import 'package:xcross/src/shared/flutter/build/app_extension_builder.dart';
 import 'package:xcross/src/shared/flutter/build/build_warnings.dart';
-import 'package:xcross/src/shared/flutter/build/bundle_pkg_info.dart';
-import 'package:xcross/src/shared/flutter/build/info_plist.dart';
 import 'package:xcross/src/shared/flutter/build/internal/staged_directory_swap.dart';
 import 'package:xcross/src/shared/flutter/build/ios_bundle_versions.dart';
 import 'package:xcross/src/shared/flutter/constants.dart';
@@ -460,16 +458,16 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
         context: context,
         resources: compiled,
         bundleDir: bundleDir,
+        onRemovedStoryboard: (key, name) => warnings.warn(
+          'build.storyboard_skipped',
+          subject: '$key:$name',
+          message:
+              'Removed $key="$name" because the storyboard is missing '
+              'from the app bundle.',
+          hint: 'Restore the storyboard or remove its Info.plist reference.',
+        ),
       ),
       bundleDir,
-      onRemoved: (key, name) => warnings.warn(
-        'build.storyboard_skipped',
-        subject: '$key:$name',
-        message:
-            'Removed $key="$name" because the storyboard is missing '
-            'from the app bundle.',
-        hint: 'Restore the storyboard or remove its Info.plist reference.',
-      ),
     );
   }
 

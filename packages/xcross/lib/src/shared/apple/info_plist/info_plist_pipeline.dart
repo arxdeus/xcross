@@ -105,13 +105,14 @@ final class InfoPlistPipeline {
     required InfoPlistContext context,
     AppResourceResult? resources,
     String? bundleDir,
+    void Function(String key, String name)? onRemovedStoryboard,
   }) {
     if (resources != null) applyResources(plist, resources);
     if (bundleDir != null) {
       InfoPlistStoryboards(
         fileSystem,
         paths,
-      ).stripUnsatisfiable(plist, bundleDir);
+      ).stripUnsatisfiable(plist, bundleDir, onRemoved: onRemovedStoryboard);
     }
     addDefaultLaunchScreen(plist);
     if (context.scene case final ScenePolicy scene) {
@@ -132,6 +133,7 @@ final class InfoPlistPipeline {
     InfoPlistDict fallback = kFallbackPlist,
     AppResourceResult? resources,
     String? bundleDir,
+    void Function(String key, String name)? onRemovedStoryboard,
   }) => finish(
     resolve(
       source: source,
@@ -142,6 +144,7 @@ final class InfoPlistPipeline {
     context: context,
     resources: resources,
     bundleDir: bundleDir,
+    onRemovedStoryboard: onRemovedStoryboard,
   );
 
   /// Step 13: writes `Info.plist` and `PkgInfo` (from the same dict) into
