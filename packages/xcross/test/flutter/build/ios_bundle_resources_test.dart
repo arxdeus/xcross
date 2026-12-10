@@ -71,6 +71,21 @@ void main() {
     );
   });
 
+  test('warns when an application target resource is missing', () async {
+    _writeProject(project, appRefs: ['SERVICE_CONFIG']);
+    final warnings = <String>[];
+
+    await testIPhoneRuntime().resources.stage(
+      projectRoot: project.path,
+      bundleDir: bundle.path,
+      warn: warnings.add,
+    );
+
+    expect(warnings, [
+      'Skipping missing bundle resources: ServiceConfig.plist',
+    ]);
+  });
+
   test('reads the app icon name from the build configuration', () async {
     _writeProject(project, appRefs: const [], flavorAppIcon: 'AppIcon-prod');
 

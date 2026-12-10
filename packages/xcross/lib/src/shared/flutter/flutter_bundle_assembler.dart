@@ -19,6 +19,7 @@ import 'package:xcross/src/shared/apple/platform/xcode_build_metadata.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/ios_bundle_resources.dart';
 import 'package:xcross/src/shared/artifact/embedded_extension.dart';
 import 'package:xcross/src/shared/flutter/build/app_extension_builder.dart';
+import 'package:xcross/src/shared/flutter/build/build_warnings.dart';
 import 'package:xcross/src/shared/flutter/build/internal/staged_directory_swap.dart';
 import 'package:xcross/src/shared/flutter/build/ios_bundle_versions.dart';
 import 'package:xcross/src/shared/flutter/constants.dart';
@@ -87,6 +88,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
       copier: runtime.directoryCopier,
     );
     final tmp = await swap.createStaging(dest);
+    final warnings = BuildWarnings(runtime.runner.log);
 
     try {
       await _stageBundle(
@@ -106,6 +108,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
         nativeAssetFrameworks: nativeAssetFrameworks,
         deploymentTarget: deploymentTarget,
         extensions: extensions,
+        warnings: warnings,
       );
 
       await swap.swap(tmp, dest);
@@ -118,6 +121,9 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
       engineSlice: runtime.policy.selectEngineSlice(xcframework),
       nativeAssetFrameworks: nativeAssetFrameworks,
     );
+    if (warnings.takeSummary() case final summary?) {
+      runtime.runner.log.logInfo(summary);
+    }
 
     return dest;
   }
@@ -206,6 +212,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
     required List<String> nativeAssetFrameworks,
     required IosDeploymentTarget deploymentTarget,
     required List<BuiltAppExtension> extensions,
+    required BuildWarnings warnings,
   }) async {
     final frameworksDir = runtime.host.paths.context.join(
       bundleDir,
@@ -308,6 +315,12 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
       projectRoot: projectRoot,
       bundleDir: bundleDir,
       configuration: _xcodeConfiguration,
+      warn: (message) => warnings.warn(
+        'build.resource_missing',
+        subject: message,
+        message: message,
+        hint: 'Restore the file or remove its stale Xcode project reference.',
+      ),
     );
     await _writeInfoPlist(
       bundleDir,
@@ -315,6 +328,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
       sdkName: sdkName,
       sdkPath: sdkPath,
       resources: staged,
+      warnings: warnings,
     );
     // After Info.plist is final: the ad-hoc signature hashes it, and carries
     // the target's entitlements for re-signers and `xcross flutter run`.
@@ -388,6 +402,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
     required String sdkName,
     required String? sdkPath,
     required StagedIosResources resources,
+    required BuildWarnings warnings,
   }) async {
     final fileSystem = runtime.host.fileSystem;
     final paths = runtime.host.paths.context;
@@ -443,6 +458,14 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
         context: context,
         resources: compiled,
         bundleDir: bundleDir,
+        onRemovedStoryboard: (key, name) => warnings.warn(
+          'build.storyboard_skipped',
+          subject: '$key:$name',
+          message:
+              'Removed $key="$name" because the storyboard is missing '
+              'from the app bundle.',
+          hint: 'Restore the storyboard or remove its Info.plist reference.',
+        ),
       ),
       bundleDir,
     );
