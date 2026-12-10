@@ -2,6 +2,8 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import 'dart:io';
+
 import 'package:apple_developer_kit/shared/errors/errors.dart';
 import 'package:args/command_runner.dart';
 import 'package:cli_kit/shared/errors/errors.dart';
@@ -44,6 +46,9 @@ import 'package:xcross/src/shared/update/install_layout.dart';
 import 'package:xcross/src/shared/update/self_update.dart';
 import 'package:xcross/src/shared/update/update_check.dart';
 import 'package:xcross/src/target/iphone/cli/basic/devices_command.dart';
+import 'package:xcross/src/target/iphone/cli/basic/diagnostics/crashes_command.dart';
+import 'package:xcross/src/target/iphone/cli/basic/diagnostics/device_log_backend.dart';
+import 'package:xcross/src/target/iphone/cli/basic/diagnostics/logs_command.dart';
 import 'package:xcross/src/target/iphone/cli/basic/tunnel_command.dart';
 
 /// Namespace for building and running the xcross CLI.
@@ -121,6 +126,26 @@ abstract final class XcrossCli {
         ),
       ),
       TunnelCommand(DevicePrepare(pymd)),
+      InspectCommand(
+        fileSystem: runtime.host.fileSystem,
+        write: runtime.log.output.write,
+        subcommands: [
+          devicesCommand,
+          LogsCommand(
+            backend: PymdDeviceLogBackend(pymd),
+            fileSystem: runtime.host.fileSystem,
+            writeBytes: stdout.add,
+            interrupts: () => pymd.console.interrupts,
+          ),
+          CrashesCommand(
+            backend: PymdDeviceLogBackend(pymd),
+            fileSystem: runtime.host.fileSystem,
+            paths: runtime.host.paths.context,
+            cacheRoot: runtime.host.paths.temporaryRoot,
+            writeBytes: stdout.add,
+          ),
+        ],
+      ),
       ConfigCommand(
         terminal: configTerminal,
         writeLine: runtime.log.output.stdout,
@@ -169,11 +194,6 @@ abstract final class XcrossCli {
       IdeCommand(ideLauncher),
       UpdateCommand(runtime),
       CompletionCommand(write: runtime.log.output.write),
-      InspectCommand(
-        fileSystem: runtime.host.fileSystem,
-        write: runtime.log.output.write,
-        subcommands: [devicesCommand],
-      ),
     ];
     for (final command in commands) {
       if (!excluded.contains(command.name.toLowerCase())) {
@@ -265,6 +285,10 @@ abstract final class XcrossCli {
       }
       if (command?.name != 'inspect') return false;
       final subcommand = command?.command;
+      if (subcommand?.name == 'logs') return subcommand?.flag('json') ?? false;
+      if (subcommand?.name == 'crash' && subcommand?.command?.name == 'list') {
+        return subcommand?.command?.flag('json') ?? false;
+      }
       if (subcommand?.name == 'devices') return subcommand?['json'] == true;
       return command?['json'] == true;
     } on FormatException {
