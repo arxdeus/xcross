@@ -160,8 +160,6 @@ void main() {
     expect(iphone.gradleTarget, 'iosArm64');
     expect(simulator.gradleTarget, 'iosSimulatorArm64');
     expect(simulator.compilerRtName, 'libclang_rt.iossim.a');
-    expect(simulator.gradleArguments('/kn'), ['-Pkotlin.native.home=/kn']);
-    expect(iphone.gradleArguments('/kn'), isEmpty);
     expect(
       () => simulator.validateOutput(ipa: true),
       throwsA(isA<XcrossError>()),

@@ -77,6 +77,15 @@ final class GradleKlibBuilder<T extends PlatformHostInterface> {
       // and on every `compose run --watch` rebuild). The daemon stays allowed
       // for the same reason; Gradle hands it this client's environment
       // (XCROSS_DEPS_OUT, KONAN_DATA_DIR) on every build.
+      //
+      // Pin `kotlin.native.home` explicitly on every target (not only
+      // simulator): Kotlin Gradle Plugin's `downloadKotlinNativeDistribution`
+      // caches the distribution path in `<module>/build/konan.txt` without
+      // `KONAN_DATA_DIR` as a task input (KT-92417). When a user previously
+      // built with plain Gradle (default `~/.konan`), the cached path stays
+      // stale while platform libraries are also resolved from
+      // `KONAN_DATA_DIR`, causing duplicate platform klib errors during
+      // `compileKotlinIosArm64`.
       await runner.host.fileSystem
           .file(initScriptPath)
           .writeAsString(
@@ -88,7 +97,8 @@ final class GradleKlibBuilder<T extends PlatformHostInterface> {
           ...gradle.arguments,
           ':${project.moduleName}:dumpIosDeps',
           '-Pkotlin.native.enableKlibsCrossCompilation=true',
-          ...toolchain.target.gradleArguments(toolchain.kotlinHome),
+          if (toolchain.kotlinHome.isNotEmpty)
+            '-Pkotlin.native.home=${toolchain.kotlinHome}',
           '-Pxcross.depsOut=$depsOutPath',
           '--init-script',
           initScriptPath,

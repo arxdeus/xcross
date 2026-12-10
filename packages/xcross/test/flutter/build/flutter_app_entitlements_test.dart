@@ -64,6 +64,25 @@ void main() {
     );
   });
 
+  test('adds signing keys to the final Info.plist dictionary', () {
+    final plist = <String, Object?>{'CFBundleIdentifier': 'com.example.app'};
+
+    FlutterAppEntitlements.addSigningKeys(plist, {
+      'aps-environment': 'development',
+      'com.apple.developer.associated-domains': ['applinks:example.com'],
+    });
+
+    expect(plist['CFBundleIdentifier'], 'com.example.app');
+    expect(plist['XCrossEntitlements'], {
+      'aps-environment': 'development',
+      'com.apple.developer.associated-domains': ['applinks:example.com'],
+    });
+    expect(
+      plist['XCrossCapabilities'],
+      containsAll(['PUSH_NOTIFICATIONS', 'ASSOCIATED_DOMAINS']),
+    );
+  });
+
   test('CODE_SIGN_ENTITLEMENTS from the project wins over the default', () {
     runnerEntitlements(declaredXml);
     final custom = File(

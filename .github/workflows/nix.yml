@@ -2,6 +2,7 @@ name: Nix
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - flake.nix
       - flake.lock
@@ -26,6 +27,7 @@ concurrency:
 jobs:
   check:
     name: Check (${{ matrix.system }})
+    if: github.event.pull_request.draft != true
     strategy:
       fail-fast: false
       matrix:

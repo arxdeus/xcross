@@ -29,8 +29,6 @@ final class IPhoneComposeTarget<T extends PlatformHostInterface>
   String generatedRunnerDirectory(String root) =>
       p.join(root, 'build', 'xcross-compose', 'generated-runner');
   @override
-  List<String> gradleArguments(String kotlinHome) => const [];
-  @override
   void validateOutput({required bool ipa}) {}
   @override
   Future<void> finishBundle(String appPath, ProcessRunner<T> runner) async {}

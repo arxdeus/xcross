@@ -315,12 +315,15 @@ class WorkflowSecurityTests(unittest.TestCase):
         self.assertTrue(gate.group(1).startswith("$llvmDirMissing -or "))
         self.assertLess(missing.start(), gate.start())
 
-    def test_architecture_runs_on_every_push(self):
+    def test_architecture_runs_on_main_push_and_non_draft_pull_requests(self):
         source = (WORKFLOWS / "architecture.yml").read_text()
         triggers = re.search(r"(?ms)^on:\n(.*?)^\S", source).group(1)
-        self.assertRegex(triggers, r"(?m)^  push:\s*$")
-        self.assertNotIn("branches:", triggers)
-        self.assertRegex(triggers, r"(?m)^  pull_request:\s*$")
+        self.assertIn("  push:\n    branches:\n      - main\n", triggers)
+        self.assertIn(
+            "  pull_request:\n    types: [opened, synchronize, reopened, ready_for_review]\n",
+            triggers,
+        )
+        self.assertIn("if: github.event.pull_request.draft != true", job(source, "architecture"))
         self.assertRegex(triggers, r"(?m)^  workflow_dispatch:\s*$")
 
     def test_integration_runs_on_main_push_pull_request_open_or_maintainer_check(self):
@@ -329,13 +332,14 @@ class WorkflowSecurityTests(unittest.TestCase):
                 source = (WORKFLOWS / name).read_text()
                 triggers = re.search(r"(?ms)^on:\n(.*?)^\S", source).group(1)
                 self.assertIn("  push:\n    branches:\n      - main\n", triggers)
-                self.assertIn("  pull_request:\n    types: [opened, reopened]\n", triggers)
+                self.assertIn("  pull_request:\n    types: [opened, reopened, ready_for_review]\n", triggers)
                 self.assertIn("  issue_comment:\n    types: [created]\n", triggers)
                 self.assertRegex(triggers, r"(?m)^  workflow_dispatch:\s*$")
                 self.assertNotIn("inputs", triggers)
                 self.assertNotIn("synchronize", triggers)
                 gate = job(source, "gate")
                 self.assertIn("startsWith(github.event.comment.body, '/check')", gate)
+                self.assertIn("github.event.pull_request.draft != true", gate)
                 self.assertIn("uses: ./.github/actions/integration-gate", gate)
                 self.assertNotIn("contents: write", gate)
                 for checkout in re.findall(r"(?ms)uses: actions/checkout@\S+.*?\n\n", source):

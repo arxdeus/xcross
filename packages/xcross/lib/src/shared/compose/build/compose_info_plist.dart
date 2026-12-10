@@ -8,6 +8,11 @@ import 'package:darwin_sdk_kit/target/shared/ios_build_platform.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:propertylistserialization/propertylistserialization.dart';
+import 'package:xcross/src/shared/apple/build_settings/build_setting_expander.dart';
+import 'package:xcross/src/shared/apple/info_plist/info_plist_context.dart';
+import 'package:xcross/src/shared/apple/info_plist/info_plist_contributor.dart';
+import 'package:xcross/src/shared/apple/info_plist/info_plist_pipeline.dart';
+import 'package:xcross/src/shared/apple/platform/sdk_plist_metadata.dart';
 import 'package:xcross/src/shared/compose/compose_ios_constants.dart';
 import 'package:xcross/src/shared/compose/project/ios_app_config.dart';
 import 'package:xcross/src/shared/compose/project/kmp_project.dart';
@@ -18,25 +23,28 @@ import 'package:xcross/src/shared/errors/errors.dart';
 /// (`CFBundleSupportedPlatforms`, `DTPlatformName`, `DTSDKName`,
 /// `DTPlatformVersion`), so every bundle in the app names the same platform.
 @internal
-String composePlatformPlist(String xml, IosBuildPlatformInterface target) {
+String composePlatformPlist(
+  String xml,
+  IosBuildPlatformInterface target, [
+  SdkPlistMetadata sdk = const SdkPlistMetadata(),
+]) {
   final parsed = PropertyListSerialization.propertyListWithString(xml);
   if (parsed is! Map) {
     throw const FormatException('Info.plist has no root dict');
   }
   return PropertyListSerialization.stringWithPropertyList({
     ...parsed.cast<String, Object?>(),
-    ...composePlatformKeys(target),
+    ...composePlatformKeys(target, sdk),
   });
 }
 
-/// The platform keys of a Compose bundle's `Info.plist` for [target].
+/// The platform and SDK provenance keys of a Compose bundle's `Info.plist`
+/// for [target], from the real [sdk] metadata when known.
 @internal
-Map<String, Object?> composePlatformKeys(IosBuildPlatformInterface target) => {
-  'CFBundleSupportedPlatforms': [target.platformName],
-  'DTPlatformName': target.sdkName,
-  'DTSDKName': '${target.sdkName}$composePlistSdkVersion',
-  'DTPlatformVersion': composePlistSdkVersion,
-};
+Map<String, Object?> composePlatformKeys(
+  IosBuildPlatformInterface target, [
+  SdkPlistMetadata sdk = const SdkPlistMetadata(),
+]) => sdk.keys(target);
 
 /// Scene delegate class the generated ObjC runner defines.
 @internal
@@ -65,55 +73,97 @@ const composeSceneConfigurationName = 'Default Configuration';
 /// gets one Compose root per scene) and other manifest keys are kept. A
 /// malformed (non-dict) manifest is replaced.
 @internal
-Map<String, Object?> composeSceneManifest(Object? existing) {
-  final manifest = existing is Map
-      ? existing.cast<String, Object?>()
-      : const <String, Object?>{};
-  final multiple = manifest['UIApplicationSupportsMultipleScenes'];
-  return {
-    ...manifest,
-    'UIApplicationSupportsMultipleScenes': multiple is bool && multiple,
-    'UISceneConfigurations': <String, Object?>{
-      'UIWindowSceneSessionRoleApplication': [
-        <String, Object?>{
-          'UISceneClassName': 'UIWindowScene',
-          'UISceneConfigurationName': composeSceneConfigurationName,
-          'UISceneDelegateClassName': composeSceneDelegateClassName,
-        },
-      ],
-    },
-  };
-}
+Map<String, Object?> composeSceneManifest(Object? existing) =>
+    InfoPlistPipeline.sceneManifest(
+      existing,
+      const ScenePolicy.replaceConfigurations(
+        delegateClass: composeSceneDelegateClassName,
+        configurationName: composeSceneConfigurationName,
+      ),
+    );
 
 @internal
 final class ComposeInfoPlist {
   const ComposeInfoPlist(this.files, this.log);
   final HostFileSystemInterface files;
   final Log log;
-  String build({
+
+  /// The finished Info.plist dict, for a bundle without compiled resources.
+  InfoPlistDict build({
     required KmpProject project,
     required IosBuildPlatformInterface target,
     Map<String, Object?> extras = const {},
     String minimumOsVersion = composeMinimumIosVersion,
+    SdkPlistMetadata sdk = const SdkPlistMetadata(),
   }) {
-    final merged = <String, Object?>{..._composeDefaults};
-    final runnable = project.entryKind == KmpEntryKind.runnableApp;
-    var partial = _readPartial(project);
-    if (partial != null && runnable) partial = _withoutHostKeys(partial);
-    if (partial != null) {
-      merged.addAll(
-        _expandMap(_safeMap(partial, 'partial plist'), _buildSettings(project)),
-      );
-    }
-    merged.addAll(_safeMap(extras, 'extras'));
-    if (runnable) {
-      merged['UIApplicationSceneManifest'] = composeSceneManifest(
-        merged['UIApplicationSceneManifest'],
-      );
-    }
-    merged.addAll(_required(project, target, minimumOsVersion));
-    return PropertyListSerialization.stringWithPropertyList(merged);
+    final context = this.context(
+      project: project,
+      target: target,
+      minimumOsVersion: minimumOsVersion,
+      sdk: sdk,
+    );
+    final pipeline = InfoPlistPipeline(fileSystem: files, paths: p.context);
+    return pipeline.finish(
+      resolve(project: project, context: context, extras: extras),
+      context: context,
+    );
   }
+
+  /// What Xcode knows about the Compose app target.
+  InfoPlistContext context({
+    required KmpProject project,
+    required IosBuildPlatformInterface target,
+    String minimumOsVersion = composeMinimumIosVersion,
+    SdkPlistMetadata sdk = const SdkPlistMetadata(),
+  }) {
+    final config = project.iosConfig;
+    final settings = _buildSettings(project);
+    final families = config?.buildSettings['TARGETED_DEVICE_FAMILY'];
+    return InfoPlistContext(
+      bundleId: project.bundleId,
+      productName: project.appName,
+      marketingVersion: config?.marketingVersion ?? '1.0',
+      bundleVersion: config?.currentProjectVersion ?? '1',
+      minimumOsVersion: minimumOsVersion,
+      deviceFamilies: families == null
+          ? null
+          : deviceFamilyOf(config?.buildSettings),
+      platformKeys: composePlatformKeys(target, sdk),
+      scene: project.entryKind == KmpEntryKind.runnableApp
+          ? const ScenePolicy.replaceConfigurations(
+              delegateClass: composeSceneDelegateClassName,
+              configurationName: composeSceneConfigurationName,
+            )
+          : null,
+      expand: (value) => expandBuildSettings(
+        value,
+        settings,
+        onUnknown: (name) => log.logWarn(
+          'Info.plist references \$($name), which no build setting '
+          'defines. It expands to an empty string.',
+        ),
+      ),
+    );
+  }
+
+  /// Pipeline steps 1 to 7 for [project]: the plist before resources.
+  InfoPlistDict resolve({
+    required KmpProject project,
+    required InfoPlistContext context,
+    Map<String, Object?> extras = const {},
+  }) => InfoPlistPipeline(fileSystem: files, paths: p.context).resolve(
+    source: _readPartial(project),
+    // A Compose app without an Info.plist declared no orientations before
+    // the shared pipeline: keep that instead of Flutter's portrait-only
+    // fallback (the empty UILaunchScreen still comes from step 10).
+    fallback: const {},
+    context: context,
+    contributor: ComposeInfoPlistContributor(
+      this,
+      runnable: project.entryKind == KmpEntryKind.runnableApp,
+      extrasMap: extras,
+    ),
+  );
 
   /// Keys of a Swift host's Info.plist that name storyboards, nibs or
   /// classes the generated runner bundle does not contain.
@@ -167,31 +217,6 @@ final class ComposeInfoPlist {
     'CADisableMinimumFrameDurationOnPhone': true,
   };
 
-  Map<String, Object?> _required(
-    KmpProject project,
-    IosBuildPlatformInterface target,
-    String minimumOsVersion,
-  ) {
-    final config = project.iosConfig;
-    final appName = project.appName;
-    final bundleId = project.bundleId;
-    return {
-      'CFBundleExecutable': 'Runner',
-      'CFBundleIdentifier': bundleId,
-      'CFBundleName': appName,
-      'CFBundleDisplayName': appName,
-      'CFBundleShortVersionString': config?.marketingVersion ?? '1.0',
-      'CFBundleVersion': config?.currentProjectVersion ?? '1',
-      'CFBundlePackageType': 'APPL',
-      'LSRequiresIPhoneOS': true,
-      'MinimumOSVersion': minimumOsVersion,
-      'UIRequiredDeviceCapabilities': ['arm64'],
-      'UIDeviceFamily': deviceFamilyOf(config?.buildSettings),
-      'UILaunchScreen': <String, Object?>{},
-      ...composePlatformKeys(target),
-    };
-  }
-
   /// `TARGETED_DEVICE_FAMILY` (`"1,2"`) as Xcode writes it into
   /// `UIDeviceFamily`, iPhone only when unset.
   static List<int> deviceFamilyOf(Map<String, String>? settings) {
@@ -222,48 +247,6 @@ final class ComposeInfoPlist {
     };
   }
 
-  /// Substitutes `$(VAR)` and `${VAR}` in every string, like Xcode's Info.plist
-  /// preprocessing. An unknown setting expands to nothing, as in Xcode.
-  ///
-  /// Copying the file verbatim left an app that reads configuration from its
-  /// Info.plist (an API base URL, an OAuth client id) with the literal text
-  /// `$(API_BASE_URL)`, which such an app rightly refuses at launch.
-  Map<String, Object?> _expandMap(
-    Map<String, Object?> map,
-    Map<String, String> settings,
-  ) => {
-    for (final entry in map.entries) entry.key: _expand(entry.value, settings),
-  };
-
-  Object? _expand(Object? value, Map<String, String> settings) {
-    if (value is String) {
-      return value.replaceAllMapped(
-        RegExp(r'\$\(([A-Za-z0-9_]+)\)|\$\{([A-Za-z0-9_]+)\}'),
-        (match) {
-          final name = match.group(1) ?? match.group(2)!;
-          final expanded = settings[name];
-          if (expanded == null) {
-            log.logWarn(
-              'Info.plist references \$($name), which no build setting '
-              'defines. It expands to an empty string.',
-            );
-          }
-          return expanded ?? '';
-        },
-      );
-    }
-    if (value is List) {
-      return value.map((item) => _expand(item, settings)).toList();
-    }
-    if (value is Map) {
-      return <String, Object?>{
-        for (final entry in value.entries)
-          entry.key as String: _expand(entry.value, settings),
-      };
-    }
-    return value;
-  }
-
   Map<String, Object?>? _readPartial(KmpProject project) {
     final root = project.root;
     final appDir =
@@ -292,34 +275,35 @@ final class ComposeInfoPlist {
     }
     return null;
   }
+}
 
-  Map<String, Object?> _safeMap(Map<Object?, Object?> map, String source) {
-    final result = <String, Object?>{};
-    for (final entry in map.entries) {
-      final key = entry.key;
-      if (key is! String || key.isEmpty) {
-        throw XcrossError('Unsafe $source key: $key');
-      }
-      result[key] = _safeValue(entry.value, '$source.$key');
-    }
-    return result;
-  }
+/// Compose's Info.plist contribution: the frame-rate default and app name
+/// under the project plist, host-only keys dropped, hand-off extras on top.
+@internal
+final class ComposeInfoPlistContributor extends InfoPlistContributor {
+  const ComposeInfoPlistContributor(
+    this.owner, {
+    required this.runnable,
+    required this.extrasMap,
+  });
 
-  Object? _safeValue(Object? value, String path) {
-    if (value == null ||
-        value is String ||
-        value is int ||
-        value is double ||
-        value is bool) {
-      return value;
-    }
-    if (value is Float32) return value;
-    if (value is List) {
-      return value
-          .map((item) => _safeValue(item, path))
-          .toList(growable: false);
-    }
-    if (value is Map) return _safeMap(value.cast<Object?, Object?>(), path);
-    throw XcrossError('Unsafe plist value at $path: ${value.runtimeType}');
-  }
+  final ComposeInfoPlist owner;
+  final bool runnable;
+  final Map<String, Object?> extrasMap;
+
+  @override
+  InfoPlistDict defaults(InfoPlistContext context) => {
+    ...ComposeInfoPlist._composeDefaults,
+    'CFBundleName': context.productName,
+    'CFBundleDisplayName': context.productName,
+  };
+
+  @override
+  InfoPlistDict sanitizeSource(
+    InfoPlistDict source,
+    InfoPlistContext context,
+  ) => runnable ? owner._withoutHostKeys(source) : source;
+
+  @override
+  InfoPlistDict extras(InfoPlistContext context) => extrasMap;
 }

@@ -44,13 +44,22 @@ final class FlutterAppEntitlements {
   /// dictionary plist.
   static String withSigningKeys(String plistXml, Map<String, Object> declared) {
     if (declared.isEmpty) return plistXml;
-    final capabilities = AscCapabilities.forEntitlements(declared);
-    final updated = <String, Object>{
-      ..._dictionary(plistXml),
-      AppEntitlements.infoPlistKey: declared,
-      if (capabilities.isNotEmpty) AppCapabilities.infoPlistKey: capabilities,
-    };
+    final updated = <String, Object?>{..._dictionary(plistXml)};
+    addSigningKeys(updated, declared);
     return PropertyListSerialization.stringWithPropertyList(updated);
+  }
+
+  /// Adds the signer handoff keys to an already parsed Info.plist dictionary.
+  static void addSigningKeys(
+    Map<String, Object?> infoPlist,
+    Map<String, Object> declared,
+  ) {
+    if (declared.isEmpty) return;
+    final capabilities = AscCapabilities.forEntitlements(declared);
+    infoPlist[AppEntitlements.infoPlistKey] = declared;
+    if (capabilities.isNotEmpty) {
+      infoPlist[AppCapabilities.infoPlistKey] = capabilities;
+    }
   }
 
   static const _doctype =

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+<style>
+@media print { rect { fill: red } }
+g > rect:first-child { fill: #2a6 }
+g rect + rect { fill: #26a }
+rect[data-k="x"] { fill: orange !important }
+.outer .inner circle:not(.skip) { fill: purple; stroke: black; stroke-width: 2 }
+circle:nth-child(2n) { fill: teal }
+</style>
+<g><rect x="2" y="2" width="10" height="10"/><rect x="14" y="2" width="10" height="10"/><rect x="26" y="2" width="10" height="10" data-k="x" style="fill:blue"/></g>
+<g class="outer"><g class="inner"><circle cx="8" cy="24" r="5"/><circle cx="20" cy="24" r="5" class="skip"/><circle cx="32" cy="24" r="5" fill="inherit"/></g></g>
+<rect x="2" y="32" width="36" height="6" style="fill: #f00" fill="blue"/>
+</svg>
