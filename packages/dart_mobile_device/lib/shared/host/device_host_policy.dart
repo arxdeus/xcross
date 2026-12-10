@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 abstract interface class DeviceHostPolicy {
+  /// Default usbmux service address used by the host.
+  String get defaultDeviceServiceAddress;
   String get preparationDeniedMessage;
   String describeTunnelFailure(List<String> recent);
   String elevatedCommand(String arguments);

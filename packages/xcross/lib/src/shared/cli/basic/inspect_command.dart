@@ -5,7 +5,7 @@
 @internal
 library;
 
-import 'package:args/args.dart';
+import 'package:args/command_runner.dart';
 import 'package:build_cli_annotations/build_cli_annotations.dart';
 import 'package:cli_kit/shared/errors/errors.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
@@ -38,8 +38,13 @@ final class InspectCommand extends ParsedCommand<InspectArgs, void> {
   InspectCommand({
     required HostFileSystemInterface fileSystem,
     required void Function(String) write,
+    Iterable<Command<void>> subcommands = const [],
   }) : _fileSystem = fileSystem,
-       _write = write;
+       _write = write {
+    for (final command in subcommands) {
+      addSubcommand(command);
+    }
+  }
 
   final HostFileSystemInterface _fileSystem;
   final void Function(String) _write;

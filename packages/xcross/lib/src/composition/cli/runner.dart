@@ -9,12 +9,13 @@ import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/tui/tui.dart';
 import 'package:completion/completion.dart';
+import 'package:dart_mobile_device/host/shared/usbmux_listen.dart';
 import 'package:dart_mobile_device/shared/errors/errors.dart';
 import 'package:dart_mobile_device/target/iphone/device/device_prepare.dart';
+import 'package:dart_mobile_device/target/iphone/device/pymd/pymd_devices.dart';
 import 'package:dart_mobile_device/target/iphone/diagnostics/pymd_device_diagnostics.dart';
 import 'package:darwin_sdk_kit/shared/errors/errors.dart';
 import 'package:meta/meta.dart';
-import 'package:xcross/src/shared/cli/basic/inspect_command.dart';
 import 'package:xcross/src/composition/cli/cache_command.dart';
 import 'package:xcross/src/composition/cli/compose_command.dart';
 import 'package:xcross/src/composition/cli/doctor_sections.dart';
@@ -27,6 +28,7 @@ import 'package:xcross/src/shared/cli/basic/completion_command.dart';
 import 'package:xcross/src/shared/cli/basic/config_command.dart';
 import 'package:xcross/src/shared/cli/basic/doctor_command.dart';
 import 'package:xcross/src/shared/cli/basic/doctor_environment_checks.dart';
+import 'package:xcross/src/shared/cli/basic/inspect_command.dart';
 import 'package:xcross/src/shared/cli/basic/sdk_command.dart';
 import 'package:xcross/src/shared/cli/basic/setup_command.dart';
 import 'package:xcross/src/shared/cli/basic/update_command.dart';
@@ -41,6 +43,7 @@ import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/update/install_layout.dart';
 import 'package:xcross/src/shared/update/self_update.dart';
 import 'package:xcross/src/shared/update/update_check.dart';
+import 'package:xcross/src/target/iphone/cli/basic/devices_command.dart';
 import 'package:xcross/src/target/iphone/cli/basic/tunnel_command.dart';
 
 /// Namespace for building and running the xcross CLI.
@@ -62,6 +65,14 @@ abstract final class XcrossCli {
       'Build and run Flutter and Compose Multiplatform iOS apps without Xcode.',
     );
     final physical = composePhysicalFeatures(runtime);
+    final devices = PymdDevices(pymd);
+    final devicesCommand = DevicesCommand(
+      list: devices.devices,
+      listen: () =>
+          UsbmuxListener(address: pymd.usbmuxListenAddress()).listen(),
+      write: runtime.log.output.write,
+      logVerbose: runtime.log.logTrace,
+    );
     final environmentChecks = DoctorEnvironmentChecks(
       createAppleHttpClient: runtime.createAppleHttpClient,
       hostPlatform: runtime.host,
@@ -161,6 +172,7 @@ abstract final class XcrossCli {
       InspectCommand(
         fileSystem: runtime.host.fileSystem,
         write: runtime.log.output.write,
+        subcommands: [devicesCommand],
       ),
     ];
     for (final command in commands) {
@@ -247,9 +259,14 @@ abstract final class XcrossCli {
   static bool ownsMachineStdout(List<String> args, CommandRunner<void> runner) {
     try {
       final command = runner.argParser.parse(args).command;
-      return command?.name == 'completion' ||
-          command?.name == 'flutter' && command?.command?.name == 'dap' ||
-          command?.name == 'inspect' && command?['json'] == true;
+      if (command?.name == 'completion' ||
+          command?.name == 'flutter' && command?.command?.name == 'dap') {
+        return true;
+      }
+      if (command?.name != 'inspect') return false;
+      final subcommand = command?.command;
+      if (subcommand?.name == 'devices') return subcommand?['json'] == true;
+      return command?['json'] == true;
     } on FormatException {
       return false;
     }

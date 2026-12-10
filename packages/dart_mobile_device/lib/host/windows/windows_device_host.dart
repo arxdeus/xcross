@@ -11,6 +11,9 @@ final class WindowsDeviceHost implements DeviceHostPolicy {
   final ProcessRunner runner;
 
   @override
+  String get defaultDeviceServiceAddress => '127.0.0.1:27015';
+
+  @override
   String get preparationDeniedMessage =>
       'xcross needs Administrator rights to create the Windows RSD tunnel.\n'
       'Open PowerShell with "Run as administrator", then run:\n'
