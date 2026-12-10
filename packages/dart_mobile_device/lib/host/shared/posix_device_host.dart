@@ -12,9 +12,6 @@ abstract base class PosixDeviceHost implements DeviceHostPolicy {
   final ProcessRunner runner;
 
   @override
-  String get defaultDeviceServiceAddress => '/var/run/usbmuxd';
-
-  @override
   String get preparationDeniedMessage =>
       'xcross needs elevated privileges to create the RSD tunnel.\n'
       'Run the displayed preparation steps with an authorized account.';
