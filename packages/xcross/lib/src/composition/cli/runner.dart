@@ -48,9 +48,9 @@ import 'package:xcross/src/shared/update/self_update.dart';
 import 'package:xcross/src/shared/update/update_check.dart';
 import 'package:xcross/src/target/iphone/cli/basic/devices_command.dart';
 import 'package:xcross/src/target/iphone/cli/basic/diagnostics/crashes_command.dart';
-import 'package:xcross/src/target/iphone/cli/basic/diagnostics/device_log_backend.dart';
 import 'package:xcross/src/target/iphone/cli/basic/diagnostics/logs_command.dart';
 import 'package:xcross/src/target/iphone/cli/basic/tunnel_command.dart';
+import 'package:xcross/src/target/iphone/device/diagnostics/device_log_backend.dart';
 
 /// Namespace for building and running the xcross CLI.
 @internal
