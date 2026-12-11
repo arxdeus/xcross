@@ -114,6 +114,7 @@ abstract final class XcrossCli {
       minimumSwift: runtime.operations.minimumSwift,
       swiftInstallGuidance: runtime.operations.swiftInstallGuidance,
       swiftEnvironmentChecks: runtime.operations.swiftEnvironment.doctorChecks,
+      configuredPath: runtime.config.configuredPath,
     );
     final doctor = DoctorSections(runtime, environment: environmentChecks);
     final ideLauncher = XcrossIdeLauncher(

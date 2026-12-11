@@ -72,6 +72,161 @@ void main() {
     },
   );
 
+  test(
+    'doctor warns when a configured PATH entry has a linker that cannot link iOS',
+    () async {
+      final fixture = DoctorServiceFixture(
+        baseHost: LinuxHost(
+          currentDirectory: '/fixture',
+          environment: const {'HOME': '/fixture'},
+        ),
+        configuredPath: const ['/fixture/swift/bin'],
+      );
+      addTearDown(fixture.dispose);
+      final linker = fixture.addLinker('/fixture/swift/bin');
+      fixture.processes.iosProbeFailures[linker] =
+          'ld64.lld: error: unknown platform: ios';
+
+      final check = (await fixture.checks.flutterToolchain()).singleWhere(
+        (check) => check.name == 'Configured PATH',
+      );
+
+      expect(check.status, DoctorStatus.warning);
+      expect(check.path, '/fixture/swift/bin');
+      expect(check.message, contains('[toolchain.path_linker_unusable]'));
+      expect(check.message, contains('[/fixture/swift/bin]'));
+      expect(check.message, contains('ld64.lld cannot link iOS'));
+      expect(check.message, contains('unknown platform: ios'));
+      expect(check.message, contains('environment.PATH'));
+    },
+  );
+
+  test(
+    'doctor warns accurately when a configured PATH entry has lld < 19',
+    () async {
+      final fixture = DoctorServiceFixture(
+        baseHost: LinuxHost(
+          currentDirectory: '/fixture',
+          environment: const {'HOME': '/fixture'},
+        ),
+        configuredPath: const ['/fixture/llvm-18/bin'],
+      );
+      addTearDown(fixture.dispose);
+      final linker = fixture.addLinker('/fixture/llvm-18/bin');
+      fixture.processes.linkerVersions[linker] = 'LLD 18.1.3';
+
+      final check = (await fixture.checks.flutterToolchain()).singleWhere(
+        (check) => check.name == 'Configured PATH',
+      );
+
+      expect(check.status, DoctorStatus.warning);
+      expect(check.path, '/fixture/llvm-18/bin');
+      expect(check.message, contains('[toolchain.path_linker_unusable]'));
+      expect(check.message, contains('[/fixture/llvm-18/bin]'));
+      expect(check.message, contains('18.1'));
+      expect(check.message, contains('selector stubs'));
+      expect(check.message, isNot(contains('cannot link iOS')));
+    },
+  );
+
+  test(
+    'doctor emits no Configured PATH warning when entries are clean',
+    () async {
+      final fixture = DoctorServiceFixture(
+        baseHost: LinuxHost(
+          currentDirectory: '/fixture',
+          environment: const {'HOME': '/fixture'},
+        ),
+        configuredPath: const [
+          '',
+          '/fixture/llvm-19/bin',
+          '/fixture/no-linker',
+          '/fixture/does-not-exist',
+        ],
+      );
+      addTearDown(fixture.dispose);
+      final linker = fixture.addLinker('/fixture/llvm-19/bin');
+      fixture.processes.linkerVersions[linker] = 'LLD 19.1.0';
+      fixture.fileSystem.directory('/fixture/no-linker').createSync();
+
+      final checks = await fixture.checks.flutterToolchain();
+      expect(checks.where((check) => check.name == 'Configured PATH'), isEmpty);
+    },
+  );
+
+  test(
+    'doctor deduplicates repeated configured PATH entries and reports multiple bad dirs',
+    () async {
+      final fixture = DoctorServiceFixture(
+        baseHost: LinuxHost(
+          currentDirectory: '/fixture',
+          environment: const {'HOME': '/fixture'},
+        ),
+        configuredPath: const [
+          '/fixture/swift/bin',
+          '/fixture/swift/bin/',
+          '/fixture/swift/./bin',
+          '/fixture/llvm-19/bin',
+          '/fixture/llvm-18/bin',
+        ],
+      );
+      addTearDown(fixture.dispose);
+      final swiftLinker = fixture.addLinker('/fixture/swift/bin');
+      fixture.processes.iosProbeFailures[swiftLinker] =
+          'ld64.lld: error: unknown platform: ios';
+      final goodLinker = fixture.addLinker('/fixture/llvm-19/bin');
+      fixture.processes.linkerVersions[goodLinker] = 'LLD 19.1.0';
+      final oldLinker = fixture.addLinker('/fixture/llvm-18/bin');
+      fixture.processes.linkerVersions[oldLinker] = 'LLD 18.1.3';
+
+      final warnings = (await fixture.checks.flutterToolchain())
+          .where((check) => check.name == 'Configured PATH')
+          .toList();
+
+      expect(warnings, hasLength(2));
+      expect(warnings.map((check) => check.path), [
+        '/fixture/swift/bin',
+        '/fixture/llvm-18/bin',
+      ]);
+      expect(warnings[0].message, contains('cannot link iOS'));
+      expect(warnings[1].message, contains('selector stubs'));
+    },
+  );
+
+  test(
+    'doctor warns once for Windows configured PATH duplicates differing in case',
+    () async {
+      final fixture = DoctorServiceFixture(
+        baseHost: WindowsHost(
+          currentDirectory: r'C:\',
+          environment: const {'USERPROFILE': r'C:\Users\Fixture'},
+        ),
+        configuredPath: const [
+          r'C:\Swift\bin',
+          r'c:\swift\bin\',
+          'C:/Swift/bin',
+        ],
+      );
+      addTearDown(fixture.dispose);
+      final linker = fixture.addLinker(r'C:\Swift\bin');
+      fixture.processes.iosProbeFailures[linker] =
+          'ld64.lld: error: unknown platform: ios';
+
+      final warnings = (await fixture.checks.flutterToolchain())
+          .where((check) => check.name == 'Configured PATH')
+          .toList();
+
+      expect(warnings, hasLength(1));
+      expect(warnings.single.status, DoctorStatus.warning);
+      expect(warnings.single.path, r'C:\Swift\bin');
+      expect(
+        warnings.single.message,
+        contains('[toolchain.path_linker_unusable]'),
+      );
+      expect(warnings.single.message, contains(r'[C:\Swift\bin]'));
+    },
+  );
+
   test('doctor lists host Swift environment checks after the tools', () async {
     final fixture = DoctorServiceFixture(
       baseHost: LinuxHost(
@@ -289,6 +444,7 @@ final class DoctorServiceFixture {
     Map<String, String>? tools,
     bool sdkInstalled = true,
     Future<List<DoctorCheck>> Function()? swiftEnvironmentChecks,
+    List<String> configuredPath = const [],
     (int, int)? minimumSwift,
   }) {
     root = Directory.systemTemp.createTempSync('xcross-doctor-services-');
@@ -358,6 +514,7 @@ final class DoctorServiceFixture {
       swiftEnvironmentChecks: swiftEnvironmentChecks,
       minimumSwift: minimumSwift,
       swiftInstallGuidance: 'Install Swift from the fixture installer.',
+      configuredPath: configuredPath,
     );
     if (sdkInstalled) installSdk();
   }
@@ -401,6 +558,16 @@ final class DoctorServiceFixture {
         ),
       )
       .createSync(recursive: true);
+
+  String addLinker(String directory) {
+    fileSystem.directory(directory).createSync(recursive: true);
+    final path = host.paths.context.join(
+      directory,
+      host.paths.executableName('ld64.lld'),
+    );
+    fileSystem.file(path).writeAsStringSync('fixture linker');
+    return path;
+  }
 
   void installSdk({String name = 'iPhoneOS26.0.sdk'}) {
     final paths = host.paths.context;
@@ -682,6 +849,8 @@ final class DoctorServiceProcesses implements HostProcessInterface {
   }
 
   String linkerVersion = 'LLD 19.1';
+  final Map<String, String> linkerVersions = {};
+  final Map<String, String> iosProbeFailures = {};
   String? clangFailure;
   final List<(String, List<String>)> calls = [];
   @override
@@ -698,8 +867,15 @@ final class DoctorServiceProcesses implements HostProcessInterface {
     if (arguments.contains('-###')) {
       if (clangFailure case final error?) throw StateError(error);
     }
+    if (arguments.contains('-platform_version')) {
+      if (iosProbeFailures[executable] case final failure?) {
+        return DoctorServiceProcess('', failure);
+      }
+    }
     return DoctorServiceProcess(
-      arguments.contains('--version') ? linkerVersion : '',
+      arguments.contains('--version')
+          ? (linkerVersions[executable] ?? linkerVersion)
+          : '',
       'fixture missing probe input',
     );
   }
