@@ -162,6 +162,7 @@ final class ComposeInfoPlist {
       this,
       runnable: project.entryKind == KmpEntryKind.runnableApp,
       extrasMap: extras,
+      forceProductName: project.appNameOverridden,
     ),
   );
 
@@ -278,18 +279,22 @@ final class ComposeInfoPlist {
 }
 
 /// Compose's Info.plist contribution: the frame-rate default and app name
-/// under the project plist, host-only keys dropped, hand-off extras on top.
+/// under the project plist, host-only keys dropped, hand-off extras on top,
+/// and `CFBundleName` / `CFBundleDisplayName` restored when blank or when
+/// `--app-name` explicitly overrides them.
 @internal
 final class ComposeInfoPlistContributor extends InfoPlistContributor {
   const ComposeInfoPlistContributor(
     this.owner, {
     required this.runnable,
     required this.extrasMap,
+    this.forceProductName = false,
   });
 
   final ComposeInfoPlist owner;
   final bool runnable;
   final Map<String, Object?> extrasMap;
+  final bool forceProductName;
 
   @override
   InfoPlistDict defaults(InfoPlistContext context) => {
@@ -306,4 +311,17 @@ final class ComposeInfoPlistContributor extends InfoPlistContributor {
 
   @override
   InfoPlistDict extras(InfoPlistContext context) => extrasMap;
+
+  @override
+  void merge(InfoPlistDict plist, InfoPlistContext context) {
+    if (forceProductName || _isBlank(plist['CFBundleName'])) {
+      plist['CFBundleName'] = context.productName;
+    }
+    if (forceProductName || _isBlank(plist['CFBundleDisplayName'])) {
+      plist['CFBundleDisplayName'] = context.productName;
+    }
+  }
+
+  static bool _isBlank(Object? value) =>
+      value is! String || value.trim().isEmpty;
 }

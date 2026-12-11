@@ -1114,6 +1114,30 @@ kotlin {
 
       expect(project.bundleId, 'org.example.cli');
       expect(project.appName, 'CLI App');
+      expect(project.appNameOverridden, isTrue);
+    });
+
+    test('ignores a blank --app-name and trims a padded one', () {
+      final root = _fixture();
+      _settings(root, 'include(":shared")');
+      _framework(root, 'shared');
+      _xcconfig(
+        root,
+        productName: 'Config App',
+        bundleId: 'org.example.config',
+      );
+
+      for (final blank in ['', '   ']) {
+        final project = session.detectKmpProject(root.path, appName: blank);
+
+        expect(project.appName, 'Config App');
+        expect(project.appNameOverridden, isFalse);
+      }
+
+      final padded = session.detectKmpProject(root.path, appName: '  CLI App ');
+
+      expect(padded.appName, 'CLI App');
+      expect(padded.appNameOverridden, isTrue);
     });
 
     test('resolves identity from xcconfig before sanitized root defaults', () {
@@ -1130,6 +1154,7 @@ kotlin {
 
       expect(project.bundleId, 'org.example.config');
       expect(project.appName, 'Config App');
+      expect(project.appNameOverridden, isFalse);
     });
 
     test('reads the app target settings of the build configuration', () {
