@@ -19,25 +19,55 @@ import 'package:xcross/src/shared/swiftpm/package_types.dart';
 
 @internal
 final class FlutterBuildRequest<T extends PlatformHostInterface> {
-  FlutterBuildRequest({
+  factory FlutterBuildRequest({
+    required FlutterBuildRuntime<T> runtime,
+    required String projectRoot,
+    required String bundleId,
+    required FlutterBuildOptions options,
+    bool swiftPmArtifactJunctionCapability = false,
+    bool packageLocalArtifactJunctionCapability = false,
+    ArtifactJunctionCapabilityResolver? artifactJunctionCapabilityResolver,
+  }) {
+    final pubspec = runtime.pubspecs.loadSync(projectRoot);
+    return FlutterBuildRequest._(
+      runtime: runtime,
+      projectRoot: projectRoot,
+      pubspec: pubspec,
+      versions: runtime.versions.resolve(
+        projectRoot,
+        buildName: options.buildName,
+        buildNumber: options.buildNumber,
+        pubspecBuildName: pubspec.buildName,
+        pubspecBuildNumber: pubspec.buildNumber,
+        baseConfiguration: xcodeBaseConfiguration(options.buildMode),
+        flavor: options.flavor,
+        sdk: runtime.target.buildPlatform.sdkName,
+      ),
+      bundleId: bundleId,
+      options: options,
+      swiftPmArtifactJunctionCapability: swiftPmArtifactJunctionCapability,
+      packageLocalArtifactJunctionCapability:
+          packageLocalArtifactJunctionCapability,
+      artifactJunctionCapabilityResolver: artifactJunctionCapabilityResolver,
+    );
+  }
+
+  FlutterBuildRequest._({
     required this.runtime,
     required this.projectRoot,
+    required this.pubspec,
+    required this.versions,
     required this.bundleId,
     required this.options,
-    this.swiftPmArtifactJunctionCapability = false,
-    this.packageLocalArtifactJunctionCapability = false,
-    this.artifactJunctionCapabilityResolver,
-  }) : appName = runtime.pubspecs.loadSync(projectRoot).name,
-       versions = runtime.versions.resolve(
-         projectRoot,
-         buildName: options.buildName,
-         buildNumber: options.buildNumber,
-         baseConfiguration: xcodeBaseConfiguration(options.buildMode),
-         flavor: options.flavor,
-       );
+    required this.swiftPmArtifactJunctionCapability,
+    required this.packageLocalArtifactJunctionCapability,
+    required this.artifactJunctionCapabilityResolver,
+  });
+
   final FlutterBuildRuntime<T> runtime;
   final String projectRoot;
-  final String appName;
+  final PubspecInfo pubspec;
+  String get appName => pubspec.name;
   final IosBundleVersions versions;
   final String bundleId;
   final FlutterBuildOptions options;
@@ -72,7 +102,7 @@ final class FlutterBuildContext<T extends PlatformHostInterface> {
   ) {
     final runtime = request.runtime;
     final options = request.options;
-    final pubspec = runtime.pubspecs.loadSync(request.projectRoot);
+    final pubspec = request.pubspec;
     if (pubspec.version case final version?
         when pubspec.appVersion == null &&
             (options.buildName == null || options.buildNumber == null)) {

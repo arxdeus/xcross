@@ -280,6 +280,46 @@ APP[sdk=iphoneos*] = $(inherited).device
           'FORWARD': 'later',
           'LATER': 'later',
         });
+        expect(testIPhoneRuntime().xcconfigs.readFilesSync([debug.path]), {
+          'BASE': 'after',
+          'APP': 'included',
+          'AFTER': 'after',
+          'FORWARD': 'later',
+          'LATER': 'later',
+        });
+      },
+    );
+
+    test(
+      testOn: '!windows',
+      'readDebugConfigurationSync matches readDebugConfiguration',
+      () async {
+        final tmp = await Directory.systemTemp.createTemp('xcconfig-sync-');
+        addTearDown(() => tmp.delete(recursive: true));
+        final generated = File(p.join(tmp.path, 'Generated.xcconfig'))
+          ..writeAsStringSync('SUFFIX = generated\n');
+        final debug = File(p.join(tmp.path, 'Debug.xcconfig'))
+          ..writeAsStringSync(
+            '#include "Generated.xcconfig"\n'
+            r'SUFFIX = $(inherited).debug'
+            '\n',
+          );
+
+        expect(
+          testIPhoneRuntime().xcconfigs.readDebugConfigurationSync(
+            debugPath: debug.path,
+            generatedPath: generated.path,
+          ),
+          {'SUFFIX': 'generated.debug'},
+        );
+        await debug.delete();
+        expect(
+          testIPhoneRuntime().xcconfigs.readDebugConfigurationSync(
+            debugPath: debug.path,
+            generatedPath: generated.path,
+          ),
+          {'SUFFIX': 'generated'},
+        );
       },
     );
   });

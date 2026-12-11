@@ -40,6 +40,7 @@ abstract final class FlutterPackOperation {
       artifactJunctionCapabilityResolver: () => runtime.plugins
           .resolveArtifactJunctionCapabilities(workspace: workspace),
     );
+    runtime.runner.log.logInfo('Version', packer.request.versions.describe());
     final bundleDir = runtime.host.fileSystem.directory(
       p.join(packer.outputDirectory, '${packer.appName}.app'),
     );

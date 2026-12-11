@@ -2,6 +2,8 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import 'dart:io';
+
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
@@ -27,6 +29,24 @@ final class XcconfigResolver {
     Map<String, String> defaults = const {},
     Map<String, String> overrides = const {},
   }) => readFiles(
+    [if (fileSystem.file(debugPath).existsSync()) debugPath else generatedPath],
+    configuration: configuration,
+    sdk: sdk,
+    arch: arch,
+    defaults: defaults,
+    overrides: overrides,
+  );
+
+  /// Synchronous twin of [readDebugConfiguration].
+  Map<String, String> readDebugConfigurationSync({
+    required String debugPath,
+    required String generatedPath,
+    String configuration = 'Debug',
+    String sdk = 'iphoneos',
+    String arch = 'arm64',
+    Map<String, String> defaults = const {},
+    Map<String, String> overrides = const {},
+  }) => readFilesSync(
     [if (fileSystem.file(debugPath).existsSync()) debugPath else generatedPath],
     configuration: configuration,
     sdk: sdk,
@@ -85,6 +105,29 @@ final class XcconfigResolver {
     return evaluation.resolved();
   }
 
+  /// Synchronous twin of [readFiles].
+  Map<String, String> readFilesSync(
+    Iterable<String> paths, {
+    String configuration = 'Debug',
+    String sdk = 'iphoneos',
+    String arch = 'arm64',
+    Map<String, String> defaults = const {},
+    Map<String, String> overrides = const {},
+  }) {
+    final evaluation = XcconfigEvaluation(
+      configuration: configuration,
+      sdk: sdk,
+      arch: arch,
+      defaults: defaults,
+      overrides: overrides,
+    );
+    final reader = XcconfigFileReader(evaluation, fileSystem, this.paths);
+    for (final path in paths) {
+      reader.readSync(path, optional: true);
+    }
+    return evaluation.resolved();
+  }
+
   /// Join Xcode's backslash-continued physical lines before parsing settings.
   static Iterable<String> _logicalLines(Iterable<String> lines) sync* {
     final comments = XcconfigComments();
@@ -135,31 +178,68 @@ final class XcconfigFileReader {
   final _activeFiles = <String>{};
 
   Future<void> read(String path, {required bool optional}) async {
+    final opened = _enter(path, optional: optional);
+    if (opened == null) return;
+    try {
+      for (final include in _applyLines(
+        opened.resolved,
+        await opened.file.readAsLines(),
+      )) {
+        await read(include.path, optional: include.optional);
+      }
+    } finally {
+      _activeFiles.remove(opened.resolved);
+    }
+  }
+
+  void readSync(String path, {required bool optional}) {
+    final opened = _enter(path, optional: optional);
+    if (opened == null) return;
+    try {
+      for (final include in _applyLines(
+        opened.resolved,
+        opened.file.readAsLinesSync(),
+      )) {
+        readSync(include.path, optional: include.optional);
+      }
+    } finally {
+      _activeFiles.remove(opened.resolved);
+    }
+  }
+
+  ({File file, String resolved})? _enter(
+    String path, {
+    required bool optional,
+  }) {
     final file = fileSystem.file(path);
     if (!file.existsSync()) {
-      if (optional) return;
+      if (optional) return null;
       throw FormatException('Required xcconfig include not found: $path');
     }
     final resolved = paths.normalize(file.absolute.path);
     if (!_activeFiles.add(resolved)) {
       throw FormatException('xcconfig include cycle at $resolved');
     }
-    try {
-      final lines = await file.readAsLines();
-      for (final line in XcconfigResolver._logicalLines(lines)) {
-        final include = _include.firstMatch(line);
-        if (include == null) {
-          _evaluation.apply(line);
-          continue;
-        }
-        final includedPath = include[2] ?? include[3];
-        await read(
-          paths.normalize(paths.join(paths.dirname(resolved), includedPath)),
-          optional: include[1] == '?',
-        );
+    return (file: file, resolved: resolved);
+  }
+
+  Iterable<({String path, bool optional})> _applyLines(
+    String resolved,
+    Iterable<String> lines,
+  ) sync* {
+    for (final line in XcconfigResolver._logicalLines(lines)) {
+      final include = _include.firstMatch(line);
+      if (include == null) {
+        _evaluation.apply(line);
+        continue;
       }
-    } finally {
-      _activeFiles.remove(resolved);
+      final includedPath = include[2] ?? include[3];
+      yield (
+        path: paths.normalize(
+          paths.join(paths.dirname(resolved), includedPath),
+        ),
+        optional: include[1] == '?',
+      );
     }
   }
 }
