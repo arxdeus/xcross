@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -32,6 +36,9 @@ final class PlistDocument {
 }
 
 const _binaryMagic = 'bplist00';
+const _plistDoctype =
+    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
+    '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">';
 
 /// Parses [bytes] as a binary or XML property list.
 ///
@@ -39,25 +46,28 @@ const _binaryMagic = 'bplist00';
 /// parser library prints a stack trace before rethrowing; that output is
 /// swallowed so it can never corrupt `--json` stdout.
 @internal
-PlistDocument? readPlist(Uint8List bytes) {
+PlistDocument? readPlist(Uint8List bytes, {void Function(String)? logVerbose}) {
   final binary =
       bytes.length >= _binaryMagic.length &&
       _startsWithAscii(bytes, 0, _binaryMagic);
   if (!binary && !_looksLikeXml(bytes)) return null;
   return runZoned(() {
     try {
-      final root = binary
-          ? PropertyListSerialization.propertyListWithData(
-              ByteData.sublistView(bytes),
-            )
-          : PropertyListSerialization.propertyListWithString(
-              _withoutBom(utf8.decode(bytes)),
-            );
+      final Object root;
+      if (binary) {
+        root = PropertyListSerialization.propertyListWithData(
+          ByteData.sublistView(bytes),
+        );
+      } else {
+        var xml = _withoutBom(utf8.decode(bytes));
+        if (!xml.contains('<!DOCTYPE') && xml.contains('<plist')) {
+          xml = xml.replaceFirst('<plist', '$_plistDoctype\n<plist');
+        }
+        root = PropertyListSerialization.propertyListWithString(xml);
+      }
       return PlistDocument(binary ? PlistFormat.binary : PlistFormat.xml, root);
-      // The parser reports malformed input with assorted exceptions and
-      // errors (RangeError, StateError, type errors); all mean "unreadable".
-      // ignore: avoid_catches_without_on_clauses
-    } catch (_) {
+    } on Object catch (error) {
+      logVerbose?.call('$error');
       return null;
     }
   }, zoneSpecification: ZoneSpecification(print: (_, _, _, _) {}));
@@ -95,7 +105,7 @@ String isoUtc(DateTime time) {
 }
 
 String _withoutBom(String text) =>
-    text.startsWith('﻿') ? text.substring(1) : text;
+    text.startsWith('\uFEFF') ? text.substring(1) : text;
 
 bool _startsWithAscii(Uint8List bytes, int offset, String prefix) {
   if (bytes.length < offset + prefix.length) return false;

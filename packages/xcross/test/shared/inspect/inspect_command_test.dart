@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -5,8 +9,8 @@ import 'dart:typed_data';
 import 'package:args/command_runner.dart';
 import 'package:cli_kit/shared/errors/errors.dart';
 import 'package:crypto/crypto.dart';
-import 'package:xcross/src/shared/cli/basic/inspect_command.dart';
 import 'package:test/test.dart';
+import 'package:xcross/src/shared/cli/basic/inspect_command.dart';
 
 import '../../support/fixture_builder.dart';
 import '../../support/test_file_system.dart';
@@ -26,7 +30,7 @@ void main() {
       InspectCommand(fileSystem: const IoFileSystem(), write: written.add),
     );
 
-  Matcher CliErrorStartingWith(String prefix) => throwsA(
+  Matcher cliErrorStartingWith(String prefix) => throwsA(
     isA<CliError>().having((e) => e.message, 'message', startsWith(prefix)),
   );
 
@@ -49,7 +53,7 @@ void main() {
   test('fatal error writes the error document and throws CliError', () async {
     await expectLater(
       runner().run(['inspect', '${temp.path}/missing.ipa', '--json']),
-      CliErrorStartingWith('[inspect.input_not_found] missing.ipa'),
+      cliErrorStartingWith('[inspect.input_not_found] missing.ipa'),
     );
     final document = jsonDecode(written.single) as Map<String, Object?>;
     expect(document.keys, ['schemaVersion', 'error']);
@@ -78,7 +82,7 @@ void main() {
       written.clear();
       await expectLater(
         runner().run(['inspect', file.path, '--json']),
-        CliErrorStartingWith('[$code]'),
+        cliErrorStartingWith('[$code]'),
       );
       expect(written.single, contains('"code": "$code"'));
     }
@@ -115,7 +119,7 @@ void main() {
     expect((document['input']! as Map)['sha256'], isNull);
   });
 
-  test('FR-006 input is not modified', () async {
+  test('input is not modified', () async {
     final path = profileAppex().writeIpa(temp, 'app.ipa');
     final file = File(path);
     final before = sha256.convert(file.readAsBytesSync());
@@ -130,6 +134,10 @@ void main() {
   test('description and invocation are set', () {
     final command = runner().commands['inspect']!;
     expect(command.description, contains('.ipa'));
+    expect(command.description, contains('project'));
+    expect(command.description, contains('devices'));
+    expect(command.description, contains('logs'));
+    expect(command.description, contains('crash'));
     expect(command.invocation, contains('xcross inspect <ipa|app>'));
   });
 }

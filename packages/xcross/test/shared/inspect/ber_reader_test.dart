@@ -1,8 +1,12 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:xcross/src/shared/inspect/ber_reader.dart';
 import 'package:test/test.dart';
+import 'package:xcross/src/shared/inspect/ber_reader.dart';
 
 void main() {
   Uint8List bytes(List<int> values) => Uint8List.fromList(values);
@@ -58,5 +62,59 @@ void main() {
       throwsFormatException,
     );
     expect(() => readBer(bytes([0x04])), throwsFormatException);
+  });
+
+  test('throws FormatException on negative offset', () {
+    final data = bytes([0x04, 0x01, 0x41]);
+    expect(() => readBer(data, -1), throwsFormatException);
+  });
+
+  test('rejects truncated, non-minimal, and overflowing OID arcs', () {
+    // Truncated continuation byte (0x86 without terminator).
+    final truncated = bytes([0x06, 0x02, 0x2a, 0x86]);
+    expect(
+      () => objectIdentifierValue(truncated, readBer(truncated)),
+      throwsFormatException,
+    );
+
+    // 10 continuation bytes overflow signed 64-bit int.
+    final overflow = bytes([
+      0x06,
+      0x0c,
+      0x2a,
+      0x81,
+      0x81,
+      0x81,
+      0x81,
+      0x81,
+      0x81,
+      0x81,
+      0x81,
+      0x81,
+      0x81,
+      0x01,
+    ]);
+    expect(
+      () => objectIdentifierValue(overflow, readBer(overflow)),
+      throwsFormatException,
+    );
+
+    // Leading 0x80 continuation byte is non-minimal.
+    final nonMinimal = bytes([0x06, 0x03, 0x2a, 0x80, 0x01]);
+    expect(
+      () => objectIdentifierValue(nonMinimal, readBer(nonMinimal)),
+      throwsFormatException,
+    );
+  });
+
+  test('rejects constructed OCTET STRING with non-OCTET-STRING children', () {
+    final badChild = bytes([
+      0x24, 0x03, // constructed OCTET STRING, length 3
+      0x02, 0x01, 0x05, // INTEGER 5 (not OCTET STRING)
+    ]);
+    expect(
+      () => octetStringValue(badChild, readBer(badChild)),
+      throwsFormatException,
+    );
   });
 }

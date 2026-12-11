@@ -156,14 +156,14 @@
       "severity": "warning",
       "path": null,
       "message": "UILaunchScreen is an empty dictionary.",
-      "hint": "Provide UIImageName/UIColorName from an asset catalog (feature 004)."
+      "hint": "Provide UIImageName/UIColorName from an asset catalog."
     },
     {
       "code": "inspect.no_icon",
       "severity": "warning",
       "path": null,
       "message": "The app declares no icon files and has no Assets.car.",
-      "hint": "Add an asset catalog icon (feature 004) or loose PNGs plus CFBundleIcons."
+      "hint": "Add an asset catalog icon or loose PNGs plus CFBundleIcons."
     }
   ]
 }

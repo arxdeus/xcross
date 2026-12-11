@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
@@ -81,11 +85,14 @@ ProfileSummary summarizeProfile(Map<String, Object?> plist) {
   final devices = plist['ProvisionedDevices'];
   final getTaskAllow =
       entitlementsValue is Map && entitlementsValue['get-task-allow'] == true;
-  final kind = allDevices
-      ? ProfileKind.enterprise
-      : devices is List
-      ? (getTaskAllow ? ProfileKind.development : ProfileKind.adHoc)
-      : ProfileKind.appStore;
+  final ProfileKind kind;
+  if (allDevices) {
+    kind = ProfileKind.enterprise;
+  } else if (devices is List) {
+    kind = getTaskAllow ? ProfileKind.development : ProfileKind.adHoc;
+  } else {
+    kind = ProfileKind.appStore;
+  }
   final teams = plist['TeamIdentifier'];
   final platforms = plist['Platform'];
   final certificates = plist['DeveloperCertificates'];

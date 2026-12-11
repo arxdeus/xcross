@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'package:meta/meta.dart';
 
 /// A stable `inspect.*` code with its fix hint.
@@ -80,8 +84,7 @@ abstract final class InspectCodes {
   );
   static const noIcon = InspectCode(
     'inspect.no_icon',
-    'Add an asset catalog icon (feature 004) or loose PNGs plus '
-        'CFBundleIcons.',
+    'Add an asset catalog icon or loose PNGs plus CFBundleIcons.',
   );
   static const iconFileMissing = InspectCode(
     'inspect.icon_file_missing',
@@ -89,11 +92,11 @@ abstract final class InspectCodes {
   );
   static const noLaunchScreen = InspectCode(
     'inspect.no_launch_screen',
-    'Add a UILaunchScreen dictionary (feature 004).',
+    'Add a UILaunchScreen dictionary.',
   );
   static const launchScreenEmpty = InspectCode(
     'inspect.launch_screen_empty',
-    'Provide UIImageName/UIColorName from an asset catalog (feature 004).',
+    'Provide UIImageName/UIColorName from an asset catalog.',
   );
   static const launchImageMissing = InspectCode(
     'inspect.launch_image_missing',

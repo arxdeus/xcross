@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -9,6 +13,7 @@ import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/inspect/inspect_codes.dart';
 import 'package:xcross/src/shared/inspect/inspect_failure.dart';
 import 'package:xcross/src/shared/inspect/inspect_report.dart';
+import 'package:xcross/src/shared/update/internal/archive_entry_path.dart';
 
 /// Read-only view of one app bundle inside an `.ipa` or a `.app` directory.
 ///
@@ -20,21 +25,46 @@ abstract class InspectSource {
   ///
   /// Throws [InspectFailure] for a missing or unsupported input and for
   /// unreadable archives.
-  static InspectSource open(HostFileSystemInterface fileSystem, String path) {
+  static InspectSource open(
+    HostFileSystemInterface fileSystem,
+    String path, {
+    int maxEntryBytes = IpaSource.defaultMaxEntryBytes,
+    void Function(String)? logVerbose,
+  }) {
     final name = basenameOf(path);
     final lower = name.toLowerCase();
-    if (fileSystem.directory(path).existsSync()) {
+    final bool isDirectory;
+    final bool isFile;
+    try {
+      isDirectory = fileSystem.directory(path).existsSync();
+      isFile = !isDirectory && fileSystem.file(path).existsSync();
+    } on FileSystemException catch (error) {
+      logVerbose?.call('Could not access $name: $error');
+      throw InspectFailure(InspectCodes.inputNotFound, '$name cannot be read.');
+    }
+    if (isDirectory) {
       if (lower.endsWith('.app')) {
-        return AppDirectorySource.open(fileSystem, path, name);
+        return AppDirectorySource.open(
+          fileSystem,
+          path,
+          name,
+          logVerbose: logVerbose,
+        );
       }
       throw InspectFailure(
         InspectCodes.unsupportedInput,
         '$name is a directory but not a .app bundle.',
       );
     }
-    if (fileSystem.file(path).existsSync()) {
+    if (isFile) {
       if (lower.endsWith('.ipa')) {
-        return IpaSource.open(fileSystem, path, name);
+        return IpaSource.open(
+          fileSystem,
+          path,
+          name,
+          maxEntryBytes: maxEntryBytes,
+          logVerbose: logVerbose,
+        );
       }
       throw InspectFailure(
         InspectCodes.unsupportedInput,
@@ -118,8 +148,12 @@ final class IpaSource extends InspectSource {
     required Map<String, ArchiveFile> entries,
     required List<String> skippedSymlinks,
     required InputFileStream input,
+    required int maxEntryBytes,
+    required void Function(String)? logVerbose,
   }) : _entries = entries,
        _input = input,
+       _maxEntryBytes = maxEntryBytes,
+       _logVerbose = logVerbose,
        files = List.unmodifiable(entries.keys.toList()..sort()),
        skippedSymlinks = List.unmodifiable(skippedSymlinks..sort()),
        _directories = _parentDirectories(entries.keys);
@@ -128,37 +162,59 @@ final class IpaSource extends InspectSource {
   factory IpaSource.open(
     HostFileSystemInterface fileSystem,
     String path,
-    String name,
-  ) {
+    String name, {
+    int maxEntryBytes = defaultMaxEntryBytes,
+    void Function(String)? logVerbose,
+  }) {
     final file = fileSystem.file(path);
-    final size = file.lengthSync();
-    if (!hasZipSignature(file)) {
+    final int size;
+    final String hash;
+    final InputFileStream input;
+    try {
+      size = file.lengthSync();
+      if (!hasZipSignature(file)) {
+        throw InspectFailure(
+          InspectCodes.corruptArchive,
+          '$name is not a zip archive.',
+        );
+      }
+      hash = sha256OfFile(file);
+      input = InputFileStream(file.path);
+    } on FileSystemException catch (error) {
+      logVerbose?.call('Could not read $name: $error');
       throw InspectFailure(
         InspectCodes.corruptArchive,
-        '$name is not a zip archive.',
+        '$name cannot be read.',
       );
     }
-    final hash = sha256OfFile(file);
-    final input = InputFileStream(file.path);
     try {
       final Archive archive;
       try {
         archive = ZipDecoder().decodeStream(input);
-        // archive reports damaged zips with assorted exception and error
-        // types; every one of them means "not a readable zip".
-        // ignore: avoid_catches_without_on_clauses
-      } catch (_) {
+      } on Object catch (error) {
+        logVerbose?.call('Could not decode zip $name: $error');
         throw InspectFailure(
           InspectCodes.corruptArchive,
           '$name is not a readable zip archive.',
         );
       }
+      final sanitizedEntries = <(String, ArchiveFile)>[];
       final apps = <String>{};
       for (final entry in archive.files) {
-        final segments = entry.name.replaceAll(r'\', '/').split('/');
+        final rawName = entry.name;
+        if (!entry.isFile && (rawName == '.' || rawName == './')) continue;
+        final sanitized = _sanitizeZipEntryPath(rawName);
+        if (sanitized == null) {
+          throw InspectFailure(
+            InspectCodes.corruptArchive,
+            '$name contains an unsafe archive entry path.',
+          );
+        }
+        sanitizedEntries.add((sanitized, entry));
+        final segments = sanitized.split('/');
         if (segments.length >= 2 &&
             segments[0] == 'Payload' &&
-            segments[1].endsWith('.app')) {
+            segments[1].toLowerCase().endsWith('.app')) {
           apps.add(segments[1]);
         }
       }
@@ -179,16 +235,18 @@ final class IpaSource extends InspectSource {
       final prefix = 'Payload/$app/';
       final entries = <String, ArchiveFile>{};
       final links = <String>[];
-      for (final entry in archive.files) {
-        final entryName = entry.name.replaceAll(r'\', '/');
-        if (!entryName.startsWith(prefix) || !entry.isFile) continue;
+      for (final (entryName, entry) in sanitizedEntries) {
+        if (!entryName.startsWith(prefix)) continue;
         final relative = entryName.substring(prefix.length);
         if (relative.isEmpty) continue;
-        if (entry.isSymbolicLink) {
+        final isSymlink =
+            entry.isSymbolicLink || (entry.mode & 0xf000) == 0xa000;
+        if (isSymlink) {
           links.add(relative);
-        } else {
-          entries[relative] = entry;
+          continue;
         }
+        if (!entry.isFile) continue;
+        entries[relative] = entry;
       }
       return IpaSource._(
         name: name,
@@ -198,6 +256,8 @@ final class IpaSource extends InspectSource {
         entries: entries,
         skippedSymlinks: links,
         input: input,
+        maxEntryBytes: maxEntryBytes,
+        logVerbose: logVerbose,
       );
     } on Object {
       input.closeSync();
@@ -205,8 +265,13 @@ final class IpaSource extends InspectSource {
     }
   }
 
+  /// Maximum uncompressed size of a single archive entry read into memory.
+  static const defaultMaxEntryBytes = 256 * 1024 * 1024;
+
   final Map<String, ArchiveFile> _entries;
   final InputFileStream _input;
+  final int _maxEntryBytes;
+  final void Function(String)? _logVerbose;
   final Set<String> _directories;
 
   @override
@@ -243,14 +308,21 @@ final class IpaSource extends InspectSource {
   Uint8List? read(String path) {
     final entry = _entries[path];
     if (entry == null) return null;
+    if (entry.size > _maxEntryBytes) {
+      throw FormatException(
+        'cannot inflate $path: exceeds $_maxEntryBytes byte limit',
+      );
+    }
     try {
-      // Inflate into a fresh buffer instead of the entry's cache so memory
-      // is released as soon as the caller drops the bytes.
-      final output = OutputMemoryStream();
+      // Inflate into a fresh bounded buffer instead of the entry's cache so
+      // memory is released when dropped and zip bombs cannot exhaust RAM.
+      final output = BoundedOutputMemoryStream(_maxEntryBytes);
       entry.decompress(output);
       return output.getBytes();
-      // ignore: avoid_catches_without_on_clauses
-    } catch (_) {
+    } on FormatException {
+      rethrow;
+    } on Object catch (error) {
+      _logVerbose?.call('Could not inflate $path: $error');
       throw FormatException('cannot inflate $path');
     }
   }
@@ -267,8 +339,10 @@ final class AppDirectorySource extends InspectSource {
     required Map<String, File> entries,
     required Set<String> directories,
     required List<String> skippedSymlinks,
+    required void Function(String)? logVerbose,
   }) : _entries = entries,
        _directories = directories,
+       _logVerbose = logVerbose,
        files = List.unmodifiable(entries.keys.toList()..sort()),
        skippedSymlinks = List.unmodifiable(skippedSymlinks..sort());
 
@@ -276,17 +350,25 @@ final class AppDirectorySource extends InspectSource {
   factory AppDirectorySource.open(
     HostFileSystemInterface fileSystem,
     String path,
-    String name,
-  ) {
+    String name, {
+    void Function(String)? logVerbose,
+  }) {
     final directory = fileSystem.directory(path);
     final root = _slashes(directory.path).replaceFirst(RegExp(r'/+$'), '');
     final entries = <String, File>{};
     final directories = <String>{};
     final links = <String>[];
-    for (final entity in directory.listSync(
-      recursive: true,
-      followLinks: false,
-    )) {
+    final List<FileSystemEntity> listed;
+    try {
+      listed = directory.listSync(recursive: true, followLinks: false);
+    } on FileSystemException catch (error) {
+      logVerbose?.call('Could not list $name: $error');
+      throw InspectFailure(
+        InspectCodes.corruptArchive,
+        '$name cannot be read.',
+      );
+    }
+    for (final entity in listed) {
       final full = _slashes(entity.path);
       if (!full.startsWith('$root/')) continue;
       final relative = full.substring(root.length + 1);
@@ -304,11 +386,13 @@ final class AppDirectorySource extends InspectSource {
       entries: entries,
       directories: directories..addAll(_parentDirectories(entries.keys)),
       skippedSymlinks: links,
+      logVerbose: logVerbose,
     );
   }
 
   final Map<String, File> _entries;
   final Set<String> _directories;
+  final void Function(String)? _logVerbose;
 
   @override
   InputKind get kind => InputKind.app;
@@ -338,7 +422,16 @@ final class AppDirectorySource extends InspectSource {
   bool hasDirectory(String path) => _directories.contains(path);
 
   @override
-  int? sizeOf(String path) => _entries[path]?.lengthSync();
+  int? sizeOf(String path) {
+    final file = _entries[path];
+    if (file == null) return null;
+    try {
+      return file.lengthSync();
+    } on FileSystemException catch (error) {
+      _logVerbose?.call('Could not stat $path: $error');
+      return null;
+    }
+  }
 
   @override
   Uint8List? read(String path) {
@@ -346,7 +439,8 @@ final class AppDirectorySource extends InspectSource {
     if (file == null) return null;
     try {
       return file.readAsBytesSync();
-    } on FileSystemException {
+    } on FileSystemException catch (error) {
+      _logVerbose?.call('Could not read $path: $error');
       throw FormatException('cannot read $path');
     }
   }
@@ -356,6 +450,68 @@ final class AppDirectorySource extends InspectSource {
 }
 
 String _slashes(String path) => path.replaceAll(r'\', '/');
+
+String? _sanitizeZipEntryPath(String raw) {
+  if (raw.contains(r'\')) return null;
+  return ArchiveEntryPath.sanitize(raw);
+}
+
+@internal
+final class BoundedOutputMemoryStream extends OutputMemoryStream {
+  BoundedOutputMemoryStream(this.maxBytes)
+    : super(
+        size: maxBytes < OutputMemoryStream.defaultBufferSize
+            ? maxBytes
+            : OutputMemoryStream.defaultBufferSize,
+      );
+
+  final int maxBytes;
+
+  void _checkTotal(int total) {
+    if (total > maxBytes) {
+      throw FormatException('entry exceeds $maxBytes byte inflation limit');
+    }
+  }
+
+  @override
+  void reserve(int total) {
+    _checkTotal(total);
+    super.reserve(total);
+  }
+
+  @override
+  void writeByte(int value) {
+    _checkTotal(length + 1);
+    super.writeByte(value);
+  }
+
+  @override
+  void writeBytes(List<int> bytes, {int? length}) {
+    final count = length ?? bytes.length;
+    _checkTotal(this.length + count);
+    super.writeBytes(bytes, length: count);
+  }
+
+  @override
+  void writeRange(Uint8List bytes, int start, int end) {
+    _checkTotal(length + (end - start));
+    super.writeRange(bytes, start, end);
+  }
+
+  @override
+  void writeStream(InputStream stream) {
+    if (stream is! InputDecodeStream) {
+      _checkTotal(length + stream.length);
+    }
+    super.writeStream(stream);
+  }
+
+  @override
+  void writeBackReference(int distance, int count) {
+    _checkTotal(length + count);
+    super.writeBackReference(distance, count);
+  }
+}
 
 /// Whether [file] starts with a zip local-file or empty-archive signature.
 @internal

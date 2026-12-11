@@ -1,10 +1,14 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:test/test.dart';
 import 'package:xcross/src/shared/inspect/inspect_report.dart';
 import 'package:xcross/src/shared/inspect/profile_reader.dart';
 import 'package:xcross/src/shared/inspect/report_json.dart';
-import 'package:test/test.dart';
 
 import '../../support/fixture_builder.dart';
 
@@ -19,7 +23,7 @@ void main() {
   for (final indefinite in [false, true]) {
     final encoding = indefinite ? 'BER indefinite' : 'DER';
     for (final MapEntry(key: kind, value: shape) in cases.entries) {
-      test('AC-001-3 ${kind.wire} profile ($encoding)', () {
+      test('${kind.wire} profile ($encoding)', () {
         final summary = readProfile(
           mobileProvision(
             profilePlist(

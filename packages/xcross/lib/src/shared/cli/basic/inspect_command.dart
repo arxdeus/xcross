@@ -53,10 +53,14 @@ final class InspectCommand extends ParsedCommand<InspectArgs, void> {
   String get name => 'inspect';
 
   @override
-  String get description => 'Report what is inside an .ipa or .app bundle.';
+  String get description =>
+      'Inspect an .ipa or .app bundle, or run project, devices, logs, or '
+      'crash checks.';
 
   @override
-  String get invocation => 'xcross inspect <ipa|app> [--json] [--normalize]';
+  String get invocation =>
+      'xcross inspect <ipa|app> [--json] [--normalize] | '
+      '<project|devices|logs|crash>';
 
   @override
   ArgParser populateOptions(ArgParser parser) =>

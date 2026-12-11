@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Reads and reports the iOS settings of a Flutter project.
-import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -17,6 +16,7 @@ import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/models/pubspec_info.dart';
 import 'package:xcross/src/shared/flutter/project/pubspec_info_reader.dart';
+import 'package:xcross/src/shared/inspect/plist_reader.dart';
 
 /// How a value stands.
 @internal
@@ -157,7 +157,6 @@ final class ProjectInspector {
   final void Function(String message) _logVerbose;
 
   static const _storeConfiguration = 'Release';
-  static const _binaryPlistMagic = [0x62, 0x70, 0x6c, 0x69, 0x73, 0x74];
   static final _flavoredConfigPattern = RegExp(
     r'^(?:Debug|Profile|Release)-(.+)$',
     caseSensitive: false,
@@ -192,58 +191,24 @@ final class ProjectInspector {
       return (exists: true, values: null);
     }
 
-    final Object parsed;
-    try {
-      parsed = _parsePlistBytes(bytes);
-    } on Object catch (error) {
-      _logVerbose('Could not parse plist ${_rel(path)}: $error');
+    String? parseError;
+    final parsed = readPlist(
+      bytes,
+      logVerbose: (detail) => parseError = detail,
+    );
+    if (parsed == null) {
+      final detail = parseError == null ? '' : ': $parseError';
+      _logVerbose('Could not parse plist ${_rel(path)}$detail');
       return (exists: true, values: null);
     }
 
-    if (parsed is! Map<Object?, Object?>) {
+    final dictionary = parsed.dictionary;
+    if (dictionary == null) {
       _logVerbose('Plist ${_rel(path)} root object is not a dictionary.');
       return (exists: true, values: null);
     }
-    return (
-      exists: true,
-      values: {
-        for (final entry in parsed.entries)
-          if (entry.key case final String key) key: entry.value,
-      },
-    );
+    return (exists: true, values: dictionary);
   }
-
-  static Object _parsePlistBytes(Uint8List bytes) {
-    final Uint8List normalized;
-    if (_isBinaryPlist(bytes)) {
-      normalized = bytes;
-    } else {
-      var xml = utf8.decode(bytes);
-      if (xml.startsWith('\uFEFF')) xml = xml.substring(1);
-      if (!xml.contains('<!DOCTYPE') && xml.contains('<plist')) {
-        xml = xml.replaceFirst(
-          '<plist',
-          '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
-              '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist',
-        );
-        normalized = Uint8List.fromList(utf8.encode(xml));
-      } else {
-        normalized = bytes;
-      }
-    }
-    // Suppress stray print() calls inside package:propertylistserialization on
-    // malformed XML so --json stdout is never polluted.
-    return runZoned(
-      () => EntitlementsResolver.parsePlist(normalized),
-      zoneSpecification: ZoneSpecification(print: (_, _, _, _) {}),
-    );
-  }
-
-  static bool _isBinaryPlist(Uint8List bytes) =>
-      bytes.length >= _binaryPlistMagic.length &&
-      Iterable<int>.generate(
-        _binaryPlistMagic.length,
-      ).every((i) => bytes[i] == _binaryPlistMagic[i]);
 
   PubspecInfo? _readPubspec() {
     try {
@@ -386,8 +351,8 @@ final class ProjectInspector {
       projectRoot: projectRoot,
       bundleId: bundleId,
       teamId: teamId,
-      version: version?.$1,
-      build: version?.$2,
+      version: version?.name,
+      build: version?.build,
       groups: groups,
     );
   }
@@ -418,13 +383,13 @@ final class ProjectInspector {
       for (final MapEntry(:key, :value) in effectiveConfigs.entries)
         key: _string(value['PRODUCT_BUNDLE_IDENTIFIER']),
     };
-    final bundleId = ids[storeConfig] ?? ids.values.nonNulls.firstOrNull;
+    final storeBundleId = ids[storeConfig];
+    final bundleId = storeBundleId ?? ids.values.nonNulls.firstOrNull;
     final distinct = ids.values.nonNulls.toSet();
 
-    final idsByFlavor = <String, Set<String>>{};
+    final idsByFlavor = <String, Set<String?>>{};
     for (final MapEntry(:key, :value) in ids.entries) {
-      if (value == null) continue;
-      idsByFlavor.putIfAbsent(_flavorOf(key), () => <String>{}).add(value);
+      idsByFlavor.putIfAbsent(_flavorOf(key), () => <String?>{}).add(value);
     }
     final hasFlavorMismatch = idsByFlavor.values.any((set) => set.length > 1);
     final hasMultipleFlavors = idsByFlavor.length > 1 && distinct.length > 1;
@@ -438,7 +403,7 @@ final class ProjectInspector {
       status = InspectStatus.error;
       code = 'bundle_id.missing';
       message = 'The app target has no PRODUCT_BUNDLE_IDENTIFIER.';
-    } else if (hasFlavorMismatch) {
+    } else if (storeBundleId == null || hasFlavorMismatch) {
       status = InspectStatus.error;
       code = 'bundle_id.configs_differ';
       message =
@@ -452,7 +417,7 @@ final class ProjectInspector {
     } else if (hasMultipleFlavors) {
       final summary = [
         for (final MapEntry(:key, :value) in idsByFlavor.entries)
-          '${key.isEmpty ? 'default' : key} ${value.single}',
+          '${key.isEmpty ? 'default' : key} ${value.single ?? '(unset)'}',
       ].join(', ');
       status = InspectStatus.ok;
       code = null;
@@ -579,7 +544,7 @@ final class ProjectInspector {
         key: _string(value['DEVELOPMENT_TEAM']),
     };
     final teamId = teams[storeConfig] ?? teams.values.nonNulls.firstOrNull;
-    final teamSet = teams.values.nonNulls.toSet();
+    final teamSet = teams.values.toSet();
 
     final InspectStatus teamStatus;
     final String? teamCode;
@@ -685,7 +650,7 @@ final class ProjectInspector {
   }
 
   InspectItem _inspectVersion({
-    required (String, int?)? version,
+    required ({String name, int? build, String? buildLabel})? version,
     required Map<String, Object?>? info,
   }) {
     final shortVersion = _string(info?['CFBundleShortVersionString']);
@@ -721,7 +686,9 @@ final class ProjectInspector {
     return InspectItem(
       id: 'version',
       label: 'Version',
-      value: version == null ? null : '${version.$1} (${version.$2 ?? 1})',
+      value: version == null
+          ? null
+          : '${version.name} (${version.buildLabel ?? '1'})',
       path: 'pubspec.yaml',
       status: status,
       code: code,
@@ -729,14 +696,21 @@ final class ProjectInspector {
     );
   }
 
-  static (String, int?)? _parsePubspecVersion(PubspecInfo? pubspecInfo) {
+  static ({String name, int? build, String? buildLabel})? _parsePubspecVersion(
+    PubspecInfo? pubspecInfo,
+  ) {
     final raw = pubspecInfo?.version;
     if (raw == null || raw.isEmpty) return null;
     final match = RegExp(
-      r'^([0-9]+(?:\.[0-9]+){1,2}(?:-[0-9A-Za-z.-]+)?)(?:\+([0-9]+))?$',
+      r'^([0-9]+(?:\.[0-9]+){1,2}(?:-[0-9A-Za-z.-]+)?)(?:\+([0-9A-Za-z.-]+))?$',
     ).firstMatch(raw);
     if (match == null) return null;
-    return (match.group(1)!, int.tryParse(match.group(2) ?? ''));
+    final buildMetadata = match.group(2);
+    return (
+      name: match.group(1)!,
+      build: buildMetadata == null ? null : int.tryParse(buildMetadata),
+      buildLabel: buildMetadata,
+    );
   }
 
   // ------------------------------------------------------------------ push
@@ -1076,11 +1050,14 @@ final class ProjectInspector {
     final value = plistApp ?? optionsApp ?? jsonIds.firstOrNull;
     if (value == null) return null;
 
-    final path = plistApp != null
-        ? plistPath
-        : optionsApp != null
-        ? optionsPath
-        : jsonPath;
+    final String path;
+    if (plistApp != null) {
+      path = plistPath;
+    } else if (optionsApp != null) {
+      path = optionsPath;
+    } else {
+      path = jsonPath;
+    }
 
     final plistDiffersFromOptions =
         plistApp != null && optionsApp != null && plistApp != optionsApp;
@@ -1299,7 +1276,7 @@ final class ProjectInspector {
 
   static String _formatConfigValues(Map<String, String?> values) => [
     for (final MapEntry(:key, :value) in values.entries)
-      if (value != null) '$key $value',
+      '$key ${value ?? '(unset)'}',
   ].join(', ');
 
   static String? _string(Object? value) {
@@ -1361,10 +1338,70 @@ Map<String, String>? firebaseIosOptions(String source) {
   ).firstMatch(source);
   if (start == null) return null;
   var depth = 1;
-  for (var i = start.end; i < source.length; i++) {
+  var i = start.end;
+  while (i < source.length) {
     final c = source[i];
+    if (c == '/' && i + 1 < source.length && source[i + 1] == '/') {
+      i += 2;
+      while (i < source.length && source[i] != '\n') {
+        i++;
+      }
+      continue;
+    }
+    if (c == '/' && i + 1 < source.length && source[i + 1] == '*') {
+      i += 2;
+      var commentDepth = 1;
+      while (i < source.length && commentDepth > 0) {
+        if (source[i] == '/' && i + 1 < source.length && source[i + 1] == '*') {
+          commentDepth++;
+          i += 2;
+        } else if (source[i] == '*' &&
+            i + 1 < source.length &&
+            source[i + 1] == '/') {
+          commentDepth--;
+          i += 2;
+        } else {
+          i++;
+        }
+      }
+      continue;
+    }
+    final isRaw =
+        c == 'r' &&
+        i + 1 < source.length &&
+        (source[i + 1] == "'" || source[i + 1] == '"');
+    if (isRaw || c == "'" || c == '"') {
+      if (isRaw) i++;
+      final quote = source[i];
+      final triple =
+          i + 2 < source.length &&
+          source[i + 1] == quote &&
+          source[i + 2] == quote;
+      i += triple ? 3 : 1;
+      while (i < source.length) {
+        if (!isRaw && source[i] == r'\') {
+          i += 2;
+          continue;
+        }
+        if (triple) {
+          if (source[i] == quote &&
+              i + 2 < source.length &&
+              source[i + 1] == quote &&
+              source[i + 2] == quote) {
+            i += 3;
+            break;
+          }
+        } else if (source[i] == quote) {
+          i++;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
     if (c == '(') depth++;
     if (c == ')' && --depth == 0) return (start: start.end, end: i);
+    i++;
   }
   return null;
 }

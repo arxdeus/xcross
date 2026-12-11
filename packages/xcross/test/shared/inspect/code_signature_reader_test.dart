@@ -1,9 +1,13 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'dart:typed_data';
 
+import 'package:test/test.dart';
 import 'package:xcross/src/shared/inspect/code_signature_reader.dart';
 import 'package:xcross/src/shared/inspect/inspect_report.dart';
 import 'package:xcross/src/shared/inspect/macho_reader.dart';
-import 'package:test/test.dart';
 
 import '../../support/fixture_builder.dart';
 

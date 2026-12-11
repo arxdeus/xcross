@@ -1,9 +1,13 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:xcross/src/shared/inspect/plist_reader.dart';
 import 'package:test/test.dart';
+import 'package:xcross/src/shared/inspect/plist_reader.dart';
 
 import '../../support/fixture_builder.dart';
 
@@ -28,6 +32,31 @@ void main() {
   test('accepts a UTF-8 BOM before the XML declaration', () {
     final bytes = Uint8List.fromList([0xef, 0xbb, 0xbf, ...xmlPlist(sample)]);
     expect(readPlist(bytes)?.dictionary?['b'], 'two');
+  });
+
+  test('reads valid XML plists without a DOCTYPE declaration', () {
+    const rawXml =
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<plist version="1.0">\n'
+        '<dict>\n'
+        '  <key>CFBundleIdentifier</key>\n'
+        '  <string>com.example.nodoctype</string>\n'
+        '</dict>\n'
+        '</plist>\n';
+    final parsed = readPlist(Uint8List.fromList(utf8.encode(rawXml)));
+    expect(parsed?.format, PlistFormat.xml);
+    expect(parsed?.dictionary?['CFBundleIdentifier'], 'com.example.nodoctype');
+
+    final withBom = Uint8List.fromList([
+      0xef,
+      0xbb,
+      0xbf,
+      ...utf8.encode(rawXml),
+    ]);
+    expect(
+      readPlist(withBom)?.dictionary?['CFBundleIdentifier'],
+      'com.example.nodoctype',
+    );
   });
 
   test('maps values to deterministic JSON with sorted keys', () {

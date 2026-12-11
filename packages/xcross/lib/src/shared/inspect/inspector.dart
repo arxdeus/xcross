@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
@@ -139,7 +143,7 @@ final class BundleInspector {
       plist: {
         if (info != null)
           for (final key in inspectPlistAllowList)
-            if (info.containsKey(key)) key: plistToJson(info[key]),
+            key: ?_allowListedPlistValue(key, info[key]),
       },
       xcrossPrivateKeys: {
         for (final key in xcrossPrivateKeyNames)
@@ -349,11 +353,19 @@ final class BundleInspector {
     InspectCode code, {
     bool required = false,
   }) {
-    Uint8List? bytes;
+    final Uint8List? bytes;
     try {
       bytes = source.read(path);
     } on FormatException {
-      bytes = null;
+      _issues.add(
+        Issue.of(
+          code,
+          severity: IssueSeverity.error,
+          path: path,
+          message: '$path cannot be read.',
+        ),
+      );
+      return null;
     }
     if (bytes == null) {
       if (required) {
@@ -384,8 +396,23 @@ final class BundleInspector {
   }
 }
 
+Object? _allowListedPlistValue(String key, Object? value) => switch (key) {
+  'CFBundleIconFile' ||
+  'CFBundleIconName' ||
+  'UILaunchStoryboardName' => value is String ? value : null,
+  'CFBundleIcons' ||
+  'CFBundleIcons~ipad' ||
+  'UILaunchScreen' => value is Map ? plistToJson(value) : null,
+  'UIBackgroundModes' =>
+    value is List && value.every((item) => item is String)
+        ? [for (final item in value) item as String]
+        : null,
+  _ => null,
+};
+
 String? _string(Object? value) => value is String ? value : null;
 
-String _withoutSuffix(String value, String suffix) => value.endsWith(suffix)
+String _withoutSuffix(String value, String suffix) =>
+    value.toLowerCase().endsWith(suffix.toLowerCase())
     ? value.substring(0, value.length - suffix.length)
     : value;

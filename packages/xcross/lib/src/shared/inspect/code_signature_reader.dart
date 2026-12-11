@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -22,7 +26,6 @@ abstract final class CodeSignatureMagic {
   static const slotAlternateCodeDirectory = 0x1000;
   static const slotSignature = 0x10000;
 
-  static const flagAdHoc = 0x2;
   static const flagLinkerSigned = 0x20000;
   static const teamIdVersion = 0x20200;
 }

@@ -1,8 +1,12 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'dart:typed_data';
 
+import 'package:test/test.dart';
 import 'package:xcross/src/shared/inspect/bundle_resources.dart';
 import 'package:xcross/src/shared/inspect/inspect_report.dart';
-import 'package:test/test.dart';
 
 import '../../support/fixture_builder.dart';
 import '../../support/memory_source.dart';
@@ -17,7 +21,7 @@ void main() {
     return (resources, [for (final i in issues) i.code]);
   }
 
-  group('AC-001-4 icons', () {
+  group('icons', () {
     test('resolves @2x/@3x/~ipad variants and explicit .png names', () {
       final (resources, codes) = read(
         {
@@ -75,9 +79,30 @@ void main() {
       );
       expect(codes, isEmpty);
     });
+
+    test('top-level CFBundleIconName with Assets.car is not "no icon"', () {
+      final (resources, codes) = read(
+        {
+          'CFBundleIconName': 'AppIcon',
+          'UILaunchScreen': {'UIColorName': 'Bg'},
+        },
+        {'Assets.car': Uint8List(4)},
+      );
+      expect(resources.icons.iconName, 'AppIcon');
+      expect(codes, isEmpty);
+    });
+
+    test('no icon message does not claim missing Assets.car when present', () {
+      final issues = <Issue>[];
+      readResources(MemorySource({'Assets.car': Uint8List(4)}), {
+        'UILaunchScreen': {'UIColorName': 'Bg'},
+      }, issues);
+      final noIcon = issues.singleWhere((i) => i.code == 'inspect.no_icon');
+      expect(noIcon.message, isNot(contains('has no Assets.car')));
+    });
   });
 
-  group('AC-001-4 launch screen', () {
+  group('launch screen', () {
     test('missing launch image without Assets.car', () {
       final (resources, codes) = read({
         'UILaunchScreen': {'UIImageName': 'Splash'},

@@ -1,15 +1,19 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:args/command_runner.dart';
-import 'package:xcross/src/shared/cli/basic/inspect_command.dart';
 import 'package:test/test.dart';
+import 'package:xcross/src/shared/cli/basic/inspect_command.dart';
 
 import '../../support/fixture_builder.dart';
 import '../../support/test_file_system.dart';
 
-/// SC-004 / FR-004: no output mode may contain device UDIDs, API keys,
-/// certificate bytes, team or App ID names, or absolute paths.
+/// No output mode may contain device UDIDs, API keys, certificate bytes,
+/// team or App ID names, or absolute paths.
 void main() {
   late Directory temp;
 
@@ -29,7 +33,7 @@ void main() {
     base64.encode(plantedCmsPayload),
   ];
 
-  test('SC-004 no UDID, key or certificate bytes in any output', () async {
+  test('no UDID, key or certificate bytes in any output', () async {
     for (final MapEntry(key: name, value: write) in goldenFixtures.entries) {
       final path = write(temp);
       for (final mode in [

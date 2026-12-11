@@ -1,10 +1,14 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:test/test.dart';
 import 'package:xcross/src/shared/inspect/inspect_codes.dart';
 import 'package:xcross/src/shared/inspect/inspect_failure.dart';
 import 'package:xcross/src/shared/inspect/report_json.dart';
-import 'package:test/test.dart';
 
 import '../../support/fixture_builder.dart';
 import '../../support/inspect_helpers.dart';
@@ -14,7 +18,7 @@ void main() {
   final schema = JsonSchemaLite.inspectContract();
 
   for (final MapEntry(key: name, value: write) in goldenFixtures.entries) {
-    test('FR-002 $name report validates against inspect.schema.json', () {
+    test('$name report validates against inspect.schema.json', () {
       final temp = Directory.systemTemp.createTempSync('schema_');
       try {
         final json = jsonDecode(
@@ -27,7 +31,7 @@ void main() {
     });
   }
 
-  test('FR-002 error document validates against inspect.schema.json', () {
+  test('error document validates against inspect.schema.json', () {
     final failure = InspectFailure(InspectCodes.noApp, 'x.ipa has no app.');
     expect(schema.validate(jsonDecode(jsonEncode(failure.toJson()))), isEmpty);
   });

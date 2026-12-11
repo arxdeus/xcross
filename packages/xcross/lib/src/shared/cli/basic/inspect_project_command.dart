@@ -5,8 +5,6 @@
 @internal
 library;
 
-import 'dart:convert';
-
 import 'package:build_cli_annotations/build_cli_annotations.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
@@ -14,6 +12,7 @@ import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
 import 'package:xcross/src/shared/cli/internal/parsed_command.dart';
 import 'package:xcross/src/shared/flutter/project/project_inspection.dart';
+import 'package:xcross/src/shared/inspect/report_json.dart';
 
 part 'inspect_project_command.g.dart';
 
@@ -73,6 +72,9 @@ final class InspectProjectCommand
 
   @override
   Future<void> run() async {
+    if (argResults!.rest.isNotEmpty) {
+      usageException('Unexpected arguments: ${argResults!.rest.join(' ')}.');
+    }
     final args = options;
     final root = _projectRoot();
     final report = ProjectInspector(
@@ -86,7 +88,7 @@ final class InspectProjectCommand
     ).inspect();
 
     if (args.json) {
-      _write('${jsonEncode(report.toJson())}\n');
+      _write(encodeReportJson(report.toJson()));
       return;
     }
     _write(formatTextReport(report));

@@ -1,28 +1,51 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
-/// Minimal JSON Schema validator covering the keywords used by
-/// `test/shared/inspect/inspect.schema.json`: `$ref` (local
-/// `#/$defs/...`), `oneOf`, `type` (string or list), `const`, `enum`,
-/// `required`, `properties`, `additionalProperties: false`, `items`,
-/// `pattern` and `minimum`. Returns human-readable violations.
+/// Minimal JSON Schema validator covering the keywords used by repository
+/// contract schemas: `$ref` (local `#/$defs/...`), `oneOf`, `type` (string or
+/// list), `const`, `enum`, `required`, `properties`,
+/// `additionalProperties: false`, `items`, `pattern`, `minimum`, and `maximum`.
+/// Returns human-readable violations.
 final class JsonSchemaLite {
   JsonSchemaLite(this.schema);
 
-  /// Loads the published inspect schema from the repository.
-  factory JsonSchemaLite.inspectContract() {
+  /// Loads a schema from [file].
+  factory JsonSchemaLite.fromFile(File file) => JsonSchemaLite(
+    jsonDecode(file.readAsStringSync()) as Map<String, Object?>,
+  );
+
+  /// Loads a schema located at [relativePath] inside [package] (default
+  /// `xcross`), resolved via `Isolate.resolvePackageUriSync` so it works from
+  /// any working directory.
+  factory JsonSchemaLite.fromPackagePath(
+    String relativePath, {
+    String package = 'xcross',
+  }) {
     final packageLib = Isolate.resolvePackageUriSync(
-      Uri.parse('package:xcross/'),
+      Uri.parse('package:$package/'),
     )!;
-    final repoRoot = Directory.fromUri(packageLib).parent.parent.parent;
-    final file = File(
-      '${repoRoot.path}/packages/xcross/test/shared/inspect/inspect.schema.json',
-    );
-    return JsonSchemaLite(
-      jsonDecode(file.readAsStringSync()) as Map<String, Object?>,
-    );
+    final packageRoot = Directory.fromUri(packageLib).parent;
+    final file = File.fromUri(packageRoot.uri.resolve(relativePath));
+    return JsonSchemaLite.fromFile(file);
   }
+
+  /// Loads a schema resolved from a `package:` [uri].
+  factory JsonSchemaLite.fromPackageUri(Uri uri) {
+    final resolved = Isolate.resolvePackageUriSync(uri);
+    if (resolved == null) {
+      throw ArgumentError.value(uri, 'uri', 'Could not resolve package URI');
+    }
+    return JsonSchemaLite.fromFile(File.fromUri(resolved));
+  }
+
+  /// Loads the published inspect schema from the repository.
+  factory JsonSchemaLite.inspectContract() =>
+      JsonSchemaLite.fromPackagePath('test/shared/inspect/inspect.schema.json');
 
   final Map<String, Object?> schema;
 
@@ -93,6 +116,10 @@ final class JsonSchemaLite {
       final minimum = node['minimum'];
       if (minimum is num && value < minimum) {
         errors.add('$path: $value < $minimum');
+      }
+      final maximum = node['maximum'];
+      if (maximum is num && value > maximum) {
+        errors.add('$path: $value > $maximum');
       }
     }
     if (value is Map) {

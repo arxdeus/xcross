@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
@@ -63,6 +67,7 @@ final class BerElement {
 }
 
 const _maxDepth = 64;
+const _maxOidArcBeforeShift = (1 << 56) - 1;
 
 /// Reads the element starting at [offset] in [bytes].
 ///
@@ -76,6 +81,9 @@ BerElement readBer(Uint8List bytes, [int offset = 0]) =>
 /// constructed (BER) encoding.
 @internal
 Uint8List octetStringValue(Uint8List bytes, BerElement element) {
+  if (!element.isUniversal(BerTag.octetString)) {
+    throw const FormatException('not an OCTET STRING');
+  }
   if (!element.constructed) {
     return Uint8List.sublistView(
       bytes,
@@ -98,9 +106,17 @@ String objectIdentifierValue(Uint8List bytes, BerElement element) {
   }
   final parts = <int>[];
   var value = 0;
+  var inArc = false;
   for (var i = element.contentStart; i < element.contentEnd; i++) {
     final byte = bytes[i];
+    if (!inArc && byte == 0x80) {
+      throw const FormatException('non-minimal OBJECT IDENTIFIER arc');
+    }
+    if (value > _maxOidArcBeforeShift) {
+      throw const FormatException('OBJECT IDENTIFIER arc overflow');
+    }
     value = (value << 7) | (byte & 0x7f);
+    inArc = true;
     if (byte & 0x80 == 0) {
       if (parts.isEmpty) {
         final first = value < 80 ? value ~/ 40 : 2;
@@ -111,13 +127,20 @@ String objectIdentifierValue(Uint8List bytes, BerElement element) {
         parts.add(value);
       }
       value = 0;
+      inArc = false;
     }
+  }
+  if (inArc) {
+    throw const FormatException('truncated OBJECT IDENTIFIER arc');
   }
   return parts.join('.');
 }
 
 BerElement _read(Uint8List bytes, int offset, int limit, int depth) {
   if (depth > _maxDepth) throw const FormatException('BER nesting too deep');
+  if (offset < 0 || offset > limit) {
+    throw const FormatException('BER offset out of range');
+  }
   var position = offset;
   int next() {
     if (position >= limit) throw const FormatException('truncated BER');

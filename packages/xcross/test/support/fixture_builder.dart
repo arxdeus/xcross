@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Synthetic, deterministic iOS bundle fixtures for `xcross inspect` tests
 // Nothing here is an Apple binary: every Mach-O, signature,
 // profile and plist is assembled from scratch so the bytes are reviewable and

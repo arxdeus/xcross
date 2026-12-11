@@ -1,5 +1,10 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'package:meta/meta.dart';
 
+import 'package:xcross/src/shared/inspect/inspect_codes.dart';
 import 'package:xcross/src/shared/inspect/inspect_report.dart';
 
 const _ok = '✔';
@@ -43,6 +48,20 @@ String _signedLine(InspectReport report) {
   final signature = report.signature;
   if (!signature.present) {
     return _line(false, 'signed', 'not signed (no _CodeSignature)');
+  }
+  final mainPath = report.mainExecutable?.path;
+  final mainSignatureMalformed =
+      mainPath != null &&
+      report.issues.any(
+        (issue) =>
+            issue.code == InspectCodes.signatureInvalid.code &&
+            issue.path == mainPath,
+      );
+  if (mainSignatureMalformed) {
+    return _line(false, 'signed', 'invalid code signature');
+  }
+  if (signature.kind == SignatureKind.none) {
+    return _line(false, 'signed', 'not signed (executable unsigned)');
   }
   final team = signature.teamId == null ? '' : ' · team ${signature.teamId}';
   return _line(true, 'signed', '${signature.kind.wire}$team');

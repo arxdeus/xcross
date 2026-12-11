@@ -1,9 +1,13 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:test/test.dart';
 import 'package:xcross/src/shared/inspect/report_json.dart';
 import 'package:xcross/src/shared/inspect/report_normalizer.dart';
-import 'package:test/test.dart';
 
 import '../../support/fixture_builder.dart';
 import '../../support/inspect_helpers.dart';
@@ -14,7 +18,7 @@ void main() {
   setUp(() => temp = Directory.systemTemp.createTempSync('normalize_'));
   tearDown(() => temp.deleteSync(recursive: true));
 
-  test('AC-001-6 two builds of the same source normalise equal', () {
+  test('two builds of the same source normalise equal', () {
     final first = profileAppex().writeIpa(temp, 'app.ipa');
     final firstReport = inspectPath(first).toJson();
     final second = profileAppex(

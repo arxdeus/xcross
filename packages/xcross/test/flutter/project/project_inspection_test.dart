@@ -883,4 +883,136 @@ void main() {
       },
     );
   });
+
+  group('CLI and edge-case regressions', () {
+    test('rejects unexpected positional arguments', () async {
+      project();
+      await expectLater(
+        buildCommandRunner().run(['inspect', 'project', '/other/dir']),
+        throwsA(isA<UsageException>()),
+      );
+    });
+
+    test('emits pure-ASCII JSON even with masked Unicode secrets', () async {
+      project(
+        info: '$_info\t<key>ShortApiKey</key>\n\t<string>tiny1234</string>\n',
+      );
+      write(
+        'ios/Runner/AppDelegate.swift',
+        'GMSServices.provideAPIKey("AIzaMAPS1234")\n',
+      );
+      out.clear();
+      await buildCommandRunner().run(['inspect', 'project', '--json']);
+      final raw = out.toString();
+      expect(
+        raw.codeUnits.every((unit) => unit <= 0x7e || unit == 0x0a),
+        isTrue,
+      );
+      expect(raw, isNot(contains('\r')));
+      expect(raw, contains(r'\u2022\u2022\u2022\u2022'));
+      expect(raw, contains(r'\u2026'));
+      final decoded = jsonDecode(raw) as Map<String, Object?>;
+      expect(decoded['type'], 'project_inspect');
+    });
+
+    test(
+      'flags Release omitting PRODUCT_BUNDLE_IDENTIFIER or DEVELOPMENT_TEAM',
+      () {
+        const pbxMissingReleaseSettings = r'''
+// !$*UTF8*$!
+{
+  archiveVersion = 1;
+  objectVersion = 54;
+  objects = {
+    P0 = {
+      isa = PBXProject;
+      buildConfigurationList = PL;
+      targets = (T1);
+    };
+    PL = {
+      isa = XCConfigurationList;
+      buildConfigurations = (PD, PR);
+    };
+    PD = {
+      isa = XCBuildConfiguration;
+      buildSettings = { IPHONEOS_DEPLOYMENT_TARGET = 16.0; };
+      name = Debug;
+    };
+    PR = {
+      isa = XCBuildConfiguration;
+      buildSettings = { IPHONEOS_DEPLOYMENT_TARGET = 16.0; };
+      name = Release;
+    };
+    T1 = {
+      isa = PBXNativeTarget;
+      name = Runner;
+      buildConfigurationList = L1;
+      productType = "com.apple.product-type.application";
+    };
+    L1 = {
+      isa = XCConfigurationList;
+      buildConfigurations = (A1, A2);
+    };
+    A1 = {
+      isa = XCBuildConfiguration;
+      buildSettings = {
+        PRODUCT_BUNDLE_IDENTIFIER = com.example.app;
+        DEVELOPMENT_TEAM = TEAM123456;
+      };
+      name = Debug;
+    };
+    A2 = {
+      isa = XCBuildConfiguration;
+      buildSettings = {};
+      name = Release;
+    };
+  };
+  rootObject = P0;
+}
+''';
+        project(pbx: pbxMissingReleaseSettings);
+        final bundle = item('bundle_id');
+        expect(bundle.status, InspectStatus.error);
+        expect(bundle.code, 'bundle_id.configs_differ');
+        expect(bundle.message, contains('Release (unset)'));
+
+        final team = item('team_id');
+        expect(team.status, InspectStatus.warning);
+        expect(team.code, 'team.configs_differ');
+        expect(team.message, contains('Release (unset)'));
+      },
+    );
+
+    test('accepts non-numeric semver build metadata in pubspec.yaml', () {
+      project();
+      write('pubspec.yaml', 'name: app\nversion: 1.0.0+2024.1\n');
+      final report = inspect();
+      expect(report.version, '1.0.0');
+      expect(report.build, isNull);
+      final ver = item('version');
+      expect(ver.status, InspectStatus.ok);
+      expect(ver.value, '1.0.0 (2024.1)');
+    });
+
+    test('firebaseIosBlock ignores parentheses in comments and strings', () {
+      const source = '''
+class DefaultFirebaseOptions {
+  static const FirebaseOptions ios = FirebaseOptions(
+    // iOS (prod)
+    /* block comment with ) and ( */
+    apiKey: 'key)with(parens',
+    appId: '1:111:ios:aaa',
+    messagingSenderId: '111',
+    projectId: 'demo-project',
+    iosBundleId: 'com.example.app',
+  );
+}
+''';
+      final parsed = firebaseIosOptions(source);
+      expect(parsed, isNotNull);
+      expect(parsed!['appId'], '1:111:ios:aaa');
+      expect(parsed['iosBundleId'], 'com.example.app');
+      expect(parsed['apiKey'], 'key)with(parens');
+    });
+  });
 }

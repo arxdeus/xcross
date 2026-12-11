@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'package:meta/meta.dart';
 
 import 'package:xcross/src/shared/inspect/inspect_codes.dart';
@@ -5,7 +9,7 @@ import 'package:xcross/src/shared/inspect/inspect_report.dart';
 import 'package:xcross/src/shared/inspect/inspect_source.dart';
 
 /// Reads icons, `Assets.car`, the launch screen and compiled storyboards of
-/// the bundle in [source] (data-model "Resources").
+/// the bundle in [source].
 ///
 /// [info] is the root Info.plist, or null when it is missing or unreadable;
 /// then declaration-based issues are skipped because nothing is known about
@@ -49,6 +53,12 @@ Resources readResources(
 
   addIconSet('CFBundleIcons', info?['CFBundleIcons']);
   addIconSet('CFBundleIcons~ipad', info?['CFBundleIcons~ipad']);
+  if (iconName == null) {
+    if (info?['CFBundleIconName'] case final String topName
+        when topName.isNotEmpty) {
+      iconName = topName;
+    }
+  }
   final legacyIcon = info?['CFBundleIconFile'];
   if (legacyIcon is String) {
     declared.add(
@@ -68,11 +78,14 @@ Resources readResources(
 
   if (info != null) {
     if (declared.isEmpty && (iconName == null || !assetsCar.present)) {
+      final message = assetsCar.present
+          ? 'The app declares no icon files or CFBundleIconName.'
+          : 'The app declares no icon files and has no Assets.car.';
       issues.add(
         Issue.of(
           InspectCodes.noIcon,
           severity: IssueSeverity.warning,
-          message: 'The app declares no icon files and has no Assets.car.',
+          message: message,
         ),
       );
     }
@@ -121,11 +134,7 @@ LaunchScreen _launchScreen(
     final image = imageName is String
         ? LaunchImage(
             name: imageName,
-            source: matchImageFiles(rootFiles, imageName).isNotEmpty
-                ? LaunchImageSource.looseFile
-                : assetsCar.present
-                ? LaunchImageSource.assetCatalog
-                : LaunchImageSource.missing,
+            source: _launchImageSource(rootFiles, imageName, assetsCar),
           )
         : null;
     return LaunchScreen(
@@ -143,6 +152,19 @@ LaunchScreen _launchScreen(
     image: null,
     storyboard: storyboard,
   );
+}
+
+LaunchImageSource _launchImageSource(
+  List<String> rootFiles,
+  String imageName,
+  AssetsCar assetsCar,
+) {
+  if (matchImageFiles(rootFiles, imageName).isNotEmpty) {
+    return LaunchImageSource.looseFile;
+  }
+  return assetsCar.present
+      ? LaunchImageSource.assetCatalog
+      : LaunchImageSource.missing;
 }
 
 void _launchIssues(

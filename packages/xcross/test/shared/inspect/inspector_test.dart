@@ -1,13 +1,22 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:xcross/src/shared/inspect/inspect_report.dart';
-import 'package:xcross/src/shared/inspect/report_json.dart';
+import 'package:meta/meta.dart';
 import 'package:test/test.dart';
+import 'package:xcross/src/shared/inspect/inspect_report.dart';
+import 'package:xcross/src/shared/inspect/inspect_source.dart';
+import 'package:xcross/src/shared/inspect/inspector.dart';
+import 'package:xcross/src/shared/inspect/report_json.dart';
 
 import '../../support/fixture_builder.dart';
 import '../../support/inspect_helpers.dart';
+import '../../support/json_schema_lite.dart';
+import '../../support/memory_source.dart';
 
 void main() {
   late Directory temp;
@@ -15,7 +24,7 @@ void main() {
   setUp(() => temp = Directory.systemTemp.createTempSync('inspector_'));
   tearDown(() => temp.deleteSync(recursive: true));
 
-  test('AC-001-1 unsigned v2.0.9-style IPA', () {
+  test('unsigned v2.0.9-style IPA', () {
     final report = inspectPath(
       unsignedV209().writeIpa(temp, 'unsigned_v209.ipa'),
     );
@@ -64,7 +73,7 @@ void main() {
     ]);
   });
 
-  test('AC-001-2 ad-hoc main executable exposes aps-environment', () {
+  test('ad-hoc main executable exposes aps-environment', () {
     final report = inspectPath(
       adhocPush().writeApp(temp, directoryName: 'adhoc_push.app'),
     );
@@ -84,7 +93,7 @@ void main() {
     expect(report.bundle.plist['UIBackgroundModes'], ['remote-notification']);
   });
 
-  test('AC-001-3 profile summary without UDIDs', () {
+  test('profile summary without UDIDs', () {
     final report = inspectPath(
       profileAppex().writeIpa(temp, 'profile_appex.ipa'),
     );
@@ -122,7 +131,7 @@ void main() {
     expect(report.bundle.infoPlistKeys, contains('GMSApiKey'));
   });
 
-  test('AC-001-4 icons, Assets.car, launch screen', () {
+  test('icons, Assets.car, launch screen', () {
     final push = inspectPath(
       adhocPush().writeApp(temp, directoryName: 'adhoc_push.app'),
     );
@@ -198,5 +207,96 @@ void main() {
       expect(report.resources.launchScreen.kind, LaunchScreenKind.none);
       expect(issueCodes(report), contains('inspect.no_launch_screen'));
     });
+
+    test(
+      'framework Info.plist read FormatException records plist_unreadable',
+      () {
+        final source = FailingReadSource(
+          MemorySource(unsignedV209().files),
+          failPath: 'Frameworks/App.framework/Info.plist',
+        );
+        final report = inspectBundle(source);
+        expect(
+          report.issues.any(
+            (i) =>
+                i.code == 'inspect.plist_unreadable' &&
+                i.path == 'Frameworks/App.framework/Info.plist',
+          ),
+          isTrue,
+        );
+      },
+    );
+
+    test(
+      'omits allow-listed Info.plist keys with wrong JSON types from bundle.plist',
+      () {
+        final files = Map.of(unsignedV209().files)
+          ..['Info.plist'] = xmlPlist({
+            ...baseInfoPlist(bundleId: 'a.b'),
+            'CFBundleIconName': 1,
+            'UIBackgroundModes': 'fetch',
+            'UILaunchScreen': 'not-a-dict',
+            'UILaunchStoryboardName': 'LaunchScreen',
+          });
+        final report = inspectBundle(MemorySource(files));
+        expect(report.bundle.plist.containsKey('CFBundleIconName'), isFalse);
+        expect(report.bundle.plist.containsKey('UIBackgroundModes'), isFalse);
+        expect(report.bundle.plist.containsKey('UILaunchScreen'), isFalse);
+        expect(report.bundle.plist['UILaunchStoryboardName'], 'LaunchScreen');
+        expect(
+          JsonSchemaLite.inspectContract().validate(
+            jsonDecode(encodeReportJson(report.toJson())),
+          ),
+          isEmpty,
+        );
+      },
+    );
   });
+}
+
+@internal
+final class FailingReadSource extends InspectSource {
+  FailingReadSource(this._inner, {required this.failPath});
+
+  final MemorySource _inner;
+  final String failPath;
+
+  @override
+  InputKind get kind => _inner.kind;
+
+  @override
+  String get name => _inner.name;
+
+  @override
+  int? get sizeBytes => _inner.sizeBytes;
+
+  @override
+  String? get sha256Hex => _inner.sha256Hex;
+
+  @override
+  String get bundlePath => _inner.bundlePath;
+
+  @override
+  List<String> get files => _inner.files;
+
+  @override
+  List<String> get skippedSymlinks => _inner.skippedSymlinks;
+
+  @override
+  bool hasFile(String path) => _inner.hasFile(path);
+
+  @override
+  bool hasDirectory(String path) => _inner.hasDirectory(path);
+
+  @override
+  int? sizeOf(String path) => _inner.sizeOf(path);
+
+  @override
+  Uint8List? read(String path) {
+    if (path == failPath) throw FormatException('cannot inflate $path');
+    return _inner.read(path);
+  }
+
+  @override
+  void close() => _inner.close();
 }

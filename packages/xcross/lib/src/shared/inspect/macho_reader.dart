@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
@@ -107,7 +111,10 @@ List<MachOSlice> _readFat(Uint8List bytes, ByteData data, int magic) {
         ? data.getUint64(base + 16, endian)
         : data.getUint32(base + 12, endian);
     _require(
-      offset >= 0 && size > 0 && offset + size <= bytes.length,
+      offset >= 0 &&
+          size > 0 &&
+          offset <= bytes.length &&
+          size <= bytes.length - offset,
       'truncated fat slice',
     );
     slices.add(_readThin(bytes, data, offset, size));
@@ -116,7 +123,13 @@ List<MachOSlice> _readFat(Uint8List bytes, ByteData data, int magic) {
 }
 
 MachOSlice _readThin(Uint8List bytes, ByteData data, int offset, int size) {
-  _require(size >= 28 && offset + 28 <= bytes.length, 'truncated Mach-O');
+  _require(
+    offset >= 0 &&
+        size >= 28 &&
+        offset <= bytes.length - 28 &&
+        size <= bytes.length - offset,
+    'truncated Mach-O',
+  );
   final raw = data.getUint32(offset, Endian.little);
   final Endian endian;
   final bool is64;

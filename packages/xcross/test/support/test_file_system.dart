@@ -1,6 +1,11 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'dart:io';
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
+import 'package:path/path.dart' as p;
 
 /// `HostFileSystemInterface` over `dart:io` for tests.
 ///
@@ -16,7 +21,13 @@ final class IoFileSystem implements HostFileSystemInterface {
     if (!longPathPrefix || !Platform.isWindows || path.startsWith(r'\\?\')) {
       return path;
     }
-    return r'\\?\' + File(path).absolute.path.replaceAll('/', r'\');
+    final normalized = p.windows.normalize(
+      File(path).absolute.path.replaceAll('/', r'\'),
+    );
+    if (normalized.startsWith(r'\\')) {
+      return r'\\?\UNC\' + normalized.substring(2);
+    }
+    return r'\\?\' + normalized;
   }
 
   @override

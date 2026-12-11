@@ -1,7 +1,12 @@
-import 'dart:io';
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
 
-import 'package:xcross/src/shared/inspect/human_summary.dart';
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:test/test.dart';
+import 'package:xcross/src/shared/inspect/human_summary.dart';
 
 import '../../support/fixture_builder.dart';
 import '../../support/inspect_helpers.dart';
@@ -28,7 +33,7 @@ void main() {
     'frameworks',
   ];
 
-  test('AC-001-7 ✔/✖ summary without secrets', () {
+  test('✔/✖ summary without secrets', () {
     final unsigned = renderHumanSummary(
       inspectPath(unsignedV209().writeIpa(temp, 'unsigned_v209.ipa')),
     );
@@ -88,5 +93,33 @@ void main() {
       inspectPath(FixtureBundle('Runner.app', files).writeIpa(temp, 'a.ipa')),
     );
     expect(summary, contains('missing (profile grants it)'));
+  });
+
+  test('does not show signed ok when binary is unsigned or malformed', () {
+    final unsignedWithCodeSig = Map.of(adhocPush().files)..['Runner'] = machO();
+    final unsignedSummary = renderHumanSummary(
+      inspectPath(
+        FixtureBundle(
+          'Runner.app',
+          unsignedWithCodeSig,
+        ).writeIpa(temp, 'u.ipa'),
+      ),
+    );
+    expect(markers(unsignedSummary)['signed'], '✖');
+    expect(unsignedSummary, isNot(contains('✔ signed')));
+
+    final malformedSig = Uint8List.fromList(List.filled(32, 0x11));
+    final malformedWithCodeSig = Map.of(adhocPush().files)
+      ..['Runner'] = machO(signature: malformedSig);
+    final malformedSummary = renderHumanSummary(
+      inspectPath(
+        FixtureBundle(
+          'Runner.app',
+          malformedWithCodeSig,
+        ).writeIpa(temp, 'm.ipa'),
+      ),
+    );
+    expect(markers(malformedSummary)['signed'], '✖');
+    expect(malformedSummary, contains('invalid code signature'));
   });
 }
