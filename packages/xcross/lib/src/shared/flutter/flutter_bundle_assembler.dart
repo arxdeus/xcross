@@ -52,6 +52,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
         runnerBinary: linked.runner.runnerBinary,
         sdkName: linked.runner.sdkName,
         sdkPath: linked.runner.sdkPath,
+        sceneDelegateClass: linked.runner.sceneDelegateClass,
         pluginLibraries: linked.compiled.plugins?.dylibPaths ?? const [],
         pluginProducts: linked.compiled.plugins?.dynamicProducts ?? const [],
         pluginFrameworks: linked.compiled.plugins?.frameworkPaths ?? const [],
@@ -67,6 +68,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
     required String runnerBinary,
     required String sdkName,
     required String? sdkPath,
+    required String? sceneDelegateClass,
     required List<String> pluginLibraries,
     required List<SwiftPmDynamicProduct> pluginProducts,
     required List<String> pluginFrameworks,
@@ -88,7 +90,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
       copier: runtime.directoryCopier,
     );
     final tmp = await swap.createStaging(dest);
-    final warnings = BuildWarnings(runtime.runner.log);
+    final warnings = context.warnings;
 
     try {
       await _stageBundle(
@@ -101,6 +103,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
         runnerBinary: runnerBinary,
         sdkName: sdkName,
         sdkPath: sdkPath,
+        sceneDelegateClass: sceneDelegateClass,
         pluginLibraries: pluginLibraries,
         pluginProducts: pluginProducts,
         pluginFrameworks: pluginFrameworks,
@@ -205,6 +208,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
     required String runnerBinary,
     required String sdkName,
     required String? sdkPath,
+    required String? sceneDelegateClass,
     required List<String> pluginLibraries,
     required List<SwiftPmDynamicProduct> pluginProducts,
     required List<String> pluginFrameworks,
@@ -327,6 +331,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
       deploymentTarget: deploymentTarget,
       sdkName: sdkName,
       sdkPath: sdkPath,
+      sceneDelegateClass: sceneDelegateClass,
       resources: staged,
       warnings: warnings,
     );
@@ -401,6 +406,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
     required IosDeploymentTarget deploymentTarget,
     required String sdkName,
     required String? sdkPath,
+    required String? sceneDelegateClass,
     required StagedIosResources resources,
     required BuildWarnings warnings,
   }) async {
@@ -422,8 +428,8 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
             ? null
             : XcodeBuildMetadata.load(fileSystem, paths, sdkPath),
       ).keys(runtime.target.buildPlatform),
-      scene: const ScenePolicy.insertRole(
-        delegateClass: 'SceneDelegate',
+      scene: ScenePolicy.insertRole(
+        delegateClass: sceneDelegateClass ?? 'SceneDelegate',
         configurationName: 'flutter',
       ),
       expand: (value) => expandBuildSettings(

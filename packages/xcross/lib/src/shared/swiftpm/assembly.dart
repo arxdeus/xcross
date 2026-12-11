@@ -100,12 +100,14 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
     var copies = const <String, List<SwiftPmBundleResource>>{};
     var versions = const <String, String>{};
     var linkCommands = const <String, Set<String>>{};
+    var moduleMapFiles = const <String>[];
     if (manifest.existsSync()) {
       try {
         final text = await manifest.readAsString();
         copies = parseSwiftPmResourceCopies(text, p.context);
         versions = parseSwiftPmTargetDeploymentVersions(text);
         linkCommands = parseSwiftPmLinkedTargets(text, p.context);
+        moduleMapFiles = parseSwiftPmModuleMapFiles(text);
       } on FileSystemException {
         // Unreadable: fall back to copying the built bundles as they are.
       }
@@ -242,6 +244,7 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
       dylibPaths: List.unmodifiable(dylibPaths),
       dynamicProducts: List.unmodifiable(dylibPaths.map(product)),
       frameworkPaths: List.unmodifiable(frameworkPaths),
+      moduleMapFiles: List.unmodifiable(moduleMapFiles),
       resourceBundlePaths: List.unmodifiable(resourceBundlePaths),
       resourceBundles: List.unmodifiable([
         for (final path in resourceBundlePaths) describe(path),

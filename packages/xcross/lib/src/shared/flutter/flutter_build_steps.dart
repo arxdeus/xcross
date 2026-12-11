@@ -5,6 +5,7 @@
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/flutter/build/app_extension_builder.dart';
+import 'package:xcross/src/shared/flutter/build/build_warnings.dart';
 import 'package:xcross/src/shared/flutter/build/internal/runner_binary.dart';
 import 'package:xcross/src/shared/flutter/build/ios_bundle_versions.dart';
 import 'package:xcross/src/shared/flutter/build/ios_native_assets.dart';
@@ -65,6 +66,9 @@ final class FlutterBuildContext<T extends PlatformHostInterface> {
   /// The build's complete dart-defines ([DartDefines.resolve]), shared by
   /// the kernel, the native-assets assembly and hot reload.
   final List<String> dartDefines;
+
+  /// Coded warnings collected across link and assemble steps of this build.
+  late final BuildWarnings warnings = BuildWarnings(runtime.runner.log);
 
   static List<String> _resolveDartDefines<T extends PlatformHostInterface>(
     FlutterBuildRequest<T> request,
