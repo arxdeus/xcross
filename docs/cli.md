@@ -12,7 +12,7 @@ description: Every xcross command, subcommand and flag for Flutter and Compose M
 
 ```cards
 settings | Machine | `setup` · `sdk install` · `sdk clean` · `auth` · `config` · `cache prune` · `update` · `completion`
-wifi | Device | `tunnel` · `tunnel --wifi`
+wifi | Device | `tunnel` · `tunnel --wifi` · `install`
 flutter | Flutter | `flutter run` · `build` · `install` · `precache` · `doctor` · `clean` · `ide`
 kotlin | Compose | `compose setup` · `build` · `run` · `doctor` · `clean`
 ```
@@ -25,6 +25,7 @@ kotlin | Compose | `compose setup` · `build` · `run` · `doctor` · `clean`
 | `auth` / `auth clean`                        | Save or remove Apple credentials                            |
 | `config` / `config show` / `config validate` | Edit, print, check [configuration](configuration.md)        |
 | `tunnel [--wifi]`                            | Mount the DDI and start the iOS 17+ RSD tunnel              |
+| `install <ipa\|app>`                         | Sign and install an `.ipa` or `.app` on a connected iPhone  |
 | `flutter run`                                | Build, sign, install, launch, hot reload                    |
 | `flutter build`                              | Build a `.app` or `.ipa` (debug, profile, release)          |
 | `flutter install`                            | Build (release by default), sign and install, no debugger   |
@@ -163,7 +164,7 @@ See [Tunnel](tunnel.md) and [Run over Wi-Fi](wireless.md).
 
 ## Device selection
 
-Shared by `flutter run`, `flutter install` and `compose run`.
+Shared by `install`, `flutter run`, `flutter install` and `compose run`.
 
 | Flag                  | Default |                                  |
 | --------------------- | ------- | -------------------------------- |
@@ -174,6 +175,23 @@ Shared by `flutter run`, `flutter install` and `compose run`.
 | `--device-connection` | `both`  | `attached`, `wireless` or `both` |
 
 Without a selector you get a picker when several devices are connected. `flutter build --sign` and `compose build --sign` accept `-d` / `-u` to pick the device to sign for. There `-u` need not be connected.
+
+## install
+
+```sh
+xcross install path/to/App.ipa
+xcross install build/Runner.app --no-resign --no-launch
+xcross install path/to/App.ipa --ddi ~/DeviceSupport
+```
+
+Signs an `.ipa` file or `.app` directory with your saved Apple credentials, installs it on a connected iPhone (iOS 15+), and launches it detached. On iOS 17+, launching goes through CoreDevice; on iOS 15 and 16, xcross mounts a user-supplied Developer Disk Image from `--ddi`, `XCROSS_DDI_DIR`, or `<config>/xcross/DeviceSupport` when present, or prints tap-to-open instructions.
+
+| Flag            | Default |                                                                                                          |
+| --------------- | ------- | -------------------------------------------------------------------------------------------------------- |
+| `--ddi <dir>`   |         | DeveloperDiskImage folder for iOS 15/16 launch                                                           |
+| `--[no-]launch` | on      | Open the app after install                                                                               |
+| `--[no-]resign` | on      | Sign with your account before installing. `--no-resign` installs the bundle as it is signed              |
+| device flags    |         | `-d`, `-u`, `--usb`, `--wifi`, `--device-connection`. See [Device selection](#device-selection)          |
 
 ## flutter
 

@@ -9,6 +9,7 @@ import 'package:dart_mobile_device/shared/network/device_sockets.dart';
 import 'package:dart_mobile_device/target/iphone/device/pymd/pymd.dart';
 import 'package:dart_mobile_device/target/iphone/device/pymd/pymd_devices.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/runtime/xcross_runtime.dart';
 import 'package:xcross/src/target/iphone/device/ddi_locator.dart';
 import 'package:xcross/src/target/iphone/device/device_run_operation.dart';
@@ -96,6 +97,15 @@ final class DeviceInstallOperation {
     );
     log.logInfo('Device', '${device.name} ${log.dim(device.udid)}');
 
+    ({String? version, int? major})? resolvedOsVersion;
+    if (launch) {
+      resolvedOsVersion = await operation.resolveOsVersion(device);
+      final major = resolvedOsVersion.major;
+      if (major != null && major < 15) {
+        throw XcrossError('xcross requires iOS 15 or later.');
+      }
+    }
+
     final String installedBundleId;
     if (resign) {
       installedBundleId = await operation.backend.install(
@@ -125,6 +135,7 @@ final class DeviceInstallOperation {
       legacyLauncher: _legacyLauncher,
       ddiLocator: _ddiLocator,
       ddiDirectory: ddiDirectory,
+      resolvedOsVersion: resolvedOsVersion,
     );
   }
 }

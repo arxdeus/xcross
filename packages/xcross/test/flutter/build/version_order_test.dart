@@ -2,14 +2,19 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:cli_kit/shared/logging/logging.dart';
+import 'package:cli_kit/shared/platform/platform_host.dart';
+import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/apple/build_settings/build_setting_expander.dart';
+import 'package:xcross/src/shared/apple/build_settings/xcconfig.dart';
 import 'package:xcross/src/shared/apple/info_plist/info_plist_context.dart';
 import 'package:xcross/src/shared/apple/info_plist/info_plist_pipeline.dart';
+import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_pack_operation.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_packer.dart';
 import 'package:xcross/src/shared/flutter/build/ios_bundle_versions.dart';
@@ -673,4 +678,112 @@ void main() {
       );
     },
   );
+
+  test(
+    'unreadable xcconfig (FileSystemException) falls back to project.pbxproj',
+    () async {
+      final project = await Directory.systemTemp.createTemp('xcross-ver-fs-');
+      addTearDown(() => project.delete(recursive: true));
+      await writePbxproj(project, '''
+{
+	objects = {
+		APP = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = APP_CONFIGS;
+			name = Runner;
+			productType = "com.apple.product-type.application";
+		};
+		APP_CONFIGS = {
+			isa = XCConfigurationList;
+			buildConfigurations = (APP_DEBUG);
+		};
+		APP_DEBUG = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				MARKETING_VERSION = 3.2.1;
+				CURRENT_PROJECT_VERSION = 45;
+			};
+			name = Debug;
+		};
+	};
+}
+''');
+      final xcconfigPath = p.join(
+        project.path,
+        'ios',
+        'Flutter',
+        'Debug.xcconfig',
+      );
+      File(xcconfigPath)
+        ..createSync(recursive: true)
+        ..writeAsStringSync('FLUTTER_BUILD_NAME=9.9.9\n');
+
+      final fs = UnreadableXcconfigFileSystem(unreadablePath: xcconfigPath);
+      final resolver = IosBundleVersionsResolver(
+        fs,
+        PbxProjectReader(fs, p.context),
+        XcconfigResolver(fs, p.context),
+      );
+      final versions = resolver.resolve(project.path);
+
+      expect(versions.toString(), '3.2.1 (45)');
+      expect(versions.shortVersionSource, VersionSource.projectFile);
+      expect(versions.bundleVersionSource, VersionSource.projectFile);
+    },
+  );
+}
+
+@internal
+final class UnreadableXcconfigFileSystem implements HostFileSystemInterface {
+  const UnreadableXcconfigFileSystem({required this.unreadablePath});
+
+  final String unreadablePath;
+
+  @override
+  File file(String path) =>
+      path == unreadablePath ? UnreadableFile(path) : File(path);
+
+  @override
+  Directory directory(String path) => Directory(path);
+
+  @override
+  Link link(String path) => Link(path);
+
+  @override
+  void makeExecutable(String path) {}
+
+  @override
+  void setPermissions(String path, int mode) {}
+
+  @override
+  Future<void> createArchiveLink(String destination, String target) =>
+      Link(destination).create(target);
+}
+
+@internal
+final class UnreadableFile implements File {
+  UnreadableFile(this.path);
+
+  @override
+  final String path;
+
+  @override
+  File get absolute => this;
+
+  @override
+  bool existsSync() => true;
+
+  @override
+  String resolveSymbolicLinksSync() => path;
+
+  @override
+  String readAsStringSync({Encoding encoding = utf8}) =>
+      throw FileSystemException('Permission denied', path);
+
+  @override
+  List<String> readAsLinesSync({Encoding encoding = utf8}) =>
+      throw FileSystemException('Permission denied', path);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

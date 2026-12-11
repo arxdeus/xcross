@@ -341,6 +341,24 @@ void main() {
       expect(discover().isEmpty, isTrue);
     });
 
+    test(r'strips ${PROJECT_DIR}/ from SWIFT_OBJC_BRIDGING_HEADER', () {
+      write(
+        'ios/Runner.xcodeproj/project.pbxproj',
+        _pbxproj.replaceFirst(
+          'SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";',
+          r'SWIFT_OBJC_BRIDGING_HEADER = "${PROJECT_DIR}/Runner/Custom-Bridging-Header.h";',
+        ),
+      );
+      write('ios/Runner/AppDelegate.swift', _templateAppDelegate);
+      write('ios/Runner/Custom-Bridging-Header.h', '// custom');
+
+      final sources = discover();
+      expect(
+        sources.bridgingHeader,
+        p.join(project.path, 'ios', 'Runner', 'Custom-Bridging-Header.h'),
+      );
+    });
+
     test('pre-UIScene registration and scene delegate code are detected', () {
       templateProject(appDelegate: _legacyAppDelegate);
       write(
@@ -593,6 +611,34 @@ void main() {
           'Build finished with 2 warnings: '
           'build.runner_legacy_registration ×1, '
           'build.runner_scene_delegate_replaced ×1',
+        );
+      },
+    );
+
+    test(
+      'compile failure suppresses legacy registration and scene delegate warnings',
+      () async {
+        templateProject(appDelegate: _legacyAppDelegate);
+        write(
+          'ios/Runner/SceneDelegate.swift',
+          'class SceneDelegate: FlutterSceneDelegate { var x = 1 }',
+        );
+        final log = Log(output: output);
+        final warnings = BuildWarnings(log);
+        final result = await runner(
+          compile: (_) async => throw FlutterBuildError('swiftc failed'),
+          warnings: warnings,
+        ).build();
+        expect(result, isNull);
+        expect(text(), contains('[build.runner_project_failed]'));
+        expect(text(), isNot(contains('[build.runner_legacy_registration]')));
+        expect(
+          text(),
+          isNot(contains('[build.runner_scene_delegate_replaced]')),
+        );
+        expect(
+          warnings.takeSummary(),
+          'Build finished with 1 warning: build.runner_project_failed ×1',
         );
       },
     );

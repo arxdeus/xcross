@@ -96,7 +96,8 @@ final class DeviceRunOperation {
   final LaunchInstalledApp _launch;
   final LaunchDetachedApp? _launchDetached;
 
-  Future<({String? version, int? major})> _resolveOsVersion(
+  /// Resolves [device]'s iOS version string and parsed major version.
+  Future<({String? version, int? major})> resolveOsVersion(
     Device device,
   ) async {
     final resolved = (await _osVersion(device))?.trim();
@@ -115,8 +116,10 @@ final class DeviceRunOperation {
     LegacyDeviceLauncher? legacyLauncher,
     DdiLocator? ddiLocator,
     String? ddiDirectory,
+    ({String? version, int? major})? resolvedOsVersion,
   }) async {
-    final (:version, :major) = await _resolveOsVersion(device);
+    final (:version, :major) =
+        resolvedOsVersion ?? await resolveOsVersion(device);
     if (major != null && major < 15) {
       throw XcrossError('xcross requires iOS 15 or later.');
     }
@@ -157,7 +160,7 @@ final class DeviceRunOperation {
     }
     final device = await backend.resolveDevice(selector: selector, mode: mode);
     log.logInfo('Device', '${device.name} ${log.dim(device.udid)}');
-    final (:version, :major) = await _resolveOsVersion(device);
+    final (:version, :major) = await resolveOsVersion(device);
     if (major == null) {
       log.logWarn(
         'Could not read the device OS version; attempting the native '

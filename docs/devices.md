@@ -31,11 +31,11 @@ Run | xcross flutter run
 ```
 
 > [!IMPORTANT]
-> Native launching needs **iOS 17 or later**. On older iOS the run stops with `Native device launching requires iOS 17 or later.` [`xcross flutter install`](#install-without-launching) still works there, since it never launches.
+> Debugger-attached launching (`flutter run`, `compose run`) needs **iOS 17 or later**. On iOS 15 and 16, [`xcross install`](cli.md#install) signs, installs, and launches `.ipa`/`.app` bundles using a user-supplied Developer Disk Image (`--ddi` or `XCROSS_DDI_DIR`), and [`xcross flutter install`](#install-without-launching) works without launching.
 
 ## Selecting a device
 
-Every device command (`flutter run`, `flutter install`, `compose run`, and `build --sign`) shares the same selectors.
+Every device command (`install`, `flutter run`, `flutter install`, `compose run`, and `build --sign`) shares the same selectors.
 
 | Flag                           | Meaning                                                                              |
 | ------------------------------ | ------------------------------------------------------------------------------------ |

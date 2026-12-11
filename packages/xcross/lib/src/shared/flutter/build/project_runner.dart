@@ -114,6 +114,22 @@ final class ProjectRunner {
       _failed('the app target has no Swift or Objective-C sources');
       return null;
     }
+    log.logStatus(
+      'Runner: compiling the project sources '
+      '(${sources.swift.length} Swift, ${sources.objc.length} Objective-C)',
+    );
+    final String runnerPath;
+    try {
+      runnerPath = await compile(sources);
+    } on Exception catch (error) {
+      log.logTrace('Runner: full build output:\n$error');
+      final errors = firstErrors('$error');
+      _failed(
+        'they did not build'
+        '${errors.isEmpty ? '' : ':\n    ${errors.join('\n    ')}'}',
+      );
+      return null;
+    }
     if (sources.registersPluginsAtLaunch && !sources.usesImplicitEngine) {
       warnings.warn(
         'build.runner_legacy_registration',
@@ -142,21 +158,7 @@ final class ProjectRunner {
             'didInitializeImplicitFlutterEngine).',
       );
     }
-    log.logStatus(
-      'Runner: compiling the project sources '
-      '(${sources.swift.length} Swift, ${sources.objc.length} Objective-C)',
-    );
-    try {
-      return await compile(sources);
-    } on Exception catch (error) {
-      log.logTrace('Runner: full build output:\n$error');
-      final errors = firstErrors('$error');
-      _failed(
-        'they did not build'
-        '${errors.isEmpty ? '' : ':\n    ${errors.join('\n    ')}'}',
-      );
-      return null;
-    }
+    return runnerPath;
   }
 
   void _failed(String reason) => warnings.warn(

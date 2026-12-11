@@ -10,6 +10,7 @@ import 'package:dart_mobile_device/shared/device/models/device.dart';
 import 'package:meta/meta.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/composition/cli/runner.dart';
+import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/target/iphone/device/ddi_locator.dart';
 import 'package:xcross/src/target/iphone/device/device_backend.dart';
 import 'package:xcross/src/target/iphone/device/device_install_operation.dart';
@@ -159,6 +160,44 @@ void main() {
           'cleanup-work',
         ]);
         expect(logOutput.messages.join('\n'), contains('com.example.signed'));
+      },
+    );
+
+    test(
+      'launch on iOS < 15 rejects before signing, installing, or cleanup',
+      () async {
+        final events = <String>[];
+        final logOutput = TestLogOutput();
+        final log = Log(output: logOutput);
+        const device = Device(
+          name: 'Old Phone',
+          udid: 'U14',
+          type: ConnectionType.usb,
+          osVersion: '14.8',
+        );
+        final installer = _installer(device: device, events: events, log: log);
+
+        await expectLater(
+          installer.install(
+            appPath: '/tmp/work/Runner.app',
+            bundleId: 'com.example.app',
+            selector: 'U14',
+            mode: DeviceSearchMode.usb,
+            ddiDirectory: null,
+            launch: true,
+            resign: true,
+            onInstalled: () => events.add('cleanup-work'),
+          ),
+          throwsA(
+            isA<XcrossError>().having(
+              (error) => error.message,
+              'message',
+              'xcross requires iOS 15 or later.',
+            ),
+          ),
+        );
+
+        expect(events, ['resolve:usb:U14']);
       },
     );
   });

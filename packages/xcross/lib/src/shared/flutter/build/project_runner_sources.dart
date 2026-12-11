@@ -238,7 +238,9 @@ final class ProjectRunnerSources {
     final candidates = <String>[
       if (setting != null)
         setting.replaceFirst(
-          RegExp(r'^(\$\(SRCROOT\)|\$\{SRCROOT\}|\$\(PROJECT_DIR\))/'),
+          RegExp(
+            r'^(\$\(SRCROOT\)|\$\{SRCROOT\}|\$\(PROJECT_DIR\)|\$\{PROJECT_DIR\})/',
+          ),
           '',
         ),
       'Runner/Runner-Bridging-Header.h',

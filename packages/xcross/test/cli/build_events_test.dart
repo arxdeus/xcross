@@ -91,6 +91,79 @@ void main() {
     });
   });
 
+  test(
+    'createNativeXcrossContext frames deviceConsole and vmOutput in event mode',
+    () {
+      final events = NdjsonEvents(bytes.addAll);
+      final context = createNativeXcrossContext(events: events);
+
+      expect(context.log.events, same(events));
+      expect(context.outputHasTerminal, isFalse);
+      expect(context.deviceConsole, isA<EventDeviceConsole>());
+      expect(context.deviceConsole.inputHasTerminal, isFalse);
+      expect(context.deviceConsole.outputHasTerminal, isFalse);
+      expect(context.deviceConsole.readLine(), isNull);
+
+      context.deviceConsole.writeln('device log line');
+      context.deviceConsole.write('prompt chunk');
+      context.deviceConsole.add(utf8.encode('gdb line 1\ngdb line 2\n'));
+      context.vmOutput.output.write('vm stdout line\n');
+      context.vmOutput.errors.write('vm stderr 1\nvm stderr 2\n');
+
+      expect(decoded(), [
+        {
+          'v': 1,
+          'type': 'log',
+          'level': 'info',
+          'message': 'device log line',
+          'stream': 'stdout',
+        },
+        {
+          'v': 1,
+          'type': 'log',
+          'level': 'info',
+          'message': 'prompt chunk',
+          'stream': 'stdout',
+        },
+        {
+          'v': 1,
+          'type': 'log',
+          'level': 'info',
+          'message': 'gdb line 1',
+          'stream': 'stdout',
+        },
+        {
+          'v': 1,
+          'type': 'log',
+          'level': 'info',
+          'message': 'gdb line 2',
+          'stream': 'stdout',
+        },
+        {
+          'v': 1,
+          'type': 'log',
+          'level': 'info',
+          'message': 'vm stdout line',
+          'stream': 'stdout',
+        },
+        {
+          'v': 1,
+          'type': 'log',
+          'level': 'info',
+          'message': 'vm stderr 1',
+          'stream': 'stderr',
+        },
+        {
+          'v': 1,
+          'type': 'log',
+          'level': 'info',
+          'message': 'vm stderr 2',
+          'stream': 'stderr',
+        },
+      ]);
+    },
+  );
+
   test('ownsMachineStdoutArgs identifies completion and flutter dap only', () {
     expect(XcrossCli.ownsMachineStdoutArgs(const ['completion']), isTrue);
     expect(

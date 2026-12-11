@@ -198,6 +198,94 @@ void main() {
     final locator = DdiLocator(host: hostFor(configRoot: temp.path));
     expect(locator.find('16.4', explicitDir: root), isNull);
   });
+
+  test(
+    testOn: '!windows',
+    'matches symlinked version folders and ignores dangling symlinks',
+    () {
+      final root = p.join(temp.path, 'ddi');
+      final realTarget = p.join(temp.path, 'xcode-support', '16.4 (20E247)');
+      writeDdi(realTarget);
+      Directory(root).createSync(recursive: true);
+      Link(p.join(root, '16.4')).createSync(realTarget);
+      Link(p.join(root, '16.5')).createSync(p.join(temp.path, 'missing'));
+
+      final locator = DdiLocator(host: hostFor(configRoot: temp.path));
+      expect(
+        locator.find('16.4', explicitDir: root)?.image,
+        p.join(root, '16.4', DdiLocator.imageName),
+      );
+      expect(
+        locator.find('16.5', explicitDir: root)?.image,
+        p.join(root, '16.4', DdiLocator.imageName),
+      );
+    },
+  );
+
+  test('skips unreadable roots on FileSystemException and falls back', () {
+    final readableRoot = p.join(temp.path, 'fallback');
+    writeDdi(p.join(readableRoot, '16.4'));
+
+    final host = LinuxHost(
+      environment: {'XCROSS_DDI_DIR': readableRoot},
+      fileSystem: UnreadableRootTestFileSystem(
+        unreadableRoot: p.join(temp.path, 'unreadable'),
+      ),
+    );
+    final locator = DdiLocator(host: host);
+
+    expect(
+      locator.find('16.4', explicitDir: p.join(temp.path, 'unreadable'))?.image,
+      p.join(readableRoot, '16.4', DdiLocator.imageName),
+    );
+  });
+}
+
+@internal
+final class UnreadableRootTestFileSystem implements HostFileSystemInterface {
+  const UnreadableRootTestFileSystem({required this.unreadableRoot});
+
+  final String unreadableRoot;
+
+  @override
+  File file(String path) => File(path);
+
+  @override
+  Directory directory(String path) =>
+      path == unreadableRoot ? UnreadableDirectory(path) : Directory(path);
+
+  @override
+  Link link(String path) => Link(path);
+
+  @override
+  void makeExecutable(String path) {}
+
+  @override
+  void setPermissions(String path, int mode) {}
+
+  @override
+  Future<void> createArchiveLink(String destination, String target) =>
+      Link(destination).create(target);
+}
+
+@internal
+final class UnreadableDirectory implements Directory {
+  UnreadableDirectory(this.path);
+
+  @override
+  final String path;
+
+  @override
+  bool existsSync() => true;
+
+  @override
+  List<FileSystemEntity> listSync({
+    bool recursive = false,
+    bool followLinks = true,
+  }) => throw FileSystemException('Permission denied', path);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 @internal

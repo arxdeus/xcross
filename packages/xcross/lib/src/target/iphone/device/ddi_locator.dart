@@ -70,19 +70,34 @@ final class DdiLocator {
     List<int> targetParts,
   ) {
     final directory = host.fileSystem.directory(root);
-    if (!directory.existsSync()) return const [];
+    final List<FileSystemEntity> entries;
+    try {
+      if (!directory.existsSync()) return const [];
+      entries = directory.listSync(followLinks: false);
+    } on FileSystemException {
+      return const [];
+    }
     final paths = host.paths.context;
     final major = targetParts[0];
     final minor = targetParts.length > 1 ? targetParts[1] : null;
     final minorLabel = minor == null ? null : '$major.$minor';
 
     final candidates = <({String name, List<int> version, int rank})>[];
-    for (final entity in directory.listSync(followLinks: false)) {
-      if (entity is! Directory) continue;
+    for (final entity in entries) {
+      if (entity is! Directory && entity is! Link) continue;
       // Separator-agnostic: listings can come back in host-native form.
       final name = entity.path
           .split(RegExp(r'[\\/]'))
           .lastWhere((s) => s.isNotEmpty);
+      if (entity is Link) {
+        try {
+          if (!host.fileSystem.directory(paths.join(root, name)).existsSync()) {
+            continue;
+          }
+        } on FileSystemException {
+          continue;
+        }
+      }
       final version = _parseLeadingVersion(name);
       if (version == null || version.first != major) continue;
       final rank = _rank(

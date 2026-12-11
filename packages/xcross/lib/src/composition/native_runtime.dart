@@ -2,6 +2,7 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:apple_developer_kit/shared/http/apple_http_client.dart';
@@ -13,6 +14,7 @@ import 'package:cli_kit/shared/logging/ndjson_events.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:dart_mobile_device/host/shared/console/native_device_console.dart';
 import 'package:dart_mobile_device/host/shared/network/native_device_sockets.dart';
+import 'package:dart_mobile_device/shared/console/device_console.dart';
 import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
 import 'package:xcross/src/composition/cli/runner.dart';
@@ -48,6 +50,15 @@ XcrossHostContext<PlatformHostInterface> createNativeXcrossContext({
           output: EventLogOutputSink(log),
           interactive: false,
         );
+  final deviceConsole = events == null
+      ? NativeDeviceConsole(input: stdin, output: stdout)
+      : EventDeviceConsole(log);
+  final vmOutput = events == null
+      ? VmServiceOutput(output: stdout, errors: stderr)
+      : VmServiceOutput(
+          output: EventLogOutputSink(log),
+          errors: EventLogOutputSink(log, isError: true),
+        );
   return composeXcrossHost(
     resolved.host,
     commandPrompt: commandPrompt,
@@ -60,7 +71,7 @@ XcrossHostContext<PlatformHostInterface> createNativeXcrossContext({
     stdinStream: stdin,
     stdoutSink: stdout,
     stderrSink: stderr,
-    deviceConsole: NativeDeviceConsole(input: stdin, output: stdout),
+    deviceConsole: deviceConsole,
     deviceSockets: const NativeDeviceSockets(),
     downloader: Downloader(createClient: HttpClient.new, log: log),
     signingHttpClients: const HttpSigningClientFactory(),
@@ -69,7 +80,7 @@ XcrossHostContext<PlatformHostInterface> createNativeXcrossContext({
       createHttpClient: (context) => HttpClient(context: context),
     ).createClient,
     createLocalHttpClient: HttpClient.new,
-    vmOutput: VmServiceOutput(output: stdout, errors: stderr),
+    vmOutput: vmOutput,
     executable: resolved.resolvedExecutable,
     hostname: resolved.localHostname,
     localeName: resolved.localeName,
@@ -125,16 +136,24 @@ Future<int> runNativeXcrossCli(List<String> args) async {
   }
 }
 
-/// Adapts [Log.output] as a [StringSink] so prompt output stays framed in event
-/// mode instead of writing raw text to `stdout`.
+/// Adapts [Log.output] as a [StringSink] so prompt and VM Service output stays
+/// framed in event mode instead of writing raw text to `stdout` or `stderr`.
 @internal
 final class EventLogOutputSink implements StringSink {
-  const EventLogOutputSink(this._log);
+  const EventLogOutputSink(this._log, {this.isError = false});
 
   final Log _log;
+  final bool isError;
 
   @override
   void write(Object? object) {
+    if (isError) {
+      final text = '$object'.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+      for (final line in text.split('\n')) {
+        if (line.isNotEmpty) _log.output.stderr(line);
+      }
+      return;
+    }
     _log.output.write('$object');
     _log.events?.flush();
   }
@@ -147,5 +166,61 @@ final class EventLogOutputSink implements StringSink {
   void writeCharCode(int charCode) => write(String.fromCharCode(charCode));
 
   @override
-  void writeln([Object? object = '']) => _log.output.stdout('$object');
+  void writeln([Object? object = '']) {
+    if (isError) {
+      _log.output.stderr('$object');
+    } else {
+      _log.output.stdout('$object');
+    }
+  }
+}
+
+/// Non-interactive [DeviceConsole] for event mode that frames all writes
+/// through [Log.output] so device pickers fail fast instead of prompting on a
+/// TTY and app/device output never leaks raw text to `stdout`.
+@internal
+final class EventDeviceConsole implements DeviceConsole {
+  const EventDeviceConsole(this._log, {Stream<void>? interrupts})
+    : _interrupts = interrupts;
+
+  final Log _log;
+  final Stream<void>? _interrupts;
+
+  @override
+  Stream<void> get interrupts =>
+      _interrupts ?? ProcessSignal.sigint.watch().map((_) {});
+
+  @override
+  bool get inputHasTerminal => false;
+
+  @override
+  bool get outputHasTerminal => false;
+
+  @override
+  bool get echoMode => false;
+
+  @override
+  set echoMode(bool value) {}
+
+  @override
+  bool get lineMode => false;
+
+  @override
+  set lineMode(bool value) {}
+
+  @override
+  String? readLine() => null;
+
+  @override
+  void write(String value) {
+    _log.output.write(value);
+    _log.events?.flush();
+  }
+
+  @override
+  void writeln(String value) => _log.output.stdout(value);
+
+  @override
+  void add(List<int> value) =>
+      _log.output.write(utf8.decode(value, allowMalformed: true));
 }

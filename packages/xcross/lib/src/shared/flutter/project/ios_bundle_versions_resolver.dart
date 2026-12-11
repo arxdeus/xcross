@@ -2,6 +2,8 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import 'dart:io';
+
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/build_settings/xcconfig.dart';
@@ -137,6 +139,8 @@ final class IosBundleVersionsResolver {
         sdk: sdk,
       );
     } on FormatException {
+      return const {};
+    } on FileSystemException {
       return const {};
     }
   }
