@@ -12,7 +12,7 @@ description: Every xcross command, subcommand and flag for Flutter and Compose M
 
 ```cards
 settings | Machine | `setup` · `sdk install` · `sdk clean` · `auth` · `config` · `cache prune` · `update` · `completion`
-wifi | Device | `tunnel` · `tunnel --wifi` · `install`
+wifi | Device | `tunnel` · `install` · `inspect` (`project`, `devices`, `logs`, `crash`)
 flutter | Flutter | `flutter run` · `build` · `install` · `precache` · `doctor` · `clean` · `ide`
 kotlin | Compose | `compose setup` · `build` · `run` · `doctor` · `clean`
 ```
@@ -24,8 +24,13 @@ kotlin | Compose | `compose setup` · `build` · `run` · `doctor` · `clean`
 | `sdk clean`                                  | Remove the installed Darwin SDK and leftover install copies |
 | `auth` / `auth clean`                        | Save or remove Apple credentials                            |
 | `config` / `config show` / `config validate` | Edit, print, check [configuration](configuration.md)        |
-| `tunnel [--wifi]`                            | Mount the DDI and start the iOS 17+ RSD tunnel              |
-| `install <ipa\|app>`                         | Sign and install an `.ipa` or `.app` on a connected iPhone  |
+| `tunnel [--wifi]`                            | Mount the DDI and start the iOS 17+ RSD tunnel                                    |
+| `install <ipa\|app>`                         | Sign and install an `.ipa` or `.app` on a connected iPhone                        |
+| `inspect <ipa\|app>`                         | Inspect an `.ipa` or `.app` bundle (signing, entitlements, Info.plist, binaries)  |
+| `inspect project`                            | Check iOS project settings, push, Firebase, and app version                       |
+| `inspect devices [--watch]`                  | List connected iPhones or watch for connection changes                            |
+| `inspect logs [--app <bundle-id>]`           | Stream and filter live iPhone logs over USB                                       |
+| `inspect crash list` / `inspect crash pull`  | List or save iPhone crash reports                                                 |
 | `flutter run`                                | Build, sign, install, launch, hot reload                    |
 | `flutter build`                              | Build a `.app` or `.ipa` (debug, profile, release)          |
 | `flutter install`                            | Build (release by default), sign and install, no debugger   |
@@ -161,6 +166,83 @@ Mounts the Developer Disk Image and starts the iOS 17+ RSD tunnel. Needs `sudo` 
 | `--wifi` | Bootstrap pairing over USB when attached, otherwise reconnect a saved device or advertise pairing on iOS 27+ |
 
 See [Tunnel](tunnel.md) and [Run over Wi-Fi](wireless.md).
+
+## inspect
+
+Read-only inspection of `.ipa`/`.app` bundles, iOS projects, connected devices, live USB logs, and crash reports.
+
+```sh
+xcross inspect build/xcross-ios/Runner.ipa --json
+xcross inspect project
+xcross inspect devices --watch --json
+xcross inspect logs --app com.example.app --preset flutter
+xcross inspect crash list --app com.example.app
+xcross inspect crash pull --latest --app com.example.app --out crash-reports
+```
+
+### Bundle inspection
+
+`xcross inspect <ipa|app> [--json] [--normalize]` reports signing identity, provisioning profile, entitlements, `Info.plist`, Mach-O slices, and embedded bundles or extensions inside one `.ipa` file or `.app` directory.
+
+| Flag          |                                                      |
+| ------------- | ---------------------------------------------------- |
+| `--json`      | Print one JSON document (schema v1)                  |
+| `--normalize` | Normalize volatile fields in JSON output (`--json`)  |
+
+### inspect project
+
+`xcross inspect project [--json]` checks the current project's iOS settings, push notification setup, Firebase configuration, and app version.
+
+| Flag     |                                      |
+| -------- | ------------------------------------ |
+| `--json` | Print one JSON object instead of text |
+
+### inspect devices
+
+`xcross inspect devices [--json] [--watch]` lists iPhones connected over USB and Wi-Fi devices with an active RSD tunnel.
+
+| Flag      |                                                                |
+| --------- | -------------------------------------------------------------- |
+| `--json`  | Write newline-delimited JSON (NDJSON)                          |
+| `--watch` | Keep running and report devices on connect/disconnect (Ctrl+C) |
+
+### inspect logs
+
+`xcross inspect logs` streams the iPhone's live syslog over plain USB. Connect the iPhone, unlock it, and tap **Trust**; it does not require `xcross tunnel` or a mounted Developer Disk Image. Output masks device IDs, push tokens, and email addresses by default.
+
+| Flag                  | Default |                                                                                  |
+| --------------------- | ------- | -------------------------------------------------------------------------------- |
+| `--udid <id>`         |         | Device UDID (when several phones are connected)                                  |
+| `--app <bundle-id>`   |         | Filter to this app (bundle id); follows relaunches                               |
+| `--process <name>`    |         | Process name or PID (repeatable)                                                 |
+| `--grep <regex>`      |         | Case-insensitive regular expression on the message                               |
+| `--level <level>`     | `debug` | Minimum level: `debug`, `info`, `notice`, `error`, or `fault`                    |
+| `--preset <name>`     |         | `push`, `crash`, or `flutter` (`push` and `crash` require `--app`)               |
+| `--save <file>`       |         | Also write the shown lines to this file                                          |
+| `--json`              |         | Newline-delimited JSON events on stdout                                          |
+| `--duration <seconds>`|         | Stop after this many seconds                                                     |
+| `--show-sensitive`    |         | Do not mask UDIDs, push tokens, and email addresses                              |
+
+### inspect crash
+
+Read-only crash report inspection over plain USB (no `xcross tunnel` or Developer Disk Image required). Crash reports can contain device identifiers; review and mask them before sharing.
+
+**`xcross inspect crash list`** lists crash reports on the device, newest first:
+
+| Flag                |                                                  |
+| ------------------- | ------------------------------------------------ |
+| `--udid <id>`       | Device UDID (when several phones are connected)  |
+| `--app <bundle-id>` | Only this app's crashes (bundle id)              |
+| `--json`            | Newline-delimited JSON crash events              |
+
+**`xcross inspect crash pull (<name> | --latest)`** saves one crash report to disk and prints its exception summary:
+
+| Flag                | Default         |                                                 |
+| ------------------- | --------------- | ----------------------------------------------- |
+| `--udid <id>`       |                 | Device UDID (when several phones are connected) |
+| `--app <bundle-id>` |                 | Limit `--latest` to this app (bundle id)        |
+| `--latest`          |                 | Pull the newest report instead of `<name>`      |
+| `--out <dir>`       | `crash-reports` | Output directory for the saved report           |
 
 ## Device selection
 

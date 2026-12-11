@@ -165,33 +165,233 @@ void main() {
     },
   );
 
-  test('ownsMachineStdoutArgs identifies completion and flutter dap only', () {
-    expect(XcrossCli.ownsMachineStdoutArgs(const ['completion']), isTrue);
-    expect(
-      XcrossCli.ownsMachineStdoutArgs(const ['completion', '--', 'xcross']),
-      isTrue,
-    );
-    expect(XcrossCli.ownsMachineStdoutArgs(const ['-v', 'completion']), isTrue);
-    expect(XcrossCli.ownsMachineStdoutArgs(const ['flutter', 'dap']), isTrue);
-    expect(
-      XcrossCli.ownsMachineStdoutArgs(const ['-v', 'flutter', 'dap']),
-      isTrue,
-    );
-    expect(
-      XcrossCli.ownsMachineStdoutArgs(const ['flutter', 'build']),
-      isFalse,
-    );
-    expect(XcrossCli.ownsMachineStdoutArgs(const ['--help']), isFalse);
-    expect(XcrossCli.ownsMachineStdoutArgs(const ['--version']), isFalse);
-    expect(
-      XcrossCli.ownsMachineStdoutArgs(const ['--help', 'completion']),
-      isFalse,
-    );
-    expect(
-      XcrossCli.ownsMachineStdoutArgs(const ['--unknown', 'completion']),
-      isFalse,
-    );
-  });
+  test(
+    'ownsMachineStdoutArgs identifies completion, flutter dap, and inspect --json',
+    () {
+      expect(XcrossCli.ownsMachineStdoutArgs(const ['completion']), isTrue);
+      expect(
+        XcrossCli.ownsMachineStdoutArgs(const ['completion', '--', 'xcross']),
+        isTrue,
+      );
+      expect(
+        XcrossCli.ownsMachineStdoutArgs(const ['-v', 'completion']),
+        isTrue,
+      );
+      expect(XcrossCli.ownsMachineStdoutArgs(const ['flutter', 'dap']), isTrue);
+      expect(
+        XcrossCli.ownsMachineStdoutArgs(const ['-v', 'flutter', 'dap']),
+        isTrue,
+      );
+      expect(
+        XcrossCli.ownsMachineStdoutArgs(const ['inspect', 'app.ipa', '--json']),
+        isTrue,
+      );
+      expect(
+        XcrossCli.ownsMachineStdoutArgs(const [
+          '-v',
+          'inspect',
+          '--json',
+          '--normalize',
+          'app.ipa',
+        ]),
+        isTrue,
+      );
+      expect(
+        XcrossCli.ownsMachineStdoutArgs(const ['inspect', 'project', '--json']),
+        isTrue,
+      );
+      expect(
+        XcrossCli.ownsMachineStdoutArgs(const [
+          'inspect',
+          'devices',
+          '--watch',
+          '--json',
+        ]),
+        isTrue,
+      );
+      expect(
+        XcrossCli.ownsMachineStdoutArgs(const [
+          'inspect',
+          'logs',
+          '--app',
+          'com.example.app',
+          '--json',
+        ]),
+        isTrue,
+      );
+      expect(
+        XcrossCli.ownsMachineStdoutArgs(const [
+          '-v',
+          'inspect',
+          'crash',
+          'list',
+          '--app',
+          'com.example.app',
+          '--json',
+        ]),
+        isTrue,
+      );
+
+      expect(
+        XcrossCli.ownsMachineStdoutArgs(const ['inspect', 'app.ipa']),
+        isFalse,
+      );
+      expect(
+        XcrossCli.ownsMachineStdoutArgs(const ['inspect', 'project']),
+        isFalse,
+      );
+      expect(
+        XcrossCli.ownsMachineStdoutArgs(const [
+          'inspect',
+          'devices',
+          '--watch',
+        ]),
+        isFalse,
+      );
+      expect(
+        XcrossCli.ownsMachineStdoutArgs(const ['inspect', 'logs']),
+        isFalse,
+      );
+      expect(
+        XcrossCli.ownsMachineStdoutArgs(const [
+          'inspect',
+          'logs',
+          '--grep',
+          '--json',
+        ]),
+        isFalse,
+      );
+      expect(
+        XcrossCli.ownsMachineStdoutArgs(const ['inspect', 'crash', 'list']),
+        isFalse,
+      );
+      expect(
+        XcrossCli.ownsMachineStdoutArgs(const [
+          'inspect',
+          'crash',
+          'pull',
+          '--latest',
+        ]),
+        isFalse,
+      );
+      expect(
+        XcrossCli.ownsMachineStdoutArgs(const ['inspect', '--json', 'project']),
+        isFalse,
+      );
+      expect(
+        XcrossCli.ownsMachineStdoutArgs(const ['inspect', '--json', 'devices']),
+        isFalse,
+      );
+      expect(
+        XcrossCli.ownsMachineStdoutArgs(const ['inspect', '--json', 'logs']),
+        isFalse,
+      );
+      expect(
+        XcrossCli.ownsMachineStdoutArgs(const [
+          'inspect',
+          '--json',
+          'crash',
+          'list',
+        ]),
+        isFalse,
+      );
+      expect(
+        XcrossCli.ownsMachineStdoutArgs(const [
+          'inspect',
+          '--json',
+          'crash',
+          'pull',
+          '--latest',
+        ]),
+        isFalse,
+      );
+      expect(
+        XcrossCli.ownsMachineStdoutArgs(const [
+          'inspect',
+          'project',
+          '--json',
+          '--help',
+        ]),
+        isFalse,
+      );
+      expect(
+        XcrossCli.ownsMachineStdoutArgs(const [
+          '--help',
+          'inspect',
+          'project',
+          '--json',
+        ]),
+        isFalse,
+      );
+      expect(
+        XcrossCli.ownsMachineStdoutArgs(const ['flutter', 'build']),
+        isFalse,
+      );
+      expect(XcrossCli.ownsMachineStdoutArgs(const ['--help']), isFalse);
+      expect(XcrossCli.ownsMachineStdoutArgs(const ['--version']), isFalse);
+      expect(
+        XcrossCli.ownsMachineStdoutArgs(const ['--help', 'completion']),
+        isFalse,
+      );
+      expect(
+        XcrossCli.ownsMachineStdoutArgs(const ['--unknown', 'completion']),
+        isFalse,
+      );
+    },
+  );
+
+  test(
+    'inspect --json stays raw JSON and omits done event even when XCROSS_EVENTS=ndjson is set',
+    () async {
+      const args = ['inspect', 'project', '--json'];
+      expect(XcrossCli.ownsMachineStdoutArgs(args), isTrue);
+
+      final host = LinuxHost(
+        environment: const {
+          'XCROSS_EVENTS': 'ndjson',
+          'XCROSS_NO_UPDATE_CHECK': '1',
+        },
+        architecture: 'x64',
+      );
+      final events = XcrossCli.ownsMachineStdoutArgs(args)
+          ? null
+          : XcrossCli.eventsFromHost(host, bytes.addAll);
+      expect(events, isNull);
+
+      final plainOutput = device_log.TestLogOutput();
+      final application = testApplication(
+        log: Log(output: plainOutput, events: events),
+        environment: const {
+          'XCROSS_EVENTS': 'ndjson',
+          'XCROSS_NO_UPDATE_CHECK': '1',
+        },
+      );
+      final code = await XcrossCli.run(
+        args,
+        application,
+        configTerminal: TestTerminal(),
+      );
+      expect(code, 0);
+      expect(bytes, isEmpty);
+      final raw = plainOutput.messages.join();
+      final parsed = jsonDecode(raw) as Map<String, Object?>;
+      expect(parsed, isNot(containsPair('type', 'done')));
+      expect(parsed, contains('groups'));
+
+      // Even if a Log with events is passed directly to XcrossCli.run,
+      // ownsMachineStdout suppresses the trailing {"type":"done"} event.
+      final directEvents = NdjsonEvents(bytes.addAll);
+      final directApp = testApplication(
+        log: Log(output: device_log.TestLogOutput(), events: directEvents),
+        environment: const {'XCROSS_NO_UPDATE_CHECK': '1'},
+      );
+      expect(
+        await XcrossCli.run(args, directApp, configTerminal: TestTerminal()),
+        0,
+      );
+      expect(bytes, isEmpty);
+    },
+  );
 
   test(
     'reports CLI failures as coded events and keeps text mode unchanged',

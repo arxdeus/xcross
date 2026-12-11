@@ -91,8 +91,8 @@ XcrossHostContext<PlatformHostInterface> createNativeXcrossContext({
 ///
 /// Tool aliases (`ld`, `clang`, `plutil`, `xcross-swiftpm-manifest`) run with a
 /// plain [Log] so inherited `XCROSS_EVENTS=ndjson` never leaks JSON to tool
-/// stdout. Commands that own machine stdout (`completion`, `flutter dap`) also
-/// stay in plain mode.
+/// stdout. Commands that own machine stdout (`completion`, `flutter dap`,
+/// `inspect ... --json`) also stay in plain mode.
 @internal
 Future<int> runNativeXcrossCli(List<String> args) async {
   NdjsonEvents? events;

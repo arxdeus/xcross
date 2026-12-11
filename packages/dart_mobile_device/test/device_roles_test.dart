@@ -322,6 +322,9 @@ final class ForbiddenPrivileges implements HostPrivilegesInterface {
 @internal
 final class DiagnosticsHostPolicy implements DeviceHostPolicy {
   @override
+  String get defaultDeviceServiceAddress => '127.0.0.1:27015';
+
+  @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw StateError('no installation or daemon services');
 }

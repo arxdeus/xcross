@@ -19,6 +19,7 @@ import 'package:xcross/src/target/iphone/device/core_device_launch_profile.dart'
 import 'package:xcross/src/target/iphone/device/core_device_launcher.dart';
 import 'package:xcross/src/target/iphone/device/ddi_locator.dart';
 import 'package:xcross/src/target/iphone/device/device_backend.dart';
+import 'package:xcross/src/target/iphone/device/device_precheck.dart';
 import 'package:xcross/src/target/iphone/device/legacy_device_launcher.dart';
 
 @internal
@@ -47,10 +48,14 @@ final class DeviceRunOperation {
     required TerminateInstalledApp terminate,
     required LaunchInstalledApp launch,
     LaunchDetachedApp? launchDetached,
+    Future<String?> Function()? serviceProblem,
   }) : _osVersion = osVersion,
        _terminate = terminate,
        _launch = launch,
-       _launchDetached = launchDetached;
+       _launchDetached = launchDetached,
+       _serviceProblem = serviceProblem ?? _noServiceProblem;
+
+  static Future<String?> _noServiceProblem() async => null;
 
   static Future<DeviceRunOperation> resolve(
     Pymd pymd, {
@@ -86,6 +91,8 @@ final class DeviceRunOperation {
       terminate: launcher.terminateIfRunning,
       launch: launcher.launch,
       launchDetached: launcher.launchDetached,
+      serviceProblem: () =>
+          pymd.hostPolicy.deviceServiceProblem(pymd.usbmuxListenAddress()),
     );
   }
 
@@ -95,6 +102,7 @@ final class DeviceRunOperation {
   final TerminateInstalledApp _terminate;
   final LaunchInstalledApp _launch;
   final LaunchDetachedApp? _launchDetached;
+  final Future<String?> Function() _serviceProblem;
 
   /// Resolves [device]'s iOS version string and parsed major version.
   Future<({String? version, int? major})> resolveOsVersion(
@@ -108,6 +116,16 @@ final class DeviceRunOperation {
     final major = version == null ? null : OsVersion.parseMajorVersion(version);
     return (version: version, major: major);
   }
+
+  Future<PrecheckedDevice> precheck({
+    required DeviceSearchMode mode,
+    String? selector,
+  }) => DevicePrecheck(
+    log: log,
+    serviceProblem: _serviceProblem,
+    resolveDevice: backend.resolveDevice,
+    osMajor: (device) async => (await resolveOsVersion(device)).major,
+  ).run(selector: selector, mode: mode);
 
   /// Opens an already installed app without attaching a debugger.
   Future<void> launchInstalled({
@@ -152,26 +170,43 @@ final class DeviceRunOperation {
     LegacyDeviceLauncher? legacyLauncher,
     DdiLocator? ddiLocator,
     String? ddiDirectory,
+    PrecheckedDevice? prechecked,
   }) async {
     if (pack.kind != PackOutputKind.app) {
       throw XcrossError(
         'A framework-only KMP build cannot be run on a device.',
       );
     }
-    final device = await backend.resolveDevice(selector: selector, mode: mode);
-    log.logInfo('Device', '${device.name} ${log.dim(device.udid)}');
-    final (:version, :major) = await resolveOsVersion(device);
-    if (major == null) {
-      log.logWarn(
-        'Could not read the device OS version; attempting the native '
-        'CoreDevice path.',
+    final Device device;
+    final String? version;
+    final int? major;
+    if (prechecked != null) {
+      device = prechecked.device;
+      final listed = device.osVersion?.trim();
+      version = (listed != null && listed.isNotEmpty) ? listed : null;
+      major = prechecked.osMajor;
+    } else {
+      device = await backend.resolveDevice(selector: selector, mode: mode);
+      log.logInfo('Device', '${device.name} ${log.dim(device.udid)}');
+      final resolved = await resolveOsVersion(device);
+      version = resolved.version;
+      major = resolved.major;
+      if (major == null) {
+        log.logWarn(
+          'Could not read the device OS version; attempting the native '
+          'CoreDevice path.',
+        );
+      }
+    }
+    if (major != null && major < 17 && legacyLauncher == null) {
+      throw XcrossError(
+        '[device.ios_unsupported] ${device.name} runs iOS $major; '
+        'xcross needs iOS 17 or later to install and launch.\n'
+        'hint: Update the device or use a device running iOS 17 or later.',
       );
     }
     if (major != null && major < 15) {
       throw XcrossError('xcross requires iOS 15 or later.');
-    }
-    if (major != null && major < 17 && legacyLauncher == null) {
-      throw XcrossError('Native device launching requires iOS 17 or later.');
     }
     // Launch the exact id install() produced: the device may carry stale
     // team-qualified builds of this app under other identities, and the

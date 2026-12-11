@@ -20,6 +20,15 @@ shield | RSD tunnel | iOS 17+ needs it to launch and debug. | tunnel.md
 code | Debugging | Breakpoints, DevTools and hot reload from your IDE. | debugging.md
 ```
 
+## List connected devices
+
+Run `xcross inspect devices` to list iPhones connected over USB and Wi-Fi
+devices with an active RSD tunnel. Add `--json` for newline-delimited JSON.
+Add `--watch` to keep the command running and print changes when devices
+connect or disconnect; press Ctrl+C to stop it. USB changes are reported as
+they happen; active Wi-Fi tunnels are refreshed every five seconds. Watch mode
+also supports `--json`, writing one device snapshot per change.
+
 ## Before the first run
 
 ```steps
@@ -31,7 +40,7 @@ Run | xcross flutter run
 ```
 
 > [!IMPORTANT]
-> Debugger-attached launching (`flutter run`, `compose run`) needs **iOS 17 or later**. On iOS 15 and 16, [`xcross install`](cli.md#install) signs, installs, and launches `.ipa`/`.app` bundles using a user-supplied Developer Disk Image (`--ddi` or `XCROSS_DDI_DIR`), and [`xcross flutter install`](#install-without-launching) works without launching.
+> Debugger-attached launching (`flutter run`, `compose run`) needs **iOS 17 or later**. On older iOS the run stops before building with `[device.ios_unsupported] <name> runs iOS <N>; xcross needs iOS 17 or later to install and launch.` On iOS 15 and 16, [`xcross install`](cli.md#install) still signs, installs, and launches `.ipa`/`.app` bundles using a user-supplied Developer Disk Image (`--ddi`, `XCROSS_DDI_DIR`, or `<config>/xcross/DeviceSupport`), and [`xcross flutter install`](#install-without-launching) works without launching.
 
 ## Selecting a device
 

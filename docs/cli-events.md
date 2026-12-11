@@ -27,4 +27,4 @@ Every object has `v: 1` and a `type`. Current event types are:
 
 The stream is ASCII-only NDJSON, so each event is a single UTF-8 line even when its message contains non-ASCII text. Consumers should ignore event types they do not recognize and use the `v` field to select a protocol version.
 
-Commands that own machine-readable stdout (`completion`, `flutter dap`) and tool aliases (`ld`, `clang`, `plutil`, `xcross-swiftpm-manifest`) ignore `XCROSS_EVENTS=ndjson` so their stdout is not altered.
+Commands that own machine-readable stdout (`completion`, `flutter dap`, and `inspect ... --json`) and tool aliases (`ld`, `clang`, `plutil`, `xcross-swiftpm-manifest`) ignore `XCROSS_EVENTS=ndjson` so their stdout is not altered.
