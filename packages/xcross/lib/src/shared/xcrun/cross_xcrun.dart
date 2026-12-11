@@ -12,6 +12,7 @@ import 'package:darwin_sdk_kit/shared/sdk/darwin_sdk_repository.dart';
 import 'package:darwin_sdk_kit/shared/toolchain/darwin_toolchain_resolver.dart';
 import 'package:darwin_sdk_kit/target/shared/ios_build_platform.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/toolchain/path_linker_guard.dart';
 import 'package:xcross/src/shared/xcrun/xcrun_operation.dart';
 
 @internal
@@ -360,15 +361,44 @@ final class XcrunSdkCommand {
     return toolExitCode;
   }
 
+  // A configured PATH entry (e.g. a Swift toolchain `bin`)
+  // comes before xcross's linker-pinning shim; never let a clang/cc/ld from a
+  // directory whose ld64.lld cannot link iOS win the lookup (#148).
+  static const _linkerSensitiveTools = {'clang', 'clang++', 'cc', 'ld'};
+
+  /// First PATH hit for [name] other than this xcrun itself; for compilers
+  /// and the linker, also skipping directories with an unusable ld64.lld.
+  Future<String?> _pathTool(String name, {required String toolKey}) async {
+    final paths = runner.host.paths;
+    final self = paths.pathKey(executable);
+    final isLinkerSensitive = _linkerSensitiveTools.contains(toolKey);
+    final guard = isLinkerSensitive ? PathLinkerGuard(toolchain) : null;
+    final candidates = await runner.whichAll(name, useConfiguration: false);
+
+    for (final candidate in candidates) {
+      final isSelf = paths.pathKey(candidate) == self;
+      if (isSelf) continue;
+
+      if (guard != null) {
+        final directory = paths.context.dirname(candidate);
+        final problem = await guard.directoryProblem(directory);
+        if (problem != null) continue;
+      }
+
+      return candidate;
+    }
+
+    return null;
+  }
+
   Future<String?> _resolveTool(
     DarwinSdk sdk,
     String name, {
     required String? sysroot,
   }) async {
-    final pathTool = await runner.which(name, useConfiguration: false);
-    if (pathTool != null &&
-        runner.host.paths.pathKey(pathTool) !=
-            runner.host.paths.pathKey(executable)) {
+    final toolKey = runner.host.paths.toolNameKey(name);
+    final pathTool = await _pathTool(name, toolKey: toolKey);
+    if (pathTool != null) {
       // On Windows, PATH lookup can append PATHEXT's `.EXE` spelling even if
       // the actual shim is `clang.exe`. native_toolchain_c recognizes configured
       // compilers by a case-sensitive `endsWith('clang.exe')`, so return the
@@ -376,12 +406,14 @@ final class XcrunSdkCommand {
       return normalizeExecutable(pathTool);
     }
 
-    switch (name) {
+    switch (toolKey) {
       case 'clang':
       case 'clang++':
+      case 'cc':
+        final clangName = toolKey == 'cc' ? 'clang' : toolKey;
         final clangPath = await toolchain.resolveDarwinClang(
           sysroot ?? repository.iosSdk(sdk, target: target),
-          name: name,
+          name: clangName,
         );
         return clangPath;
       case 'ld':
