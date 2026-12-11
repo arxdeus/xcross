@@ -2,12 +2,11 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import 'dart:io';
-
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:darwin_sdk_kit/shared/sdk/darwin_sdk.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
 import 'package:xcross/src/shared/apple/platform/xcode_build_metadata.dart';
 import 'package:xcross/src/shared/flutter/build/ios_app_extensions.dart';
 import 'package:xcross/src/shared/flutter/build/ios_bundle_versions.dart';
@@ -189,13 +188,18 @@ final class AppExtensionBuilder<T extends PlatformHostInterface> {
         .directory(moduleCache)
         .create(recursive: true);
 
+    final resourceDir = darwinSwiftResourceDir(sdk.bundle);
     final arguments = compileArguments(
       iosSdk: iosSdk,
-      resourceDir: _swiftResourceDir(sdk),
-      clangBuiltins: _clangBuiltins(_swiftResourceDir(sdk)),
-      compilerRtIos: _compilerRtIos(
+      resourceDir: resourceDir,
+      clangBuiltins: darwinClangBuiltinsDir(
+        resourceDir,
+        runtime.host.fileSystem,
+      ),
+      compilerRtIos: darwinCompilerRtLibrary(
         sdk.bundle,
-        runtimeLibrary: runtime.policy.sanitizerRuntimeLibrary,
+        files: runtime.host.fileSystem,
+        libraryName: runtime.policy.sanitizerRuntimeLibrary,
       ),
       sources: sources,
       outputPath: outputPath,
@@ -204,7 +208,7 @@ final class AppExtensionBuilder<T extends PlatformHostInterface> {
       moduleCache: moduleCache,
       moduleName: moduleName,
       ld64lld: await runtime.toolchain.resolveLd64Lld(),
-      sdkVersion: _sdkVersion(iosSdk) ?? '26.5',
+      sdkVersion: darwinSdkVersion(iosSdk) ?? defaultDarwinSdkVersion,
       pluginsLibrary: pluginsLibrary,
       pluginModulesDir: pluginModulesDir,
     );
@@ -394,61 +398,5 @@ final class AppExtensionBuilder<T extends PlatformHostInterface> {
         'extensions needs a Swift toolchain; run `xcross setup`.',
       );
     }
-  }
-
-  /// The Darwin SDK bundle's own Swift resource directory.
-  static String _swiftResourceDir(DarwinSdk sdk) => p.join(
-    sdk.bundle,
-    'Developer',
-    'Toolchains',
-    'XcodeDefault.xctoolchain',
-    'usr',
-    'lib',
-    'swift',
-  );
-
-  String? _clangBuiltins(String resourceDir) {
-    final candidate = p.join(resourceDir, 'clang', 'include');
-    if (runtime.host.fileSystem
-        .file(p.join(candidate, 'stdarg.h'))
-        .existsSync()) {
-      return candidate;
-    }
-    return null;
-  }
-
-  /// `libclang_rt.ios.a` inside the Darwin SDK bundle's Xcode toolchain.
-  String? _compilerRtIos(
-    String darwinSdkBundle, {
-    required String runtimeLibrary,
-  }) {
-    final clang = runtime.host.fileSystem.directory(
-      p.join(
-        darwinSdkBundle,
-        'Developer',
-        'Toolchains',
-        'XcodeDefault.xctoolchain',
-        'usr',
-        'lib',
-        'clang',
-      ),
-    );
-    if (!clang.existsSync()) return null;
-    final versions = clang.listSync().whereType<Directory>().toList()
-      ..sort((a, b) => b.path.compareTo(a.path));
-    for (final entry in versions) {
-      final candidate = p.join(entry.path, 'lib', 'darwin', runtimeLibrary);
-      if (runtime.host.fileSystem.file(candidate).existsSync()) {
-        return candidate;
-      }
-    }
-    return null;
-  }
-
-  static String? _sdkVersion(String sdkPath) {
-    final name = p.basenameWithoutExtension(sdkPath);
-    final match = RegExp(r'^iPhone(?:OS|Simulator)([0-9.]+)$').firstMatch(name);
-    final version = match?.group(1) ?? '';
-    return version.isEmpty ? null : version;
   }
 }

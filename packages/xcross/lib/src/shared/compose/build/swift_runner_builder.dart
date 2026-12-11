@@ -2,12 +2,11 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import 'dart:io';
-
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
 import 'package:xcross/src/shared/compose/build/mach_o_validator.dart';
 import 'package:xcross/src/shared/compose/build/process_invocation.dart';
 import 'package:xcross/src/shared/compose/compose_ios_constants.dart';
@@ -33,15 +32,8 @@ typedef SwiftRunnerRunChecked =
 
 /// The toolchain's Swift resource dir inside the Darwin SDK artifact bundle.
 @internal
-String swiftResourceDir(String darwinSdkBundle) => p.join(
-  darwinSdkBundle,
-  'Developer',
-  'Toolchains',
-  'XcodeDefault.xctoolchain',
-  'usr',
-  'lib',
-  'swift',
-);
+String swiftResourceDir(String darwinSdkBundle) =>
+    darwinSwiftResourceDir(darwinSdkBundle);
 
 const _iosMinimumVersion = composeMinimumIosVersion;
 
@@ -93,7 +85,10 @@ final class SwiftRunnerBuilder<T extends PlatformHostInterface> {
     final resourceDir = swiftResourceDir(toolchain.darwinSdkBundle);
     final moduleCache = p.join(buildDir, 'swift-module-cache');
     await runner.host.fileSystem.directory(moduleCache).create(recursive: true);
-    final clangBuiltins = _clangBuiltins(resourceDir, runner.host.fileSystem);
+    final clangBuiltins = darwinClangBuiltinsDir(
+      resourceDir,
+      runner.host.fileSystem,
+    );
     final compilerRt = compilerRtIos(
       toolchain.darwinSdkBundle,
       libraryName: toolchain.target.compilerRtName,
@@ -196,12 +191,6 @@ final class SwiftRunnerBuilder<T extends PlatformHostInterface> {
   }
 }
 
-String? _clangBuiltins(String resourceDir, HostFileSystemInterface files) {
-  final candidate = p.join(resourceDir, 'clang', 'include');
-  if (files.file(p.join(candidate, 'stdarg.h')).existsSync()) return candidate;
-  return null;
-}
-
 String _iphoneSdk<T extends PlatformHostInterface>(
   ComposeToolchain<T> toolchain,
 ) {
@@ -220,40 +209,17 @@ String _iphoneSdk<T extends PlatformHostInterface>(
 /// `libclang_rt.ios.a` under
 /// `.../XcodeDefault.xctoolchain/usr/lib/clang/<version>/lib/darwin/` in a
 /// Darwin SDK artifact bundle, or null when that layout isn't there (e.g.
-/// test fixtures, a stripped-down bundle). A non-Apple clang driving the
-/// Swift link doesn't auto-link this the way Apple's own clang does; see
-/// the call site's comment. Mirrors konan_configuration.dart's
-/// _findCompilerRtDarwinDir, duplicated rather than shared for the same
-/// reason as _sdkVersion above.
+/// test fixtures, a stripped-down bundle).
 @internal
 String? compilerRtIos(
   String darwinSdkBundle, {
   required HostFileSystemInterface files,
   String libraryName = 'libclang_rt.ios.a',
-}) {
-  final clang = files.directory(
-    p.join(
-      darwinSdkBundle,
-      'Developer',
-      'Toolchains',
-      'XcodeDefault.xctoolchain',
-      'usr',
-      'lib',
-      'clang',
-    ),
-  );
-  if (!clang.existsSync()) return null;
-  // Sorted for determinism, matching konan_configuration.dart's
-  // _findCompilerRtDarwinDir and DarwinSdk._firstSdk's sorted-listing
-  // convention — see the comment there for why.
-  final versions = clang.listSync().whereType<Directory>().toList()
-    ..sort((a, b) => b.path.compareTo(a.path));
-  for (final entry in versions) {
-    final candidate = p.join(entry.path, 'lib', 'darwin', libraryName);
-    if (files.file(candidate).existsSync()) return candidate;
-  }
-  return null;
-}
+}) => darwinCompilerRtLibrary(
+  darwinSdkBundle,
+  files: files,
+  libraryName: libraryName,
+);
 
 void _validateFramework(
   KmpProject project,

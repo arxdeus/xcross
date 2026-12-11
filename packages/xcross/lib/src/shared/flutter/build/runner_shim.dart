@@ -7,6 +7,7 @@ import 'package:darwin_sdk_kit/shared/sdk/darwin_sdk.dart';
 import 'package:darwin_sdk_kit/shared/tbd/tbd_linker_diagnostic.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
 import 'package:xcross/src/shared/apple/lld_linker_version.dart';
 import 'package:xcross/src/shared/flutter/constants.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
@@ -55,7 +56,7 @@ final class RunnerShim<T extends PlatformHostInterface> {
       target: deploymentTarget.platform,
     );
     final flutterSlice = runtime.policy.selectEngineSlice(flutterXcframework);
-    final subframeworks = p.join(iosSdk, 'System', 'Library', 'SubFrameworks');
+    final subframeworks = darwinSubframeworksDir(iosSdk);
 
     await runtime.host.fileSystem.directory(outputDir).create(recursive: true);
     final sourcePath = p.join(outputDir, 'Runner.m');
@@ -81,10 +82,10 @@ final class RunnerShim<T extends PlatformHostInterface> {
       deploymentTarget: deploymentTarget,
     );
 
-    // _sdkVersion() returns null whenever the un-versioned iPhoneOS.sdk
+    // darwinSdkVersion() returns null whenever the un-versioned iPhoneOS.sdk
     // symlink is used (the standard install), so this fallback is what
     // reaches ld64.lld's -platform_version and lands in LC_BUILD_VERSION.
-    final sdkVersion = _sdkVersion(iosSdk) ?? '26.5';
+    final sdkVersion = darwinSdkVersion(iosSdk) ?? defaultDarwinSdkVersion;
     await _linkBinary(
       ld64lld: await runtime.toolchain.resolveLd64Lld(),
       objectPath: objectPath,
@@ -260,14 +261,6 @@ final class RunnerShim<T extends PlatformHostInterface> {
     '-rpath',
     '@executable_path/Frameworks',
   ];
-
-  /// Version number from an SDK dir name: `iPhoneOS17.5.sdk` → `17.5`.
-  static String? _sdkVersion(String sdkPath) {
-    final name = p.basenameWithoutExtension(sdkPath);
-    final match = RegExp(r'^iPhone(?:OS|Simulator)([0-9.]+)$').firstMatch(name);
-    final version = match?.group(1) ?? '';
-    return version.isEmpty ? null : version;
-  }
 
   /// Minimal ObjC Runner that boots Flutter via FlutterAppDelegate.
   ///
