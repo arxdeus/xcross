@@ -20,6 +20,15 @@ shield | RSD tunnel | iOS 17+ needs it to launch and debug. | tunnel.md
 code | Debugging | Breakpoints, DevTools and hot reload from your IDE. | debugging.md
 ```
 
+## List connected devices
+
+Run `xcross inspect devices` to list iPhones connected over USB and Wi-Fi
+devices with an active RSD tunnel. Add `--json` for newline-delimited JSON.
+Add `--watch` to keep the command running and print changes when devices
+connect or disconnect; press Ctrl+C to stop it. USB changes are reported as
+they happen; active Wi-Fi tunnels are refreshed every five seconds. Watch mode
+also supports `--json`, writing one device snapshot per change.
+
 ## Before the first run
 
 ```steps
@@ -31,7 +40,7 @@ Run | xcross flutter run
 ```
 
 > [!IMPORTANT]
-> Native launching needs **iOS 17 or later**. On older iOS the run stops with `Native device launching requires iOS 17 or later.` [`xcross flutter install`](#install-without-launching) still works there, since it never launches.
+> Native launching needs **iOS 17 or later**. On older iOS the run stops before building with `[device.ios_unsupported] <name> runs iOS <N>; xcross needs iOS 17 or later to install and launch.` [`xcross flutter install`](#install-without-launching) still works there, since it never launches.
 
 ## Selecting a device
 

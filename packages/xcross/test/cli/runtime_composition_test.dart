@@ -308,6 +308,7 @@ void main() {
         testApplication(),
         configTerminal: TestTerminal(),
       );
+      expect(runner.commands.keys, contains('inspect'));
       const arguments = [
         '--verbose',
         'flutter',
@@ -321,8 +322,53 @@ void main() {
       expect(dap.rest, ['--machine']);
       expect(XcrossCli.ownsMachineStdout(arguments, runner), isTrue);
       expect(
+        XcrossCli.ownsMachineStdout([
+          'inspect',
+          'devices',
+          '--watch',
+          '--json',
+        ], runner),
+        isTrue,
+      );
+      expect(
+        XcrossCli.ownsMachineStdout(['inspect', 'devices', '--watch'], runner),
+        isFalse,
+      );
+      expect(
         XcrossCli.ownsMachineStdout(['--verbose', 'completion'], runner),
         isTrue,
+      );
+      expect(
+        XcrossCli.ownsMachineStdout(['inspect', 'logs', '--json'], runner),
+        isTrue,
+      );
+      expect(
+        XcrossCli.ownsMachineStdout([
+          'inspect',
+          'crash',
+          'list',
+          '--json',
+        ], runner),
+        isTrue,
+      );
+      expect(
+        XcrossCli.ownsMachineStdout([
+          'inspect',
+          'crash',
+          'pull',
+          '--latest',
+        ], runner),
+        isFalse,
+      );
+      expect(
+        XcrossCli.ownsMachineStdout([
+          'inspect',
+          '--json',
+          'crash',
+          'pull',
+          '--latest',
+        ], runner),
+        isFalse,
       );
       expect(
         XcrossCli.ownsMachineStdout(['--verbose', 'flutter', 'doctor'], runner),

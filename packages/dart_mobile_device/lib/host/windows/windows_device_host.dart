@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import 'package:cli_kit/shared/process/process.dart';
+import 'package:dart_mobile_device/host/shared/usbmux_service_probe.dart';
 import 'package:dart_mobile_device/shared/host/device_host_policy.dart';
 import 'package:dart_mobile_device/src/shared/preparation/tunnel_failure_guidance.dart';
 
@@ -39,5 +40,21 @@ final class WindowsDeviceHost implements DeviceHostPolicy {
     } on Object {
       return false;
     }
+  }
+
+  static const defaultUsbmuxAddress = '127.0.0.1:27015';
+
+  @override
+  String get defaultDeviceServiceAddress => defaultUsbmuxAddress;
+
+  @override
+  Future<String?> deviceServiceProblem(String? usbmuxAddress) async {
+    final address = usbmuxAddress ?? defaultUsbmuxAddress;
+    final serviceIsReachable = await usbmuxServiceReachable(address);
+    if (serviceIsReachable) return null;
+    return 'Apple Mobile Device Service is not reachable at $address. '
+        'Install Apple Devices or iTunes and make sure "Apple Mobile Device '
+        'Service" is running (Administrator PowerShell: Start-Service '
+        '"Apple Mobile Device Service").';
   }
 }

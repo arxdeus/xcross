@@ -3,14 +3,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import 'package:apple_developer_kit/shared/errors/errors.dart';
+import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 import 'package:cli_kit/shared/errors/errors.dart';
 import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/tui/tui.dart';
 import 'package:completion/completion.dart';
+import 'package:dart_mobile_device/host/shared/usbmux_listen.dart';
 import 'package:dart_mobile_device/shared/errors/errors.dart';
 import 'package:dart_mobile_device/target/iphone/device/device_prepare.dart';
+import 'package:dart_mobile_device/target/iphone/device/pymd/pymd_devices.dart';
 import 'package:dart_mobile_device/target/iphone/diagnostics/pymd_device_diagnostics.dart';
 import 'package:darwin_sdk_kit/shared/errors/errors.dart';
 import 'package:meta/meta.dart';
@@ -21,11 +24,14 @@ import 'package:xcross/src/composition/cli/flutter_command.dart';
 import 'package:xcross/src/composition/cli/upload_command.dart';
 import 'package:xcross/src/composition/ios_target.dart';
 import 'package:xcross/src/composition/xcross_application.dart';
+import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
 import 'package:xcross/src/shared/cli/basic/auth_command.dart';
 import 'package:xcross/src/shared/cli/basic/completion_command.dart';
 import 'package:xcross/src/shared/cli/basic/config_command.dart';
 import 'package:xcross/src/shared/cli/basic/doctor_command.dart';
 import 'package:xcross/src/shared/cli/basic/doctor_environment_checks.dart';
+import 'package:xcross/src/shared/cli/basic/inspect_command.dart';
+import 'package:xcross/src/shared/cli/basic/inspect_project_command.dart';
 import 'package:xcross/src/shared/cli/basic/sdk_command.dart';
 import 'package:xcross/src/shared/cli/basic/setup_command.dart';
 import 'package:xcross/src/shared/cli/basic/update_command.dart';
@@ -40,7 +46,11 @@ import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/update/install_layout.dart';
 import 'package:xcross/src/shared/update/self_update.dart';
 import 'package:xcross/src/shared/update/update_check.dart';
+import 'package:xcross/src/target/iphone/cli/basic/devices_command.dart';
+import 'package:xcross/src/target/iphone/cli/basic/diagnostics/crashes_command.dart';
+import 'package:xcross/src/target/iphone/cli/basic/diagnostics/logs_command.dart';
 import 'package:xcross/src/target/iphone/cli/basic/tunnel_command.dart';
+import 'package:xcross/src/target/iphone/device/diagnostics/device_log_backend.dart';
 
 /// Namespace for building and running the xcross CLI.
 @internal
@@ -59,8 +69,18 @@ abstract final class XcrossCli {
       runtime.log,
       'xcross',
       'Build and run Flutter and Compose Multiplatform iOS apps without Xcode.',
+      ownsMachineStdout: _ownsMachineStdout,
     );
     final physical = composePhysicalFeatures(runtime);
+    final devices = PymdDevices(pymd);
+    final devicesCommand = DevicesCommand(
+      list: devices.devices,
+      listen: () =>
+          UsbmuxListener(address: pymd.usbmuxListenAddress()).listen(),
+      write: runtime.log.output.write,
+      logVerbose: runtime.log.logTrace,
+      untilStopped: () => pymd.console.interrupts.first,
+    );
     final environmentChecks = DoctorEnvironmentChecks(
       createAppleHttpClient: runtime.createAppleHttpClient,
       hostPlatform: runtime.host,
@@ -109,6 +129,37 @@ abstract final class XcrossCli {
         ),
       ),
       TunnelCommand(DevicePrepare(pymd)),
+      InspectCommand(
+        fileSystem: runtime.host.fileSystem,
+        write: runtime.log.output.write,
+        subcommands: [
+          InspectProjectCommand(
+            fileSystem: runtime.host.fileSystem,
+            paths: runtime.host.paths.context,
+            pbxReader: PbxProjectReader(
+              runtime.host.fileSystem,
+              runtime.host.paths.context,
+            ),
+            projectRoot: () => runtime.host.paths.context.current,
+            write: runtime.log.output.write,
+            logVerbose: runtime.log.logTrace,
+          ),
+          devicesCommand,
+          LogsCommand(
+            backend: PymdDeviceLogBackend(pymd),
+            fileSystem: runtime.host.fileSystem,
+            writeBytes: runtime.output.add,
+            interrupts: () => pymd.console.interrupts,
+          ),
+          CrashesCommand(
+            backend: PymdDeviceLogBackend(pymd),
+            fileSystem: runtime.host.fileSystem,
+            paths: runtime.host.paths.context,
+            cacheRoot: runtime.host.paths.temporaryRoot,
+            writeBytes: runtime.output.add,
+          ),
+        ],
+      ),
       ConfigCommand(
         terminal: configTerminal,
         writeLine: runtime.log.output.stdout,
@@ -237,16 +288,35 @@ abstract final class XcrossCli {
     }
   }
 
-  /// Both completion and DAP own stdout as a machine protocol; a credits line
-  /// corrupts either stream.
+  /// Completion, DAP, and `inspect ... --json` own stdout as a machine stream;
+  /// credits, update hints, and verbose trace lines would corrupt it.
   static bool ownsMachineStdout(List<String> args, CommandRunner<void> runner) {
     try {
-      final command = runner.argParser.parse(args).command;
-      return command?.name == 'completion' ||
-          command?.name == 'flutter' && command?.command?.name == 'dap';
+      return _ownsMachineStdout(runner.argParser.parse(args));
     } on FormatException {
       return false;
     }
+  }
+
+  static bool _ownsMachineStdout(ArgResults topLevelResults) {
+    final command = topLevelResults.command;
+    if (command?.name == 'completion' ||
+        command?.name == 'flutter' && command?.command?.name == 'dap') {
+      return true;
+    }
+    if (command?.name != 'inspect') return false;
+    final subcommand = command?.command;
+    if (subcommand != null) {
+      if (subcommand.name == 'logs') return subcommand.flag('json');
+      if (subcommand.name == 'crash') {
+        final crashSubcommand = subcommand.command;
+        return crashSubcommand?.name == 'list' && crashSubcommand!.flag('json');
+      }
+      if (subcommand.name == 'devices') return subcommand['json'] == true;
+      if (subcommand.name == 'project') return subcommand['json'] == true;
+      return false;
+    }
+    return command?['json'] == true;
   }
 
   /// One-line credits banner printed before every command dispatch.
