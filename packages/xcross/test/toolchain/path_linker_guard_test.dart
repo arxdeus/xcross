@@ -34,13 +34,13 @@ void main() {
   late String llvm;
   late String plain;
   late String sdkBundle;
-  late FixtureMappedFileSystem files;
+  late FixturePosixFileSystem files;
 
   // Logical POSIX paths under /fixture map onto a real temp directory, so the
   // simulated Linux host behaves the same on every OS.
   setUp(() {
     temp = Directory.systemTemp.createTempSync('xcross-path-guard-');
-    files = FixtureMappedFileSystem(temp);
+    files = FixturePosixFileSystem(temp.path);
     bad = '/fixture/swift-toolchain/bin';
     lld18 = '/fixture/llvm-18/bin';
     good = '/fixture/shims';
@@ -631,6 +631,88 @@ final class ListLookup<T extends PlatformHostInterface>
   }) async =>
       await which(name, extraDirectories: extraDirectories) ??
       (throw StateError(name));
+}
+
+@internal
+final class FixturePosixFileSystem implements HostFileSystemInterface {
+  FixturePosixFileSystem(this.backing);
+
+  final String backing;
+  final posix = p.Context(style: p.Style.posix, current: '/');
+
+  String physical(String path) {
+    if (p.equals(path, backing) || p.isWithin(backing, path)) return path;
+    final normalized = posix.normalize(posix.absolute(path));
+    return p.joinAll([backing, ...posix.split(normalized).skip(1)]);
+  }
+
+  @override
+  File file(String path) => File(physical(path));
+  @override
+  Directory directory(String path) =>
+      FixturePosixDirectory(path, Directory(physical(path)), posix);
+  @override
+  Link link(String path) => Link(physical(path));
+  @override
+  void makeExecutable(String path) {}
+  @override
+  void setPermissions(String path, int mode) {}
+  @override
+  Future<void> createArchiveLink(String destination, String target) =>
+      link(destination).create(target);
+}
+
+@internal
+final class FixturePosixDirectory implements Directory {
+  FixturePosixDirectory(this.path, this._delegate, this._posix);
+
+  @override
+  final String path;
+  final Directory _delegate;
+  final p.Context _posix;
+
+  @override
+  bool existsSync() => _delegate.existsSync();
+
+  @override
+  void createSync({bool recursive = false}) =>
+      _delegate.createSync(recursive: recursive);
+
+  @override
+  Future<Directory> createTemp([String? prefix]) async {
+    final created = await _delegate.createTemp(prefix);
+    return FixturePosixDirectory(
+      _posix.join(path, p.basename(created.path)),
+      created,
+      _posix,
+    );
+  }
+
+  @override
+  Future<FileSystemEntity> delete({bool recursive = false}) =>
+      _delegate.delete(recursive: recursive);
+
+  @override
+  List<FileSystemEntity> listSync({
+    bool recursive = false,
+    bool followLinks = true,
+  }) => [
+    for (final entry in _delegate.listSync(
+      recursive: recursive,
+      followLinks: followLinks,
+    ))
+      switch (entry) {
+        Directory() => FixturePosixDirectory(
+          _posix.join(path, p.basename(entry.path)),
+          entry,
+          _posix,
+        ),
+        _ => entry,
+      },
+  ];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 @internal
