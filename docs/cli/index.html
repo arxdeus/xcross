@@ -1,0 +1,924 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><style>
+      /* Paint the initial browser canvas before the stylesheet loads. */
+      :root {
+        color-scheme: dark;
+        background-color: var(--color-bg, #10141d);
+      }
+    </style><script>
+      // Motion also requires an offscreen-only class set by the loaded bundle.
+      // This flag alone never hides content.
+      document.documentElement.classList.add('js');
+    </script><title>CLI reference - xcross</title><meta name="description" content="Every xcross command, subcommand and flag for Flutter and Compose Multiplatform, taken straight from the CLI source."><link rel="canonical" href="https://xcross.sh/docs/cli/"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><meta name="theme-color" content="#10141d"><meta name="generator" content="Astro v7.2.0"><meta property="og:type" content="website"><meta property="og:site_name" content="xcross"><meta property="og:title" content="CLI reference - xcross"><meta property="og:description" content="Every xcross command, subcommand and flag for Flutter and Compose Multiplatform, taken straight from the CLI source."><meta property="og:url" content="https://xcross.sh/docs/cli/"><meta property="og:image" content="https://xcross.sh/og.png?v=graphite"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="xcross: Ship iOS apps without a Mac. Flutter and Compose Multiplatform on a real iPhone, from Windows or Linux."><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="CLI reference - xcross"><meta name="twitter:description" content="Every xcross command, subcommand and flag for Flutter and Compose Multiplatform, taken straight from the CLI source."><meta name="twitter:image" content="https://xcross.sh/og.png?v=graphite"><meta name="twitter:image:alt" content="xcross: Ship iOS apps without a Mac. Flutter and Compose Multiplatform on a real iPhone, from Windows or Linux."><meta name="astro-view-transitions-enabled" content="true"><meta name="astro-view-transitions-fallback" content="animate"><script type="module" src="/_astro/ClientRouter.astro_astro_type_script_index_0_lang.CqTLCueb.js"></script><link rel="stylesheet" href="/_astro/BaseLayout.Bj2oPiUM.css"><link rel="stylesheet" href="/_astro/_..CuFG5n3i.css"><script type="module" src="/_astro/page.9pYLC08D.js"></script><style>[data-astro-transition-scope="astro-nfpogox7-1"] { view-transition-name: astro-nfpogox7-1; }@layer astro { ::view-transition-old(astro-nfpogox7-1) { 
+	animation-duration: 200ms;
+	animation-timing-function: ease-out;
+	animation-fill-mode: both;
+	animation-name: xc-route-out; }::view-transition-new(astro-nfpogox7-1) { 
+	animation-duration: 240ms;
+	animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+	animation-fill-mode: both;
+	animation-name: xc-route-in; }[data-astro-transition=back]::view-transition-old(astro-nfpogox7-1) { 
+	animation-duration: 200ms;
+	animation-timing-function: ease-out;
+	animation-fill-mode: both;
+	animation-name: xc-route-out; }[data-astro-transition=back]::view-transition-new(astro-nfpogox7-1) { 
+	animation-duration: 240ms;
+	animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+	animation-fill-mode: both;
+	animation-name: xc-route-in; } }[data-astro-transition-fallback="old"] [data-astro-transition-scope="astro-nfpogox7-1"],
+			[data-astro-transition-fallback="old"][data-astro-transition-scope="astro-nfpogox7-1"] { 
+	animation-duration: 200ms;
+	animation-timing-function: ease-out;
+	animation-fill-mode: both;
+	animation-name: xc-route-out; }[data-astro-transition-fallback="new"] [data-astro-transition-scope="astro-nfpogox7-1"],
+			[data-astro-transition-fallback="new"][data-astro-transition-scope="astro-nfpogox7-1"] { 
+	animation-duration: 240ms;
+	animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+	animation-fill-mode: both;
+	animation-name: xc-route-in; }[data-astro-transition=back][data-astro-transition-fallback="old"] [data-astro-transition-scope="astro-nfpogox7-1"],
+			[data-astro-transition=back][data-astro-transition-fallback="old"][data-astro-transition-scope="astro-nfpogox7-1"] { 
+	animation-duration: 200ms;
+	animation-timing-function: ease-out;
+	animation-fill-mode: both;
+	animation-name: xc-route-out; }[data-astro-transition=back][data-astro-transition-fallback="new"] [data-astro-transition-scope="astro-nfpogox7-1"],
+			[data-astro-transition=back][data-astro-transition-fallback="new"][data-astro-transition-scope="astro-nfpogox7-1"] { 
+	animation-duration: 240ms;
+	animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+	animation-fill-mode: both;
+	animation-name: xc-route-in; }</style></head><body class="relative min-h-dvh antialiased" data-solid-background><div data-top-sentinel class="page-sentinel page-sentinel--top" aria-hidden="true"></div><div data-fold-sentinel class="page-sentinel page-sentinel--fold" aria-hidden="true"></div><a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[60] focus:border focus:border-line focus:bg-surface focus:px-3 focus:py-2 focus:text-sm">Skip to content</a><header data-astro-transition-persist="site-header" data-site-header class="site-header sticky top-0 z-50"><div class="site-bar container-page"><a href="/" class="site-brand" aria-label="xcross home"><svg width="22" height="22" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" class aria-hidden="true"><rect x="0.75" y="0.75" width="30.5" height="30.5" rx="9" stroke="var(--accent-ice)" stroke-opacity="0.55" stroke-width="1.5"></rect><path d="M10 10 22 22M22 10 10 22" stroke="var(--accent)" stroke-width="2.6" stroke-linecap="round"></path></svg><span class="site-name">xcross</span><span class="site-ver" aria-hidden="true">v2.2.2</span></a><nav class="site-nav" aria-label="Main"><a href="/docs/introduction" data-nav-path="/docs" data-nav-match="prefix" aria-current="page" data-active>Docs</a><a href="/docs/installation" data-nav-path="/docs/installation" data-nav-match="exact">Installation</a><a href="/docs/quick-start" data-nav-path="/docs/quick-start" data-nav-match="exact">Quick start</a><a href="/docs/faq" data-nav-path="/docs/faq" data-nav-match="exact">FAQ</a></nav><div class="site-actions"><button type="button" data-search-open class="site-search field" aria-label="Search documentation"><span class="site-search-label">search docs</span><kbd class="kbd" aria-hidden="true">/</kbd></button><button type="button" data-search-open class="site-search-icon icon-btn" aria-label="Search documentation"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></button><a href="https://github.com/arxdeus/xcross" target="_blank" rel="noreferrer" class="site-gh icon-btn" aria-label="GitHub repository"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class><path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/></svg></a><a href="/docs/quick-start" class="site-cta btn btn-primary btn-sm">Get started<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="btn-arrow"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a><button type="button" data-menu-toggle aria-expanded="false" aria-controls="mobile-menu" class="site-menu-btn icon-btn" aria-label="Toggle menu"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="[[aria-expanded=true]_&amp;]:hidden"><path d="M3 6h18M3 12h18M3 18h18"/></svg><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="hidden [[aria-expanded=true]_&amp;]:block"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div></div><div id="mobile-menu" hidden><div class="mm-inner container-page"><nav class="mm-nav" aria-label="Mobile"><a href="/docs/introduction" data-nav-path="/docs" data-nav-match="prefix" aria-current="page" data-active class="mm-link"><span class="mm-label">Docs</span><span class="mm-chev" aria-hidden="true">-&gt;</span></a><a href="/docs/installation" data-nav-path="/docs/installation" data-nav-match="exact" class="mm-link"><span class="mm-label">Installation</span><span class="mm-chev" aria-hidden="true">-&gt;</span></a><a href="/docs/quick-start" data-nav-path="/docs/quick-start" data-nav-match="exact" class="mm-link"><span class="mm-label">Quick start</span><span class="mm-chev" aria-hidden="true">-&gt;</span></a><a href="/docs/faq" data-nav-path="/docs/faq" data-nav-match="exact" class="mm-link"><span class="mm-label">FAQ</span><span class="mm-chev" aria-hidden="true">-&gt;</span></a><a href="https://github.com/arxdeus/xcross/releases" target="_blank" rel="noreferrer" class="mm-link"><span class="mm-label">Releases</span><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="mm-chev"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg></a><a href="https://github.com/arxdeus/xcross" target="_blank" rel="noreferrer" class="mm-link"><span class="mm-label">GitHub</span><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="mm-chev"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg></a></nav><div class="mm-foot"><a href="/docs/quick-start" class="btn btn-primary btn-lg mm-cta">Get started<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="btn-arrow"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a></div></div></div></header><main data-astro-transition-scope="astro-nfpogox7-1" id="main" tabindex="-1"><div class="docs-glow" aria-hidden="true"></div><div class="container-page"><div class="lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-10 xl:grid-cols-[15rem_minmax(0,1fr)_13rem] xl:gap-12"><!-- Sidebar (desktop) --><aside data-astro-transition-persist="docs-sidebar" data-docs-sidebar class="hidden lg:block"><div data-docs-scroll class="scrollbar-none sticky top-[calc(var(--header-h)+env(safe-area-inset-top))] max-h-[calc(100dvh-var(--header-h)-env(safe-area-inset-top))] overflow-y-auto py-9 pr-2"><nav aria-label="Documentation" class="docs-nav relative text-[13px]" data-docs-nav><div class="mb-7"><p class="docs-nav-heading mb-2.5">Overview</p><ul class="docs-nav-list"><li><a href="/docs/introduction" data-docs-link="introduction" class="docs-nav-link">Introduction</a></li><li><a href="/docs/how-it-works" data-docs-link="how-it-works" class="docs-nav-link">How it works</a></li></ul></div><div class="mb-7"><p class="docs-nav-heading mb-2.5">Getting started</p><ul class="docs-nav-list"><li><a href="/docs/requirements" data-docs-link="requirements" class="docs-nav-link">Requirements</a></li><li><a href="/docs/installation" data-docs-link="installation" class="docs-nav-link">Installation</a><ul data-docs-children="installation" hidden class="docs-nav-children"><li><a href="/docs/installation#then" class="docs-nav-sub">Next steps</a></li><li><a href="/docs/installation#where-it-goes" class="docs-nav-sub">Install location</a></li></ul></li><li><a href="/docs/setup" data-docs-link="setup" class="docs-nav-link">Host setup</a><ul data-docs-children="setup" hidden class="docs-nav-children"><li><a href="/docs/setup#managers-per-host" class="docs-nav-sub">Managers per host</a></li><li><a href="/docs/setup#safety-model" class="docs-nav-sub">Safety model</a></li></ul></li><li><a href="/docs/nixos" data-docs-link="nixos" class="docs-nav-link">NixOS</a></li><li><a href="/docs/darwin-sdk" data-docs-link="darwin-sdk" class="docs-nav-link">Darwin SDK</a></li><li><a href="/docs/quick-start" data-docs-link="quick-start" class="docs-nav-link">Quick start</a></li></ul></div><div class="mb-7"><p class="docs-nav-heading mb-2.5">Flutter</p><ul class="docs-nav-list"><li><a href="/docs/flutter-run" data-docs-link="flutter-run" class="docs-nav-link">flutter run</a><ul data-docs-children="flutter-run" hidden class="docs-nav-children"><li><a href="/docs/flutter-run#build-modes" class="docs-nav-sub">Build modes</a></li><li><a href="/docs/flutter-run#flavors-targets-and-defines" class="docs-nav-sub">Flavors and defines</a></li></ul></li><li><a href="/docs/hot-reload" data-docs-link="hot-reload" class="docs-nav-link">Hot reload</a></li><li><a href="/docs/flutter-build" data-docs-link="flutter-build" class="docs-nav-link">flutter build</a><ul data-docs-children="flutter-build" hidden class="docs-nav-children"><li><a href="/docs/flutter-build#install" class="docs-nav-sub">install</a></li><li><a href="/docs/flutter-build#precache" class="docs-nav-sub">precache</a></li></ul></li><li><a href="/docs/flutter-plugins" data-docs-link="flutter-plugins" class="docs-nav-link">Plugins</a></li><li><a href="/docs/flutter-doctor" data-docs-link="flutter-doctor" class="docs-nav-link">flutter doctor</a></li></ul></div><div class="mb-7"><p class="docs-nav-heading mb-2.5">Compose Multiplatform</p><ul class="docs-nav-list"><li><a href="/docs/compose" data-docs-link="compose" class="docs-nav-link">Overview</a></li><li><a href="/docs/compose-project" data-docs-link="compose-project" class="docs-nav-link">Project detection</a><ul data-docs-children="compose-project" hidden class="docs-nav-children"><li><a href="/docs/compose-project#choosing-the-entry-point" class="docs-nav-sub">Entry point</a></li><li><a href="/docs/compose-project#the-ios-app-folder" class="docs-nav-sub">iOS app folder</a></li></ul></li><li><a href="/docs/compose-run" data-docs-link="compose-run" class="docs-nav-link">Build and run</a><ul data-docs-children="compose-run" hidden class="docs-nav-children"><li><a href="/docs/compose-run#the-watch-loop" class="docs-nav-sub">Watch loop</a></li></ul></li><li><a href="/docs/compose-swiftui" data-docs-link="compose-swiftui" class="docs-nav-link">SwiftUI host apps</a></li><li><a href="/docs/kotlin-native" data-docs-link="kotlin-native" class="docs-nav-link">Kotlin/Native</a><ul data-docs-children="kotlin-native" hidden class="docs-nav-children"><li><a href="/docs/kotlin-native#compiler-caches" class="docs-nav-sub">Compiler caches</a></li></ul></li></ul></div><div class="mb-7"><p class="docs-nav-heading mb-2.5">Devices</p><ul class="docs-nav-list"><li><a href="/docs/devices" data-docs-link="devices" class="docs-nav-link">Devices</a><ul data-docs-children="devices" hidden class="docs-nav-children"><li><a href="/docs/devices#selecting-a-device" class="docs-nav-sub">Selecting a device</a></li><li><a href="/docs/devices#developer-disk-image" class="docs-nav-sub">Developer Disk Image</a></li></ul></li><li><a href="/docs/tunnel" data-docs-link="tunnel" class="docs-nav-link">Tunnel</a><ul data-docs-children="tunnel" hidden class="docs-nav-children"><li><a href="/docs/tunnel#kernel-vs-userspace-tunnel" class="docs-nav-sub">Kernel vs userspace</a></li><li><a href="/docs/tunnel#host-specifics" class="docs-nav-sub">Host specifics</a></li></ul></li><li><a href="/docs/wireless" data-docs-link="wireless" class="docs-nav-link">Run over Wi-Fi</a><ul data-docs-children="wireless" hidden class="docs-nav-children"><li><a href="/docs/wireless#recommended-first-pairing-usb" class="docs-nav-sub">Pair over USB</a></li><li><a href="/docs/wireless#pair-without-usb-on-ios-27" class="docs-nav-sub">Pair on iOS 27+</a></li></ul></li><li><a href="/docs/debugging" data-docs-link="debugging" class="docs-nav-link">Debugging</a></li><li><a href="/docs/ide-integration" data-docs-link="ide-integration" class="docs-nav-link">IDE integration</a></li></ul></div><div class="mb-7"><p class="docs-nav-heading mb-2.5">Signing and app bundle</p><ul class="docs-nav-list"><li><a href="/docs/authentication" data-docs-link="authentication" class="docs-nav-link">Authentication</a><ul data-docs-children="authentication" hidden class="docs-nav-children"><li><a href="/docs/authentication#working-offline" class="docs-nav-sub">Working offline</a></li><li><a href="/docs/authentication#app-id" class="docs-nav-sub">App ID</a></li><li><a href="/docs/authentication#remote-anisette" class="docs-nav-sub">Remote Anisette</a></li><li><a href="/docs/authentication#adi-libraries" class="docs-nav-sub">ADI libraries</a></li></ul></li><li><a href="/docs/code-signing" data-docs-link="code-signing" class="docs-nav-link">Code signing</a><ul data-docs-children="code-signing" hidden class="docs-nav-children"><li><a href="/docs/code-signing#how-provisioning-works" class="docs-nav-sub">Provisioning</a></li><li><a href="/docs/code-signing#free-vs-paid-teams" class="docs-nav-sub">Free vs paid teams</a></li></ul></li><li><a href="/docs/distribution" data-docs-link="distribution" class="docs-nav-link">TestFlight and App Store</a></li><li><a href="/docs/bundle-identity" data-docs-link="bundle-identity" class="docs-nav-link">Bundle identity</a></li><li><a href="/docs/entitlements" data-docs-link="entitlements" class="docs-nav-link">Entitlements</a><ul data-docs-children="entitlements" hidden class="docs-nav-children"><li><a href="/docs/entitlements#app-groups" class="docs-nav-sub">App Groups</a></li></ul></li><li><a href="/docs/app-resources" data-docs-link="app-resources" class="docs-nav-link">App resources</a></li><li><a href="/docs/app-extensions" data-docs-link="app-extensions" class="docs-nav-link">App extensions</a></li></ul></div><div class="mb-7"><p class="docs-nav-heading mb-2.5">Toolchain</p><ul class="docs-nav-list"><li><a href="/docs/native-toolchain" data-docs-link="native-toolchain" class="docs-nav-link">Native toolchain</a><ul data-docs-children="native-toolchain" hidden class="docs-nav-children"><li><a href="/docs/native-toolchain#the-xcrun-shim" class="docs-nav-sub">xcrun shim</a></li><li><a href="/docs/native-toolchain#path-shadowing" class="docs-nav-sub">PATH shadowing</a></li></ul></li><li><a href="/docs/swiftpm" data-docs-link="swiftpm" class="docs-nav-link">SwiftPM</a><ul data-docs-children="swiftpm" hidden class="docs-nav-children"><li><a href="/docs/swiftpm#binary-targets-and-xcframeworks" class="docs-nav-sub">Binary targets</a></li><li><a href="/docs/swiftpm#source-fallback-and-repair" class="docs-nav-sub">Source fallback</a></li></ul></li><li><a href="/docs/swift-macros" data-docs-link="swift-macros" class="docs-nav-link">Swift macros</a></li></ul></div><div class="mb-7"><p class="docs-nav-heading mb-2.5">Reference</p><ul class="docs-nav-list"><li><a href="/docs/ci" data-docs-link="ci" class="docs-nav-link">CI/CD</a><ul data-docs-children="ci" hidden class="docs-nav-children"><li><a href="/docs/ci#signing-identity" class="docs-nav-sub">Signing identity</a></li><li><a href="/docs/ci#github-actions" class="docs-nav-sub">GitHub Actions</a></li><li><a href="/docs/ci#gitlab-ci" class="docs-nav-sub">GitLab CI</a></li><li><a href="/docs/ci#fastlane" class="docs-nav-sub">fastlane</a></li></ul></li><li><a href="/docs/cli" data-docs-link="cli" aria-current="page" class="docs-nav-link">CLI reference</a><ul data-docs-children="cli" class="docs-nav-children"><li><a href="/docs/cli#flutter" class="docs-nav-sub">flutter</a></li><li><a href="/docs/cli#compose" class="docs-nav-sub">compose</a></li><li><a href="/docs/cli#tunnel" class="docs-nav-sub">tunnel</a></li></ul></li><li><a href="/docs/configuration" data-docs-link="configuration" class="docs-nav-link">Configuration</a><ul data-docs-children="configuration" hidden class="docs-nav-children"><li><a href="/docs/configuration#where-it-lives" class="docs-nav-sub">File location</a></li><li><a href="/docs/configuration#the-file-format" class="docs-nav-sub">File format</a></li><li><a href="/docs/configuration#recipes" class="docs-nav-sub">Recipes</a></li></ul></li><li><a href="/docs/environment-variables" data-docs-link="environment-variables" class="docs-nav-link">Environment variables</a></li><li><a href="/docs/caching" data-docs-link="caching" class="docs-nav-link">Caching</a><ul data-docs-children="caching" hidden class="docs-nav-children"><li><a href="/docs/caching#cache-prune" class="docs-nav-sub">cache prune</a></li></ul></li><li><a href="/docs/updates" data-docs-link="updates" class="docs-nav-link">Updates</a><ul data-docs-children="updates" hidden class="docs-nav-children"><li><a href="/docs/updates#verifying-a-release-manually" class="docs-nav-sub">Verify a release</a></li></ul></li><li><a href="/docs/shell-completion" data-docs-link="shell-completion" class="docs-nav-link">Shell completion</a></li><li><a href="/docs/troubleshooting" data-docs-link="troubleshooting" class="docs-nav-link">Troubleshooting</a></li><li><a href="/docs/faq" data-docs-link="faq" class="docs-nav-link">FAQ</a></li></ul></div><div class="mb-7"><p class="docs-nav-heading mb-2.5">Under the hood</p><ul class="docs-nav-list"><li><a href="/docs/architecture" data-docs-link="architecture" class="docs-nav-link">Architecture</a><ul data-docs-children="architecture" hidden class="docs-nav-children"><li><a href="/docs/architecture#layering" class="docs-nav-sub">Layering</a></li><li><a href="/docs/architecture#what-ci-verifies" class="docs-nav-sub">What CI verifies</a></li></ul></li><li><a href="/docs/packages" data-docs-link="packages" class="docs-nav-link">Packages</a></li><li><a href="/docs/security" data-docs-link="security" class="docs-nav-link">Security</a><ul data-docs-children="security" hidden class="docs-nav-children"><li><a href="/docs/security#what-is-stored-where" class="docs-nav-sub">What is stored where</a></li><li><a href="/docs/security#network-endpoints" class="docs-nav-sub">Network endpoints</a></li></ul></li></ul></div></nav><script type="module" src="/_astro/DocsSidebar.astro_astro_type_script_index_0_lang.DI0SsDpA.js"></script></div></aside><!-- Sidebar (mobile): sheet under the header --><details data-docs-mobile class="docs-mobile group lg:hidden"><summary class="docs-mobile-summary"><span class="flex min-w-0 items-center gap-2.5"><span class="min-w-0"><span class="docs-mobile-sec">Reference</span><span class="block truncate text-[14px] text-fg">CLI reference</span></span></span><span class="docs-mobile-toggle" aria-hidden="true"></span></summary><div class="docs-mobile-sheet"><nav aria-label="Documentation" class="docs-nav relative text-[13px]" data-docs-nav><div class="mb-7"><p class="docs-nav-heading mb-2.5">Overview</p><ul class="docs-nav-list"><li><a href="/docs/introduction" data-docs-link="introduction" class="docs-nav-link">Introduction</a></li><li><a href="/docs/how-it-works" data-docs-link="how-it-works" class="docs-nav-link">How it works</a></li></ul></div><div class="mb-7"><p class="docs-nav-heading mb-2.5">Getting started</p><ul class="docs-nav-list"><li><a href="/docs/requirements" data-docs-link="requirements" class="docs-nav-link">Requirements</a></li><li><a href="/docs/installation" data-docs-link="installation" class="docs-nav-link">Installation</a><ul data-docs-children="installation" hidden class="docs-nav-children"><li><a href="/docs/installation#then" class="docs-nav-sub">Next steps</a></li><li><a href="/docs/installation#where-it-goes" class="docs-nav-sub">Install location</a></li></ul></li><li><a href="/docs/setup" data-docs-link="setup" class="docs-nav-link">Host setup</a><ul data-docs-children="setup" hidden class="docs-nav-children"><li><a href="/docs/setup#managers-per-host" class="docs-nav-sub">Managers per host</a></li><li><a href="/docs/setup#safety-model" class="docs-nav-sub">Safety model</a></li></ul></li><li><a href="/docs/nixos" data-docs-link="nixos" class="docs-nav-link">NixOS</a></li><li><a href="/docs/darwin-sdk" data-docs-link="darwin-sdk" class="docs-nav-link">Darwin SDK</a></li><li><a href="/docs/quick-start" data-docs-link="quick-start" class="docs-nav-link">Quick start</a></li></ul></div><div class="mb-7"><p class="docs-nav-heading mb-2.5">Flutter</p><ul class="docs-nav-list"><li><a href="/docs/flutter-run" data-docs-link="flutter-run" class="docs-nav-link">flutter run</a><ul data-docs-children="flutter-run" hidden class="docs-nav-children"><li><a href="/docs/flutter-run#build-modes" class="docs-nav-sub">Build modes</a></li><li><a href="/docs/flutter-run#flavors-targets-and-defines" class="docs-nav-sub">Flavors and defines</a></li></ul></li><li><a href="/docs/hot-reload" data-docs-link="hot-reload" class="docs-nav-link">Hot reload</a></li><li><a href="/docs/flutter-build" data-docs-link="flutter-build" class="docs-nav-link">flutter build</a><ul data-docs-children="flutter-build" hidden class="docs-nav-children"><li><a href="/docs/flutter-build#install" class="docs-nav-sub">install</a></li><li><a href="/docs/flutter-build#precache" class="docs-nav-sub">precache</a></li></ul></li><li><a href="/docs/flutter-plugins" data-docs-link="flutter-plugins" class="docs-nav-link">Plugins</a></li><li><a href="/docs/flutter-doctor" data-docs-link="flutter-doctor" class="docs-nav-link">flutter doctor</a></li></ul></div><div class="mb-7"><p class="docs-nav-heading mb-2.5">Compose Multiplatform</p><ul class="docs-nav-list"><li><a href="/docs/compose" data-docs-link="compose" class="docs-nav-link">Overview</a></li><li><a href="/docs/compose-project" data-docs-link="compose-project" class="docs-nav-link">Project detection</a><ul data-docs-children="compose-project" hidden class="docs-nav-children"><li><a href="/docs/compose-project#choosing-the-entry-point" class="docs-nav-sub">Entry point</a></li><li><a href="/docs/compose-project#the-ios-app-folder" class="docs-nav-sub">iOS app folder</a></li></ul></li><li><a href="/docs/compose-run" data-docs-link="compose-run" class="docs-nav-link">Build and run</a><ul data-docs-children="compose-run" hidden class="docs-nav-children"><li><a href="/docs/compose-run#the-watch-loop" class="docs-nav-sub">Watch loop</a></li></ul></li><li><a href="/docs/compose-swiftui" data-docs-link="compose-swiftui" class="docs-nav-link">SwiftUI host apps</a></li><li><a href="/docs/kotlin-native" data-docs-link="kotlin-native" class="docs-nav-link">Kotlin/Native</a><ul data-docs-children="kotlin-native" hidden class="docs-nav-children"><li><a href="/docs/kotlin-native#compiler-caches" class="docs-nav-sub">Compiler caches</a></li></ul></li></ul></div><div class="mb-7"><p class="docs-nav-heading mb-2.5">Devices</p><ul class="docs-nav-list"><li><a href="/docs/devices" data-docs-link="devices" class="docs-nav-link">Devices</a><ul data-docs-children="devices" hidden class="docs-nav-children"><li><a href="/docs/devices#selecting-a-device" class="docs-nav-sub">Selecting a device</a></li><li><a href="/docs/devices#developer-disk-image" class="docs-nav-sub">Developer Disk Image</a></li></ul></li><li><a href="/docs/tunnel" data-docs-link="tunnel" class="docs-nav-link">Tunnel</a><ul data-docs-children="tunnel" hidden class="docs-nav-children"><li><a href="/docs/tunnel#kernel-vs-userspace-tunnel" class="docs-nav-sub">Kernel vs userspace</a></li><li><a href="/docs/tunnel#host-specifics" class="docs-nav-sub">Host specifics</a></li></ul></li><li><a href="/docs/wireless" data-docs-link="wireless" class="docs-nav-link">Run over Wi-Fi</a><ul data-docs-children="wireless" hidden class="docs-nav-children"><li><a href="/docs/wireless#recommended-first-pairing-usb" class="docs-nav-sub">Pair over USB</a></li><li><a href="/docs/wireless#pair-without-usb-on-ios-27" class="docs-nav-sub">Pair on iOS 27+</a></li></ul></li><li><a href="/docs/debugging" data-docs-link="debugging" class="docs-nav-link">Debugging</a></li><li><a href="/docs/ide-integration" data-docs-link="ide-integration" class="docs-nav-link">IDE integration</a></li></ul></div><div class="mb-7"><p class="docs-nav-heading mb-2.5">Signing and app bundle</p><ul class="docs-nav-list"><li><a href="/docs/authentication" data-docs-link="authentication" class="docs-nav-link">Authentication</a><ul data-docs-children="authentication" hidden class="docs-nav-children"><li><a href="/docs/authentication#working-offline" class="docs-nav-sub">Working offline</a></li><li><a href="/docs/authentication#app-id" class="docs-nav-sub">App ID</a></li><li><a href="/docs/authentication#remote-anisette" class="docs-nav-sub">Remote Anisette</a></li><li><a href="/docs/authentication#adi-libraries" class="docs-nav-sub">ADI libraries</a></li></ul></li><li><a href="/docs/code-signing" data-docs-link="code-signing" class="docs-nav-link">Code signing</a><ul data-docs-children="code-signing" hidden class="docs-nav-children"><li><a href="/docs/code-signing#how-provisioning-works" class="docs-nav-sub">Provisioning</a></li><li><a href="/docs/code-signing#free-vs-paid-teams" class="docs-nav-sub">Free vs paid teams</a></li></ul></li><li><a href="/docs/distribution" data-docs-link="distribution" class="docs-nav-link">TestFlight and App Store</a></li><li><a href="/docs/bundle-identity" data-docs-link="bundle-identity" class="docs-nav-link">Bundle identity</a></li><li><a href="/docs/entitlements" data-docs-link="entitlements" class="docs-nav-link">Entitlements</a><ul data-docs-children="entitlements" hidden class="docs-nav-children"><li><a href="/docs/entitlements#app-groups" class="docs-nav-sub">App Groups</a></li></ul></li><li><a href="/docs/app-resources" data-docs-link="app-resources" class="docs-nav-link">App resources</a></li><li><a href="/docs/app-extensions" data-docs-link="app-extensions" class="docs-nav-link">App extensions</a></li></ul></div><div class="mb-7"><p class="docs-nav-heading mb-2.5">Toolchain</p><ul class="docs-nav-list"><li><a href="/docs/native-toolchain" data-docs-link="native-toolchain" class="docs-nav-link">Native toolchain</a><ul data-docs-children="native-toolchain" hidden class="docs-nav-children"><li><a href="/docs/native-toolchain#the-xcrun-shim" class="docs-nav-sub">xcrun shim</a></li><li><a href="/docs/native-toolchain#path-shadowing" class="docs-nav-sub">PATH shadowing</a></li></ul></li><li><a href="/docs/swiftpm" data-docs-link="swiftpm" class="docs-nav-link">SwiftPM</a><ul data-docs-children="swiftpm" hidden class="docs-nav-children"><li><a href="/docs/swiftpm#binary-targets-and-xcframeworks" class="docs-nav-sub">Binary targets</a></li><li><a href="/docs/swiftpm#source-fallback-and-repair" class="docs-nav-sub">Source fallback</a></li></ul></li><li><a href="/docs/swift-macros" data-docs-link="swift-macros" class="docs-nav-link">Swift macros</a></li></ul></div><div class="mb-7"><p class="docs-nav-heading mb-2.5">Reference</p><ul class="docs-nav-list"><li><a href="/docs/ci" data-docs-link="ci" class="docs-nav-link">CI/CD</a><ul data-docs-children="ci" hidden class="docs-nav-children"><li><a href="/docs/ci#signing-identity" class="docs-nav-sub">Signing identity</a></li><li><a href="/docs/ci#github-actions" class="docs-nav-sub">GitHub Actions</a></li><li><a href="/docs/ci#gitlab-ci" class="docs-nav-sub">GitLab CI</a></li><li><a href="/docs/ci#fastlane" class="docs-nav-sub">fastlane</a></li></ul></li><li><a href="/docs/cli" data-docs-link="cli" aria-current="page" class="docs-nav-link">CLI reference</a><ul data-docs-children="cli" class="docs-nav-children"><li><a href="/docs/cli#flutter" class="docs-nav-sub">flutter</a></li><li><a href="/docs/cli#compose" class="docs-nav-sub">compose</a></li><li><a href="/docs/cli#tunnel" class="docs-nav-sub">tunnel</a></li></ul></li><li><a href="/docs/configuration" data-docs-link="configuration" class="docs-nav-link">Configuration</a><ul data-docs-children="configuration" hidden class="docs-nav-children"><li><a href="/docs/configuration#where-it-lives" class="docs-nav-sub">File location</a></li><li><a href="/docs/configuration#the-file-format" class="docs-nav-sub">File format</a></li><li><a href="/docs/configuration#recipes" class="docs-nav-sub">Recipes</a></li></ul></li><li><a href="/docs/environment-variables" data-docs-link="environment-variables" class="docs-nav-link">Environment variables</a></li><li><a href="/docs/caching" data-docs-link="caching" class="docs-nav-link">Caching</a><ul data-docs-children="caching" hidden class="docs-nav-children"><li><a href="/docs/caching#cache-prune" class="docs-nav-sub">cache prune</a></li></ul></li><li><a href="/docs/updates" data-docs-link="updates" class="docs-nav-link">Updates</a><ul data-docs-children="updates" hidden class="docs-nav-children"><li><a href="/docs/updates#verifying-a-release-manually" class="docs-nav-sub">Verify a release</a></li></ul></li><li><a href="/docs/shell-completion" data-docs-link="shell-completion" class="docs-nav-link">Shell completion</a></li><li><a href="/docs/troubleshooting" data-docs-link="troubleshooting" class="docs-nav-link">Troubleshooting</a></li><li><a href="/docs/faq" data-docs-link="faq" class="docs-nav-link">FAQ</a></li></ul></div><div class="mb-7"><p class="docs-nav-heading mb-2.5">Under the hood</p><ul class="docs-nav-list"><li><a href="/docs/architecture" data-docs-link="architecture" class="docs-nav-link">Architecture</a><ul data-docs-children="architecture" hidden class="docs-nav-children"><li><a href="/docs/architecture#layering" class="docs-nav-sub">Layering</a></li><li><a href="/docs/architecture#what-ci-verifies" class="docs-nav-sub">What CI verifies</a></li></ul></li><li><a href="/docs/packages" data-docs-link="packages" class="docs-nav-link">Packages</a></li><li><a href="/docs/security" data-docs-link="security" class="docs-nav-link">Security</a><ul data-docs-children="security" hidden class="docs-nav-children"><li><a href="/docs/security#what-is-stored-where" class="docs-nav-sub">What is stored where</a></li><li><a href="/docs/security#network-endpoints" class="docs-nav-sub">Network endpoints</a></li></ul></li></ul></div></nav></div></details><!-- Content --><article class="docs-article min-w-0 py-8 sm:py-10 lg:py-14" data-docs-page="cli"><header class="docs-head"><nav aria-label="Breadcrumb" class="docs-crumbs"><a href="/docs/introduction">docs</a><span aria-hidden="true">/</span><span>reference</span><span aria-hidden="true">/</span><span aria-current="page">cli</span></nav><h1 class="docs-title mt-5 text-balance pb-1">CLI reference</h1><p class="docs-lead mt-3 text-pretty">Every xcross command, subcommand and flag for Flutter and Compose Multiplatform, taken straight from the CLI source.</p></header><div class="mt-10 prose" data-docs-prose><p><code>xcross &#x3C;command> [subcommand] [options]</code>. Add <code>--help</code> at any level. <code>-v</code> / <code>--verbose</code> works everywhere and shows every command and tool line.</p>
+<div class="callout callout-important">
+<p><span class="callout-title">Important</span><strong>Coming from 1.x?</strong> In 2.0 <code>xcross doctor</code> became <code>flutter doctor</code> / <code>compose doctor</code>, <code>xcross clean</code> became <code>flutter clean</code> / <code>compose clean</code> / <code>sdk clean</code>, and <code>auth clear</code> became <code>auth clean</code>. In the next release (after 2.1.3) <code>auth --adi-library-dir</code> is gone: Apple ID sign-in always uses remote anisette.</p>
+</div>
+<h2 id="at-a-glance">At a glance<a class="heading-anchor" aria-hidden="true" tabindex="-1" href="#at-a-glance">#</a></h2>
+<div class="vz vz-cards"><div class="vz-card" style="--i:0"><span class="vz-card-icon"><svg class="vz-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg></span><strong>Machine</strong><span class="vz-card-body"><code>setup</code> · <code>sdk install</code> · <code>sdk clean</code> · <code>auth</code> · <code>config</code> · <code>cache prune</code> · <code>update</code> · <code>completion</code></span></div><div class="vz-card" style="--i:1"><span class="vz-card-icon"><svg class="vz-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.55a11 11 0 0 1 14.08 0"></path><path d="M1.42 9a16 16 0 0 1 21.16 0"></path><path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path><path d="M12 20h.01"></path></svg></span><strong>Device</strong><span class="vz-card-body"><code>tunnel</code> · <code>tunnel --wifi</code></span></div><div class="vz-card" style="--i:2"><span class="vz-card-icon"><svg class="vz-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.3 1.5 3.4 12.4l3.3 3.3L20.9 1.5z" stroke="none" fill="currentColor"></path><path d="M14.3 11.6 8.5 17.4l5.8 5.1h6.6l-5.8-5.5 5.8-5.4z" stroke="none" fill="currentColor"></path></svg></span><strong>Flutter</strong><span class="vz-card-body"><code>flutter run</code> · <code>build</code> · <code>install</code> · <code>precache</code> · <code>doctor</code> · <code>clean</code> · <code>ide</code></span></div><div class="vz-card" style="--i:3"><span class="vz-card-icon"><svg class="vz-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 2.5h19L12 12l9.5 9.5h-19z" stroke="none" fill="currentColor"></path></svg></span><strong>Compose</strong><span class="vz-card-body"><code>compose setup</code> · <code>build</code> · <code>run</code> · <code>doctor</code> · <code>clean</code></span></div></div>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable table">
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Command</th><th>Does</th></tr></thead><tbody><tr><td><code>setup</code></td><td>Install or verify host requirements</td></tr><tr><td><code>sdk install &#x3C;Xcode.xip|Xcode.app></code></td><td>Extract the Darwin SDK</td></tr><tr><td><code>sdk clean</code></td><td>Remove the installed Darwin SDK and leftover install copies</td></tr><tr><td><code>auth</code> / <code>auth clean</code></td><td>Save or remove Apple credentials</td></tr><tr><td><code>config</code> / <code>config show</code> / <code>config validate</code></td><td>Edit, print, check <a href="/docs/configuration">configuration</a></td></tr><tr><td><code>tunnel [--wifi]</code></td><td>Mount the DDI and start the iOS 17+ RSD tunnel</td></tr><tr><td><code>flutter run</code></td><td>Build, sign, install, launch, hot reload</td></tr><tr><td><code>flutter build</code></td><td>Build a <code>.app</code> or <code>.ipa</code> (debug, profile, release)</td></tr><tr><td><code>flutter install</code></td><td>Build (release by default), sign and install, no debugger</td></tr><tr><td><code>flutter precache</code></td><td>Fetch iOS engine artifacts and AOT compilers ahead of time</td></tr><tr><td><code>flutter doctor</code> / <code>compose doctor</code></td><td>Read-only readiness check for that framework</td></tr><tr><td><code>flutter clean</code> / <code>compose clean</code></td><td>Clear this project’s xcross caches</td></tr><tr><td><code>compose setup</code> / <code>build</code> / <code>run</code></td><td>Set up, build or run a Compose app</td></tr><tr><td><code>cache prune</code></td><td>Trim unused Flutter engine and compiler caches</td></tr><tr><td><code>ide vscode</code> / <code>ide idea</code></td><td>Wire up IDE debugging (Flutter)</td></tr><tr><td><code>update</code></td><td>Verified self-update</td></tr><tr><td><code>completion</code></td><td>Print a bash/zsh completion script</td></tr></tbody></table></div>
+<div class="callout callout-note">
+<p><span class="callout-title">Note</span><code>flutter install</code>, the manifest-driven <code>setup</code> (<code>--manager</code>), <code>compose build</code>/<code>run</code> <code>--entry</code> and <code>--ios-app-dir</code>, and the <code>config validate</code> PATH warning ship in the next release (after 2.1.3). 2.1.3 and earlier do not have them.</p>
+</div>
+<h2 id="global-options">Global options<a class="heading-anchor" aria-hidden="true" tabindex="-1" href="#global-options">#</a></h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable table">
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Flag</th><th></th></tr></thead><tbody><tr><td><code>-v</code>, <code>--verbose</code></td><td>Verbose output (show every command and tool line)</td></tr><tr><td><code>--version</code></td><td>Print the xcross version and exit</td></tr><tr><td><code>-h</code>, <code>--help</code></td><td>Usage for any command</td></tr></tbody></table></div>
+<p>Exit codes: <code>0</code> success, <code>64</code> usage error (bad flag or argument), <code>1</code> any other failure. User-facing failures print <code>error: &#x3C;message></code> without a Dart stack trace.</p>
+<h2 id="setup">setup<a class="heading-anchor" aria-hidden="true" tabindex="-1" href="#setup">#</a></h2>
+<div class="code-frame">
+<pre class="astro-code github-dark-default" style="background-color:#0d1117;color:#e6edf3; overflow-x: auto;" tabindex="0" data-language="sh"><code><span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> setup</span></span>
+<span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> setup</span><span style="color:#79C0FF"> --manager</span><span style="color:#A5D6FF"> winget</span><span style="color:#79C0FF"> --yes</span></span></code></pre>
+<button type="button" class="code-copy" data-copy="xcross setup
+xcross setup --manager winget --yes" aria-label="Copy code"><svg class="code-copy-idle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><svg class="code-copy-done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></button></div>
+<p>Reads the <a href="/docs/configuration#setup">setup manifest</a> (<code>setup/managers.yaml</code> from the release tag, so the first run needs network) and runs this host’s script. Before any script runs, xcross prints its name, source URL and SHA-256 and waits for <code>y</code>. Swift must already be installed on Linux.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable table">
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Flag</th><th></th></tr></thead><tbody><tr><td><code>--manager &#x3C;name></code></td><td>Manifest entry to run. Defaults to the one available on this host, asking when there are several (<code>apt</code>, <code>dnf</code>, <code>pacman</code>, <code>brew</code>, <code>winget</code>, <code>scoop</code>, <code>choco</code>, <code>direct</code>)</td></tr><tr><td><code>-y</code>, <code>--yes</code></td><td>Run the script and every installer it asks about without confirmation. Required without a terminal</td></tr><tr><td><code>--refresh-script</code></td><td>Refresh the cached remote setup script without executing it</td></tr></tbody></table></div>
+<details>
+<summary>What setup does on Linux</summary>
+<ul>
+<li>Detects <code>apt-get</code>, <code>dnf</code> or <code>pacman</code>, prompting if several exist.</li>
+<li>Installs <code>clang</code>, <code>lld</code>, <code>llvm</code>, Python, <code>usbmuxd</code>, <code>usbip</code> and Swift’s build dependencies.</li>
+<li>Rejects a <code>PATH</code> <code>ld64.lld</code> that cannot link for iOS and installs lld 19+ instead.</li>
+<li>Installs <code>pymobiledevice3</code> through <code>pipx</code>.</li>
+<li>Reports off-<code>PATH</code> tool directories back to xcross, which records them under <code>toolchains</code>.</li>
+</ul>
+</details>
+<details>
+<summary>What setup does on Windows</summary>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable table">
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th></th><th><code>winget</code></th><th><code>scoop</code></th><th><code>choco</code></th><th><code>direct</code></th></tr></thead><tbody><tr><td>VS Build Tools</td><td><code>Microsoft.VisualStudio.2022.BuildTools</code></td><td>vendor installer</td><td><code>visualstudio2022buildtools</code></td><td>vendor installer</td></tr><tr><td>Swift</td><td><code>Swift.Toolchain</code></td><td><code>main/swift</code></td><td>vendor installer</td><td>vendor installer</td></tr><tr><td>LLVM</td><td><code>LLVM.LLVM</code></td><td><code>main/llvm</code></td><td><code>llvm</code></td><td>GitHub release</td></tr><tr><td>Python</td><td><code>Python.Python.3.13</code></td><td><code>main/python</code></td><td><code>python313</code></td><td>python.org</td></tr></tbody></table></div>
+<p>Vendor installers only run with a valid Microsoft or Apple Authenticode signature. Downloads are checked against the published SHA-256. Pin versions for <code>direct</code> with <code>XCROSS_SWIFT_VERSION</code>, <code>XCROSS_LLVM_VERSION</code>, <code>XCROSS_PYTHON_VERSION</code> (see <a href="/docs/environment-variables">Environment variables</a>). Chocolatey needs an Administrator PowerShell, Scoop a normal one.</p>
+</details>
+<h2 id="sdk">sdk<a class="heading-anchor" aria-hidden="true" tabindex="-1" href="#sdk">#</a></h2>
+<div class="code-frame">
+<pre class="astro-code github-dark-default" style="background-color:#0d1117;color:#e6edf3; overflow-x: auto;" tabindex="0" data-language="sh"><code><span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> sdk</span><span style="color:#A5D6FF"> install</span><span style="color:#FF7B72"> &#x3C;</span><span style="color:#A5D6FF">path-to-Xcode.xip</span><span style="color:#FF7B72">|</span><span style="color:#FFA657">Xcode.app</span><span style="color:#E6EDF3">></span></span>
+<span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> sdk</span><span style="color:#A5D6FF"> clean</span></span></code></pre>
+<button type="button" class="code-copy" data-copy="xcross sdk install <path-to-Xcode.xip|Xcode.app>
+xcross sdk clean" aria-label="Copy code"><svg class="code-copy-idle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><svg class="code-copy-done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></button></div>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable table">
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Subcommand</th><th></th></tr></thead><tbody><tr><td><code>sdk install &#x3C;path></code></td><td>Extract a host-neutral Darwin Swift SDK, patched against the Swift toolchain currently selected. Replaces any previous SDK</td></tr><tr><td><code>sdk clean</code></td><td>Remove the installed SDK plus backup or staging copies an interrupted install left behind</td></tr></tbody></table></div>
+<p>No flags. Rerun <code>sdk install</code> after switching Swift toolchains. See <a href="/docs/darwin-sdk">Darwin SDK</a>.</p>
+<h2 id="auth">auth<a class="heading-anchor" aria-hidden="true" tabindex="-1" href="#auth">#</a></h2>
+<div class="code-frame">
+<pre class="astro-code github-dark-default" style="background-color:#0d1117;color:#e6edf3; overflow-x: auto;" tabindex="0" data-language="sh"><code><span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> auth</span><span style="color:#79C0FF"> --apple-id</span><span style="color:#A5D6FF"> you@example.com</span></span>
+<span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> auth</span><span style="color:#79C0FF"> --issuer-id</span><span style="color:#FF7B72"> &#x3C;</span><span style="color:#A5D6FF">uui</span><span style="color:#E6EDF3">d</span><span style="color:#FF7B72">></span><span style="color:#79C0FF"> --key-id</span><span style="color:#FF7B72"> &#x3C;</span><span style="color:#A5D6FF">i</span><span style="color:#E6EDF3">d</span><span style="color:#FF7B72">></span><span style="color:#79C0FF"> --private-key</span><span style="color:#A5D6FF"> AuthKey_ABC123.p8</span></span>
+<span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> auth</span><span style="color:#A5D6FF"> clean</span></span></code></pre>
+<button type="button" class="code-copy" data-copy="xcross auth --apple-id you@example.com
+xcross auth --issuer-id <uuid> --key-id <id> --private-key AuthKey_ABC123.p8
+xcross auth clean" aria-label="Copy code"><svg class="code-copy-idle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><svg class="code-copy-done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></button></div>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable table">
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Flag</th><th></th></tr></thead><tbody><tr><td><code>--apple-id &#x3C;email></code></td><td>Apple ID login. Prompted if omitted</td></tr><tr><td><code>--password</code></td><td>Apple ID password. Prompted if omitted</td></tr><tr><td><code>--anisette-url &#x3C;url></code></td><td>Omnisette server for Apple ID login. Default <code>https://mac-ani.jkcoxson.com</code>. Also <code>XCROSS_ANISETTE_URL</code></td></tr><tr><td><code>--issuer-id</code></td><td>App Store Connect API “Issuer ID” (one per team)</td></tr><tr><td><code>--key-id</code></td><td>The API key’s “Key ID”</td></tr><tr><td><code>--private-key</code></td><td>Path to the downloaded <code>AuthKey_&#x3C;keyId>.p8</code></td></tr><tr><td><code>--import-distribution &#x3C;file></code></td><td>Import an Apple Distribution certificate and its unencrypted private key from one PEM (or a certificate with <code>--distribution-key</code>), using the saved API key’s team</td></tr><tr><td><code>--distribution-key &#x3C;file></code></td><td>Separate unencrypted PEM key when the certificate file (<code>.cer</code> or <code>.pem</code>) has none</td></tr></tbody></table></div>
+<p><code>auth clean</code> takes no options. It deletes the saved key, the Apple ID session and its attestation state, and every certificate, key and profile xcross minted. The old <code>auth clear</code> fails with a pointer to it. See <a href="/docs/authentication">Authentication</a>.</p>
+<h2 id="config">config<a class="heading-anchor" aria-hidden="true" tabindex="-1" href="#config">#</a></h2>
+<div class="code-frame">
+<pre class="astro-code github-dark-default" style="background-color:#0d1117;color:#e6edf3; overflow-x: auto;" tabindex="0" data-language="sh"><code><span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> config</span><span style="color:#8B949E">            # interactive TUI editor, needs a TTY</span></span>
+<span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> config</span><span style="color:#A5D6FF"> show</span><span style="color:#8B949E">       # print the path and normalized YAML</span></span>
+<span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> config</span><span style="color:#A5D6FF"> validate</span><span style="color:#8B949E">   # check every path, non-zero on failure</span></span></code></pre>
+<button type="button" class="code-copy" data-copy="xcross config            # interactive TUI editor, needs a TTY
+xcross config show       # print the path and normalized YAML
+xcross config validate   # check every path, non-zero on failure" aria-label="Copy code"><svg class="code-copy-idle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><svg class="code-copy-done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></button></div>
+<p>No flags. <code>validate</code> also warns when an <code>environment.PATH</code> entry shadows the <code>clang</code>, <code>clang++</code> or <code>ld64.lld</code> that <code>flutter doctor</code> selects. See <a href="/docs/configuration">Configuration</a>.</p>
+<h2 id="doctor">doctor<a class="heading-anchor" aria-hidden="true" tabindex="-1" href="#doctor">#</a></h2>
+<div class="code-frame">
+<pre class="astro-code github-dark-default" style="background-color:#0d1117;color:#e6edf3; overflow-x: auto;" tabindex="0" data-language="sh"><code><span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> flutter</span><span style="color:#A5D6FF"> doctor</span><span style="color:#8B949E">   # in a Flutter project</span></span>
+<span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> compose</span><span style="color:#A5D6FF"> doctor</span><span style="color:#8B949E">   # in a Gradle project</span></span></code></pre>
+<button type="button" class="code-copy" data-copy="xcross flutter doctor   # in a Flutter project
+xcross compose doctor   # in a Gradle project" aria-label="Copy code"><svg class="code-copy-idle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><svg class="code-copy-done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></button></div>
+<p>Read-only, no flags. Each checks only what its own framework needs: the project, its toolchain, the Darwin SDK, then the shared deployment checks (device tools, auth, connected iOS versions). Output is grouped into project, toolchain and deployment sections, each headed by its worst status. Missing project or device context is a warning. A failed requirement exits non-zero.</p>
+<p><code>flutter doctor</code> also reports, for profile and release, whether an AOT compiler is shipped, cached, pinned, published or missing. <code>compose doctor</code> lists every Compose requirement on its own row (Kotlin/Native, JDK 21+, Gradle, <code>swiftc</code>, <code>clang</code>, <code>ld64.lld</code>, Swift imports). A missing Kotlin/Native download is only a warning, since the first build fetches it.</p>
+<h2 id="tunnel">tunnel<a class="heading-anchor" aria-hidden="true" tabindex="-1" href="#tunnel">#</a></h2>
+<div class="code-frame">
+<pre class="astro-code github-dark-default" style="background-color:#0d1117;color:#e6edf3; overflow-x: auto;" tabindex="0" data-language="sh"><code><span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> tunnel</span><span style="color:#8B949E">          # USB</span></span>
+<span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> tunnel</span><span style="color:#79C0FF"> --wifi</span><span style="color:#8B949E">   # pair / reconnect wirelessly</span></span></code></pre>
+<button type="button" class="code-copy" data-copy="xcross tunnel          # USB
+xcross tunnel --wifi   # pair / reconnect wirelessly" aria-label="Copy code"><svg class="code-copy-idle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><svg class="code-copy-done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></button></div>
+<p>Mounts the Developer Disk Image and starts the iOS 17+ RSD tunnel. Needs <code>sudo</code> on Linux or an Administrator terminal on Windows. Run once per device reconnect.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable table">
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Flag</th><th></th></tr></thead><tbody><tr><td><code>--wifi</code></td><td>Bootstrap pairing over USB when attached, otherwise reconnect a saved device or advertise pairing on iOS 27+</td></tr></tbody></table></div>
+<p>See <a href="/docs/tunnel">Tunnel</a> and <a href="/docs/wireless">Run over Wi-Fi</a>.</p>
+<h2 id="device-selection">Device selection<a class="heading-anchor" aria-hidden="true" tabindex="-1" href="#device-selection">#</a></h2>
+<p>Shared by <code>flutter run</code>, <code>flutter install</code> and <code>compose run</code>.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable table">
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Flag</th><th>Default</th><th></th></tr></thead><tbody><tr><td><code>-d</code>, <code>--device-id</code></td><td></td><td>Device id or name</td></tr><tr><td><code>-u</code>, <code>--udid</code></td><td></td><td>Exact UDID, wins over <code>-d</code></td></tr><tr><td><code>--usb</code></td><td></td><td>Search USB devices only</td></tr><tr><td><code>--wifi</code></td><td></td><td>Search Wi-Fi devices only</td></tr><tr><td><code>--device-connection</code></td><td><code>both</code></td><td><code>attached</code>, <code>wireless</code> or <code>both</code></td></tr></tbody></table></div>
+<p>Without a selector you get a picker when several devices are connected. <code>flutter build --sign</code> and <code>compose build --sign</code> accept <code>-d</code> / <code>-u</code> to pick the device to sign for. There <code>-u</code> need not be connected.</p>
+<h2 id="flutter">flutter<a class="heading-anchor" aria-hidden="true" tabindex="-1" href="#flutter">#</a></h2>
+<div class="code-frame">
+<pre class="astro-code github-dark-default" style="background-color:#0d1117;color:#e6edf3; overflow-x: auto;" tabindex="0" data-language="sh"><code><span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> flutter</span><span style="color:#A5D6FF"> run</span></span>
+<span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> flutter</span><span style="color:#A5D6FF"> run</span><span style="color:#79C0FF"> -u</span><span style="color:#FF7B72"> &#x3C;</span><span style="color:#A5D6FF">UDI</span><span style="color:#E6EDF3">D</span><span style="color:#FF7B72">></span><span style="color:#79C0FF"> -D</span><span style="color:#A5D6FF"> API_URL=https://staging.example.com</span></span>
+<span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> flutter</span><span style="color:#A5D6FF"> build</span><span style="color:#79C0FF"> --release</span><span style="color:#79C0FF"> --ipa</span><span style="color:#79C0FF"> --flavor</span><span style="color:#A5D6FF"> staging</span><span style="color:#79C0FF"> -t</span><span style="color:#A5D6FF"> lib/main_staging.dart</span></span>
+<span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> flutter</span><span style="color:#A5D6FF"> install</span><span style="color:#8B949E">            # release AOT, no debugger</span></span></code></pre>
+<button type="button" class="code-copy" data-copy="xcross flutter run
+xcross flutter run -u <UDID> -D API_URL=https://staging.example.com
+xcross flutter build --release --ipa --flavor staging -t lib/main_staging.dart
+xcross flutter install            # release AOT, no debugger" aria-label="Copy code"><svg class="code-copy-idle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><svg class="code-copy-done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></button></div>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable table">
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Flag</th><th><code>run</code></th><th><code>build</code></th><th><code>install</code></th><th></th></tr></thead><tbody><tr><td><code>-t</code>, <code>--target</code></td><td>✓</td><td>✓</td><td>✓</td><td>Entry point (default <code>lib/main.dart</code>)</td></tr><tr><td><code>--flavor</code></td><td>✓</td><td>✓</td><td>✓</td><td>App flavor, sets <code>FLUTTER_APP_FLAVOR</code> and picks the flavor’s build configuration</td></tr><tr><td><code>-D</code>, <code>--dart-define</code></td><td>✓</td><td>✓</td><td>✓</td><td><code>KEY=VALUE</code>, repeatable</td></tr><tr><td><code>--dart-define-from-file</code></td><td>✓</td><td>✓</td><td>✓</td><td><code>.json</code> / <code>.env</code>, repeatable</td></tr><tr><td><code>--[no-]pub</code></td><td>✓</td><td>✓</td><td>✓</td><td><code>flutter pub get</code> first (on)</td></tr><tr><td><code>--debug</code></td><td>✓ default</td><td>✓ default</td><td>✓</td><td>Debug build (JIT, hot reload). <code>install --debug</code> cannot launch without a debugger</td></tr><tr><td><code>--profile</code></td><td>✓</td><td>✓</td><td>✓</td><td>Profile build, AOT-compiled for iPhone and iPad from Linux, Windows or macOS. Serves the VM Service for DevTools, no hot reload</td></tr><tr><td><code>--release</code></td><td>✓</td><td>✓</td><td>✓ default</td><td>Release build, AOT-compiled for iPhone and iPad from Linux, Windows or macOS. No hot reload</td></tr><tr><td><code>--route</code></td><td>✓</td><td></td><td></td><td>Initial route</td></tr><tr><td><code>-a</code>, <code>--dart-entrypoint-args</code></td><td>✓</td><td></td><td></td><td>Args for <code>main()</code>, repeatable</td></tr><tr><td><code>--build-name</code></td><td></td><td>✓</td><td>✓</td><td><code>CFBundleShortVersionString</code></td></tr><tr><td><code>--build-number</code></td><td></td><td>✓</td><td>✓</td><td><code>CFBundleVersion</code></td></tr><tr><td><code>--[no-]tree-shake-icons</code></td><td></td><td>✓</td><td>✓</td><td>Tree shake icon fonts in profile and release (on)</td></tr><tr><td><code>--split-debug-info &#x3C;dir></code></td><td></td><td>✓</td><td>✓</td><td>Write Dart debug symbols to a directory (profile, release)</td></tr><tr><td><code>--obfuscate</code></td><td></td><td>✓</td><td>✓</td><td>Obfuscate Dart symbols. Requires <code>--split-debug-info</code></td></tr><tr><td><code>-i</code>, <code>--ipa</code></td><td></td><td>✓</td><td></td><td>Output <code>.ipa</code> instead of <code>.app</code></td></tr><tr><td><code>--target-platform</code></td><td></td><td>✓</td><td></td><td><code>iphone</code> (default, debug, profile and release) or <code>simulator</code> (arm64 Simulator app). Simulator builds are debug only, a Flutter engine limit. See <a href="/docs/flutter-build#build-modes-and-targets">Build modes and targets</a></td></tr><tr><td><code>--sign</code></td><td></td><td>✓</td><td></td><td>Sign with the <code>xcross auth</code> account and a development profile for one device: <code>-u</code>, else <code>-d</code>, else the connected device</td></tr><tr><td><code>--export-method</code></td><td></td><td>✓</td><td></td><td><code>development</code> (default), <code>app-store</code> or <code>ad-hoc</code>. Distribution implies signing, needs an API key and rejects device selectors. App Store needs <code>--release</code>. See <a href="/docs/distribution">Distribution</a></td></tr><tr><td><code>--app &#x3C;path.app></code></td><td></td><td></td><td>✓</td><td>Install an existing <code>.app</code> instead of building</td></tr><tr><td>device flags</td><td>✓</td><td><code>-d</code>, <code>-u</code> with <code>--sign</code></td><td>✓</td><td>See <a href="#device-selection">Device selection</a></td></tr></tbody></table></div>
+<p>Profile and release builds compile Dart ahead of time into native <code>App.framework</code> code on every host, the same way <code>flutter build ios --release</code> does on a Mac. See <a href="/docs/flutter-build#build-modes-and-targets">Build modes and targets</a>.</p>
+<p><code>flutter build</code> output is unsigned unless <code>--sign</code> or a distribution <code>--export-method</code> is given. Development profiles cover the team’s registered devices, while <code>--export-method app-store</code> is for TestFlight and the App Store. <code>flutter install</code> over USB installs through <code>usbmuxd</code> and needs no <code>xcross tunnel</code>. See <a href="/docs/flutter-run">Flutter run</a> and <a href="/docs/flutter-build">Flutter build</a>.</p>
+<h3 id="other-flutter-subcommands">Other flutter subcommands<a class="heading-anchor" aria-hidden="true" tabindex="-1" href="#other-flutter-subcommands">#</a></h3>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable table">
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Subcommand</th><th>Flags</th><th></th></tr></thead><tbody><tr><td><code>flutter precache</code></td><td><code>--mode debug|profile|release|all</code> (default <code>all</code>)</td><td>Download iOS engine artifacts and, for profile and release, the iOS AOT compiler for the current Flutter SDK</td></tr><tr><td><code>flutter doctor</code></td><td>none</td><td>Read-only check of project, toolchain, Darwin SDK, auth and devices</td></tr><tr><td><code>flutter clean</code></td><td>none</td><td>Clear this project’s native asset, asset catalog and SwiftPM caches (device and simulator)</td></tr><tr><td><code>flutter dap</code></td><td>hidden</td><td>Debug Adapter Protocol server, spawned by your IDE</td></tr></tbody></table></div>
+<h3 id="app-id-on-first-device-run">App ID on first device run<a class="heading-anchor" aria-hidden="true" tabindex="-1" href="#app-id-on-first-device-run">#</a></h3>
+<p>The first device build of an app asks which App ID to register, and saves the answer so it can be committed:</p>
+<div class="vz vz-matrix table-scroll" tabindex="0" role="region" aria-label="Comparison table"><table><thead><tr><th scope="col"><span class="vz-mx-heading">Choice</span></th><th scope="col"><span class="vz-mx-heading">App ID</span></th><th scope="col"><span class="vz-mx-heading">Good for</span></th></tr></thead><tbody><tr><th scope="row">Prefixed (default)</th><td><code>XCR-&#x3C;TEAM>.com.example.app</code></td><td>never collides with another team</td></tr><tr><th scope="row">Original</th><td><code>com.example.app</code></td><td>Sign in with Apple, push, passkeys, associated domains</td></tr></tbody></table></div>
+<div class="code-frame">
+<pre class="astro-code github-dark-default" style="background-color:#0d1117;color:#e6edf3; overflow-x: auto;" tabindex="0" data-language="yaml"><code><span class="line"><span style="color:#8B949E"># pubspec.yaml (Compose: xcross_project.yaml)</span></span>
+<span class="line"><span style="color:#7EE787">xcross</span><span style="color:#E6EDF3">:</span></span>
+<span class="line"><span style="color:#7EE787">  bundle_id</span><span style="color:#E6EDF3">: </span><span style="color:#A5D6FF">original</span><span style="color:#8B949E"> # or prefixed</span></span></code></pre>
+<button type="button" class="code-copy" data-copy="# pubspec.yaml (Compose: xcross_project.yaml)
+xcross:
+  bundle_id: original # or prefixed" aria-label="Copy code"><svg class="code-copy-idle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><svg class="code-copy-done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></button></div>
+<p>Precedence: <code>XCROSS_BUNDLE_ID=original|prefixed</code> for one run, then the saved <code>bundle_id</code>, then an App ID the team already has, then the question. CI and IDE sessions can’t be asked: they use the saved value, else fall back to prefixed. See <a href="/docs/bundle-identity">Bundle identity</a>.</p>
+<h2 id="compose">compose<a class="heading-anchor" aria-hidden="true" tabindex="-1" href="#compose">#</a></h2>
+<div class="code-frame">
+<pre class="astro-code github-dark-default" style="background-color:#0d1117;color:#e6edf3; overflow-x: auto;" tabindex="0" data-language="sh"><code><span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> compose</span><span style="color:#A5D6FF"> setup</span></span>
+<span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> compose</span><span style="color:#A5D6FF"> build</span><span style="color:#79C0FF"> --ipa</span><span style="color:#79C0FF"> --configuration</span><span style="color:#A5D6FF"> release</span></span>
+<span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> compose</span><span style="color:#A5D6FF"> run</span><span style="color:#79C0FF"> --watch</span></span></code></pre>
+<button type="button" class="code-copy" data-copy="xcross compose setup
+xcross compose build --ipa --configuration release
+xcross compose run --watch" aria-label="Copy code"><svg class="code-copy-idle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><svg class="code-copy-done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></button></div>
+<h3 id="compose-setup">compose setup<a class="heading-anchor" aria-hidden="true" tabindex="-1" href="#compose-setup">#</a></h3>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable table">
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Flag</th><th></th></tr></thead><tbody><tr><td><code>--check</code></td><td>Check prerequisites without installing anything</td></tr><tr><td><code>--force</code></td><td>Refresh the Kotlin/Native cache atomically</td></tr><tr><td><code>-v</code>, <code>--verbose</code></td><td>Full toolchain download and warm-up output</td></tr></tbody></table></div>
+<h3 id="compose-build">compose build<a class="heading-anchor" aria-hidden="true" tabindex="-1" href="#compose-build">#</a></h3>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable table">
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Flag</th><th>Default</th><th></th></tr></thead><tbody><tr><td><code>--configuration</code></td><td><code>debug</code></td><td><code>debug</code> or <code>release</code></td></tr><tr><td><code>--bundle-id</code></td><td></td><td>Override <code>CFBundleIdentifier</code></td></tr><tr><td><code>--app-name</code></td><td></td><td>Override the iOS product name</td></tr><tr><td><code>--ipa</code></td><td></td><td>Output <code>.ipa</code> instead of <code>.app</code></td></tr><tr><td><code>--framework</code></td><td></td><td>Build only the Kotlin/Native framework</td></tr><tr><td><code>--entry</code></td><td><code>auto</code></td><td><code>auto</code> (SwiftUI <code>@main</code> host when present, else the Kotlin <code>ComposeUIViewController</code>), <code>swift</code> or <code>kotlin</code></td></tr><tr><td><code>--ios-app-dir &#x3C;path></code></td><td><code>ios_app_dir</code> setting, then <code>iosApp</code></td><td>The iOS app folder, relative to the project root</td></tr><tr><td><code>--target-platform</code></td><td><code>iphone</code></td><td><code>iphone</code> or <code>simulator</code> (simulator needs a macOS host)</td></tr><tr><td><code>--sign</code></td><td></td><td>Sign for one device, like <code>flutter build --sign</code></td></tr><tr><td><code>--export-method</code></td><td><code>development</code></td><td><code>app-store</code> or <code>ad-hoc</code> signs with a distribution identity. App Store needs <code>--configuration release</code>. Cannot combine distribution with <code>--framework</code> or device selectors</td></tr><tr><td><code>-d</code>, <code>-u</code></td><td></td><td>Device to sign for (with <code>--sign</code>)</td></tr><tr><td><code>-v</code>, <code>--verbose</code></td><td></td><td>Full Gradle, Kotlin/Native and linker output</td></tr></tbody></table></div>
+<h3 id="compose-run">compose run<a class="heading-anchor" aria-hidden="true" tabindex="-1" href="#compose-run">#</a></h3>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable table">
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Flag</th><th>Default</th><th></th></tr></thead><tbody><tr><td>device flags</td><td></td><td>See <a href="#device-selection">Device selection</a></td></tr><tr><td><code>--bundle-id</code></td><td></td><td>Override <code>CFBundleIdentifier</code>. An App ID your team owns is signed as-is</td></tr><tr><td><code>-a</code>, <code>--app-argument</code></td><td></td><td>Args for <code>main()</code>, repeatable</td></tr><tr><td><code>--entry</code></td><td><code>auto</code></td><td>As in <code>build</code></td></tr><tr><td><code>--ios-app-dir &#x3C;path></code></td><td></td><td>As in <code>build</code></td></tr><tr><td><code>--watch</code></td><td></td><td>Rebuild, reinstall and relaunch on <code>r</code>. A fast restart, not hot reload</td></tr><tr><td><code>-v</code>, <code>--verbose</code></td><td></td><td>Verbose output</td></tr></tbody></table></div>
+<p><code>compose run</code> always builds the <code>debug</code> configuration. For a release build, use <code>compose build --configuration release</code>. Both configurations are compiled ahead of time to native code by Kotlin/Native. A Simulator app (<code>compose build --target-platform simulator</code>) needs a macOS host.</p>
+<p><code>compose doctor</code> and <code>compose clean</code> take no flags. See <a href="/docs/compose">Compose Multiplatform</a>.</p>
+<h2 id="upload">upload<a class="heading-anchor" aria-hidden="true" tabindex="-1" href="#upload">#</a></h2>
+<div class="code-frame">
+<pre class="astro-code github-dark-default" style="background-color:#0d1117;color:#e6edf3; overflow-x: auto;" tabindex="0" data-language="sh"><code><span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> upload</span><span style="color:#A5D6FF"> build/xcross-ios/Runner.ipa</span></span></code></pre>
+<button type="button" class="code-copy" data-copy="xcross upload build/xcross-ios/Runner.ipa" aria-label="Copy code"><svg class="code-copy-idle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><svg class="code-copy-done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></button></div>
+<p>Takes exactly one path to an <code>.ipa</code> file (not a directory). Sends an App Store-signed IPA to App Store Connect and wait for processing, using the saved API key. The app record must already exist. See <a href="/docs/distribution">Distribution</a>.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable table">
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Flag</th><th>Default</th><th></th></tr></thead><tbody><tr><td><code>--app-id &#x3C;id></code></td><td>lookup by bundle id</td><td>App Store Connect app id (letters and digits only)</td></tr><tr><td><code>--[no-]wait</code></td><td>on</td><td>Wait for Apple’s processing verdict</td></tr><tr><td><code>--timeout &#x3C;minutes></code></td><td><code>30</code></td><td>Processing timeout, a positive number</td></tr><tr><td><code>--dry-run</code></td><td>off</td><td>Inspect the IPA and look up the app without uploading</td></tr></tbody></table></div>
+<h2 id="cache">cache<a class="heading-anchor" aria-hidden="true" tabindex="-1" href="#cache">#</a></h2>
+<div class="code-frame">
+<pre class="astro-code github-dark-default" style="background-color:#0d1117;color:#e6edf3; overflow-x: auto;" tabindex="0" data-language="sh"><code><span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> cache</span><span style="color:#A5D6FF"> prune</span><span style="color:#79C0FF"> --dry-run</span></span>
+<span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> cache</span><span style="color:#A5D6FF"> prune</span><span style="color:#79C0FF"> --older-than</span><span style="color:#79C0FF"> 14</span></span></code></pre>
+<button type="button" class="code-copy" data-copy="xcross cache prune --dry-run
+xcross cache prune --older-than 14" aria-label="Copy code"><svg class="code-copy-idle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><svg class="code-copy-done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></button></div>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable table">
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Flag</th><th>Default</th><th></th></tr></thead><tbody><tr><td><code>--dry-run</code></td><td></td><td>List what would be removed</td></tr><tr><td><code>--older-than &#x3C;days></code></td><td><code>30</code></td><td>Only remove entries unused this long. Entries for a Flutter SDK xcross can find are always kept</td></tr></tbody></table></div>
+<p>See <a href="/docs/caching">Caching</a>.</p>
+<h2 id="ide">ide<a class="heading-anchor" aria-hidden="true" tabindex="-1" href="#ide">#</a></h2>
+<div class="code-frame">
+<pre class="astro-code github-dark-default" style="background-color:#0d1117;color:#e6edf3; overflow-x: auto;" tabindex="0" data-language="sh"><code><span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> ide</span><span style="color:#A5D6FF"> vscode</span><span style="color:#8B949E">   # upsert .vscode/* for Run &#x26; Debug and Hot Reload</span></span>
+<span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> ide</span><span style="color:#A5D6FF"> idea</span><span style="color:#8B949E">     # JetBrains DAP run configuration (needs LSP4IJ)</span></span></code></pre>
+<button type="button" class="code-copy" data-copy="xcross ide vscode   # upsert .vscode/* for Run &#x26; Debug and Hot Reload
+xcross ide idea     # JetBrains DAP run configuration (needs LSP4IJ)" aria-label="Copy code"><svg class="code-copy-idle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><svg class="code-copy-done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></button></div>
+<p>No flags. See <a href="/docs/ide-integration">IDE integration</a>.</p>
+<h2 id="update">update<a class="heading-anchor" aria-hidden="true" tabindex="-1" href="#update">#</a></h2>
+<div class="code-frame">
+<pre class="astro-code github-dark-default" style="background-color:#0d1117;color:#e6edf3; overflow-x: auto;" tabindex="0" data-language="sh"><code><span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> update</span></span>
+<span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> update</span><span style="color:#79C0FF"> --check</span></span>
+<span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> update</span><span style="color:#79C0FF"> --ref</span><span style="color:#A5D6FF"> main</span></span></code></pre>
+<button type="button" class="code-copy" data-copy="xcross update
+xcross update --check
+xcross update --ref main" aria-label="Copy code"><svg class="code-copy-idle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><svg class="code-copy-done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></button></div>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable table">
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Flag</th><th></th></tr></thead><tbody><tr><td><code>--check</code></td><td>Report the target version or resolved ref without installing</td></tr><tr><td><code>--ref &#x3C;ref></code></td><td>Install a release tag, branch, or full 40-character commit SHA</td></tr><tr><td><code>--force</code></td><td>Reinstall even if current</td></tr><tr><td><code>-y</code>, <code>--yes</code></td><td>Skip the confirmation</td></tr></tbody></table></div>
+<p>See <a href="/docs/updates">Updates</a>.</p>
+<h2 id="clean">clean<a class="heading-anchor" aria-hidden="true" tabindex="-1" href="#clean">#</a></h2>
+<div class="code-frame">
+<pre class="astro-code github-dark-default" style="background-color:#0d1117;color:#e6edf3; overflow-x: auto;" tabindex="0" data-language="sh"><code><span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> flutter</span><span style="color:#A5D6FF"> clean</span><span style="color:#8B949E">   # this project's native asset + SwiftPM caches (device and simulator)</span></span>
+<span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> compose</span><span style="color:#A5D6FF"> clean</span><span style="color:#8B949E">   # this project's xcross build output + Kotlin/Native caches</span></span>
+<span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> sdk</span><span style="color:#A5D6FF"> clean</span><span style="color:#8B949E">       # the installed Darwin SDK</span></span>
+<span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> auth</span><span style="color:#A5D6FF"> clean</span><span style="color:#8B949E">      # credentials and signing material</span></span></code></pre>
+<button type="button" class="code-copy" data-copy="xcross flutter clean   # this project&#x27;s native asset + SwiftPM caches (device and simulator)
+xcross compose clean   # this project&#x27;s xcross build output + Kotlin/Native caches
+xcross sdk clean       # the installed Darwin SDK
+xcross auth clean      # credentials and signing material" aria-label="Copy code"><svg class="code-copy-idle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><svg class="code-copy-done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></button></div>
+<p>Shared caches and unrelated build output are left alone. For shared Flutter caches use <code>cache prune</code>.</p>
+<h2 id="completion">completion<a class="heading-anchor" aria-hidden="true" tabindex="-1" href="#completion">#</a></h2>
+<div class="code-frame">
+<pre class="astro-code github-dark-default" style="background-color:#0d1117;color:#e6edf3; overflow-x: auto;" tabindex="0" data-language="sh"><code><span class="line"><span style="color:#FFA657">xcross</span><span style="color:#A5D6FF"> completion</span><span style="color:#FF7B72"> >></span><span style="color:#A5D6FF"> ~/.zshrc</span><span style="color:#8B949E">   # or ~/.bashrc</span></span></code></pre>
+<button type="button" class="code-copy" data-copy="xcross completion >> ~/.zshrc   # or ~/.bashrc" aria-label="Copy code"><svg class="code-copy-idle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><svg class="code-copy-done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></button></div>
+<p>See <a href="/docs/shell-completion">Shell completion</a>.</p>
+<h2 id="environment">Environment<a class="heading-anchor" aria-hidden="true" tabindex="-1" href="#environment">#</a></h2>
+<p>The common ones. The full list is in <a href="/docs/environment-variables">Environment variables</a>.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable table">
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Variable</th><th></th></tr></thead><tbody><tr><td><code>XCROSS_OFFLINE=1</code></td><td>Skip Apple and sign from the cache. See <a href="/docs/authentication#working-offline">offline</a></td></tr><tr><td><code>XCROSS_BUNDLE_ID</code></td><td><code>original</code> or <code>prefixed</code> for this run</td></tr><tr><td><code>XCROSS_APP_GROUP</code></td><td>App Group to use with an API key</td></tr><tr><td><code>XCROSS_ANISETTE_URL</code></td><td>Omnisette server for Apple ID login</td></tr><tr><td><code>XCROSS_CONFIG</code></td><td>Path to a <a href="/docs/configuration">config file</a></td></tr><tr><td><code>XCROSS_CACHE_DIR</code></td><td>Root for the AOT compiler and SwiftPM caches</td></tr><tr><td><code>XCROSS_NO_UPDATE_CHECK=1</code></td><td>Silence the new-release hint</td></tr></tbody></table></div></div><nav class="docs-pager mt-16 grid gap-3 pt-8 sm:grid-cols-2" aria-label="Pagination" data-docs-pager><a href="/docs/ci" class="docs-pager-card frame frame-interactive" rel="prev"><span class="docs-pager-kicker"><span class="docs-pager-arrow" aria-hidden="true">&lt;-</span>Prev</span><span class="docs-pager-title">CI/CD</span></a><a href="/docs/configuration" class="docs-pager-card frame frame-interactive text-right sm:col-start-2" rel="next" data-dir="next"><span class="docs-pager-kicker justify-end">Next<span class="docs-pager-arrow" aria-hidden="true">-&gt;</span></span><span class="docs-pager-title">Configuration</span></a></nav><div class="docs-meta-links mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 text-[12px]"><a href="https://github.com/arxdeus/xcross/edit/main/docs/cli.md" target="_blank" rel="noreferrer" class="inline-flex items-center gap-1.5 transition-colors hover:text-fg-muted"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class><path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/></svg>Edit this page on GitHub</a><a href="https://github.com/arxdeus/xcross/issues" target="_blank" rel="noreferrer" class="inline-flex items-center gap-1.5 transition-colors hover:text-fg-muted"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>Report an issue</a></div></article><!-- TOC --><aside data-docs-toc class="hidden xl:block"><div class="scrollbar-none sticky top-[calc(var(--header-h)+env(safe-area-inset-top))] max-h-[calc(100dvh-var(--header-h)-env(safe-area-inset-top))] overflow-y-auto py-14"><nav aria-label="On this page" data-toc><p class="toc-title">On this page</p><div class="relative"><span class="toc-indicator" aria-hidden="true" data-toc-indicator></span><ul class="toc-list relative space-y-1"><li><a href="#at-a-glance" data-toc-link="at-a-glance" class="relative z-10 py-1 pl-3.5">At a glance</a></li><li><a href="#global-options" data-toc-link="global-options" class="relative z-10 py-1 pl-3.5">Global options</a></li><li><a href="#setup" data-toc-link="setup" class="relative z-10 py-1 pl-3.5">setup</a></li><li><a href="#sdk" data-toc-link="sdk" class="relative z-10 py-1 pl-3.5">sdk</a></li><li><a href="#auth" data-toc-link="auth" class="relative z-10 py-1 pl-3.5">auth</a></li><li><a href="#config" data-toc-link="config" class="relative z-10 py-1 pl-3.5">config</a></li><li><a href="#doctor" data-toc-link="doctor" class="relative z-10 py-1 pl-3.5">doctor</a></li><li><a href="#tunnel" data-toc-link="tunnel" class="relative z-10 py-1 pl-3.5">tunnel</a></li><li><a href="#device-selection" data-toc-link="device-selection" class="relative z-10 py-1 pl-3.5">Device selection</a></li><li><a href="#flutter" data-toc-link="flutter" class="relative z-10 py-1 pl-3.5">flutter</a></li><li><a href="#other-flutter-subcommands" data-toc-link="other-flutter-subcommands" class="relative z-10 py-1 pl-6">Other flutter subcommands</a></li><li><a href="#app-id-on-first-device-run" data-toc-link="app-id-on-first-device-run" class="relative z-10 py-1 pl-6">App ID on first device run</a></li><li><a href="#compose" data-toc-link="compose" class="relative z-10 py-1 pl-3.5">compose</a></li><li><a href="#compose-setup" data-toc-link="compose-setup" class="relative z-10 py-1 pl-6">compose setup</a></li><li><a href="#compose-build" data-toc-link="compose-build" class="relative z-10 py-1 pl-6">compose build</a></li><li><a href="#compose-run" data-toc-link="compose-run" class="relative z-10 py-1 pl-6">compose run</a></li><li><a href="#upload" data-toc-link="upload" class="relative z-10 py-1 pl-3.5">upload</a></li><li><a href="#cache" data-toc-link="cache" class="relative z-10 py-1 pl-3.5">cache</a></li><li><a href="#ide" data-toc-link="ide" class="relative z-10 py-1 pl-3.5">ide</a></li><li><a href="#update" data-toc-link="update" class="relative z-10 py-1 pl-3.5">update</a></li><li><a href="#clean" data-toc-link="clean" class="relative z-10 py-1 pl-3.5">clean</a></li><li><a href="#completion" data-toc-link="completion" class="relative z-10 py-1 pl-3.5">completion</a></li><li><a href="#environment" data-toc-link="environment" class="relative z-10 py-1 pl-3.5">Environment</a></li></ul></div></nav><script type="module" src="/_astro/TableOfContents.astro_astro_type_script_index_0_lang.zukgsMrS.js"></script></div></aside></div></div></main><footer data-site-footer class="site-footer"><div class="container-page footer-sheet"><div class="footer-top"><a href="/" class="footer-brand-link" aria-label="xcross home"><svg width="20" height="20" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" class aria-hidden="true"><rect x="0.75" y="0.75" width="30.5" height="30.5" rx="9" stroke="var(--accent-ice)" stroke-opacity="0.55" stroke-width="1.5"></rect><path d="M10 10 22 22M22 10 10 22" stroke="var(--accent)" stroke-width="2.6" stroke-linecap="round"></path></svg><span>xcross</span></a><p class="footer-desc">Run and debug Flutter / Compose Multiplatform iOS apps natively from Windows and Linux.</p><a href="https://github.com/arxdeus/xcross/releases/tag/v2.2.2" target="_blank" rel="noreferrer" class="footer-rev">v2.2.2</a></div><div class="footer-grid"><div class="footer-col"><h3 class="footer-h">Getting started</h3><ul class="footer-list"><li><a href="/docs/introduction" class="footer-link">Introduction</a></li><li><a href="/docs/installation" class="footer-link">Installation</a></li><li><a href="/docs/quick-start" class="footer-link">Quick start</a></li><li><a href="/docs/compose" class="footer-link">Compose Multiplatform</a></li><li><a href="/docs/ide-integration" class="footer-link">IDE integration</a></li></ul></div><div class="footer-col"><h3 class="footer-h">Reference</h3><ul class="footer-list"><li><a href="/docs/cli" class="footer-link">CLI reference</a></li><li><a href="/docs/architecture" class="footer-link">Architecture</a></li><li><a href="/docs/troubleshooting" class="footer-link">Troubleshooting</a></li><li><a href="/docs/faq" class="footer-link">FAQ</a></li></ul></div><div class="footer-col"><h3 class="footer-h">Project</h3><ul class="footer-list"><li><a href="https://github.com/arxdeus/xcross" target="_blank" rel="noreferrer" class="footer-link">GitHub<svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="footer-ext"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg></a></li><li><a href="https://github.com/arxdeus/xcross/releases" target="_blank" rel="noreferrer" class="footer-link">Releases<svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="footer-ext"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg></a></li><li><a href="https://github.com/arxdeus/xcross/issues" target="_blank" rel="noreferrer" class="footer-link">Issues<svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="footer-ext"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg></a></li><li><a href="https://github.com/arxdeus/xcross/blob/main/LICENSE" target="_blank" rel="noreferrer" class="footer-link">AGPL-3.0 License<svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="footer-ext"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg></a></li></ul></div><div class="footer-col footer-support"><h3 class="footer-h">Support</h3><p class="footer-note">xcross is free and open source. Not affiliated with Apple or Google.</p><a href="https://ko-fi.com/E1E0I3G2D" target="_blank" rel="noreferrer" class="btn btn-secondary btn-sm"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class><path d="M19 14c1.5-1.5 3-3.3 3-5.5A5.5 5.5 0 0 0 12 5.4 5.5 5.5 0 0 0 2 8.5c0 2.2 1.5 4 3 5.5l7 7Z"/></svg>Support development</a></div></div><p class="footer-credit">Built by <a href="https://github.com/arxdeus" target="_blank" rel="noreferrer">arxdeus</a></p></div></footer><a href="#main" data-back-to-top class="back-to-top" aria-label="Back to top"><span class="btt-arrow" aria-hidden="true">↑</span> TOP</a><div data-astro-transition-persist="live-region" class="sr-only" aria-live="polite" data-live></div><dialog data-astro-transition-persist="search" id="search-dialog" aria-label="Search documentation" class="search-dialog p-0 text-fg" data-endpoint="/search.json" data-docs-base="/docs"><div class="search-cap" aria-hidden="true"><span>§ Search</span><span>docs index</span></div><div class="search-head"><label class="field no-prompt search-field"><span class="search-prompt" aria-hidden="true">&gt;</span><input type="search" aria-label="Search documentation" id="search-input" placeholder="search docs" autocomplete="off" spellcheck="false" class="h-full w-full min-w-0 bg-transparent text-[16px] sm:text-sm text-fg outline-none placeholder:text-fg-faint [&amp;::-webkit-search-cancel-button]:hidden"><kbd class="kbd search-esc-hint" aria-hidden="true">ESC</kbd></label><button type="button" data-search-close aria-label="Close search" class="search-close">Cancel</button></div><ul id="search-results" class="search-results text-sm"></ul><p id="search-empty" class="search-empty hidden">// no matches</p><footer class="search-foot" aria-hidden="true"><span><kbd class="kbd">↑</kbd><kbd class="kbd">↓</kbd> navigate</span><span><kbd class="kbd">↵</kbd> open</span><span><kbd class="kbd">esc</kbd> close</span></footer></dialog><script type="module" src="/_astro/Search.astro_astro_type_script_index_0_lang.DHbutdL4.js"></script></body></html><script type="module" src="/_astro/BaseLayout.astro_astro_type_script_index_0_lang.a1glhkf4.js"></script>
