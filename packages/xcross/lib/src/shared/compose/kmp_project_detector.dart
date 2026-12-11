@@ -85,7 +85,8 @@ final class KmpProjectDetector {
       );
     }
     final defaults = _defaultIdentity(root);
-    final explicitAppName = _nonEmpty(appNameOverride);
+    // A blank `--app-name` is no override: it must not become the name.
+    final explicitAppName = _nonEmpty(appNameOverride?.trim());
     return KmpProject(
       root: root,
       modulePath: chosen.modulePath,
@@ -100,7 +101,7 @@ final class KmpProjectDetector {
           _nonEmpty(iosConfig?.bundleId) ??
           defaults.bundleId,
       appName:
-          appNameOverride ??
+          explicitAppName ??
           _nonEmpty(iosConfig?.productName) ??
           defaults.appName,
       appNameOverridden: explicitAppName != null,
