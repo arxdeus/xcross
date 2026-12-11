@@ -9,6 +9,7 @@ import 'package:xcross/src/shared/flutter/build/flutter_aot_snapshotter.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_debug_bundler.dart';
 import 'package:xcross/src/shared/flutter/build/ios_native_assets.dart';
 import 'package:xcross/src/shared/flutter/build/ios_plugins.dart';
+import 'package:xcross/src/shared/flutter/build/plugin_overrides.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/flutter_assets_compiler.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
@@ -181,9 +182,33 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
     required IosDeploymentTarget deploymentTarget,
     required bool verbose,
   }) async {
-    final plugins = await PluginDiscovery(
+    final workspace = SwiftPmWorkspace.forProject(
+      projectRoot,
+      policy: runtime.policy,
+    );
+    final discovered = await PluginDiscovery(
       runtime.host.fileSystem,
     ).discover(projectRoot);
+    final overrideLocator = PluginOverrideLocator(
+      fileSystem: runtime.host.fileSystem,
+      paths: runtime.host.paths.context,
+      projectRoot: projectRoot,
+      environment: runtime.host.environment.values,
+    );
+    final plugins =
+        PluginOverrides(
+          locator: overrideLocator,
+          warn: (code, {required subject, required message, hint}) =>
+              runtime.runner.log.logWarn(
+                '[$code] $subject: $message${hint == null ? '' : '\nhint: $hint'}',
+              ),
+        ).apply(
+          discovered,
+          stagingRoot: runtime.host.paths.context.join(
+            workspace.root,
+            'overrides',
+          ),
+        );
     final spmPlugins = <IosPlugin>[];
     for (final plugin in plugins) {
       final dir = plugin.platformDirectoryName;
@@ -222,10 +247,6 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
           packageLocalArtifact: packageLocalArtifactJunctionCapability,
         );
 
-    final workspace = SwiftPmWorkspace.forProject(
-      projectRoot,
-      policy: runtime.policy,
-    );
     final builtPlugins = await runtime.plugins.build(
       projectRoot: projectRoot,
       workspace: workspace,
