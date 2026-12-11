@@ -2,9 +2,8 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import 'dart:io';
-
 import 'package:apple_developer_kit/shared/errors/errors.dart';
+import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 import 'package:cli_kit/shared/errors/errors.dart';
 import 'package:cli_kit/shared/logging/logging.dart';
@@ -70,6 +69,7 @@ abstract final class XcrossCli {
       runtime.log,
       'xcross',
       'Build and run Flutter and Compose Multiplatform iOS apps without Xcode.',
+      ownsMachineStdout: _ownsMachineStdout,
     );
     final physical = composePhysicalFeatures(runtime);
     final devices = PymdDevices(pymd);
@@ -79,6 +79,7 @@ abstract final class XcrossCli {
           UsbmuxListener(address: pymd.usbmuxListenAddress()).listen(),
       write: runtime.log.output.write,
       logVerbose: runtime.log.logTrace,
+      untilStopped: () => pymd.console.interrupts.first,
     );
     final environmentChecks = DoctorEnvironmentChecks(
       createAppleHttpClient: runtime.createAppleHttpClient,
@@ -147,7 +148,7 @@ abstract final class XcrossCli {
           LogsCommand(
             backend: PymdDeviceLogBackend(pymd),
             fileSystem: runtime.host.fileSystem,
-            writeBytes: stdout.add,
+            writeBytes: runtime.output.add,
             interrupts: () => pymd.console.interrupts,
           ),
           CrashesCommand(
@@ -155,7 +156,7 @@ abstract final class XcrossCli {
             fileSystem: runtime.host.fileSystem,
             paths: runtime.host.paths.context,
             cacheRoot: runtime.host.paths.temporaryRoot,
-            writeBytes: stdout.add,
+            writeBytes: runtime.output.add,
           ),
         ],
       ),
@@ -287,27 +288,35 @@ abstract final class XcrossCli {
     }
   }
 
-  /// Both completion and DAP own stdout as a machine protocol; a credits line
-  /// corrupts either stream.
+  /// Completion, DAP, and `inspect ... --json` own stdout as a machine stream;
+  /// credits, update hints, and verbose trace lines would corrupt it.
   static bool ownsMachineStdout(List<String> args, CommandRunner<void> runner) {
     try {
-      final command = runner.argParser.parse(args).command;
-      if (command?.name == 'completion' ||
-          command?.name == 'flutter' && command?.command?.name == 'dap') {
-        return true;
-      }
-      if (command?.name != 'inspect') return false;
-      final subcommand = command?.command;
-      if (subcommand?.name == 'logs') return subcommand?.flag('json') ?? false;
-      if (subcommand?.name == 'crash' && subcommand?.command?.name == 'list') {
-        return subcommand?.command?.flag('json') ?? false;
-      }
-      if (subcommand?.name == 'devices') return subcommand?['json'] == true;
-      if (subcommand?.name == 'project') return subcommand?['json'] == true;
-      return command?['json'] == true;
+      return _ownsMachineStdout(runner.argParser.parse(args));
     } on FormatException {
       return false;
     }
+  }
+
+  static bool _ownsMachineStdout(ArgResults topLevelResults) {
+    final command = topLevelResults.command;
+    if (command?.name == 'completion' ||
+        command?.name == 'flutter' && command?.command?.name == 'dap') {
+      return true;
+    }
+    if (command?.name != 'inspect') return false;
+    final subcommand = command?.command;
+    if (subcommand != null) {
+      if (subcommand.name == 'logs') return subcommand.flag('json');
+      if (subcommand.name == 'crash') {
+        final crashSubcommand = subcommand.command;
+        return crashSubcommand?.name == 'list' && crashSubcommand!.flag('json');
+      }
+      if (subcommand.name == 'devices') return subcommand['json'] == true;
+      if (subcommand.name == 'project') return subcommand['json'] == true;
+      return false;
+    }
+    return command?['json'] == true;
   }
 
   /// One-line credits banner printed before every command dispatch.

@@ -107,7 +107,8 @@ final class FlutterRunCommand<T extends PlatformHostInterface>
     : features = composePhysicalFeatures(runtime),
       _packOverride = null,
       _runDeviceOverride = null,
-      _precheckOverride = null;
+      _precheckOverride = null,
+      _deviceOperationOverride = null;
 
   /// Replaces the build and the device run, so tests can observe what the
   /// command hands to each without a Flutter SDK or a device.
@@ -117,12 +118,15 @@ final class FlutterRunCommand<T extends PlatformHostInterface>
     this.pymd, {
     required this.sockets,
     required FlutterRunPack pack,
-    required FlutterRunDevice runDevice,
+    FlutterRunDevice? runDevice,
     FlutterRunPrecheck? precheck,
+    Future<DeviceRunOperation> Function()? deviceOperation,
   }) : features = composePhysicalFeatures(runtime),
        _packOverride = pack,
        _runDeviceOverride = runDevice,
-       _precheckOverride = precheck ?? _noPrecheck;
+       _precheckOverride =
+           precheck ?? (deviceOperation == null ? _noPrecheck : null),
+       _deviceOperationOverride = deviceOperation;
 
   static Future<PrecheckedDevice?> _noPrecheck({
     required DeviceSearchMode mode,
@@ -143,6 +147,7 @@ final class FlutterRunCommand<T extends PlatformHostInterface>
   final FlutterRunPack? _packOverride;
   final FlutterRunDevice? _runDeviceOverride;
   final FlutterRunPrecheck? _precheckOverride;
+  final Future<DeviceRunOperation> Function()? _deviceOperationOverride;
   Future<DeviceRunOperation>? _operation;
   PrecheckedDevice? _prechecked;
   static bool shouldUseCoreDevice(int? osMajor) =>
@@ -190,8 +195,9 @@ final class FlutterRunCommand<T extends PlatformHostInterface>
     launchProfile: launchProfile,
   );
 
-  Future<DeviceRunOperation> _deviceOperation() =>
-      _operation ??= DeviceRunOperation.resolve(
+  Future<DeviceRunOperation> _deviceOperation() => _operation ??=
+      _deviceOperationOverride?.call() ??
+      DeviceRunOperation.resolve(
         pymd,
         sockets: sockets,
         httpClients: runtime.signingHttpClients,
@@ -215,12 +221,14 @@ final class FlutterRunCommand<T extends PlatformHostInterface>
     required CoreDeviceLaunchProfile launchProfile,
   }) async {
     final operation = await _deviceOperation();
+    final prechecked = _prechecked;
+    _prechecked = null;
     await operation.run(
       pack: pack,
       selector: selector,
       mode: mode,
       launchProfile: launchProfile,
-      prechecked: _prechecked,
+      prechecked: prechecked,
     );
   }
 

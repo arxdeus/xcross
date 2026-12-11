@@ -32,7 +32,12 @@ final class XcrossGlobalArgs {
 /// `flutter run` (which keeps its own `-v` for `xcross flutter run -v`).
 @internal
 final class XcrossRunner extends CommandRunner<void> {
-  XcrossRunner(this.log, super.executableName, super.description) {
+  XcrossRunner(
+    this.log,
+    super.executableName,
+    super.description, {
+    bool Function(ArgResults topLevelResults)? ownsMachineStdout,
+  }) : _ownsMachineStdout = ownsMachineStdout {
     _$populateXcrossGlobalArgsParser(argParser);
   }
 
@@ -40,6 +45,7 @@ final class XcrossRunner extends CommandRunner<void> {
   /// bare `xcross --version` never reaches: CommandRunner rejects the missing
   /// subcommand first.
   final Log log;
+  final bool Function(ArgResults topLevelResults)? _ownsMachineStdout;
 
   @override
   Future<void> run(Iterable<String> args) async {
@@ -62,7 +68,8 @@ final class XcrossRunner extends CommandRunner<void> {
 
   @override
   Future<void> runCommand(ArgResults topLevelResults) {
-    if (_$parseXcrossGlobalArgsResult(topLevelResults).verbose) {
+    final ownsStdout = _ownsMachineStdout?.call(topLevelResults) ?? false;
+    if (_$parseXcrossGlobalArgsResult(topLevelResults).verbose && !ownsStdout) {
       log.setVerbose();
     }
     return super.runCommand(topLevelResults);

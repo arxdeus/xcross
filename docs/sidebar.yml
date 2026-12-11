@@ -173,6 +173,8 @@
           label: compose
         - hash: tunnel
           label: tunnel
+        - hash: inspect
+          label: inspect
     - slug: configuration
       label: Configuration
       children:

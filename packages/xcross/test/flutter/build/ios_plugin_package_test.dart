@@ -46,9 +46,7 @@ import 'package:xcross/src/shared/swiftpm/swiftpm_workspace.dart';
 import '../../swiftpm/swiftpm_test_context.dart';
 
 final _swiftPmRuntime = testSwiftPmRuntime();
-final _windowsRuntime = testWindowsSwiftPmRuntime(
-  withManifestCompilerToolStubs: true,
-);
+final _windowsRuntime = testWindowsSwiftPmRuntime();
 
 final _plugins = GeneratedPluginsPackage(
   _swiftPmRuntime.flutterPolicy,
@@ -5068,13 +5066,7 @@ module FirebaseFirestore {
             'resolve',
           ],
         );
-        final environment = await _windowsRuntime.processPolicy
-            .swiftProcessEnvironment();
-        final manifestCompiler = environment.remove('SWIFT_EXEC_MANIFEST');
-        final manifestPolicy = environment.remove('XCROSS_MANIFEST_POLICY');
-        expect(manifestCompiler, isNotNull);
-        expect(manifestPolicy, isNotNull);
-        expect(environment, {
+        expect(await _windowsRuntime.processPolicy.swiftProcessEnvironment(), {
           ...SwiftPmProcessPolicy.nonInteractiveGitEnvironment,
           'GIT_CONFIG_COUNT': '8',
           'GIT_CONFIG_KEY_0': 'credential.helper',

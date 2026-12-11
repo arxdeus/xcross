@@ -40,7 +40,7 @@ Run | xcross flutter run
 ```
 
 > [!IMPORTANT]
-> Native launching needs **iOS 17 or later**. On older iOS the run stops with `Native device launching requires iOS 17 or later.` [`xcross flutter install`](#install-without-launching) still works there, since it never launches.
+> Native launching needs **iOS 17 or later**. On older iOS the run stops before building with `[device.ios_unsupported] <name> runs iOS <N>; xcross needs iOS 17 or later to install and launch.` [`xcross flutter install`](#install-without-launching) still works there, since it never launches.
 
 ## Selecting a device
 

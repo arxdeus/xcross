@@ -361,6 +361,16 @@ void main() {
         isFalse,
       );
       expect(
+        XcrossCli.ownsMachineStdout([
+          'inspect',
+          '--json',
+          'crash',
+          'pull',
+          '--latest',
+        ], runner),
+        isFalse,
+      );
+      expect(
         XcrossCli.ownsMachineStdout(['--verbose', 'flutter', 'doctor'], runner),
         isFalse,
       );

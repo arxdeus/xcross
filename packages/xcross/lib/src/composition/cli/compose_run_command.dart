@@ -49,6 +49,36 @@ typedef ComposeRunPrecheck =
 final class ComposeDeviceSession {
   Future<DeviceRunOperation>? operation;
   PrecheckedDevice? prechecked;
+
+  Future<PrecheckedDevice> precheck({
+    required Future<DeviceRunOperation> Function() resolveOperation,
+    required DeviceSearchMode mode,
+    String? selector,
+  }) async {
+    final op = await (operation ??= resolveOperation());
+    return prechecked = await op.precheck(selector: selector, mode: mode);
+  }
+
+  Future<void> run({
+    required Future<DeviceRunOperation> Function() resolveOperation,
+    required PackResult pack,
+    required String? selector,
+    required DeviceSearchMode mode,
+    required CoreDeviceLaunchProfile launchProfile,
+    Future<bool> Function()? onRestartRequested,
+  }) async {
+    final op = await (operation ??= resolveOperation());
+    final cached = prechecked;
+    prechecked = null;
+    await op.run(
+      pack: pack,
+      selector: selector,
+      mode: mode,
+      launchProfile: launchProfile,
+      onRestartRequested: onRestartRequested,
+      prechecked: cached,
+    );
+  }
 }
 
 @internal
@@ -154,29 +184,8 @@ final class ComposeRunCommand<T extends PlatformHostInterface>
               required mode,
               required launchProfile,
               onRestartRequested,
-            }) async {
-              final operation = await (session.operation ??=
-                  DeviceRunOperation.resolve(
-                    pymd,
-                    sockets: sockets,
-                    httpClients: runtime.signingHttpClients,
-                    connector: runtime.vmConnector,
-                    vmOutput: runtime.vmOutput,
-                    hostServices: runtime.appleHostServices,
-                    prompt: runtime.commandPrompt,
-                  ));
-              await operation.run(
-                pack: pack,
-                selector: selector,
-                mode: mode,
-                launchProfile: launchProfile,
-                onRestartRequested: onRestartRequested,
-                prechecked: session.prechecked,
-              );
-            },
-        precheck: ({required mode, selector}) async {
-          final operation = await (session.operation ??=
-              DeviceRunOperation.resolve(
+            }) => session.run(
+              resolveOperation: () => DeviceRunOperation.resolve(
                 pymd,
                 sockets: sockets,
                 httpClients: runtime.signingHttpClients,
@@ -184,13 +193,65 @@ final class ComposeRunCommand<T extends PlatformHostInterface>
                 vmOutput: runtime.vmOutput,
                 hostServices: runtime.appleHostServices,
                 prompt: runtime.commandPrompt,
-              ));
-          return session.prechecked = await operation.precheck(
+              ),
+              pack: pack,
+              selector: selector,
+              mode: mode,
+              launchProfile: launchProfile,
+              onRestartRequested: onRestartRequested,
+            ),
+        precheck: ({required mode, selector}) => session.precheck(
+          resolveOperation: () => DeviceRunOperation.resolve(
+            pymd,
+            sockets: sockets,
+            httpClients: runtime.signingHttpClients,
+            connector: runtime.vmConnector,
+            vmOutput: runtime.vmOutput,
+            hostServices: runtime.appleHostServices,
+            prompt: runtime.commandPrompt,
+          ),
+          selector: selector,
+          mode: mode,
+        ),
+      );
+
+  @visibleForTesting
+  factory ComposeRunCommand.withDeviceOperation({
+    required Log log,
+    required HostFileSystemInterface files,
+    required String projectRoot,
+    required ComposeCliPackOperation packOperation,
+    required Future<DeviceRunOperation> Function() resolveOperation,
+    ComposeDeviceSession? session,
+  }) {
+    final deviceSession = session ?? ComposeDeviceSession();
+    return ComposeRunCommand.withSeams(
+      log: log,
+      files: files,
+      projectRoot: projectRoot,
+      packOperation: packOperation,
+      runDevice:
+          ({
+            required pack,
+            required selector,
+            required mode,
+            required launchProfile,
+            onRestartRequested,
+          }) => deviceSession.run(
+            resolveOperation: resolveOperation,
+            pack: pack,
             selector: selector,
             mode: mode,
-          );
-        },
-      );
+            launchProfile: launchProfile,
+            onRestartRequested: onRestartRequested,
+          ),
+      precheck: ({required mode, selector}) => deviceSession.precheck(
+        resolveOperation: resolveOperation,
+        mode: mode,
+        selector: selector,
+      ),
+    );
+  }
 
   ComposeRunCommand.withSeams({
     required this.log,

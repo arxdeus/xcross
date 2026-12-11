@@ -238,7 +238,11 @@ Save your signing identity once so CI never issues a new certificate per run. Te
 | `xcross auth` / `auth clean` | Save Apple ID or App Store Connect credentials / delete them and all signing material |
 | `xcross tunnel [--wifi]` | Mount the Developer Disk Image and start the iOS 17+ tunnel over USB or Wi-Fi |
 | `xcross flutter doctor` | Read-only check of project, toolchain, SDK, sign-in, and devices |
+| `xcross inspect <ipa\|app>` | Inspect an `.ipa` or `.app` bundle (signing, entitlements, Info.plist, binaries) |
+| `xcross inspect project` | Check iOS project settings, push, Firebase, and app version |
 | `xcross inspect devices [--json] [--watch]` | List connected iPhones or watch for connection changes |
+| `xcross inspect logs [--app <bundle-id>]` | Stream and filter live iPhone logs over USB |
+| `xcross inspect crash list` / `pull` | List or save iPhone crash reports |
 | `xcross flutter run` | Build, sign, install, launch, hot reload |
 | `xcross flutter build` | Build a debug, profile, or release `.app` / `.ipa`, unsigned or signed |
 | `xcross flutter install` | Build (release by default), sign, and install without a debugger |
