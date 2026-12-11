@@ -21,6 +21,7 @@ import 'package:xcross/src/composition/cli/cache_command.dart';
 import 'package:xcross/src/composition/cli/compose_command.dart';
 import 'package:xcross/src/composition/cli/doctor_sections.dart';
 import 'package:xcross/src/composition/cli/flutter_command.dart';
+import 'package:xcross/src/composition/cli/install_command.dart';
 import 'package:xcross/src/composition/cli/upload_command.dart';
 import 'package:xcross/src/composition/ios_target.dart';
 import 'package:xcross/src/composition/xcross_application.dart';
@@ -44,6 +45,7 @@ import 'package:xcross/src/shared/update/install_layout.dart';
 import 'package:xcross/src/shared/update/self_update.dart';
 import 'package:xcross/src/shared/update/update_check.dart';
 import 'package:xcross/src/target/iphone/cli/basic/tunnel_command.dart';
+import 'package:xcross/src/target/iphone/device/device_install_operation.dart';
 
 /// Namespace for building and running the xcross CLI.
 @internal
@@ -124,7 +126,19 @@ abstract final class XcrossCli {
           runtime.config.config?.environment['FLUTTER_ROOT'] as String?,
       declarative: runtime.config.isConfigured,
     );
+    final installOperation = DeviceInstallOperation.fromRuntime(
+      runtime: runtime,
+      pymd: pymd,
+      sockets: application.sockets,
+    );
     final commands = <Command<void>>[
+      InstallCommand(
+        fileSystem: runtime.host.fileSystem,
+        paths: runtime.host.paths.context,
+        temporaryRoot: runtime.host.paths.temporaryRoot,
+        log: runtime.log,
+        installOnDevice: installOperation.install,
+      ),
       FlutterCommand(
         runtime,
         pymd,
