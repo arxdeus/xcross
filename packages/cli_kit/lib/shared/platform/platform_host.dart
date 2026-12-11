@@ -82,6 +82,12 @@ abstract interface class HostFileSystemInterface {
   Future<void> createArchiveLink(String destination, String target);
 }
 
+/// Optional host support for executable aliases that do not behave like
+/// ordinary files (for example, platform-managed command shims).
+abstract interface class ExecutableAliasInterface {
+  bool isExecutableAlias(String path);
+}
+
 abstract interface class HostPrivilegesInterface {
   Future<void> ensureElevated({String? manualHint, String? deniedMessage});
   Future<String?> resolve();
