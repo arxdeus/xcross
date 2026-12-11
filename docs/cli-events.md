@@ -6,11 +6,11 @@ description: Consume build, progress, artifact, doctor, and error events from xc
 Set `XCROSS_EVENTS=ndjson` to have xcross write one versioned JSON object per line to stdout. The default human-readable output remains unchanged when the variable is unset.
 
 ```sh tab="POSIX"
-XCROSS_EVENTS=ndjson xcross flutter build ios --ipa
+XCROSS_EVENTS=ndjson xcross flutter build --ipa
 ```
 
 ```powershell tab="PowerShell"
-$env:XCROSS_EVENTS = 'ndjson'; xcross flutter build ios --ipa
+$env:XCROSS_EVENTS = 'ndjson'; xcross flutter build --ipa
 ```
 
 Every object has `v: 1` and a `type`. Current event types are:
@@ -21,7 +21,7 @@ Every object has `v: 1` and a `type`. Current event types are:
 | `warning`, `error` | `code`, `message`, `hint`; `code` and `hint` can be null |
 | `step` | `name`, `status` (`start`, `done`, or `failed`), optional `message` and `elapsedMs` |
 | `progress` | `label`, `fraction` (null when total is unknown), `current`, `total`, `unit` |
-| `artifact` | `kind` (`app` or `ipa`), `path` |
+| `artifact` | `kind` (`app`, `ipa`, or `framework`), `path` |
 | `check` | `section`, `name`, `status`, `message`, `path` from doctor checks |
 | `done` | `exitCode` |
 

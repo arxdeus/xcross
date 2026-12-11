@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'dart:convert';
 
 import 'package:cli_kit/shared/logging/logging.dart';
@@ -23,16 +27,10 @@ void main() {
       (jsonDecode(line) as Map).cast<String, Object?>(),
   ];
 
-  test('only XCROSS_EVENTS=ndjson enables event mode', () {
-    expect(NdjsonEvents.fromEnvironment({}, bytes.addAll), isNull);
-    expect(
-      NdjsonEvents.fromEnvironment({'XCROSS_EVENTS': 'text'}, bytes.addAll),
-      isNull,
-    );
-    expect(
-      NdjsonEvents.fromEnvironment({'XCROSS_EVENTS': ' NDJSON '}, bytes.addAll),
-      isNotNull,
-    );
+  test('only ndjson format enables event mode', () {
+    expect(NdjsonEvents.fromFormat(null, bytes.addAll), isNull);
+    expect(NdjsonEvents.fromFormat('text', bytes.addAll), isNull);
+    expect(NdjsonEvents.fromFormat(' NDJSON ', bytes.addAll), isNotNull);
   });
 
   test('writes ASCII NDJSON for messages, steps, progress, and raw output', () {
@@ -50,7 +48,6 @@ void main() {
       ..finish();
     log.output.stdout('raw tool line ✓');
     log.output.write('partial line');
-    events.flush();
     events.event('artifact', {'kind': 'ipa', 'path': '/work/app.x.ipa'});
 
     final lines = const LineSplitter().convert(utf8.decode(bytes));
@@ -63,7 +60,7 @@ void main() {
       'v': 1,
       'type': 'log',
       'level': 'info',
-      'message': ' Version      1.0.7',
+      'message': 'Version: 1.0.7',
     });
     expect(all.firstWhere((event) => event['type'] == 'warning'), {
       'v': 1,
@@ -79,9 +76,33 @@ void main() {
       ['start', 'done'],
     );
     expect(all.any((event) => event['type'] == 'progress'), isTrue);
-    expect(all.last['type'], 'artifact');
     expect(all.any((event) => event['message'] == 'raw tool line ✓'), isTrue);
-    expect(all.any((event) => event['message'] == 'partial line'), isTrue);
+    final partialIndex = all.indexWhere(
+      (event) => event['message'] == 'partial line',
+    );
+    final artifactIndex = all.indexWhere(
+      (event) => event['type'] == 'artifact',
+    );
+    expect(partialIndex, greaterThanOrEqualTo(0));
+    expect(
+      partialIndex,
+      lessThan(artifactIndex),
+      reason: 'structured events flush partial log output before emitting',
+    );
+  });
+
+  test('progress bar failure emits an error event in NDJSON', () {
+    final bar = ProgressBar('Downloading SDK', log: log, total: 10);
+    bar
+      ..update(5)
+      ..fail('[download.failed] network reset\nhint: Retry.');
+    expect(decoded().last, {
+      'v': 1,
+      'type': 'error',
+      'code': 'download.failed',
+      'message': 'network reset',
+      'hint': 'Retry.',
+    });
   });
 
   test('parses coded messages and strips ANSI escapes', () {

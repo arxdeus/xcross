@@ -45,10 +45,6 @@ abstract final class FlutterPackOperation {
     );
     if (bundleDir.existsSync()) await bundleDir.delete(recursive: true);
     final built = await packer.pack();
-    runtime.runner.log.events?.event('artifact', {
-      'kind': 'app',
-      'path': built.appPath,
-    });
     return PackResult(
       outputPath: built.appPath,
       bundleId: bundleId,

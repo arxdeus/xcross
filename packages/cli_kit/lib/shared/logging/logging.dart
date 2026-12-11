@@ -90,21 +90,37 @@ final class Log {
     return '$message$pad${dim(detail)}';
   }
 
-  void logInfo(String message, [String? value]) => logStatus(
-    '${glyph.info} '
-    '${value == null ? message : '${message.padRight(13)}$value'}',
-  );
+  void logInfo(String message, [String? value]) {
+    if (events != null) {
+      logStatus(
+        value == null
+            ? message
+            : '${message.endsWith(':') ? message : '$message:'} $value',
+      );
+      return;
+    }
+    logStatus(
+      '${glyph.info} '
+      '${value == null ? message : '${message.padRight(13)}$value'}',
+    );
+  }
 
-  void logDone(String message, [String? detail]) => logStatus(
-    '${glyph.ok} ${detail == null ? message : _withDetail(message, detail)}',
-  );
+  void logDone(String message, [String? detail]) {
+    if (events != null) {
+      logStatus(detail == null ? message : '$message ($detail)');
+      return;
+    }
+    logStatus(
+      '${glyph.ok} ${detail == null ? message : _withDetail(message, detail)}',
+    );
+  }
 
   void logStatus(String message) {
-    stopStep();
     if (events case final sink?) {
       sink.message(LogEventLevel.info, message);
       return;
     }
+    stopStep();
     output.stdout(message);
   }
 
@@ -118,20 +134,20 @@ final class Log {
   }
 
   void logWarn(String message) {
-    stopStep();
     if (events case final sink?) {
       sink.message(LogEventLevel.warn, message);
       return;
     }
+    stopStep();
     output.stderr('${glyph.warn} $message');
   }
 
   void logError(String message) {
-    stopStep();
     if (events case final sink?) {
       sink.message(LogEventLevel.error, message);
       return;
     }
+    stopStep();
     output.stderr('${glyph.bad} $message');
   }
 
@@ -296,6 +312,7 @@ final class Step {
   }
 
   void _erase() {
+    if (_log.events != null) return;
     _suspended = true;
     if (_timer == null) return;
     _timer!.cancel();
@@ -317,6 +334,11 @@ final class Step {
     _erase();
     _watch.stop();
     if (_log.events case final sink?) {
+      if (_partial.isNotEmpty) {
+        final remaining = _partial;
+        _partial = '';
+        sink.stepOutput(label, remaining);
+      }
       sink.stepFinished(
         label,
         ok: ok,

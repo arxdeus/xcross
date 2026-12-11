@@ -10,15 +10,20 @@ import 'package:xcross/src/shared/errors/errors.dart';
 
 @internal
 final class NativeCommandPrompt implements CommandPrompt {
-  NativeCommandPrompt({required Stdin input, required StringSink output})
-    : _input = input,
-      _output = output;
+  NativeCommandPrompt({
+    required Stdin input,
+    required StringSink output,
+    bool? interactive,
+  }) : _input = input,
+       _output = output,
+       _interactive = interactive;
 
   final Stdin _input;
   final StringSink _output;
+  final bool? _interactive;
 
   @override
-  bool get isInteractive => _input.hasTerminal;
+  bool get isInteractive => _interactive ?? _input.hasTerminal;
 
   @override
   void write(String value) => _output.write(value);

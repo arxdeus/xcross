@@ -1,4 +1,7 @@
-// Verifies that the logger can report structured events without changing text mode.
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:cli_kit/shared/progress/progress.dart';
 import 'package:meta/meta.dart';
@@ -50,16 +53,24 @@ void main() {
     log = Log(output: output, events: events);
   });
 
-  test('AC-012-1 messages go to the observer, not the output', () {
+  test('messages go to the observer without terminal padding', () {
     log
       ..logStatus('status')
       ..logInfo('Device', 'Phone')
+      ..logInfo('Version:', '1.0.7')
+      ..logInfo('Plain')
+      ..logDone('Built', '1.2s')
+      ..logDone('Finished')
       ..logWarn('[build.x] careful\n  hint: fix it')
       ..logError('broken')
       ..logTrace('hidden unless verbose');
     expect(events.calls, [
       'info:status',
-      allOf(startsWith('info:'), contains('Device'), contains('Phone')),
+      'info:Device: Phone',
+      'info:Version: 1.0.7',
+      'info:Plain',
+      'info:Built (1.2s)',
+      'info:Finished',
       'warn:[build.x] careful\n  hint: fix it',
       'error:broken',
     ]);
@@ -73,10 +84,12 @@ void main() {
     expect(events.calls.last, 'trace:detail');
   });
 
-  test('AC-012-1 steps report start, output lines and the result', () async {
+  test('steps flush buffered partial lines on done and fail', () async {
     final step = log.beginStep('Compiling')..log('line 1\nline 2\npart');
     step.done();
-    log.beginStep('Linking').fail('Linking failed');
+    log.beginStep('Linking')
+      ..log('trailing error')
+      ..fail('Linking failed');
     await expectLater(
       log.logStep<void>('Signing', () async => throw StateError('no')),
       throwsStateError,
@@ -85,8 +98,10 @@ void main() {
       'start:Compiling',
       'output:Compiling:line 1',
       'output:Compiling:line 2',
+      'output:Compiling:part',
       'done:Compiling:Compiling',
       'start:Linking',
+      'output:Linking:trailing error',
       'failed:Linking:Linking failed',
       'start:Signing',
       'failed:Signing:Signing',
@@ -94,7 +109,27 @@ void main() {
     expect(output.writes, isEmpty, reason: 'no spinner frames');
   });
 
-  test('AC-012-1 progress bars emit fractions, at most one per percent', () {
+  test('interrupting messages and stopStep do not drop step output', () {
+    final step = log.beginStep('Building')..log('before\n');
+    log.logWarn('careful');
+    log.logStatus('note');
+    expect(log.activeStep, same(step));
+    step.log('after warn\n');
+    log.stopStep();
+    step.log('after stop');
+    step.done();
+    expect(events.calls, [
+      'start:Building',
+      'output:Building:before',
+      'warn:careful',
+      'info:note',
+      'output:Building:after warn',
+      'output:Building:after stop',
+      'done:Building:Building',
+    ]);
+  });
+
+  test('progress bars emit fractions without duplicating 1.0 on finish', () {
     final bar = ProgressBar('Downloading engine', log: log, total: 200);
     for (var i = 0; i <= 200; i++) {
       bar.update(i);
@@ -112,9 +147,44 @@ void main() {
       'total': 200,
       'unit': 'bytes',
     });
-    expect(progress.length, 102, reason: '0..100 % plus the final 1.0');
+    expect(progress.length, 101, reason: '0..100 % with no duplicate 1.0');
     expect(progress.last['fraction'], 1.0);
     expect(output.writes, isEmpty);
+  });
+
+  test('progress bar finish emits 1.0 when total was not yet reached', () {
+    final partial = ProgressBar('Unpacking', log: log, total: 100);
+    partial
+      ..update(50)
+      ..finish();
+    final partialProgress = [
+      for (final e in events.events)
+        if (e['type'] == 'progress') e,
+    ];
+    expect(partialProgress.map((e) => e['fraction']), [0.5, 1.0]);
+
+    events.events.clear();
+    final unknown = ProgressBar('Streaming', log: log);
+    unknown
+      ..update(42)
+      ..finish();
+    final unknownProgress = [
+      for (final e in events.events)
+        if (e['type'] == 'progress') e,
+    ];
+    expect(unknownProgress.map((e) => e['fraction']), [null, 1.0]);
+  });
+
+  test('progress bar fail emits an error event in event mode', () {
+    final bar = ProgressBar('Downloading engine', log: log, total: 100);
+    bar
+      ..update(20)
+      ..fail('Download failed');
+    expect(events.calls, ['error:Download failed']);
+
+    events.calls.clear();
+    ProgressBar('Downloading SDK', log: log).fail();
+    expect(events.calls, ['error:Downloading SDK']);
   });
 
   test('without an observer the human output is unchanged', () {

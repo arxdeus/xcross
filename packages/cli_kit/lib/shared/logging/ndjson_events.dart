@@ -1,31 +1,36 @@
-// NDJSON event output for machine-readable CLI integrations.
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'dart:convert';
 
 import 'package:cli_kit/shared/logging/logging.dart';
 
 /// Writes what [Log] reports as one JSON object per line: `v` 1, ASCII-only.
 ///
-/// Enabled by `XCROSS_EVENTS=ndjson` ([fromEnvironment]); the composition
-/// root passes it as both `Log.events` and (through [logOutput]) `Log.output`.
+/// The composition root passes it as both `Log.events` and (through
+/// [logOutput]) `Log.output`.
 final class NdjsonEvents implements LogEvents {
   NdjsonEvents(this._writeBytes);
 
-  /// Events when `XCROSS_EVENTS=ndjson` is set, otherwise null.
-  static NdjsonEvents? fromEnvironment(
-    Map<String, String> environment,
+  /// Creates an [NdjsonEvents] sink when [format] selects `ndjson`
+  /// (case-insensitive, trimmed), otherwise returns `null`.
+  static NdjsonEvents? fromFormat(
+    String? format,
     void Function(List<int> bytes) writeBytes,
-  ) => environment['XCROSS_EVENTS']?.trim().toLowerCase() == 'ndjson'
+  ) => format?.trim().toLowerCase() == 'ndjson'
       ? NdjsonEvents(writeBytes)
       : null;
 
   final void Function(List<int> bytes) _writeBytes;
+  NdjsonLogOutput? _logOutput;
 
   @override
-  void flush() => logOutput.flush();
+  void flush() => _logOutput?.flush();
 
   /// The `Log.output` for event mode: text written straight to the output
   /// becomes `log` events.
-  late final NdjsonLogOutput logOutput = NdjsonLogOutput(this);
+  NdjsonLogOutput get logOutput => _logOutput ??= NdjsonLogOutput(this);
 
   @override
   void message(LogEventLevel level, String message) {
@@ -68,11 +73,17 @@ final class NdjsonEvents implements LogEvents {
   });
 
   @override
-  void event(String type, Map<String, Object?> fields) =>
+  void event(String type, Map<String, Object?> fields) {
+    _logOutput?.flush();
+    _writeEvent(type, fields);
+  }
+
+  void _writeEvent(String type, Map<String, Object?> fields) =>
       _writeBytes(utf8.encode(_asciiLine({'v': 1, 'type': type, ...fields})));
 
-  /// `[code] message` + `hint: …` as printed by xcross (`codedError`,
-  /// `codedWarning`, `formatFailure`); code and hint are null when absent.
+  /// Parses an optional severity prefix (`error:`, `warning:`, `warn:`),
+  /// `[code]` tag, and trailing `hint:` lines from a diagnostic message;
+  /// `code` and `hint` are null when absent.
   static ({String? code, String message, String? hint}) parseCoded(
     String text,
   ) {
@@ -177,6 +188,10 @@ final class NdjsonLogOutput implements LogOutput {
   void _emit(String message, String stream) {
     final text = NdjsonEvents.stripAnsi(message);
     if (text.trim().isEmpty) return;
-    events.event('log', {'level': 'info', 'message': text, 'stream': stream});
+    events._writeEvent('log', {
+      'level': 'info',
+      'message': text,
+      'stream': stream,
+    });
   }
 }

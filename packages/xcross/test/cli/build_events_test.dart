@@ -1,14 +1,39 @@
-import 'dart:convert';
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
 
+import 'dart:async';
+import 'dart:convert';
+import 'dart:ffi';
+import 'dart:io';
+
+import 'package:apple_developer_kit/shared/http/apple_http_client.dart';
 import 'package:args/command_runner.dart';
+import 'package:cli_kit/host/linux/linux_host.dart';
+import 'package:cli_kit/host/windows/windows_host.dart';
+import 'package:cli_kit/shared/download/download.dart';
 import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:cli_kit/shared/logging/ndjson_events.dart';
+import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:xcross/src/composition/cli/compose_build_command.dart';
+import 'package:xcross/src/composition/cli/flutter_build_command.dart';
 import 'package:xcross/src/composition/cli/runner.dart';
+import 'package:xcross/src/composition/host/linux_xcross_context.dart';
+import 'package:xcross/src/composition/native_runtime.dart';
 import 'package:xcross/src/shared/cli/basic/doctor_command.dart';
 import 'package:xcross/src/shared/cli/basic/doctor_models.dart';
+import 'package:xcross/src/shared/errors/errors.dart';
+import 'package:xcross/src/shared/flutter/hot_reload/vm_service_output.dart';
+import 'package:xcross/src/shared/models/pack_result.dart';
+import 'package:xcross/src/shared/update/release_lookup.dart';
+import 'package:xcross/src/shared/update/update_check.dart';
+import 'package:xcross/src/target/iphone/device/signing_http_client_factory.dart';
 
-import '../device/test_log_output.dart';
+import '../device/test_log_output.dart' as device_log;
+import '../log_fixture.dart' as log_fixture;
+import 'runtime_fixture.dart';
 
 void main() {
   late List<int> bytes;
@@ -24,6 +49,75 @@ void main() {
     for (final line in const LineSplitter().convert(utf8.decode(bytes)))
       (jsonDecode(line) as Map).cast<String, Object?>(),
   ];
+
+  test('eventsFromHost respects host environment lookup rules', () {
+    final linux = LinuxHost(
+      environment: const {'XCROSS_EVENTS': 'ndjson'},
+      architecture: 'x64',
+    );
+    expect(XcrossCli.eventsFromHost(linux, bytes.addAll), isNotNull);
+
+    final linuxWrongCase = LinuxHost(
+      environment: const {'xcross_events': 'ndjson'},
+      architecture: 'x64',
+    );
+    expect(XcrossCli.eventsFromHost(linuxWrongCase, bytes.addAll), isNull);
+
+    final windowsLowerCase = WindowsHost(
+      environment: const {'xcross_events': ' NDJSON '},
+      architecture: 'x64',
+    );
+    expect(XcrossCli.eventsFromHost(windowsLowerCase, bytes.addAll), isNotNull);
+
+    final windowsText = WindowsHost(
+      environment: const {'XCROSS_EVENTS': 'text'},
+      architecture: 'x64',
+    );
+    expect(XcrossCli.eventsFromHost(windowsText, bytes.addAll), isNull);
+  });
+
+  test('createNativeXcrossContext keeps events disabled by default', () {
+    final context = createNativeXcrossContext();
+    expect(context.log.events, isNull);
+
+    final sink = EventLogOutputSink(log);
+    sink.write('Choose 1 or 2: ');
+    expect(decoded().single, {
+      'v': 1,
+      'type': 'log',
+      'level': 'info',
+      'message': 'Choose 1 or 2: ',
+      'stream': 'stdout',
+    });
+  });
+
+  test('ownsMachineStdoutArgs identifies completion and flutter dap only', () {
+    expect(XcrossCli.ownsMachineStdoutArgs(const ['completion']), isTrue);
+    expect(
+      XcrossCli.ownsMachineStdoutArgs(const ['completion', '--', 'xcross']),
+      isTrue,
+    );
+    expect(XcrossCli.ownsMachineStdoutArgs(const ['-v', 'completion']), isTrue);
+    expect(XcrossCli.ownsMachineStdoutArgs(const ['flutter', 'dap']), isTrue);
+    expect(
+      XcrossCli.ownsMachineStdoutArgs(const ['-v', 'flutter', 'dap']),
+      isTrue,
+    );
+    expect(
+      XcrossCli.ownsMachineStdoutArgs(const ['flutter', 'build']),
+      isFalse,
+    );
+    expect(XcrossCli.ownsMachineStdoutArgs(const ['--help']), isFalse);
+    expect(XcrossCli.ownsMachineStdoutArgs(const ['--version']), isFalse);
+    expect(
+      XcrossCli.ownsMachineStdoutArgs(const ['--help', 'completion']),
+      isFalse,
+    );
+    expect(
+      XcrossCli.ownsMachineStdoutArgs(const ['--unknown', 'completion']),
+      isFalse,
+    );
+  });
 
   test(
     'reports CLI failures as coded events and keeps text mode unchanged',
@@ -41,13 +135,141 @@ void main() {
         'hint': 'Connect it and tap Trust.',
       });
 
-      final output = TestLogOutput();
+      final output = device_log.TestLogOutput();
       XcrossCli.reportFailure(Log(output: output), 'error: boom');
       expect(output.messages, ['error: boom']);
     },
   );
 
-  test('doctor reports each check to machine consumers', () async {
+  group('XcrossCli.run exit codes and framing', () {
+    test('emits done with exitCode 0 for --version', () async {
+      final application = testApplication(log: log);
+      final code = await XcrossCli.run(
+        const ['--version'],
+        application,
+        configTerminal: TestTerminal(),
+      );
+      expect(code, 0);
+      final all = decoded();
+      expect(all.last, {'v': 1, 'type': 'done', 'exitCode': 0});
+    });
+
+    test('frames --help and subcommand --help as log events', () async {
+      final printed = <String>[];
+      final application = testApplication(log: log);
+      final code = await runZoned(
+        () => XcrossCli.run(
+          const ['flutter', '--help'],
+          application,
+          configTerminal: TestTerminal(),
+        ),
+        zoneSpecification: ZoneSpecification(
+          print: (_, _, _, line) => printed.add(line),
+        ),
+      );
+      expect(code, 0);
+      expect(printed, isEmpty, reason: 'help text must not leak via print()');
+      final all = decoded();
+      expect(
+        all.any(
+          (e) =>
+              e['type'] == 'log' &&
+              '${e['message']}'.contains('Usage: xcross flutter'),
+        ),
+        isTrue,
+      );
+      expect(all.last, {'v': 1, 'type': 'done', 'exitCode': 0});
+    });
+
+    test('emits error and done with exitCode 64 on usage error', () async {
+      final application = testApplication(log: log);
+      final code = await XcrossCli.run(
+        const ['--not-a-real-flag'],
+        application,
+        configTerminal: TestTerminal(),
+      );
+      expect(code, 64);
+      final all = decoded();
+      expect(all.any((e) => e['type'] == 'error'), isTrue);
+      expect(all.last, {'v': 1, 'type': 'done', 'exitCode': 64});
+    });
+
+    test('emits error and done with exitCode 1 on command failure', () async {
+      final application = testApplication(log: log);
+      final code = await XcrossCli.run(
+        const ['config'],
+        application,
+        configTerminal: TestTerminal(),
+      );
+      expect(code, 1);
+      final all = decoded();
+      expect(all.any((e) => e['type'] == 'error'), isTrue);
+      expect(all.last, {'v': 1, 'type': 'done', 'exitCode': 1});
+    });
+
+    test('disables UpdateCheck in NDJSON event mode', () {
+      final host = LinuxHost(architecture: 'x64');
+      final check = UpdateCheck(
+        host,
+        log: log,
+        outputHasTerminal: true,
+        releaseLookup: const ReleaseLookup(createClient: HttpClient.new),
+        released: true,
+      );
+      expect(check.isEnabled(ownsStdout: false), isFalse);
+    });
+
+    test(
+      'runApplication emits error and done when config loading fails',
+      () async {
+        final temp = Directory.systemTemp.createTempSync('xcross_cfg_err_');
+        addTearDown(() => temp.deleteSync(recursive: true));
+        final configPath = p.join(temp.path, 'xcross.yaml');
+        File(configPath).writeAsStringSync('not: [valid: yaml');
+        final host = LinuxHost(
+          environment: {'XCROSS_CONFIG': configPath},
+          architecture: 'x64',
+        );
+        final context = LinuxXcrossHostContext(
+          host,
+          abi: Abi.linuxX64,
+          commandPrompt: TestCommandPrompt(),
+          releaseLookup: const ReleaseLookup(createClient: HttpClient.new),
+          outputHasTerminal: false,
+          createHttpClient: http.Client.new,
+          executable: '/test/xcross',
+          log: log,
+          stdinStream: const Stream.empty(),
+          stdoutSink: log_fixture.testByteSink(),
+          stderrSink: log_fixture.testByteSink(),
+          deviceConsole: TestDeviceConsole(),
+          deviceSockets: const TestDeviceSockets(),
+          downloader: Downloader(createClient: HttpClient.new, log: log),
+          createAppleHttpClient: AppleHttpClientFactory(
+            createSecurityContext: () =>
+                SecurityContext(withTrustedRoots: true),
+            createHttpClient: (context) => HttpClient(context: context),
+          ).createClient,
+          signingHttpClients: const HttpSigningClientFactory(),
+          createLocalHttpClient: HttpClient.new,
+          vmOutput: VmServiceOutput(
+            output: StringBuffer(),
+            errors: StringBuffer(),
+          ),
+        );
+
+        final code = await context.runApplication(const [
+          '--version',
+        ], configTerminal: TestTerminal());
+        expect(code, 1);
+        final all = decoded();
+        expect(all.any((e) => e['type'] == 'error'), isTrue);
+        expect(all.last, {'v': 1, 'type': 'done', 'exitCode': 1});
+      },
+    );
+  });
+
+  test('doctor reports checks without blank log events', () async {
     final runner = CommandRunner<void>('xcross', 'test')
       ..addCommand(
         DoctorCommand(
@@ -61,11 +283,16 @@ void main() {
                 DoctorCheck.warning('Developer disk image', 'Not found'),
               ],
             ),
+            DoctorSection(
+              'Toolchain',
+              () async => const [DoctorCheck.success('swift', 'Found')],
+            ),
           ],
         ),
       );
     await runner.run(['doctor']);
-    expect(decoded().where((event) => event['type'] == 'check'), [
+    final all = decoded();
+    expect(all.where((event) => event['type'] == 'check'), [
       {
         'v': 1,
         'type': 'check',
@@ -84,6 +311,169 @@ void main() {
         'message': 'Not found',
         'path': null,
       },
+      {
+        'v': 1,
+        'type': 'check',
+        'section': 'Toolchain',
+        'name': 'swift',
+        'status': 'success',
+        'message': 'Found',
+        'path': null,
+      },
     ]);
+    expect(
+      all.where((e) => e['type'] == 'log' && e['message'] == ''),
+      isEmpty,
+      reason: 'blank separator lines must not become empty log events',
+    );
+  });
+
+  group('artifact events', () {
+    test(
+      'FlutterBuildCommand emits app/ipa only after signing succeeds',
+      () async {
+        Future<void> runFlutterBuild(
+          List<String> args, {
+          bool failSign = false,
+        }) async {
+          final application = testApplication(log: log);
+          final runner = CommandRunner<void>('xcross', 'test')
+            ..addCommand(
+              FlutterBuildCommand.withSeams(
+                application.runtime,
+                application.pymd,
+                pack: (options) async => const PackResult(
+                  outputPath: 'build/Runner.app',
+                  bundleId: 'dev.example.app',
+                ),
+                sign:
+                    ({
+                      required appPath,
+                      required bundleId,
+                      required projectRoot,
+                    }) async {
+                      if (failSign) throw XcrossError('signing failed');
+                      return 'XCR-T.$bundleId';
+                    },
+                packageIpa: (appPath) async => 'build/Runner.ipa',
+              ),
+            );
+          await runner.run(['build', ...args]);
+        }
+
+        await expectLater(
+          runFlutterBuild(const ['--sign'], failSign: true),
+          throwsA(isA<XcrossError>()),
+        );
+        expect(decoded().where((e) => e['type'] == 'artifact'), isEmpty);
+
+        bytes.clear();
+        await runFlutterBuild(const ['--sign']);
+        expect(decoded().where((e) => e['type'] == 'artifact'), [
+          {
+            'v': 1,
+            'type': 'artifact',
+            'kind': 'app',
+            'path': 'build/Runner.app',
+          },
+        ]);
+
+        bytes.clear();
+        await runFlutterBuild(const ['--sign', '--ipa']);
+        expect(decoded().where((e) => e['type'] == 'artifact'), [
+          {
+            'v': 1,
+            'type': 'artifact',
+            'kind': 'ipa',
+            'path': 'build/Runner.ipa',
+          },
+        ]);
+      },
+    );
+
+    test(
+      'ComposeBuildCommand emits app, ipa, and framework artifacts',
+      () async {
+        Future<void> runComposeBuild(
+          List<String> args, {
+          PackOutputKind kind = PackOutputKind.app,
+          bool failSign = false,
+        }) async {
+          final runner = CommandRunner<void>('xcross', 'test')
+            ..addCommand(
+              ComposeBuildCommand.withSeams(
+                log: log,
+                packOperation:
+                    ({
+                      required options,
+                      required requireRunnableApp,
+                      required targetPlatform,
+                    }) async => PackResult(
+                      outputPath: kind == PackOutputKind.framework
+                          ? 'build/Shared.framework'
+                          : 'build/ComposeApp.app',
+                      bundleId: 'dev.example.compose',
+                      kind: kind,
+                    ),
+                sign:
+                    ({
+                      required appPath,
+                      required bundleId,
+                      required projectRoot,
+                      required udid,
+                      required deviceSelector,
+                    }) async {
+                      if (failSign) throw XcrossError('signing failed');
+                      return 'XCR-T.$bundleId';
+                    },
+                packageIpa: (appPath) async => 'build/ComposeApp.ipa',
+                logDone: log.logDone,
+              ),
+            );
+          await runner.run(['build', ...args]);
+        }
+
+        await expectLater(
+          runComposeBuild(const ['--sign'], failSign: true),
+          throwsA(isA<XcrossError>()),
+        );
+        expect(decoded().where((e) => e['type'] == 'artifact'), isEmpty);
+
+        bytes.clear();
+        await runComposeBuild(const []);
+        expect(decoded().where((e) => e['type'] == 'artifact'), [
+          {
+            'v': 1,
+            'type': 'artifact',
+            'kind': 'app',
+            'path': 'build/ComposeApp.app',
+          },
+        ]);
+
+        bytes.clear();
+        await runComposeBuild(const ['--ipa']);
+        expect(decoded().where((e) => e['type'] == 'artifact'), [
+          {
+            'v': 1,
+            'type': 'artifact',
+            'kind': 'ipa',
+            'path': 'build/ComposeApp.ipa',
+          },
+        ]);
+
+        bytes.clear();
+        await runComposeBuild(const [
+          '--framework',
+        ], kind: PackOutputKind.framework);
+        expect(decoded().where((e) => e['type'] == 'artifact'), [
+          {
+            'v': 1,
+            'type': 'artifact',
+            'kind': 'framework',
+            'path': 'build/Shared.framework',
+          },
+        ]);
+      },
+    );
   });
 }

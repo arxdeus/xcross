@@ -2,10 +2,13 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import 'dart:async';
+
 import 'package:apple_developer_kit/shared/errors/errors.dart';
 import 'package:args/command_runner.dart';
 import 'package:cli_kit/shared/errors/errors.dart';
 import 'package:cli_kit/shared/logging/logging.dart';
+import 'package:cli_kit/shared/logging/ndjson_events.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/tui/tui.dart';
 import 'package:completion/completion.dart';
@@ -45,6 +48,40 @@ import 'package:xcross/src/target/iphone/cli/basic/tunnel_command.dart';
 /// Namespace for building and running the xcross CLI.
 @internal
 abstract final class XcrossCli {
+  /// Environment variable enabling machine-readable CLI events (`ndjson`).
+  static const eventsEnvVar = 'XCROSS_EVENTS';
+
+  /// Creates an [NdjsonEvents] sink when [eventsEnvVar] is set to `ndjson` in
+  /// [host]'s environment (using host-appropriate key lookup), else `null`.
+  static NdjsonEvents? eventsFromHost(
+    PlatformHostInterface host,
+    void Function(List<int> bytes) writeBytes,
+  ) => NdjsonEvents.fromFormat(
+    host.environment.lookup(host.environment.values, eventsEnvVar),
+    writeBytes,
+  );
+
+  /// Fast pre-parse check matching commands that own stdout as a machine
+  /// protocol (`completion` and `flutter dap`), so `bin/xcross.dart` never
+  /// enables NDJSON event framing for them.
+  static bool ownsMachineStdoutArgs(List<String> args) {
+    var index = 0;
+    while (index < args.length) {
+      final arg = args[index];
+      if (arg == '-v' || arg == '--verbose') {
+        index++;
+        continue;
+      }
+      if (arg.startsWith('-')) return false;
+      if (arg == 'completion') return true;
+      if (arg == 'flutter') {
+        return index + 1 < args.length && args[index + 1] == 'dap';
+      }
+      return false;
+    }
+    return false;
+  }
+
   static CommandRunner<void> buildRunner<T extends PlatformHostInterface>(
     XcrossApplication<T> application, {
     required TuiTerminal configTerminal,
@@ -195,7 +232,16 @@ abstract final class XcrossCli {
 
     var status = 1;
     try {
-      await runner.run(args);
+      if (runtime.log.events != null && !ownsStdout) {
+        await runZoned(
+          () => runner.run(args),
+          zoneSpecification: ZoneSpecification(
+            print: (_, _, _, line) => runtime.log.output.stdout(line),
+          ),
+        );
+      } else {
+        await runner.run(args);
+      }
       status = 0;
       return 0;
     } on UsageException catch (e) {
@@ -228,9 +274,11 @@ abstract final class XcrossCli {
       try {
         if (checkUpdates) await updateCheck.refreshIfStale();
       } finally {
-        runtime.log.events
-          ?..flush()
-          ..event('done', {'exitCode': status});
+        if (!ownsStdout) {
+          runtime.log.events
+            ?..flush()
+            ..event('done', {'exitCode': status});
+        }
       }
     }
   }
