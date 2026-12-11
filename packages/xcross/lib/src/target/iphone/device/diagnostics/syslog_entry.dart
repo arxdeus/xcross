@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'dart:convert';
 
 import 'package:meta/meta.dart';
@@ -34,11 +38,13 @@ final class SyslogEntry {
           _basename(json['filename']) ?? _basename(json['image_name']) ?? '',
       time: json['timestamp'] is String ? json['timestamp']! as String : '',
       level: _level(json['level']),
-      subsystem: label is Map ? label['subsystem'] as String? : null,
-      category: label is Map ? label['category'] as String? : null,
+      subsystem: label is Map ? _string(label['subsystem']) : null,
+      category: label is Map ? _string(label['category']) : null,
       message: message,
     );
   }
+
+  static String? _string(Object? value) => value is String ? value : null;
 
   final int pid;
   final String process;

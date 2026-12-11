@@ -42,20 +42,28 @@ final class DevicePrecheck {
     required DeviceSearchMode mode,
     String? selector,
   }) async {
-    final problem = mode == DeviceSearchMode.wifi
-        ? null
-        : await serviceProblem?.call();
-    if (problem != null && mode == DeviceSearchMode.usb) {
-      throw _serviceUnavailable(problem);
+    if (mode == DeviceSearchMode.usb) {
+      final problem = await serviceProblem?.call();
+      if (problem != null) throw _serviceUnavailable(problem);
     }
 
     final Device device;
     try {
       device = await resolveDevice(selector: selector, mode: mode);
+    } on PymdTimeoutError catch (error) {
+      throw XcrossError('[device.query_timeout] ${error.message}');
+    } on DeviceNotFoundError catch (error) {
+      if (mode == DeviceSearchMode.all) {
+        final problem = await serviceProblem?.call();
+        if (problem != null) throw _serviceUnavailable(problem);
+      }
+      throw XcrossError('[device.not_found] ${error.message}');
     } on TunnelError catch (error) {
       final message = error.message;
-      if (problem != null && message.contains('No devices connected')) {
-        throw _serviceUnavailable(problem);
+      if (mode == DeviceSearchMode.all &&
+          message.contains('No devices connected')) {
+        final problem = await serviceProblem?.call();
+        if (problem != null) throw _serviceUnavailable(problem);
       }
       throw XcrossError('[device.query_failed] $message');
     }
@@ -87,8 +95,4 @@ final class DevicePrecheck {
                 '\nhint: ${problem.substring(end + 2)}',
     );
   }
-
-  /// Major version of an iOS version string such as `16.7.10`.
-  static int? majorOf(String? version) =>
-      version == null ? null : int.tryParse(version.split('.').first);
 }

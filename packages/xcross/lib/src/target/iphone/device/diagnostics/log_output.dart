@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'dart:convert';
 
 import 'package:meta/meta.dart';
@@ -21,7 +25,7 @@ final class DeviceLogEvent {
   final String message;
   final Highlight? highlight;
 
-  /// NDJSON `devicelog` event (contracts/devicelog.schema.json).
+  /// NDJSON `devicelog` event.
   Map<String, Object?> toJson() => {
     'v': 1,
     'type': 'devicelog',
@@ -43,15 +47,19 @@ final class DeviceLogEvent {
     return '$star$clock ${entry.process}[${entry.pid}] $letter $message';
   }
 
+  static final _clockPattern = RegExp(r'^(\d{2}:\d{2}:\d{2})(?:\.(\d+))?');
+
   /// `HH:MM:SS.mmm` from `YYYY-MM-DDTHH:MM:SS.ffffff`; the input otherwise.
   static String _clock(String time) {
     final t = time.indexOf('T');
     if (t < 0) return time;
-    final clock = time.substring(t + 1);
-    final dot = clock.indexOf('.');
-    if (dot < 0) return clock;
-    final fraction = clock.substring(dot + 1).padRight(3, '0').substring(0, 3);
-    return '${clock.substring(0, dot)}.$fraction';
+    final tail = time.substring(t + 1);
+    final match = _clockPattern.firstMatch(tail);
+    if (match == null) return tail;
+    final hms = match[1]!;
+    final frac = match[2];
+    if (frac == null) return hms;
+    return '$hms.${frac.padRight(3, '0').substring(0, 3)}';
   }
 }
 

@@ -127,7 +127,11 @@ final class DeviceRunOperation {
         );
       }
       if (major != null && major < 17) {
-        throw XcrossError('Native device launching requires iOS 17 or later.');
+        throw XcrossError(
+          '[device.ios_unsupported] ${device.name} runs iOS $major; '
+          'xcross needs iOS 17 or later to install and launch.\n'
+          'hint: Update the device or use a device running iOS 17 or later.',
+        );
       }
     }
     // Launch the exact id install() produced: the device may carry stale

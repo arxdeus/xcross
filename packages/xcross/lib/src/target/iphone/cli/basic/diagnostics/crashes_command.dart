@@ -1,17 +1,21 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'package:args/command_runner.dart';
 import 'package:build_cli_annotations/build_cli_annotations.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/cli/internal/parsed_command.dart';
-import 'package:xcross/src/target/iphone/cli/basic/diagnostics/device_log_backend.dart';
 import 'package:xcross/src/target/iphone/device/diagnostics/crash_tools.dart';
 import 'package:xcross/src/target/iphone/device/diagnostics/device_codes.dart';
+import 'package:xcross/src/target/iphone/device/diagnostics/device_log_backend.dart';
 import 'package:xcross/src/target/iphone/device/diagnostics/log_output.dart';
 
 part 'crashes_command.g.dart';
 
-/// `xcross inspect crash list|pull` (feature 010).
+/// `xcross inspect crash list|pull`.
 @internal
 final class CrashesCommand extends Command<void> {
   CrashesCommand({
@@ -86,7 +90,11 @@ final class CrashesListCommand extends ParsedCommand<CrashesListArgs, void> {
           : await _tools.pullAndRead(
               udid,
               detailed,
-              _tools.paths.join(_tools.cacheRoot, 'xcross-crash-cache'),
+              _tools.paths.join(
+                _tools.cacheRoot,
+                'xcross-crash-cache',
+                _cacheSegment(udid),
+              ),
             );
       if (reports.isEmpty && !args.json) {
         _tools.write('No crash reports.\n');
@@ -111,6 +119,9 @@ final class CrashesListCommand extends ParsedCommand<CrashesListArgs, void> {
       throw failure.toCliError();
     }
   }
+
+  static String _cacheSegment(String udid) =>
+      udid.replaceAll(RegExp('[^A-Za-z0-9_-]'), '_');
 }
 
 /// `xcross inspect crash pull (<name> | --latest) [--app] [--out <dir>]`.
@@ -171,7 +182,9 @@ final class CrashesPullCommand extends ParsedCommand<CrashesPullArgs, void> {
     try {
       final udid = await _tools.backend.ensureDevice(args.udid);
       final reports = await _tools.reports(udid, args.app);
-      final wanted = latest ? null : positional.single.split('/').last;
+      final wanted = latest
+          ? null
+          : positional.single.split(RegExp(r'[/\\]')).last;
       final report = latest
           ? (reports.isEmpty ? null : reports.first)
           : reports.where((r) => r.name == wanted).firstOrNull;

@@ -47,11 +47,73 @@ void main() {
       final messages = decoder.add(all);
       expect(messages.map((m) => m['MessageType']), ['Attached', 'Detached']);
     });
+
+    test('decoder rejects oversized frames and invalid header fields', () {
+      Uint8List headerOnly({
+        required int length,
+        int version = UsbmuxFrames.plistVersion,
+        int message = UsbmuxFrames.plistMessage,
+      }) {
+        final data = ByteData(UsbmuxFrames.headerLength)
+          ..setUint32(0, length, Endian.little)
+          ..setUint32(4, version, Endian.little)
+          ..setUint32(8, message, Endian.little)
+          ..setUint32(12, 1, Endian.little);
+        return data.buffer.asUint8List();
+      }
+
+      expect(
+        () => UsbmuxFrameDecoder().add(
+          headerOnly(length: UsbmuxFrames.maxFrameLength + 1),
+        ),
+        throwsA(isA<UsbmuxUnavailable>()),
+      );
+      expect(
+        () => UsbmuxFrameDecoder().add(headerOnly(length: 0xFFFFFFFF)),
+        throwsA(isA<UsbmuxUnavailable>()),
+      );
+      expect(
+        () => UsbmuxFrameDecoder().add(
+          headerOnly(length: UsbmuxFrames.headerLength, version: 2),
+        ),
+        throwsA(isA<UsbmuxUnavailable>()),
+      );
+      expect(
+        () => UsbmuxFrameDecoder().add(
+          headerOnly(length: UsbmuxFrames.headerLength, message: 99),
+        ),
+        throwsA(isA<UsbmuxUnavailable>()),
+      );
+    });
   });
 
   group('Listen session', () {
     late ServerSocket server;
     late StreamController<Socket> clients;
+
+    Future<Map<String, Object?>> readRequest(Socket client) {
+      final decoder = UsbmuxFrameDecoder();
+      final completer = Completer<Map<String, Object?>>();
+      late final StreamSubscription<Uint8List> sub;
+      sub = client.listen(
+        (chunk) {
+          final frames = decoder.add(chunk);
+          if (frames.isNotEmpty && !completer.isCompleted) {
+            completer.complete(frames.first);
+            unawaited(sub.cancel());
+          }
+        },
+        onError: (Object error) {
+          if (!completer.isCompleted) completer.completeError(error);
+        },
+        onDone: () {
+          if (!completer.isCompleted) {
+            completer.completeError(StateError('EOF before complete frame'));
+          }
+        },
+      );
+      return completer.future;
+    }
 
     setUp(() async {
       server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
@@ -67,11 +129,14 @@ void main() {
 
     test('sends Listen and reports attaches and detaches', () async {
       final events = <UsbmuxEvent>[];
+      final received = Completer<void>();
       final listener = UsbmuxListener(address: address());
-      final subscription = listener.listen().listen(events.add);
+      final subscription = listener.listen().listen((event) {
+        events.add(event);
+        if (events.length == 3 && !received.isCompleted) received.complete();
+      });
       final client = await clients.stream.first;
-      final request = await client.first;
-      final decoded = UsbmuxFrameDecoder().add(request).single;
+      final decoded = await readRequest(client);
       expect(decoded['MessageType'], 'Listen');
 
       client
@@ -82,7 +147,7 @@ void main() {
           UsbmuxFrames.encode(const {'MessageType': 'Detached', 'DeviceID': 3}),
         );
       await client.flush();
-      await Future<void>.delayed(const Duration(milliseconds: 200));
+      await received.future;
 
       expect(events, hasLength(3));
       final first = events[0] as UsbmuxAttached;
@@ -103,7 +168,7 @@ void main() {
           address: address(),
         ).listen().listen((_) {}, onError: done.complete);
         final client = await clients.stream.first;
-        await client.first;
+        await readRequest(client);
         client.destroy();
         expect(await done.future, isA<UsbmuxUnavailable>());
       },
@@ -115,7 +180,7 @@ void main() {
         address: address(),
       ).listen().listen((_) {}, onError: done.complete);
       final client = await clients.stream.first;
-      await client.first;
+      await readRequest(client);
       client.add(
         UsbmuxFrames.encode(const {'MessageType': 'Result', 'Number': 3}),
       );
@@ -123,6 +188,27 @@ void main() {
       expect(error, isA<UsbmuxUnavailable>());
       expect('$error', contains('code 3'));
       client.destroy();
+    });
+
+    test('cancelling while connect is pending destroys the socket', () async {
+      final pendingConnect = Completer<Socket>();
+      final listener = UsbmuxListener(
+        address: address(),
+        connect: (_) => pendingConnect.future,
+      );
+      final subscription = listener.listen().listen((_) {});
+      await subscription.cancel();
+
+      final rawSocket = await Socket.connect(
+        InternetAddress.loopbackIPv4,
+        server.port,
+      );
+      final serverSide = await clients.stream.first;
+      final serverClosed = serverSide.drain<void>();
+      pendingConnect.complete(rawSocket);
+      // Listener must destroy the late socket rather than leaking it.
+      await serverClosed;
+      serverSide.destroy();
     });
   });
 

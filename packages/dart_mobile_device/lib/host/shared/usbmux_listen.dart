@@ -6,6 +6,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:dart_mobile_device/host/shared/usbmux_service_probe.dart'
+    as probe;
 import 'package:meta/meta.dart';
 import 'package:propertylistserialization/propertylistserialization.dart';
 
@@ -54,6 +56,7 @@ final class UsbmuxUnavailable implements Exception {
 /// including the header, `version` 1, `message` 8, `tag`) and an XML plist.
 abstract final class UsbmuxFrames {
   static const headerLength = 16;
+  static const maxFrameLength = 16 * 1024 * 1024;
   static const plistVersion = 1;
   static const plistMessage = 8;
 
@@ -80,19 +83,39 @@ final class UsbmuxFrameDecoder {
 
   /// The complete messages [chunk] finishes, in order.
   List<Map<String, Object?>> add(List<int> chunk) {
-    _buffer
-      ..add(_pending)
-      ..add(chunk);
-    var bytes = _buffer.takeBytes();
+    final Uint8List bytes;
+    if (_pending.isEmpty && chunk is Uint8List) {
+      bytes = chunk;
+    } else {
+      if (_pending.isNotEmpty) _buffer.add(_pending);
+      _buffer.add(chunk);
+      bytes = _buffer.takeBytes();
+    }
+    _pending = Uint8List(0);
     final messages = <Map<String, Object?>>[];
-    while (bytes.length >= UsbmuxFrames.headerLength) {
-      final length = ByteData.sublistView(bytes).getUint32(0, Endian.little);
-      if (length < UsbmuxFrames.headerLength) {
+    var offset = 0;
+    while (bytes.length - offset >= UsbmuxFrames.headerLength) {
+      final header = ByteData.sublistView(
+        bytes,
+        offset,
+        offset + UsbmuxFrames.headerLength,
+      );
+      final length = header.getUint32(0, Endian.little);
+      final version = header.getUint32(4, Endian.little);
+      final message = header.getUint32(8, Endian.little);
+      if (length < UsbmuxFrames.headerLength ||
+          length > UsbmuxFrames.maxFrameLength ||
+          version != UsbmuxFrames.plistVersion ||
+          message != UsbmuxFrames.plistMessage) {
         throw const UsbmuxUnavailable('The device service sent a bad frame.');
       }
-      if (bytes.length < length) break;
+      if (bytes.length - offset < length) break;
       final body = utf8.decode(
-        bytes.sublist(UsbmuxFrames.headerLength, length),
+        Uint8List.sublistView(
+          bytes,
+          offset + UsbmuxFrames.headerLength,
+          offset + length,
+        ),
         allowMalformed: true,
       );
       final Object? plist;
@@ -106,9 +129,11 @@ final class UsbmuxFrameDecoder {
       if (plist is Map) {
         messages.add({for (final e in plist.entries) '${e.key}': e.value});
       }
-      bytes = bytes.sublist(length);
+      offset += length;
     }
-    _pending = bytes;
+    if (offset < bytes.length) {
+      _pending = bytes.sublist(offset);
+    }
     return messages;
   }
 }
@@ -125,26 +150,9 @@ final class UsbmuxListener {
   final String address;
   final UsbmuxConnect _connect;
 
-  static final _hostPort = RegExp(r'^\[?([^\[\]/]+?)\]?:(\d+)$');
-
   /// The default [UsbmuxConnect].
-  static Future<Socket> connectUsbmux(String address) {
-    final trimmed = address.trim();
-    final tcp = _hostPort.firstMatch(trimmed);
-    if (tcp != null) {
-      return Socket.connect(
-        tcp[1],
-        int.parse(tcp[2]!),
-        timeout: const Duration(seconds: 2),
-      );
-    }
-    final path = trimmed.startsWith('unix:') ? trimmed.substring(5) : trimmed;
-    return Socket.connect(
-      InternetAddress(path, type: InternetAddressType.unix),
-      0,
-      timeout: const Duration(seconds: 2),
-    );
-  }
+  static Future<Socket> connectUsbmux(String address) =>
+      probe.connectUsbmux(address);
 
   /// The `Listen` request.
   @visibleForTesting
@@ -162,8 +170,11 @@ final class UsbmuxListener {
   Stream<UsbmuxEvent> listen() {
     Socket? socket;
     StreamSubscription<List<int>>? subscription;
+    var cancelled = false;
     late final StreamController<UsbmuxEvent> controller;
     void fail(String message) {
+      socket?.destroy();
+      socket = null;
       if (controller.isClosed) return;
       controller.addError(UsbmuxUnavailable(message));
       unawaited(controller.close());
@@ -171,28 +182,34 @@ final class UsbmuxListener {
 
     controller = StreamController<UsbmuxEvent>(
       onListen: () async {
+        final Socket connected;
         try {
-          socket = await _connect(address);
+          connected = await _connect(address);
         } on Object catch (error) {
-          fail('The device service is not reachable at $address ($error).');
+          if (!cancelled) {
+            fail('The device service is not reachable at $address ($error).');
+          }
           return;
         }
+        if (cancelled || controller.isClosed) {
+          connected.destroy();
+          return;
+        }
+        socket = connected;
         final decoder = UsbmuxFrameDecoder();
-        subscription = socket!.listen(
+        subscription = connected.listen(
           (chunk) {
             final List<Map<String, Object?>> messages;
             try {
               messages = decoder.add(chunk);
             } on UsbmuxUnavailable catch (error) {
               fail(error.message);
-              socket?.destroy();
               return;
             }
             for (final message in messages) {
               final event = _event(message);
               if (event case final UsbmuxUnavailable refused) {
                 fail(refused.message);
-                socket?.destroy();
                 return;
               }
               if (event is UsbmuxEvent && !controller.isClosed) {
@@ -205,11 +222,17 @@ final class UsbmuxListener {
           onDone: () => fail('The device service closed the connection.'),
           cancelOnError: true,
         );
-        socket!.add(UsbmuxFrames.encode(listenRequest));
+        try {
+          connected.add(UsbmuxFrames.encode(listenRequest));
+        } on Object catch (error) {
+          fail('The device service connection failed ($error).');
+        }
       },
       onCancel: () async {
+        cancelled = true;
         await subscription?.cancel();
         socket?.destroy();
+        socket = null;
       },
     );
     return controller.stream;
@@ -217,7 +240,6 @@ final class UsbmuxListener {
 
   /// The event for [message], a [UsbmuxUnavailable] for a refused `Listen`,
   /// or `null` for messages that change nothing (`Result` 0, `Paired`).
-  // TODO(arxdeus): prettify usbmux event handling
   static Object? _event(Map<String, Object?> message) {
     final id = message['DeviceID'];
     switch (message['MessageType']) {

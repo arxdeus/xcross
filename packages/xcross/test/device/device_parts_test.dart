@@ -1,3 +1,9 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import 'dart:convert';
+
 import 'package:test/test.dart';
 import 'package:xcross/src/target/iphone/device/diagnostics/crash_reports.dart';
 import 'package:xcross/src/target/iphone/device/diagnostics/installed_app_info.dart';
@@ -20,13 +26,13 @@ SyslogEntry _entry(
 
 void main() {
   group('LogFilter', () {
-    test('AC-010-1 app filter keeps only the app executable', () {
+    test('app filter keeps only the app executable', () {
       final filter = LogFilter(appExecutable: 'Runner');
       expect(filter.apply(_entry('Runner', 'hi'), mask: true), isNotNull);
       expect(filter.apply(_entry('SpringBoard', 'hi'), mask: true), isNull);
     });
 
-    test('AC-010-3 a relaunched app (new pid) still matches', () {
+    test('a relaunched app (new pid) still matches', () {
       final filter = LogFilter(appExecutable: 'Runner');
       expect(
         filter.apply(_entry('Runner', 'again', pid: 999), mask: true),
@@ -34,7 +40,7 @@ void main() {
       );
     });
 
-    test('AC-010-4 process, grep and level filters combine', () {
+    test('process, grep and level filters combine', () {
       final filter = LogFilter(
         processes: ['apsd', '42'],
         grep: RegExp('token', caseSensitive: false),
@@ -69,7 +75,7 @@ void main() {
       );
     });
 
-    test('AC-010-5 flutter preset shows only Dart output without prefix', () {
+    test('flutter preset shows only Dart output without prefix', () {
       final filter = LogFilter(
         appExecutable: 'Runner',
         preset: LogPreset.flutter,
@@ -81,7 +87,7 @@ void main() {
       expect(filter.apply(_entry('Runner', 'native line'), mask: true), isNull);
     });
 
-    test('AC-010-7 push preset keeps push lines and highlights them', () {
+    test('push preset keeps push lines and highlights them', () {
       final filter = LogFilter(
         appExecutable: 'Runner',
         bundleId: 'com.example.app',
@@ -108,6 +114,23 @@ void main() {
         filter.apply(_entry('apsd', 'unrelated topic com.other'), mask: true),
         isNull,
       );
+      expect(
+        filter.apply(
+          _entry(
+            'SpringBoard',
+            'Notification permission denied for com.other.app',
+          ),
+          mask: true,
+        ),
+        isNull,
+      );
+      expect(
+        highlight(
+          'SpringBoard',
+          'Notification permission denied for com.example.app',
+        ),
+        Highlight.error,
+      );
       expect(filter.apply(_entry('Runner', 'layout done'), mask: true), isNull);
     });
 
@@ -132,14 +155,21 @@ void main() {
     });
   });
 
-  test('SC-004 masks UDIDs, tokens and emails', () {
+  test('masks UDIDs, tokens and emails', () {
+    const spacedApns =
+        '<01234567 89abcdef 01234567 89abcdef '
+        '01234567 89abcdef 01234567 89abcdef>';
+    const hyphenlessUdid = '00008020001A2B3C4D5E6F70';
     final masked = SensitiveMasker.mask(
-      'device 00008020-001A2B3C4D5E6F70 / 0123456789abcdef0123456789abcdef01234567 '
-      'token ${'ab' * 32} fcm cXyZ_123abcd:APA91bH${'q' * 40} '
+      'device 00008020-001A2B3C4D5E6F70 / $hyphenlessUdid / '
+      '0123456789abcdef0123456789abcdef01234567 '
+      'token ${'ab' * 32} apns $spacedApns '
+      'fcm cXyZ_123abcd:APA91bH${'q' * 40} '
       'user me@example.com',
     );
     expect(masked, isNot(contains('00008020')));
     expect(masked, isNot(contains('0123456789abcdef')));
+    expect(masked, isNot(contains('01234567 89abcdef')));
     expect(masked, isNot(contains('abab')));
     expect(masked, isNot(contains('APA91b')));
     expect(masked, isNot(contains('me@example.com')));
@@ -155,13 +185,51 @@ void main() {
       highlight: Highlight.delivery,
     );
     expect(event.toHumanLine(), '★ 12:00:00.123 Runner[100] E مرحبا ✓');
+    final utcShort = DeviceLogEvent(
+      entry: SyslogEntry.tryParse(
+        syslogLine(
+          process: 'Runner',
+          message: 'hi',
+          time: '2026-11-01T12:00:00.7Z',
+        ),
+      )!,
+      message: 'hi',
+    );
+    expect(utcShort.toHumanLine(), '12:00:00.700 Runner[100] N hi');
+    final offsetShort = DeviceLogEvent(
+      entry: SyslogEntry.tryParse(
+        syslogLine(
+          process: 'Runner',
+          message: 'hi',
+          time: '2026-11-01T12:00:00.7+02:00',
+        ),
+      )!,
+      message: 'hi',
+    );
+    expect(offsetShort.toHumanLine(), '12:00:00.700 Runner[100] N hi');
     final line = ndjsonLine(event.toJson());
     expect(line.endsWith('}\n'), isTrue);
     expect(line.codeUnits.every((u) => u <= 0x7e || u == 0x0a), isTrue);
     expect(line, contains('"highlight":"delivery"'));
   });
 
-  group('AC-010-6 installed app info', () {
+  test('SyslogEntry handles non-string label fields safely', () {
+    final parsed = SyslogEntry.tryParse(
+      jsonEncode({
+        'pid': 7,
+        'timestamp': '2026-11-01T12:00:00.000000',
+        'level': 'NOTICE',
+        'filename': '/app/Runner',
+        'message': 'ok',
+        'label': {'subsystem': 123, 'category': true},
+      }),
+    );
+    expect(parsed, isNotNull);
+    expect(parsed!.subsystem, isNull);
+    expect(parsed.category, isNull);
+  });
+
+  group('installed app info', () {
     test('signer, team, push and domains from apps list', () {
       final info = InstalledAppInfo.fromAppsList(
         'com.example.app',
@@ -209,7 +277,7 @@ void main() {
     });
   });
 
-  group('AC-010-8 push diagnosis', () {
+  group('push diagnosis', () {
     DeviceLogEvent event(String message, Highlight? highlight) =>
         DeviceLogEvent(
           entry: _entry('Runner', message),
@@ -237,11 +305,25 @@ void main() {
         entitlement: 'development',
       )..observe(event('APNS token', Highlight.registration), fromApp: true);
       expect(registered.verdict, PushVerdict.registeredNoDelivery);
-      final delivered = PushDiagnosis(bundleId: 'a', entitlement: 'development')
-        ..observe(
-          event('Received incoming push', Highlight.delivery),
-          fromApp: true,
-        );
+      final delivered =
+          PushDiagnosis(
+            bundleId: 'com.example.app',
+            entitlement: 'development',
+            appExecutable: 'Runner',
+          )..observe(
+            event('Received incoming push', Highlight.delivery),
+            fromApp: true,
+          );
+      expect(delivered.verdict, PushVerdict.delivered);
+      // Unrelated system denial must not poison delivered verdict.
+      delivered.observe(
+        DeviceLogEvent(
+          entry: _entry('SpringBoard', 'denied for com.other.app'),
+          message: 'denied for com.other.app',
+          highlight: Highlight.error,
+        ),
+        fromApp: false,
+      );
       expect(delivered.verdict, PushVerdict.delivered);
       final denied = PushDiagnosis(bundleId: 'a', entitlement: 'development')
         ..observe(
@@ -255,28 +337,52 @@ void main() {
             fromApp: true,
           );
       expect(entitlementError.verdict, PushVerdict.missingEntitlement);
-      expect(entitlementError.hint, contains('feature 003'));
+      expect(entitlementError.hint, contains('Push Notifications capability'));
+      expect(entitlementError.hint, isNot(matches(RegExp(r'\bfeature \d+'))));
       expect(entitlementError.toJson()['verdict'], 'missing_entitlement');
     });
   });
 
-  group('AC-010-9 crash reports', () {
+  group('crash reports', () {
     test('names parse; folders are ignored; newest first', () {
       final names =
           [
               '/DiagnosticLogs',
-              '/Runner-2026-10-01-101500.ips',
+              '  /Runner-2026-10-01-101500.ips  ',
               '/Runner-2026-11-01-090000.ips',
+              '/Runner-2026-11-01-090000.0001.ips.synced',
               '/LowBatteryLog-2026-10-30-003829.ips',
             ].map(CrashName.tryParse).whereType<CrashName>().toList()
             ..sort(CrashName.newestFirst);
       expect(names.map((n) => n.name), [
+        'Runner-2026-11-01-090000.0001.ips.synced',
         'Runner-2026-11-01-090000.ips',
         'LowBatteryLog-2026-10-30-003829.ips',
         'Runner-2026-10-01-101500.ips',
       ]);
       expect(names.first.process, 'Runner');
       expect(names.first.time, '2026-11-01T09:00:00');
+    });
+
+    test('.ips summary handles negative indices and non-string exception', () {
+      final summary = CrashReportSummary.fromIps(
+        '{"app_name":"Runner"}\n'
+        '{"exception":{"type":42,"signal":["bad"]},'
+        '"faultingThread":-1,'
+        '"usedImages":[{"name":"Runner"}],'
+        '"threads":[{"frames":[{"imageIndex":-1,"imageOffset":4}]}]}',
+      );
+      expect(summary.exceptionType, isNull);
+      expect(summary.signal, isNull);
+      expect(summary.frames, isEmpty);
+
+      final badImage = CrashReportSummary.fromIps(
+        '{"app_name":"Runner"}\n'
+        '{"faultingThread":0,'
+        '"usedImages":[{"name":"Runner"}],'
+        '"threads":[{"frames":[{"imageIndex":-1,"imageOffset":4}]}]}',
+      );
+      expect(badImage.frames, ['?  +4']);
     });
 
     test('.ips summary: exception, signal and faulting frames', () {

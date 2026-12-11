@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -7,7 +11,6 @@ import 'package:dart_mobile_device/shared/errors/errors.dart';
 import 'package:dart_mobile_device/target/iphone/device/pymd/pymd.dart';
 import 'package:dart_mobile_device/target/iphone/device/pymd/pymd_devices.dart';
 import 'package:meta/meta.dart';
-
 import 'package:xcross/src/target/iphone/device/diagnostics/device_codes.dart';
 
 /// A running `syslog live` stream.
@@ -22,13 +25,13 @@ abstract interface class SyslogSession {
   Future<void> stop();
 }
 
-/// Everything the device commands need from the device (research D3).
+/// Device operations needed by the log and crash diagnostic commands.
 @internal
 abstract interface class DeviceLogBackend {
   /// Checks the host service, resolves one USB device and returns its UDID.
   Future<String> ensureDevice(String? udid);
 
-  /// Checks the host service and lists the USB devices (feature 008).
+  /// Checks the host service and lists the USB devices.
   Future<List<Device>> usbDevices();
 
   Future<SyslogSession> syslog(String udid);
@@ -36,7 +39,7 @@ abstract interface class DeviceLogBackend {
   /// `apps list --type User`: bundle id → app properties.
   Future<Map<String, Map<String, Object?>>> installedApps(String udid);
 
-  /// Crash report paths as listed by `crash ls` (top level).
+  /// Crash report paths as listed by `crash ls`.
   Future<List<String>> crashNames(String udid);
 
   /// Copies the reports at [paths] (device paths such as `/X.ips` or
@@ -55,6 +58,9 @@ final class PymdDeviceLogBackend implements DeviceLogBackend {
     'PasswordProtected|PairingDialogResponsePending|NotPaired|InvalidHostID|'
     'UserDeniedPairing',
   );
+
+  /// Whether [message] indicates the device is locked or untrusted.
+  static bool isTrustError(String message) => _trust.hasMatch(message);
 
   Map<String, String> get _environment => {
     ...pymd.usbmuxEnvironment(),
@@ -104,24 +110,30 @@ final class PymdDeviceLogBackend implements DeviceLogBackend {
     }
   }
 
-  Exception _trustOr(String message) => _trust.hasMatch(message)
+  Exception _trustOr(String message) => isTrustError(message)
       ? DeviceFailure(
           DeviceCodes.notTrusted,
           'The iPhone is locked or does not trust this computer.',
         )
       : TunnelError(message);
 
-  Future<List<String>> _command(List<String> args, String udid) async {
-    final invocation = await pymd.resolve();
-    return [...invocation.prefixArgs, ...args, '--udid', udid];
-  }
+  static List<String> _commandArgs(
+    List<String> prefixArgs,
+    List<String> args,
+    String udid,
+  ) => [...prefixArgs, ...args, '--udid', udid];
 
   @override
   Future<SyslogSession> syslog(String udid) async {
     final invocation = await pymd.resolve();
     final process = await pymd.runner.start(
       invocation.executable,
-      await _command(['syslog', 'live', '--format', 'json'], udid),
+      _commandArgs(invocation.prefixArgs, const [
+        'syslog',
+        'live',
+        '--format',
+        'json',
+      ], udid),
       environment: _environment,
     );
     return PymdSyslogSession(process, pymd.runner.killTree);
@@ -131,7 +143,7 @@ final class PymdDeviceLogBackend implements DeviceLogBackend {
     final invocation = await pymd.resolve();
     final result = await pymd.runner.run(
       invocation.executable,
-      await _command(args, udid),
+      _commandArgs(invocation.prefixArgs, args, udid),
       environment: _environment,
     );
     if (result.exitCode != 0) {
@@ -143,9 +155,15 @@ final class PymdDeviceLogBackend implements DeviceLogBackend {
 
   @override
   Future<Map<String, Map<String, Object?>>> installedApps(String udid) async {
-    final json = jsonDecode(
-      await _run(['apps', 'list', '--type', 'User'], udid),
-    );
+    final output = await _run(const ['apps', 'list', '--type', 'User'], udid);
+    final Object? json;
+    try {
+      json = jsonDecode(output);
+    } on FormatException catch (error) {
+      throw TunnelError(
+        'pymobiledevice3 apps list returned invalid JSON: ${error.message}',
+      );
+    }
     if (json is! Map) return const {};
     return {
       for (final MapEntry(:key, :value) in json.entries)
@@ -154,12 +172,12 @@ final class PymdDeviceLogBackend implements DeviceLogBackend {
   }
 
   // Depth 2: iOS moves a report into /Retired once it has been copied off
-  // (our own `inspect crash list` copies the newest ones), and a top-level listing
-  // would then lose it (found on the iPhone X, 2026-11-02).
+  // (our own `inspect crash list` copies the newest ones), and a top-level
+  // listing would then lose it.
   @override
   Future<List<String>> crashNames(String udid) async => [
     for (final line in const LineSplitter().convert(
-      await _run(['crash', 'ls', '--depth', '2'], udid),
+      await _run(const ['crash', 'ls', '--depth', '2'], udid),
     ))
       if (line.trim().isNotEmpty) line.trim(),
   ];
@@ -171,7 +189,7 @@ final class PymdDeviceLogBackend implements DeviceLogBackend {
     String directory,
   ) async {
     // `crash pull` does not descend into /Retired from `/`, so each folder is
-    // pulled on its own (found on the iPhone X, 2026-11-02).
+    // pulled on its own.
     final byFolder = <String, List<String>>{};
     for (final path in paths) {
       final cut = path.lastIndexOf('/');
@@ -195,17 +213,18 @@ final class PymdDeviceLogBackend implements DeviceLogBackend {
 @internal
 final class PymdSyslogSession implements SyslogSession {
   PymdSyslogSession(this._process, this._kill) {
-    _process.stderr
+    _stderrSubscription = _process.stderr
         .transform(const Utf8Decoder(allowMalformed: true))
         .transform(const LineSplitter())
         .listen((line) {
           errors.add(line);
           if (errors.length > 20) errors.removeAt(0);
-        });
+        }, onError: (Object _) {});
   }
 
   final Process _process;
   final Future<void> Function(Process) _kill;
+  late final StreamSubscription<String> _stderrSubscription;
 
   @override
   final List<String> errors = [];
@@ -220,7 +239,9 @@ final class PymdSyslogSession implements SyslogSession {
     try {
       await _kill(_process).timeout(const Duration(seconds: 3));
     } on Object {
-      _process.kill();
+      _process.kill(ProcessSignal.sigkill);
+    } finally {
+      await _stderrSubscription.cancel();
     }
   }
 }

@@ -1,8 +1,12 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'dart:convert';
 
 import 'package:meta/meta.dart';
 
-/// A crash report file name: `<Process>-YYYY-MM-DD-HHMMSS.ips`.
+/// A crash report file name: `<Process>-YYYY-MM-DD-HHMMSS[.NNNN].ips[.synced]`.
 @internal
 final class CrashName {
   const CrashName({
@@ -13,16 +17,16 @@ final class CrashName {
   }) : path = path ?? '/$name';
 
   static final _pattern = RegExp(
-    r'^(.+)-(\d{4})-(\d{2})-(\d{2})-(\d{2})(\d{2})(\d{2})\.ips$',
+    r'^(.+)-(\d{4})-(\d{2})-(\d{2})-(\d{2})(\d{2})(\d{2})(?:\.\d+)?\.ips(?:\.synced)?$',
   );
 
   /// Parses a `crash ls` entry (leading `/` and folders allowed); null for
   /// folders and non-report files.
   static CrashName? tryParse(String entry) {
-    final name = entry.split('/').last;
+    final trimmed = entry.trim();
+    final name = trimmed.split('/').last;
     final match = _pattern.firstMatch(name);
     if (match == null) return null;
-    final trimmed = entry.trim();
     return CrashName(
       name: name,
       path: trimmed.startsWith('/') ? trimmed : '/$trimmed',
@@ -41,8 +45,11 @@ final class CrashName {
   /// `YYYY-MM-DDTHH:MM:SS` (device-local).
   final String time;
 
-  /// Newest first.
-  static int newestFirst(CrashName a, CrashName b) => b.time.compareTo(a.time);
+  /// Newest first, with report name as deterministic tie-breaker.
+  static int newestFirst(CrashName a, CrashName b) {
+    final byTime = b.time.compareTo(a.time);
+    return byTime != 0 ? byTime : a.name.compareTo(b.name);
+  }
 }
 
 /// What a crash report says (`.ips`: JSON header line + JSON body).
@@ -75,14 +82,21 @@ final class CrashReportSummary {
     final threads = json['threads'];
     final faulting = json['faultingThread'];
     final frames = <String>[];
-    if (threads is List && faulting is int && faulting < threads.length) {
+    if (threads is List &&
+        faulting is int &&
+        faulting >= 0 &&
+        faulting < threads.length) {
       final thread = threads[faulting];
       final list = thread is Map ? thread['frames'] : null;
       if (list is List) {
         for (final frame in list.take(5)) {
           if (frame is! Map) continue;
           final index = frame['imageIndex'];
-          final image = images is List && index is int && index < images.length
+          final image =
+              images is List &&
+                  index is int &&
+                  index >= 0 &&
+                  index < images.length
               ? images[index]
               : null;
           final imageName = image is Map ? '${image['name'] ?? '?'}' : '?';
@@ -96,11 +110,13 @@ final class CrashReportSummary {
       }
     }
     return CrashReportSummary(
-      exceptionType: exception is Map ? exception['type'] as String? : null,
-      signal: exception is Map ? exception['signal'] as String? : null,
+      exceptionType: exception is Map ? _string(exception['type']) : null,
+      signal: exception is Map ? _string(exception['signal']) : null,
       frames: frames,
     );
   }
+
+  static String? _string(Object? value) => value is String ? value : null;
 
   final String? exceptionType;
   final String? signal;

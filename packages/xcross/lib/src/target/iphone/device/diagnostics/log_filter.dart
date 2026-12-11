@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'package:meta/meta.dart';
 import 'package:xcross/src/target/iphone/device/diagnostics/log_output.dart';
 import 'package:xcross/src/target/iphone/device/diagnostics/sensitive_masker.dart';
@@ -7,7 +11,7 @@ import 'package:xcross/src/target/iphone/device/diagnostics/syslog_entry.dart';
 @internal
 enum LogPreset { none, flutter, crash, push }
 
-/// Decides which device log entries are shown and how (research D4, D5).
+/// Decides which device log entries are shown and how.
 ///
 /// Works on one entry at a time and keeps no buffer, so memory stays bounded
 /// however chatty the device is.
@@ -115,9 +119,10 @@ final class LogFilter {
         final fromApp = _isApp(entry);
         final fromPushSystem = pushSystemProcesses.contains(entry.process);
         final relevant =
-            (fromApp && _pushKeywords.hasMatch(message)) ||
-            (fromPushSystem &&
-                (_mentionsApp(entry) || _pushError.hasMatch(message)));
+            (fromApp &&
+                (_pushKeywords.hasMatch(message) ||
+                    _pushError.hasMatch(message))) ||
+            (fromPushSystem && _mentionsApp(entry));
         if (!relevant) return null;
         highlight = pushHighlight(message);
     }
@@ -145,15 +150,20 @@ final class LogFilter {
     return null;
   }
 
-  /// Whether [message] says notifications are not permitted for the app.
-  static bool mentionsPermissionDenied(String message) => RegExp(
+  static final _permissionDenied = RegExp(
     'not authorized|authorization denied|denied|not allowed',
     caseSensitive: false,
-  ).hasMatch(message);
-
-  /// Whether [message] says the entitlement is missing.
-  static bool mentionsEntitlementError(String message) => RegExp(
+  );
+  static final _entitlementError = RegExp(
     'no valid .*aps-environment|aps-environment.*(missing|not found)',
     caseSensitive: false,
-  ).hasMatch(message);
+  );
+
+  /// Whether [message] says notifications are not permitted for the app.
+  static bool mentionsPermissionDenied(String message) =>
+      _permissionDenied.hasMatch(message);
+
+  /// Whether [message] says the entitlement is missing.
+  static bool mentionsEntitlementError(String message) =>
+      _entitlementError.hasMatch(message);
 }

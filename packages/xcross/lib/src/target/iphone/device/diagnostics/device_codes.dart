@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'package:cli_kit/shared/errors/errors.dart';
 import 'package:meta/meta.dart';
 
@@ -11,8 +15,8 @@ final class DeviceCode {
   final String hint;
 }
 
-/// Codes used by `xcross inspect logs`, `xcross inspect logs --preset push` and `xcross inspect crash`. The
-/// device codes match feature 002.
+/// Codes used by `xcross inspect logs`, `xcross inspect logs --preset push`,
+/// and `xcross inspect crash`.
 @internal
 abstract final class DeviceCodes {
   static const notFound = DeviceCode(
@@ -22,12 +26,15 @@ abstract final class DeviceCodes {
   );
   static const selectRequired = DeviceCode(
     'device.select_required',
-    'Pass --udid <id> to pick one (list them with: pymobiledevice3 usbmux '
-        'list).',
+    'Pass --udid <id> to pick one (list them with: xcross inspect devices).',
   );
   static const notTrusted = DeviceCode(
     'device.not_trusted',
     'Unlock the iPhone and tap Trust on "Trust This Computer?", then retry.',
+  );
+  static const syslogFailed = DeviceCode(
+    'device.syslog_failed',
+    'Check that the iPhone is connected over USB and unlocked, then retry.',
   );
   static const appNotInstalled = DeviceCode(
     'app.not_installed',

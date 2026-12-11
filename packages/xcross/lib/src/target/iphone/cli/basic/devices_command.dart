@@ -92,7 +92,7 @@ final class DevicesCommand extends ParsedCommand<DevicesArgs, void> {
         }
         previous = devices;
       },
-      onNotice: _logVerbose,
+      onNotice: json ? (_) {} : _logVerbose,
     ).run(_untilStopped());
   }
 

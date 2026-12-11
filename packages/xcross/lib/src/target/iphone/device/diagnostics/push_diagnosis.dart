@@ -1,9 +1,12 @@
-import 'package:meta/meta.dart';
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
 
+import 'package:meta/meta.dart';
 import 'package:xcross/src/target/iphone/device/diagnostics/log_filter.dart';
 import 'package:xcross/src/target/iphone/device/diagnostics/log_output.dart';
 
-/// The push preset's conclusion (research D6).
+/// The push preset's conclusion.
 @internal
 enum PushVerdict {
   missingEntitlement('missing_entitlement'),
@@ -21,12 +24,20 @@ enum PushVerdict {
 /// Collects push evidence from the stream and explains it.
 @internal
 final class PushDiagnosis {
-  PushDiagnosis({required this.bundleId, required this.entitlement});
+  PushDiagnosis({
+    required this.bundleId,
+    required this.entitlement,
+    this.appExecutable,
+  });
 
   final String bundleId;
 
   /// Installed `aps-environment`, null when missing.
   final String? entitlement;
+
+  /// The app's `CFBundleExecutable`, used to recognize system log lines
+  /// referencing the app by executable name.
+  final String? appExecutable;
 
   bool appSeen = false;
   bool registrationSeen = false;
@@ -34,16 +45,22 @@ final class PushDiagnosis {
   bool permissionDenied = false;
   bool entitlementError = false;
 
+  bool _mentionsApp(String message) =>
+      message.contains(bundleId) ||
+      (appExecutable != null && message.contains(appExecutable!));
+
   /// Records what [event] shows; [fromApp] marks lines of the app itself.
   void observe(DeviceLogEvent event, {required bool fromApp}) {
     if (fromApp) appSeen = true;
     final message = event.entry.message;
+    final forApp = fromApp || _mentionsApp(message);
     switch (event.highlight) {
       case Highlight.registration:
-        registrationSeen = true;
+        if (forApp) registrationSeen = true;
       case Highlight.delivery:
-        deliverySeen = true;
+        if (forApp) deliverySeen = true;
       case Highlight.error:
+        if (!forApp) break;
         if (LogFilter.mentionsEntitlementError(message)) {
           entitlementError = true;
         } else if (LogFilter.mentionsPermissionDenied(message)) {
@@ -72,7 +89,7 @@ final class PushDiagnosis {
     PushVerdict.missingEntitlement =>
       'The installed app has no aps-environment entitlement, so iOS never '
           'registers it with APNs. Re-sign with the Push Notifications '
-          'capability (feature 003) and check `xcross inspect logs --preset push --app $bundleId`.',
+          'capability and check `xcross inspect logs --preset push --app $bundleId`.',
     PushVerdict.permissionDenied =>
       'Notifications are not allowed for this app. Enable them in Settings → '
           'Notifications, or reinstall to see the permission prompt again.',

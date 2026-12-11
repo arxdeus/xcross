@@ -7,7 +7,6 @@
     { "$ref": "#/$defs/devicelog" },
     { "$ref": "#/$defs/diagnosis" },
     { "$ref": "#/$defs/crash" },
-    { "$ref": "#/$defs/appinfo" },
     { "$ref": "#/$defs/notice" }
   ],
   "$defs": {
@@ -56,39 +55,6 @@
         "process": { "type": "string" },
         "time": { "type": "string", "description": "YYYY-MM-DDTHH:MM:SS from the report name (device-local)." },
         "exceptionType": { "type": ["string", "null"] }
-      }
-    },
-    "appinfo": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["v", "type", "bundleId", "name", "version", "build", "executable", "signer", "teamId", "entitlements", "push", "associatedDomains"],
-      "properties": {
-        "v": { "const": 1 },
-        "type": { "const": "appinfo" },
-        "bundleId": { "type": "string" },
-        "name": { "type": ["string", "null"] },
-        "version": { "type": ["string", "null"] },
-        "build": { "type": ["string", "null"] },
-        "executable": { "type": ["string", "null"] },
-        "signer": { "enum": ["app-store", "testflight", "development", "distribution", "other"] },
-        "teamId": { "type": ["string", "null"] },
-        "entitlements": { "type": "object" },
-        "push": { "type": ["string", "null"], "description": "aps-environment value, null when missing." },
-        "associatedDomains": { "type": "array", "items": { "type": "string" } }
-      }
-    },
-    "app": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["v", "type", "bundleId", "name", "version", "build", "executable"],
-      "properties": {
-        "v": { "const": 1 },
-        "type": { "const": "app" },
-        "bundleId": { "type": "string" },
-        "name": { "type": ["string", "null"] },
-        "version": { "type": ["string", "null"] },
-        "build": { "type": ["string", "null"] },
-        "executable": { "type": ["string", "null"] }
       }
     },
     "notice": {

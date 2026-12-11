@@ -101,7 +101,13 @@ void main() {
         mode: DeviceSearchMode.all,
         launchProfile: const CoreDeviceLaunchProfile.native(),
       ),
-      throwsA(isA<XcrossError>()),
+      throwsA(
+        isA<XcrossError>().having(
+          (e) => e.message,
+          'message',
+          contains('[device.ios_unsupported]'),
+        ),
+      ),
     );
     expect(events, ['resolve']);
   });

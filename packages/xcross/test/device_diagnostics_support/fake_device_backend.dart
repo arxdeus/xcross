@@ -1,9 +1,14 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:dart_mobile_device/shared/device/models/device.dart';
-import 'package:xcross/src/target/iphone/cli/basic/diagnostics/device_log_backend.dart';
+import 'package:path/path.dart' as p;
+import 'package:xcross/src/target/iphone/device/diagnostics/device_log_backend.dart';
 
 /// One `pymobiledevice3 syslog live --format json` line.
 String syslogLine({
@@ -49,31 +54,38 @@ final class FakeDeviceBackend implements DeviceLogBackend {
     this.crashes = const [],
     this.crashFiles = const {},
     this.ensureError,
+    this.syslogError,
+    this.streamException,
     this.keepOpen = false,
     this.streamErrors = const [],
     this.devices = const [],
+    this.udid = '00008020-001A2B3C4D5E6F70',
   });
 
   /// What [usbDevices] returns.
   final List<Device> devices;
 
+  final String udid;
   final List<String> lines;
   final Map<String, Map<String, Object?>> apps;
   final List<String> crashes;
   final Map<String, String> crashFiles;
   final Exception? ensureError;
+  final Exception? syslogError;
+  final Object? streamException;
 
   /// Keep the stream open after [lines] (ends only by stop/interrupt/timer).
   final bool keepOpen;
   final List<String> streamErrors;
   final calls = <String>[];
+  final pullDirectories = <String>[];
   FakeSyslogSession? session;
 
   @override
-  Future<String> ensureDevice(String? udid) async {
-    calls.add('ensure:${udid ?? '-'}');
+  Future<String> ensureDevice(String? requested) async {
+    calls.add('ensure:${requested ?? '-'}');
     if (ensureError case final error?) throw error;
-    return '00008020-001A2B3C4D5E6F70';
+    return requested ?? udid;
   }
 
   @override
@@ -86,10 +98,12 @@ final class FakeDeviceBackend implements DeviceLogBackend {
   @override
   Future<SyslogSession> syslog(String udid) async {
     calls.add('syslog');
+    if (syslogError case final error?) throw error;
     return session = FakeSyslogSession(
       lines,
       keepOpen: keepOpen,
       errors: streamErrors,
+      streamException: streamException,
     );
   }
 
@@ -113,11 +127,17 @@ final class FakeDeviceBackend implements DeviceLogBackend {
   ) async {
     final names = [for (final path in paths) path.split('/').last];
     calls.add('crash pull ${names.join(',')}');
+    pullDirectories.add(directory);
     for (final path in paths) {
       final text = crashFiles[path.split('/').last];
       if (text == null) continue;
       // Like `crash pull`, keep the device folder (/Retired/…).
-      File('$directory$path')
+      final target = p.joinAll([
+        directory,
+        for (final segment in path.split('/'))
+          if (segment.isNotEmpty) segment,
+      ]);
+      File(target)
         ..parent.createSync(recursive: true)
         ..writeAsStringSync(text);
     }
@@ -130,9 +150,13 @@ final class FakeSyslogSession implements SyslogSession {
     List<String> lines, {
     required bool keepOpen,
     required this.errors,
+    Object? streamException,
   }) {
     for (final line in lines) {
       _controller.add(line);
+    }
+    if (streamException != null) {
+      _controller.addError(streamException);
     }
     if (!keepOpen) unawaited(_controller.close());
   }

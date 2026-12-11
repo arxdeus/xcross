@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'package:meta/meta.dart';
 
 /// How an installed app was signed, from its `SignerIdentity`.
@@ -29,8 +33,7 @@ enum SignerType {
   }
 }
 
-/// An installed app as reported by `apps list` (data-model
-/// "InstalledAppInfo").
+/// An installed app as reported by `apps list`.
 @internal
 final class InstalledAppInfo {
   const InstalledAppInfo({
@@ -101,23 +104,7 @@ final class InstalledAppInfo {
         _ => null,
       };
 
-  /// NDJSON `appinfo` event (contracts/devicelog.schema.json).
-  Map<String, Object?> toJson() => {
-    'v': 1,
-    'type': 'appinfo',
-    'bundleId': bundleId,
-    'name': name,
-    'version': version,
-    'build': build,
-    'executable': executable,
-    'signer': signer.wire,
-    'teamId': teamId,
-    'entitlements': entitlements,
-    'push': push,
-    'associatedDomains': associatedDomains,
-  };
-
-  /// Human summary (contracts/cli.md).
+  /// Human summary of the installed app's signing and entitlements.
   String toHuman({required bool showSensitive}) {
     final signerLine =
         'signer: ${signer.wire}${teamId == null ? '' : ' · team $teamId'}'

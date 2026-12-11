@@ -44,7 +44,6 @@ final class DeviceWatch {
   static const unreachable = 'The device service is not reachable; retrying…';
 
   List<Device>? _last;
-  final Map<int, String> _udids = {};
 
   /// Runs until [stop] completes.
   Future<void> run(Future<void> stop) async {
@@ -78,14 +77,15 @@ final class DeviceWatch {
       session.close();
       await subscription.cancel();
       await connected.catchError((Object _) {});
+      await session.drain();
       if (stopped.isCompleted) break;
+      if (session.everConnected) down = false;
       if (!down) {
         down = true;
         onNotice(unreachable);
         _emit(const []);
       }
       await Future.any([Future<void>.delayed(retry), stopped.future]);
-      if (session.everConnected) down = false;
     }
   }
 
@@ -120,7 +120,9 @@ final class DeviceWatchSession {
   DeviceWatchSession(this.watch);
 
   final DeviceWatch watch;
+  final Map<int, String> _udids = {};
   Timer? _timer;
+  Completer<void>? _timerDone;
   Future<void>? _reading;
   bool _again = false;
   bool _closed = false;
@@ -130,13 +132,17 @@ final class DeviceWatchSession {
     everConnected = true;
     switch (event) {
       case UsbmuxAttached(:final deviceId, :final udid):
-        watch._udids[deviceId] = udid;
+        _udids[deviceId] = DeviceWatch.normalize(udid);
         unawaited(relistSoon(watch.debounce));
       case UsbmuxDetached(:final deviceId):
-        final udid = watch._udids.remove(deviceId);
+        final gone = _udids.remove(deviceId);
+        if (gone == null) return;
+        if (_udids.values.contains(gone)) {
+          unawaited(relistSoon(watch.debounce));
+          return;
+        }
         final last = watch._last;
-        if (udid == null || last == null) return;
-        final gone = DeviceWatch.normalize(udid);
+        if (last == null) return;
         watch._emit([
           for (final device in last)
             if (DeviceWatch.normalize(device.udid) != gone) device,
@@ -147,19 +153,37 @@ final class DeviceWatchSession {
   /// Reads the list after [delay], merging requests made meanwhile and
   /// never running two reads at once.
   Future<void> relistSoon(Duration delay) {
+    if (_closed) return Future<void>.value();
+    _cancelTimer();
     final done = Completer<void>();
-    _timer?.cancel();
+    _timerDone = done;
     _timer = Timer(delay, () async {
-      if (_reading != null) {
-        _again = true;
-        await _reading;
-      } else {
-        await _read();
+      _timer = null;
+      _timerDone = null;
+      try {
+        if (_closed) return;
+        if (_reading != null) {
+          _again = true;
+          await _reading;
+        } else {
+          await _read();
+        }
+      } finally {
+        if (!done.isCompleted) done.complete();
       }
-      if (!done.isCompleted) done.complete();
     });
     return done.future;
   }
+
+  void _cancelTimer() {
+    _timer?.cancel();
+    _timer = null;
+    final pending = _timerDone;
+    _timerDone = null;
+    if (pending != null && !pending.isCompleted) pending.complete();
+  }
+
+  Future<void> drain() => _reading ?? Future<void>.value();
 
   Future<void> _read() async {
     do {
@@ -186,6 +210,6 @@ final class DeviceWatchSession {
 
   void close() {
     _closed = true;
-    _timer?.cancel();
+    _cancelTimer();
   }
 }

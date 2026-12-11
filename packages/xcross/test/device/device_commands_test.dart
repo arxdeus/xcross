@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -13,15 +17,15 @@ import 'package:xcross/src/target/iphone/device/diagnostics/crash_reports.dart';
 import 'package:xcross/src/target/iphone/device/diagnostics/crash_tools.dart';
 import 'package:xcross/src/target/iphone/device/diagnostics/device_codes.dart';
 
+import '../device_diagnostics_support/devicelog_schema.dart';
 import '../device_diagnostics_support/fake_device_backend.dart';
-import '../device_diagnostics_support/json_schema_lite.dart';
-import '../device_diagnostics_support/test_file_system.dart';
+import '../support/test_file_system.dart';
 
 void main() {
   late Directory temp;
   late List<int> out;
   late StreamController<void> interrupts;
-  final schema = JsonSchemaLite.devicelogContract();
+  final schema = loadDevicelogSchema();
 
   setUp(() {
     temp = Directory.systemTemp.createTempSync('xcross_device_cmds_');
@@ -74,7 +78,7 @@ void main() {
     );
 
   group('xcross inspect logs', () {
-    test('AC-010-1 AC-010-3 app lines stream, across a relaunch', () async {
+    test('app lines stream across a relaunch', () async {
       final backend = FakeDeviceBackend(
         apps: apps,
         lines: [
@@ -93,8 +97,8 @@ void main() {
       expect(backend.calls, ['ensure:-', 'apps', 'syslog']);
     });
 
-    test('AC-010-4 filters and --save write the same lines', () async {
-      final save = '${temp.path}/out.log';
+    test('filters and --save write the same lines', () async {
+      final save = p.join(temp.path, 'nested', 'out.log');
       await runner(
         FakeDeviceBackend(
           lines: [
@@ -138,7 +142,7 @@ void main() {
       expect(timed.session!.stopped, isTrue);
     });
 
-    test('AC-010-8 push diagnosis at the checkpoint and at the end', () async {
+    test('push diagnosis at the checkpoint and at the end', () async {
       final backend = FakeDeviceBackend(
         apps: apps,
         keepOpen: true,
@@ -162,7 +166,7 @@ void main() {
       expect(shown, contains('★ '));
     });
 
-    test('AC-010-10 --json emits schema-valid NDJSON events', () async {
+    test('--json emits schema-valid NDJSON events', () async {
       await runner(
         FakeDeviceBackend(
           apps: apps,
@@ -181,7 +185,7 @@ void main() {
       }
     });
 
-    test('SC-004 default output masks the device id and tokens', () async {
+    test('default output masks the device id and tokens', () async {
       await runner(
         FakeDeviceBackend(
           lines: [
@@ -236,6 +240,56 @@ void main() {
           ),
         ),
       );
+      await expectLater(
+        runner(
+          FakeDeviceBackend(streamErrors: ['UserDeniedPairing']),
+        ).run(['inspect', 'logs']),
+        throwsA(
+          isA<CliError>().having(
+            (e) => e.message,
+            'message',
+            startsWith('[device.not_trusted]'),
+          ),
+        ),
+      );
+      await expectLater(
+        runner(
+          FakeDeviceBackend(streamErrors: ['connection reset']),
+        ).run(['inspect', 'logs']),
+        throwsA(
+          isA<CliError>().having(
+            (e) => e.message,
+            'message',
+            startsWith('[device.syslog_failed]'),
+          ),
+        ),
+      );
+      await expectLater(
+        runner(
+          FakeDeviceBackend(streamException: StateError('stream boom')),
+        ).run(['inspect', 'logs']),
+        throwsA(
+          isA<CliError>().having(
+            (e) => e.message,
+            'message',
+            startsWith('[device.syslog_failed]'),
+          ),
+        ),
+      );
+      await expectLater(
+        runner(
+          FakeDeviceBackend(),
+        ).run(['inspect', 'logs', '--save', temp.path]),
+        throwsA(isA<CliError>()),
+      );
+      final failedSave = p.join(temp.path, 'closed_on_error.log');
+      await expectLater(
+        runner(
+          FakeDeviceBackend(syslogError: Exception('boom')),
+        ).run(['inspect', 'logs', '--save', failedSave]),
+        throwsException,
+      );
+      expect(File(failedSave).existsSync(), isTrue);
     });
   });
 
@@ -259,7 +313,7 @@ void main() {
       },
     );
 
-    test('AC-010-9 retired reports stay listed, once each', () async {
+    test('retired reports stay listed, once each', () async {
       await runner(
         FakeDeviceBackend(
           apps: apps,
@@ -280,7 +334,7 @@ void main() {
       expect(lines.last, contains('Runner-2026-09-01-070000.ips'));
     });
 
-    test('AC-010-9 list newest first with exception types', () async {
+    test('list newest first with exception types', () async {
       await runner(backend()).run(['inspect', 'crash', 'list', '--app', appId]);
       final lines = const LineSplitter().convert(text());
       expect(lines, hasLength(2));
@@ -296,8 +350,8 @@ void main() {
       }
     });
 
-    test('AC-010-9 a retired report is pulled from /Retired', () async {
-      final dir = '${temp.path}/retired';
+    test('a retired report is pulled from /Retired', () async {
+      final dir = p.join(temp.path, 'retired');
       await runner(
         FakeDeviceBackend(
           apps: apps,
@@ -305,7 +359,9 @@ void main() {
           crashFiles: {'Runner-2026-11-01-090000.ips': ips},
         ),
       ).run(['inspect', 'crash', 'pull', '--latest', '--out', dir]);
-      final saved = File('$dir/Retired/Runner-2026-11-01-090000.ips');
+      final saved = File(
+        p.join(dir, 'Retired', 'Runner-2026-11-01-090000.ips'),
+      );
       expect(saved.existsSync(), isTrue);
       expect(
         text(),
@@ -314,7 +370,7 @@ void main() {
       expect(text(), contains('exception: EXC_BAD_ACCESS (SIGSEGV)'));
     });
 
-    test('AC-010-9 --app also takes the process name of an app that is '
+    test('--app also takes the process name of an app that is '
         'no longer installed', () async {
       await runner(
         backend(),
@@ -332,7 +388,7 @@ void main() {
       );
     });
 
-    test('AC-010-9 the saved path is shown without the long-path prefix', () {
+    test('the saved path is shown without the long-path prefix', () {
       const summary = CrashReportSummary(
         exceptionType: null,
         signal: null,
@@ -349,7 +405,7 @@ void main() {
       expect(const PulledCrash('/tmp/a.ips', summary).shownPath, '/tmp/a.ips');
     });
 
-    test('AC-010-9 a report that cannot be copied is an error', () async {
+    test('a report that cannot be copied is an error', () async {
       await expectLater(
         runner(
           FakeDeviceBackend(
@@ -362,7 +418,7 @@ void main() {
           'pull',
           '--latest',
           '--out',
-          '${temp.path}/x',
+          p.join(temp.path, 'x'),
         ]),
         throwsA(
           isA<CliError>().having(
@@ -375,8 +431,8 @@ void main() {
       expect(text(), isNot(contains('Saved')));
     });
 
-    test('AC-010-9 pull --latest saves and summarises', () async {
-      final dir = '${temp.path}/reports';
+    test('pull --latest saves and summarises', () async {
+      final dir = p.join(temp.path, 'reports');
       await runner(backend()).run([
         'inspect',
         'crash',
@@ -387,9 +443,22 @@ void main() {
         '--out',
         dir,
       ]);
-      expect(File('$dir/Runner-2026-11-01-090000.ips').existsSync(), isTrue);
+      expect(
+        File(p.join(dir, 'Runner-2026-11-01-090000.ips')).existsSync(),
+        isTrue,
+      );
       expect(text(), contains('exception: EXC_BAD_ACCESS (SIGSEGV)'));
       expect(text(), contains('Runner  +64'));
+      out.clear();
+      await runner(backend()).run([
+        'inspect',
+        'crash',
+        'pull',
+        r'C:\Retired\Runner-2026-11-01-090000.ips',
+        '--out',
+        p.join(temp.path, 'win-sep'),
+      ]);
+      expect(text(), contains('Saved'));
       await expectLater(
         runner(
           backend(),
@@ -403,9 +472,58 @@ void main() {
         ),
       );
     });
+
+    test('crash list scopes cache directory per UDID', () async {
+      final first = FakeDeviceBackend(
+        udid: 'UDID-ONE',
+        apps: apps,
+        crashes: ['/Runner-2026-11-01-090000.ips'],
+        crashFiles: {'Runner-2026-11-01-090000.ips': ips},
+      );
+      final second = FakeDeviceBackend(
+        udid: 'UDID-TWO',
+        apps: apps,
+        crashes: ['/Runner-2026-11-01-090000.ips'],
+        crashFiles: {'Runner-2026-11-01-090000.ips': ips},
+      );
+      await runner(first).run(['inspect', 'crash', 'list']);
+      await runner(second).run(['inspect', 'crash', 'list']);
+      expect(first.pullDirectories.single, endsWith('UDID-ONE'));
+      expect(second.pullDirectories.single, endsWith('UDID-TWO'));
+      expect(
+        first.pullDirectories.single,
+        isNot(second.pullDirectories.single),
+      );
+    });
+
+    test('pullAndRead ignores directories and unreadable files', () async {
+      final dir = p.join(temp.path, 'mixed');
+      Directory(
+        p.join(dir, 'Runner-2026-10-01-101500.ips'),
+      ).createSync(recursive: true);
+      final fake = FakeDeviceBackend(
+        crashes: [
+          '/Runner-2026-10-01-101500.ips',
+          '/Runner-2026-11-01-090000.ips',
+        ],
+        crashFiles: {'Runner-2026-11-01-090000.ips': ips},
+      );
+      final tools = CrashTools(
+        backend: fake,
+        fileSystem: const IoFileSystem(),
+        paths: p.context,
+        cacheRoot: temp.path,
+        writeBytes: out.addAll,
+      );
+      final pulled = await tools.pullAndRead('U1', [
+        CrashName.tryParse('/Runner-2026-10-01-101500.ips')!,
+        CrashName.tryParse('/Runner-2026-11-01-090000.ips')!,
+      ], dir);
+      expect(pulled.keys, ['Runner-2026-11-01-090000.ips']);
+    });
   });
 
-  test('SC-003 20000 lines filtered and formatted under 10 s', () async {
+  test('20000 lines filtered and formatted under 10 s', () async {
     final lines = [
       for (var i = 0; i < 20000; i++)
         syslogLine(

@@ -46,8 +46,9 @@ abstract base class PosixDeviceHost implements DeviceHostPolicy {
     final address = usbmuxAddress ?? defaultUsbmuxAddress;
     final serviceIsReachable = await usbmuxServiceReachable(address);
     if (serviceIsReachable) return null;
-    return 'usbmuxd is not reachable at $address. Install usbmuxd and start '
-        'it: sudo systemctl start usbmuxd (and add the udev rules shipped '
-        'with usbmuxd if the device is not detected).';
+    return describeDeviceServiceUnavailable(address);
   }
+
+  /// Host-specific explanation when usbmuxd cannot be reached at [address].
+  String describeDeviceServiceUnavailable(String address);
 }
