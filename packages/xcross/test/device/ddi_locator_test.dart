@@ -35,15 +35,23 @@ void main() {
   PlatformHostInterface hostFor({
     required String configRoot,
     Map<String, String> environment = const {},
+    HostFileSystemInterface? fileSystem,
   }) {
     if (Platform.isWindows) {
-      return WindowsHost(environment: {'APPDATA': configRoot, ...environment});
+      return WindowsHost(
+        environment: {'APPDATA': configRoot, ...environment},
+        fileSystem: fileSystem,
+      );
     }
     if (Platform.isMacOS) {
-      return MacOSHost(environment: {'HOME': configRoot, ...environment});
+      return MacOSHost(
+        environment: {'HOME': configRoot, ...environment},
+        fileSystem: fileSystem,
+      );
     }
     return LinuxHost(
       environment: {'XDG_CONFIG_HOME': configRoot, ...environment},
+      fileSystem: fileSystem,
     );
   }
 
@@ -226,7 +234,8 @@ void main() {
     final readableRoot = p.join(temp.path, 'fallback');
     writeDdi(p.join(readableRoot, '16.4'));
 
-    final host = LinuxHost(
+    final host = hostFor(
+      configRoot: temp.path,
       environment: {'XCROSS_DDI_DIR': readableRoot},
       fileSystem: UnreadableRootTestFileSystem(
         unreadableRoot: p.join(temp.path, 'unreadable'),
