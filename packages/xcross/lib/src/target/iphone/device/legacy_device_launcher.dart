@@ -1,4 +1,7 @@
-// launching on iOS 15/16, where CoreDevice is not available.
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:cli_kit/shared/process/process_models.dart';
 import 'package:dart_mobile_device/shared/errors/errors.dart';
@@ -34,30 +37,27 @@ final class LegacyDeviceLauncher {
     required DeveloperDiskImagePaths? ddi,
   }) async {
     if (ddi == null) {
-      _guidance(bundleId, osVersion, reason: null);
+      _guidance(osVersion, reason: null);
       return false;
     }
     try {
-      await log.logStep(
-        'Mounting developer disk image',
-        () => run([
-          'mounter',
-          'mount-developer',
-          ddi.image,
-          ddi.signature,
-          '--udid',
-          udid,
-        ], timeout: _timeout),
-      );
+      await log.logStep('Mounting developer disk image', () async {
+        try {
+          await run([
+            'mounter',
+            'mount-developer',
+            ddi.image,
+            ddi.signature,
+            '--udid',
+            udid,
+          ], timeout: _timeout);
+        } on TunnelError catch (error) {
+          if (!_alreadyMounted.hasMatch(error.message)) rethrow;
+        }
+      });
     } on TunnelError catch (error) {
-      if (!_alreadyMounted.hasMatch(error.message)) {
-        _guidance(
-          bundleId,
-          osVersion,
-          reason: 'mounting failed: ${error.message}',
-        );
-        return false;
-      }
+      _guidance(osVersion, reason: 'mounting failed: ${error.message}');
+      return false;
     }
     try {
       await log.logStep(
@@ -66,35 +66,30 @@ final class LegacyDeviceLauncher {
           'developer',
           'dvt',
           'launch',
-          bundleId,
           '--udid',
           udid,
+          '--',
+          bundleId,
         ], timeout: _timeout),
       );
       log.logInfo('Launched', bundleId);
       return true;
     } on TunnelError catch (error) {
-      _guidance(bundleId, osVersion, reason: 'launch failed: ${error.message}');
+      _guidance(osVersion, reason: 'launch failed: ${error.message}');
       return false;
     }
   }
 
-  void _guidance(
-    String bundleId,
-    String? osVersion, {
-    required String? reason,
-  }) {
+  void _guidance(String? osVersion, {required String? reason}) {
     if (reason != null) {
       log.logWarn('Could not open the app automatically ($reason).');
     }
-    log
-      ..logInfo(
-        'Installed',
-        'Tap the app icon on the iPhone to open it '
-            '(iOS ${osVersion ?? '< 17'} needs a developer disk image for remote '
-            'launch: pass --ddi <dir> with DeveloperDiskImage.dmg + .signature '
-            'from an Xcode that supports this iOS version).',
-      )
-      ..logInfo('Logs', 'xcross logs --app $bundleId');
+    log.logInfo(
+      'Installed',
+      'Tap the app icon on the iPhone to open it '
+          '(iOS ${osVersion ?? '< 17'} needs a developer disk image for remote '
+          'launch: pass --ddi <dir> with DeveloperDiskImage.dmg + .signature '
+          'from an Xcode that supports this iOS version).',
+    );
   }
 }

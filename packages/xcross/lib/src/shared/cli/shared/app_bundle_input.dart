@@ -1,5 +1,7 @@
-// a private, signable copy of a user's `.ipa` or `.app`
-// (shared by `xcross install` and `xcross sign`).
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 @internal
 library;
 
@@ -7,15 +9,17 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:archive/archive.dart';
+import 'package:archive/archive_io.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:propertylistserialization/propertylistserialization.dart';
+import 'package:xcross/src/shared/cli/shared/host_file_handle.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
+import 'package:xcross/src/shared/update/internal/archive_entry_path.dart';
 
-/// Prepares the input of `xcross install` / `xcross sign`: the user's file is
-/// never modified; the signer works on a copy under a work folder.
+/// Prepares the input of `xcross install`: the user's file is never modified;
+/// signing and installation work on a copy under a work folder.
 @internal
 final class AppBundleInput {
   const AppBundleInput({required this.fileSystem, required this.paths});
@@ -32,15 +36,18 @@ final class AppBundleInput {
     final trimmed = input.replaceAll(RegExp(r'[\\/]+$'), '');
     final lower = trimmed.toLowerCase();
     final String appPath;
-    if (fileSystem.directory(input).existsSync() && lower.endsWith('.app')) {
+    if (trimmed.isNotEmpty &&
+        fileSystem.directory(trimmed).existsSync() &&
+        lower.endsWith('.app')) {
       appPath = paths.join(work, paths.basename(trimmed));
-      _copyDirectory(fileSystem.directory(input), appPath);
-    } else if (fileSystem.file(input).existsSync() && lower.endsWith('.ipa')) {
+      _copyDirectory(fileSystem.directory(trimmed), appPath);
+    } else if (fileSystem.file(input).existsSync() &&
+        input.toLowerCase().endsWith('.ipa')) {
       appPath = _extractIpa(input, work);
     } else {
       throw XcrossError(
-        '${paths.basename(input)} is not an existing .ipa file or .app '
-        'directory.',
+        '${paths.basename(trimmed.isEmpty ? input : trimmed)} is not an '
+        'existing .ipa file or .app directory.',
       );
     }
     if (forSigning) _xmlInfoPlists(appPath);
@@ -56,29 +63,6 @@ final class AppBundleInput {
       );
     }
     return id;
-  }
-
-  /// Sets `CFBundleIdentifier` for `xcross sign --bundle-id`.
-  /// Extensions keep their suffix under the new id.
-  void setBundleId(String appPath, String bundleId) {
-    final old = this.bundleId(appPath);
-    _rewrite(appPath, (plist) => plist['CFBundleIdentifier'] = bundleId);
-    final plugIns = fileSystem.directory(paths.join(appPath, 'PlugIns'));
-    if (!plugIns.existsSync()) return;
-    for (final entity in plugIns.listSync()) {
-      if (entity is! Directory || !entity.path.endsWith('.appex')) continue;
-      if (!fileSystem
-          .file(paths.join(entity.path, 'Info.plist'))
-          .existsSync()) {
-        continue;
-      }
-      _rewrite(entity.path, (plist) {
-        final id = plist['CFBundleIdentifier'];
-        if (id is String && id.startsWith('$old.')) {
-          plist['CFBundleIdentifier'] = '$bundleId${id.substring(old.length)}';
-        }
-      });
-    }
   }
 
   /// Whether the main executable may be App Store encrypted (`SC_Info`):
@@ -106,16 +90,6 @@ final class AppBundleInput {
         ),
       );
     }
-  }
-
-  void _rewrite(String bundle, void Function(Map<String, Object> plist) edit) {
-    final plist = _infoPlist(bundle);
-    edit(plist);
-    fileSystem
-        .file(paths.join(bundle, 'Info.plist'))
-        .writeAsStringSync(
-          PropertyListSerialization.stringWithPropertyList(plist),
-        );
   }
 
   Map<String, Object> _infoPlist(String bundle) {
@@ -158,49 +132,88 @@ final class AppBundleInput {
       ascii.decode(bytes.sublist(0, 8), allowInvalid: true) == 'bplist00';
 
   String _extractIpa(String ipa, String work) {
-    final stream = InputFileStream(fileSystem.file(ipa).path);
+    final ipaName = paths.basename(ipa);
+    final stream = InputFileStream.withFileHandle(
+      HostRandomAccessFileHandle.read(fileSystem.file(ipa)),
+    );
     try {
       final Archive archive;
       try {
-        archive = ZipDecoder().decodeStream(stream);
+        archive = ZipDecoder().decodeStream(stream, verify: true);
         // archive reports damaged zips with assorted exception types.
       } on Object {
-        throw XcrossError(
-          '${paths.basename(ipa)} is not a readable zip archive.',
-        );
+        throw XcrossError('$ipaName is not a readable zip archive.');
       }
-      final apps = <String>{
-        for (final entry in archive.files)
-          if (entry.name.replaceAll(r'\', '/').split('/') case [
-            'Payload',
-            final app,
-            ...,
-          ] when app.endsWith('.app'))
-            app,
-      };
+
+      final apps = <String>{};
+      final sanitizedEntries = <(ArchiveFile, String)>[];
+      for (final entry in archive.files) {
+        if (entry.isSymbolicLink) {
+          throw XcrossError(
+            'Refusing to extract $ipaName: symlink entry "${entry.name}".',
+          );
+        }
+        final sanitized = ArchiveEntryPath.sanitize(entry.name);
+        if (sanitized == null) {
+          throw XcrossError(
+            'Refusing to extract $ipaName: unsafe entry "${entry.name}".',
+          );
+        }
+        sanitizedEntries.add((entry, sanitized));
+        if (sanitized.split('/') case [
+          'Payload',
+          final app,
+          ...,
+        ] when app.endsWith('.app') && app.length > '.app'.length) {
+          apps.add(app);
+        }
+      }
       if (apps.length != 1) {
         throw XcrossError(
-          '${paths.basename(ipa)} has ${apps.length} app bundles under '
-          'Payload/.',
+          '$ipaName has ${apps.length} app bundles under Payload/.',
         );
       }
-      final prefix = 'Payload/${apps.single}/';
-      final root = paths.join(work, apps.single);
-      for (final entry in archive.files) {
-        final name = entry.name.replaceAll(r'\', '/');
-        if (!entry.isFile || !name.startsWith(prefix)) continue;
-        final relative = name.substring(prefix.length);
-        if (relative.isEmpty || relative.split('/').contains('..')) continue;
-        final target = fileSystem.file(
-          paths.joinAll([root, ...relative.split('/')]),
+
+      final workRoot = paths.normalize(paths.absolute(work));
+      final appName = apps.single;
+      final root = ArchiveEntryPath.resolve(workRoot, appName);
+      if (root == null || !paths.isWithin(workRoot, root)) {
+        throw XcrossError(
+          'Refusing to extract $ipaName: unsafe app bundle name "$appName".',
         );
-        target.parent.createSync(recursive: true);
-        final output = OutputMemoryStream();
-        entry.decompress(output);
-        target.writeAsBytesSync(output.getBytes());
-        if (entry.mode & 0x49 != 0) fileSystem.makeExecutable(target.path);
       }
+
+      final prefix = 'Payload/$appName/';
       fileSystem.directory(root).createSync(recursive: true);
+      for (final (entry, sanitized) in sanitizedEntries) {
+        if (!sanitized.startsWith(prefix)) continue;
+        final relative = sanitized.substring(prefix.length);
+        if (relative.isEmpty) continue;
+        final resolved = ArchiveEntryPath.resolve(root, relative);
+        if (resolved == null || !paths.isWithin(root, resolved)) {
+          throw XcrossError(
+            'Refusing to extract $ipaName: entry "${entry.name}" escapes '
+            'bundle root.',
+          );
+        }
+        if (!entry.isFile) {
+          fileSystem.directory(resolved).createSync(recursive: true);
+          continue;
+        }
+        final target = fileSystem.file(resolved);
+        target.parent.createSync(recursive: true);
+        final output = OutputFileStream.withFileHandle(
+          HostRandomAccessFileHandle.write(target),
+        );
+        try {
+          entry.writeContent(output);
+        } on Object {
+          throw XcrossError('$ipaName has a damaged entry "${entry.name}".');
+        } finally {
+          output.closeSync();
+        }
+        if (entry.mode & 0x49 != 0) fileSystem.makeExecutable(resolved);
+      }
       return root;
     } finally {
       stream.closeSync();
@@ -208,15 +221,21 @@ final class AppBundleInput {
   }
 
   void _copyDirectory(Directory source, String target) {
-    final root = source.path.replaceAll(RegExp(r'[\\/]+$'), '');
     fileSystem.directory(target).createSync(recursive: true);
     for (final entity in source.listSync(recursive: true, followLinks: false)) {
-      final relative = entity.path.substring(root.length + 1);
+      final relative = paths.relative(entity.path, from: source.path);
       final destination = paths.join(target, relative);
-      if (entity is Directory) {
+      if (entity is Link) {
+        fileSystem
+            .directory(paths.dirname(destination))
+            .createSync(recursive: true);
+        fileSystem.link(destination).createSync(entity.targetSync());
+      } else if (entity is Directory) {
         fileSystem.directory(destination).createSync(recursive: true);
       } else if (entity is File) {
-        fileSystem.file(destination).parent.createSync(recursive: true);
+        fileSystem
+            .directory(paths.dirname(destination))
+            .createSync(recursive: true);
         entity.copySync(fileSystem.file(destination).path);
       }
     }
