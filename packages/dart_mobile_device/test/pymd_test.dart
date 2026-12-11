@@ -323,6 +323,14 @@ void main() {
         expect(result, usbmuxdExists ? '/var/run/usbmuxd' : isNull);
       }
     });
+
+    test('usbmux listener uses the resolved address or host default', () {
+      expect(
+        pymd.usbmuxListenAddress(),
+        pymd.resolvedUsbmuxAddress() ??
+            pymd.hostPolicy.defaultDeviceServiceAddress,
+      );
+    });
   });
 }
 
