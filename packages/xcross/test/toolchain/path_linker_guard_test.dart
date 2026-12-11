@@ -213,6 +213,74 @@ void main() {
         );
       },
     );
+
+    test('skips blank directory names without probing', () async {
+      var runs = 0;
+      final processHost = host(onRun: (_, _) => runs++);
+      final runner = makeLinuxRunner(processHost);
+      final guard = PathLinkerGuard(linuxToolchain(runner));
+
+      expect(await guard.directoryProblem(''), isNull);
+      expect(await guard.directoryProblem('   '), isNull);
+      expect(await guard.configuredProblems(const ['', '   ']), isEmpty);
+      expect(runs, 0);
+    });
+
+    test(
+      'configuredProblems reports iOS probe failures and selector-stub defects '
+      'separately without duplicates',
+      () async {
+        final calls = <(String, List<String>)>[];
+        final processHost = host(
+          onRun: (tool, args) => calls.add((tool, List.of(args))),
+        );
+        final runner = makeLinuxRunner(processHost);
+        final guard = PathLinkerGuard(linuxToolchain(runner));
+
+        final problems = await guard.configuredProblems([
+          '',
+          '   ',
+          good,
+          llvm,
+          '/fixture/missing',
+          bad,
+          '$bad/',
+          '$bad/.',
+          lld18,
+          '$lld18/',
+        ]);
+
+        expect(problems, hasLength(2));
+        expect(problems[0].entry, bad);
+        expect(problems[0].kind, PathLinkerProblemKind.cannotLinkIos);
+        expect(problems[0].reason, contains('unknown platform'));
+
+        expect(problems[1].entry, lld18);
+        expect(problems[1].kind, PathLinkerProblemKind.selectorStubDefect);
+        expect(problems[1].reason, contains('18.1'));
+
+        // A linker that already failed the iOS probe does not need --version.
+        expect(
+          calls.where(
+            (call) =>
+                call.$1.contains('swift-toolchain') &&
+                call.$2.contains('--version'),
+          ),
+          isEmpty,
+        );
+        // Deduplicated bad directory is probed only once.
+        expect(
+          calls.where(
+            (call) =>
+                call.$1.contains('swift-toolchain') &&
+                call.$2.contains('-platform_version'),
+          ),
+          hasLength(1),
+        );
+        // directoryProblem still allows repairable lld 18.
+        expect(await guard.directoryProblem(lld18), isNull);
+      },
+    );
   });
 
   group('XcrunSdkCommand PATH linker guard', () {
@@ -551,6 +619,44 @@ void main() {
           expect(result.exitCode, 0, reason: '${entry.key}: ${result.stderr}');
           expect(result.stdout, entry.value, reason: entry.key);
         }
+      },
+    );
+
+    test(
+      'configuredProblems deduplicates Windows casing and separator variants',
+      () async {
+        final processHost = windowsHost();
+        final stdoutSink = fixtureSink();
+        final stderrSink = fixtureSink();
+        addTearDown(stdoutSink.close);
+        addTearDown(stderrSink.close);
+        final runner = ProcessRunner<WindowsHostInterface>(
+          processHost,
+          log: fixtureLog(),
+          stdinStream: const Stream.empty(),
+          stdoutSink: stdoutSink,
+          stderrSink: stderrSink,
+        );
+        final guard = PathLinkerGuard(
+          DarwinToolchainResolver(
+            runner,
+            WindowsDarwinToolchainLocations(processHost),
+          ),
+        );
+
+        final problems = await guard.configuredProblems(const [
+          '',
+          winGood,
+          winLlvm,
+          winBad,
+          r'c:\SWIFT-TOOLCHAIN\bin\',
+          'C:/swift-toolchain/bin',
+        ]);
+
+        expect(problems, hasLength(1));
+        expect(problems.single.entry, winBad);
+        expect(problems.single.kind, PathLinkerProblemKind.cannotLinkIos);
+        expect(problems.single.reason, contains('unknown platform'));
       },
     );
   });

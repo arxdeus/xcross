@@ -33,6 +33,7 @@ import 'package:xcross/src/target/iphone/device/signing_http_client_factory.dart
 
 import '../device/test_log_output.dart' as device_log;
 import '../log_fixture.dart' as log_fixture;
+import 'doctor_environment_checks_test.dart';
 import 'runtime_fixture.dart';
 
 void main() {
@@ -400,6 +401,55 @@ void main() {
       reason: 'blank separator lines must not become empty log events',
     );
   });
+
+  test(
+    'doctor emits warning check event for unusable configured PATH linker',
+    () async {
+      final fixture = DoctorServiceFixture(
+        baseHost: LinuxHost(
+          currentDirectory: '/fixture',
+          environment: const {'HOME': '/fixture'},
+        ),
+        configuredPath: const ['/fixture/swift/bin'],
+      );
+      addTearDown(fixture.dispose);
+      final linker = fixture.addLinker('/fixture/swift/bin');
+      fixture.processes.iosProbeFailures[linker] =
+          'ld64.lld: error: unknown platform: ios';
+
+      final runner = CommandRunner<void>('xcross', 'test')
+        ..addCommand(
+          DoctorCommand(
+            framework: 'Flutter',
+            log: log,
+            sections: [
+              DoctorSection(
+                'iOS toolchain',
+                fixture.checks.configuredPathLinkers,
+              ),
+            ],
+          ),
+        );
+      await runner.run(['doctor']);
+      final checks = decoded()
+          .where((event) => event['type'] == 'check')
+          .toList();
+      expect(checks, [
+        {
+          'v': 1,
+          'type': 'check',
+          'section': 'iOS toolchain',
+          'name': 'Configured PATH',
+          'status': 'warning',
+          'message':
+              '[toolchain.path_linker_unusable] [/fixture/swift/bin] '
+              'ld64.lld cannot link iOS: error: unknown platform: ios. '
+              'Remove it from environment.PATH in your xcross config.',
+          'path': '/fixture/swift/bin',
+        },
+      ]);
+    },
+  );
 
   group('artifact events', () {
     test(
