@@ -25,12 +25,14 @@ import 'package:xcross/src/composition/cli/flutter_command.dart';
 import 'package:xcross/src/composition/cli/upload_command.dart';
 import 'package:xcross/src/composition/ios_target.dart';
 import 'package:xcross/src/composition/xcross_application.dart';
+import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
 import 'package:xcross/src/shared/cli/basic/auth_command.dart';
 import 'package:xcross/src/shared/cli/basic/completion_command.dart';
 import 'package:xcross/src/shared/cli/basic/config_command.dart';
 import 'package:xcross/src/shared/cli/basic/doctor_command.dart';
 import 'package:xcross/src/shared/cli/basic/doctor_environment_checks.dart';
 import 'package:xcross/src/shared/cli/basic/inspect_command.dart';
+import 'package:xcross/src/shared/cli/basic/inspect_project_command.dart';
 import 'package:xcross/src/shared/cli/basic/sdk_command.dart';
 import 'package:xcross/src/shared/cli/basic/setup_command.dart';
 import 'package:xcross/src/shared/cli/basic/update_command.dart';
@@ -130,6 +132,17 @@ abstract final class XcrossCli {
         fileSystem: runtime.host.fileSystem,
         write: runtime.log.output.write,
         subcommands: [
+          InspectProjectCommand(
+            fileSystem: runtime.host.fileSystem,
+            paths: runtime.host.paths.context,
+            pbxReader: PbxProjectReader(
+              runtime.host.fileSystem,
+              runtime.host.paths.context,
+            ),
+            projectRoot: () => runtime.host.paths.context.current,
+            write: runtime.log.output.write,
+            logVerbose: runtime.log.logTrace,
+          ),
           devicesCommand,
           LogsCommand(
             backend: PymdDeviceLogBackend(pymd),
@@ -290,6 +303,7 @@ abstract final class XcrossCli {
         return subcommand?.command?.flag('json') ?? false;
       }
       if (subcommand?.name == 'devices') return subcommand?['json'] == true;
+      if (subcommand?.name == 'project') return subcommand?['json'] == true;
       return command?['json'] == true;
     } on FormatException {
       return false;
