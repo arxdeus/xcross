@@ -1,12 +1,22 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Reads and reports the iOS settings of a Flutter project.
+import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
-import 'package:propertylistserialization/propertylistserialization.dart';
-import 'package:xcross/src/shared/flutter/build/pbxproj.dart';
-import 'package:xcross/src/shared/flutter/project/pbx_project_reader.dart';
+import 'package:xcross/src/shared/apple/build_settings/build_setting_expander.dart';
+import 'package:xcross/src/shared/apple/entitlements/entitlements_resolver.dart';
+import 'package:xcross/src/shared/apple/xcodeproj/pbx_project.dart';
+import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
+import 'package:xcross/src/shared/flutter/errors.dart';
+import 'package:xcross/src/shared/flutter/models/pubspec_info.dart';
+import 'package:xcross/src/shared/flutter/project/pubspec_info_reader.dart';
 
 /// How a value stands.
 @internal
@@ -39,17 +49,32 @@ final class InspectItem {
   /// The project-relative file the value was read from.
   final String? path;
 
-  /// An API key or token: shown hidden by the desktop app.
+  /// An API key or token: masked in both text and JSON output.
   final bool secret;
 
   /// A stable problem code (`bundle_id.configs_differ`, …) the desktop app
   /// can attach a fix to.
   final String? code;
 
+  /// Display-safe value with secrets redacted regardless of length.
+  String? get displayValue {
+    final raw = value;
+    if (raw == null) return null;
+    return secret ? maskSecret(raw) : raw;
+  }
+
+  /// Redacts [value] regardless of length. Short secrets (< 12 characters) are
+  /// replaced completely; longer secrets keep at most 3 leading and 3 trailing
+  /// characters so at least half of the secret is always hidden.
+  static String maskSecret(String value) {
+    if (value.length < 12) return '••••';
+    return '${value.substring(0, 3)}…${value.substring(value.length - 3)}';
+  }
+
   Map<String, Object?> toJson() => {
     'id': id,
     'label': label,
-    'value': value,
+    'value': displayValue,
     'status': status.name,
     if (message != null) 'message': message,
     if (path != null) 'path': path,
@@ -121,301 +146,241 @@ final class ProjectInspector {
     required this.fileSystem,
     required this.paths,
     required this.projectRoot,
-  });
+    required this.pbxReader,
+    void Function(String message)? logVerbose,
+  }) : _logVerbose = logVerbose ?? _ignoreLog;
 
   final HostFileSystemInterface fileSystem;
   final p.Context paths;
   final String projectRoot;
+  final PbxProjectReader pbxReader;
+  final void Function(String message) _logVerbose;
 
   static const _storeConfiguration = 'Release';
+  static const _binaryPlistMagic = [0x62, 0x70, 0x6c, 0x69, 0x73, 0x74];
+  static final _flavoredConfigPattern = RegExp(
+    r'^(?:Debug|Profile|Release)-(.+)$',
+    caseSensitive: false,
+  );
+
+  static void _ignoreLog(String _) {}
 
   String _rel(String path) =>
       paths.relative(path, from: projectRoot).replaceAll(r'\', '/');
 
   String? _read(List<String> parts) {
-    final file = fileSystem.file(paths.joinAll([projectRoot, ...parts]));
+    final path = paths.joinAll([projectRoot, ...parts]);
+    final file = fileSystem.file(path);
     if (!file.existsSync()) return null;
     try {
       return file.readAsStringSync();
-    } on Object {
+    } on Object catch (error) {
+      _logVerbose('Could not read ${_rel(path)}: $error');
       return null;
     }
   }
 
-  Map<String, Object>? _plist(List<String> parts) {
-    final text = _read(parts);
-    if (text == null) return null;
-    return _parsePlist(text);
+  ({bool exists, Map<String, Object?>? values}) _readPlistFile(String path) {
+    final file = fileSystem.file(path);
+    if (!file.existsSync()) return (exists: false, values: null);
+
+    final Uint8List bytes;
+    try {
+      bytes = file.readAsBytesSync();
+    } on Object catch (error) {
+      _logVerbose('Could not read plist ${_rel(path)}: $error');
+      return (exists: true, values: null);
+    }
+
+    final Object parsed;
+    try {
+      parsed = _parsePlistBytes(bytes);
+    } on Object catch (error) {
+      _logVerbose('Could not parse plist ${_rel(path)}: $error');
+      return (exists: true, values: null);
+    }
+
+    if (parsed is! Map<Object?, Object?>) {
+      _logVerbose('Plist ${_rel(path)} root object is not a dictionary.');
+      return (exists: true, values: null);
+    }
+    return (
+      exists: true,
+      values: {
+        for (final entry in parsed.entries)
+          if (entry.key case final String key) key: entry.value,
+      },
+    );
   }
 
-  Map<String, Object>? _parsePlist(String text) {
+  static Object _parsePlistBytes(Uint8List bytes) {
+    final Uint8List normalized;
+    if (_isBinaryPlist(bytes)) {
+      normalized = bytes;
+    } else {
+      var xml = utf8.decode(bytes);
+      if (xml.startsWith('\uFEFF')) xml = xml.substring(1);
+      if (!xml.contains('<!DOCTYPE') && xml.contains('<plist')) {
+        xml = xml.replaceFirst(
+          '<plist',
+          '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
+              '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist',
+        );
+        normalized = Uint8List.fromList(utf8.encode(xml));
+      } else {
+        normalized = bytes;
+      }
+    }
+    // Suppress stray print() calls inside package:propertylistserialization on
+    // malformed XML so --json stdout is never polluted.
+    return runZoned(
+      () => EntitlementsResolver.parsePlist(normalized),
+      zoneSpecification: ZoneSpecification(print: (_, _, _, _) {}),
+    );
+  }
+
+  static bool _isBinaryPlist(Uint8List bytes) =>
+      bytes.length >= _binaryPlistMagic.length &&
+      Iterable<int>.generate(
+        _binaryPlistMagic.length,
+      ).every((i) => bytes[i] == _binaryPlistMagic[i]);
+
+  PubspecInfo? _readPubspec() {
     try {
-      final source = text.contains('<!DOCTYPE')
-          ? text
-          : text.replaceFirst(
-              '<plist',
-              '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
-                  '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist',
-            );
-      final Object value = PropertyListSerialization.propertyListWithString(
-        source,
-      );
-      if (value is Map) return value.cast<String, Object>();
+      return PubspecInfoReader(fileSystem, paths).loadSync(projectRoot);
+    } on FlutterBuildError catch (error) {
+      _logVerbose('Could not read pubspec.yaml: ${error.message}');
       return null;
-    } on FormatException {
+    } on Object catch (error) {
+      _logVerbose('Could not read pubspec.yaml: $error');
       return null;
     }
   }
 
   ProjectInspection inspect() {
-    final reader = PbxProjectReader(fileSystem, paths);
-    final pbxPath = reader.findPbxproj(projectRoot);
-    final project = pbxPath == null ? null : reader.parseFile(pbxPath);
+    final iosDir = paths.join(projectRoot, 'ios');
+    final foundPbx = pbxReader.findParsedPbxprojIn(iosDir);
+    final pbxPath = foundPbx?.path;
+    final project = foundPbx?.project;
     final app = project?.applicationTarget;
     final pbxRel = pbxPath == null ? null : _rel(pbxPath);
+
+    final pubspecInfo = _readPubspec();
+    final version = _parsePubspecVersion(pubspecInfo);
 
     final appGroup = <InspectItem>[];
     String? bundleId;
     String? teamId;
+    var storeConfig = _storeConfiguration;
+    var storeSettings = const <String, Object?>{};
+    var buildVariables = const <String, String>{};
+
+    if (project != null && app != null) {
+      final configNames = _configurationNames(project, app);
+      storeConfig = _preferredStoreConfig(configNames);
+      storeSettings = project.buildSettings(
+        app,
+        preferredConfiguration: storeConfig,
+      );
+      buildVariables = _buildSettingVariables(
+        project: project,
+        target: app,
+        settings: storeSettings,
+        configuration: storeConfig,
+      );
+    }
+
+    final infoPath = _resolveInfoPlistPath(
+      project: project,
+      storeSettings: storeSettings,
+      buildVariables: buildVariables,
+    );
+    final infoRel = _rel(infoPath);
+    final infoResult = _readPlistFile(infoPath);
+    final info = infoResult.values;
+    final infoCorrupt = infoResult.exists && info == null;
 
     if (project == null || app == null) {
-      appGroup.add(
-        InspectItem(
-          id: 'ios_project',
-          label: 'iOS project',
-          value: null,
-          status: InspectStatus.error,
-          code: 'project.no_ios_app',
-          message: pbxPath == null
-              ? 'No ios/*.xcodeproj here. Run `flutter create --platforms ios .` '
-                    'in the project folder.'
-              : '$pbxRel has no app target or could not be read.',
-        ),
-      );
+      appGroup.add(_missingIosAppItem(pbxRel));
     } else {
-      final configs = _configurations(project, app);
-      final projectConfigs = _projectConfigurations(project);
+      final effectiveConfigs = _effectiveConfigurations(project, app);
 
-      // Bundle ID, per configuration.
-      final ids = {
-        for (final MapEntry(:key, :value) in configs.entries)
-          key: _string(value['PRODUCT_BUNDLE_IDENTIFIER']),
-      };
-      bundleId = ids[_storeConfiguration] ?? ids.values.nonNulls.firstOrNull;
-      final distinct = ids.values.nonNulls.toSet();
-      appGroup.add(
-        InspectItem(
-          id: 'bundle_id',
-          label: 'Bundle ID',
-          value: bundleId,
-          path: pbxRel,
-          status: bundleId == null
-              ? InspectStatus.error
-              : distinct.length > 1
-              ? InspectStatus.error
-              : bundleId.contains(r'$(')
-              ? InspectStatus.warning
-              : InspectStatus.ok,
-          code: bundleId == null
-              ? 'bundle_id.missing'
-              : distinct.length > 1
-              ? 'bundle_id.configs_differ'
-              : bundleId.contains(r'$(')
-              ? 'bundle_id.variable'
-              : null,
-          message: bundleId == null
-              ? 'The app target has no PRODUCT_BUNDLE_IDENTIFIER.'
-              : distinct.length > 1
-              ? 'The configurations use different IDs: '
-                    '${ids.entries.map((e) => '${e.key} ${e.value}').join(', ')}. '
-                    'The App Store build uses $_storeConfiguration.'
-              : bundleId.contains(r'$(')
-              ? 'Set through a build variable; check the .xcconfig files.'
-              : '${configs.keys.join(', ')} agree.',
-        ),
+      final bundleResult = _inspectBundleId(
+        effectiveConfigs: effectiveConfigs,
+        storeConfig: storeConfig,
+        pbxRel: pbxRel,
       );
+      bundleId = bundleResult.bundleId;
+      appGroup.add(bundleResult.item);
 
-      // Other targets (tests, extensions) must sit under the app's ID.
       if (bundleId != null) {
-        for (final target in project.nativeTargets) {
-          if (target.id == app.id) continue;
-          final name = target.string('name') ?? target.id;
-          final id = _string(
-            project.buildSettings(
-              target,
-              preferredConfiguration: _storeConfiguration,
-            )['PRODUCT_BUNDLE_IDENTIFIER'],
-          );
-          if (id == null) continue;
-          final tests =
-              (target.string('productType') ?? '').contains(
-                'bundle.unit-test',
-              ) ||
-              (target.string('productType') ?? '').contains('ui-testing');
-          final fits = id.startsWith('$bundleId.');
-          appGroup.add(
-            InspectItem(
-              id: 'target_${_slug(name)}',
-              label: '$name bundle ID',
-              value: id,
-              path: pbxRel,
-              status: fits
-                  ? InspectStatus.ok
-                  : tests
-                  ? InspectStatus.warning
-                  : InspectStatus.error,
-              code: fits ? null : 'bundle_id.target_outside',
-              message: fits
-                  ? null
-                  : tests
-                  ? 'Usually $bundleId.$name; it does not affect the App Store.'
-                  : 'Must start with $bundleId. or the App Store rejects the '
-                        'upload.',
-            ),
-          );
-        }
-      }
-
-      // Info.plist CFBundleIdentifier should follow the build setting.
-      final info = _plist(['ios', 'Runner', 'Info.plist']);
-      final infoId = _string(info?['CFBundleIdentifier']);
-      if (infoId != null &&
-          !infoId.contains(r'$(') &&
-          bundleId != null &&
-          infoId != bundleId) {
-        appGroup.add(
-          InspectItem(
-            id: 'info_bundle_id',
-            label: 'Info.plist bundle ID',
-            value: infoId,
-            path: 'ios/Runner/Info.plist',
-            status: InspectStatus.error,
-            code: 'bundle_id.info_plist',
-            message:
-                'Info.plist hard-codes $infoId; the project uses $bundleId. '
-                r'Set it to $(PRODUCT_BUNDLE_IDENTIFIER).',
+        appGroup.addAll(
+          _inspectOtherTargets(
+            project: project,
+            app: app,
+            bundleId: bundleId,
+            storeConfig: storeConfig,
+            pbxRel: pbxRel,
           ),
         );
       }
 
-      // Team and signing style.
-      final teams = {
-        for (final MapEntry(:key, :value) in configs.entries)
-          key: _string(value['DEVELOPMENT_TEAM']),
-      };
-      teamId = teams[_storeConfiguration] ?? teams.values.nonNulls.firstOrNull;
-      final teamSet = teams.values.nonNulls.toSet();
-      appGroup.add(
-        InspectItem(
-          id: 'team_id',
-          label: 'Team ID',
-          value: teamId,
-          path: pbxRel,
-          status: teamId == null
-              ? InspectStatus.info
-              : teamSet.length > 1
-              ? InspectStatus.warning
-              : InspectStatus.ok,
-          code: teamSet.length > 1 ? 'team.configs_differ' : null,
-          message: teamId == null
-              ? 'Not set in the project; the signing account in use decides.'
-              : teamSet.length > 1
-              ? 'The configurations use different teams: '
-                    '${teams.entries.map((e) => '${e.key} ${e.value}').join(', ')}.'
-              : null,
-        ),
+      final infoBundleItem = _inspectInfoBundleId(
+        info: info,
+        infoRel: infoRel,
+        bundleId: bundleId,
       );
-      final style = _string(
-        configs[_storeConfiguration]?['CODE_SIGN_STYLE'] ??
-            configs.values
-                .map((c) => c['CODE_SIGN_STYLE'])
-                .nonNulls
-                .firstOrNull,
-      );
-      appGroup.add(
-        InspectItem(
-          id: 'signing',
-          label: 'Signing',
-          value: style ?? 'Automatic',
-          path: pbxRel,
-          status: InspectStatus.info,
-          message: style == 'Manual'
-              ? 'Manual in Xcode; xcross signs with its own profiles either way.'
-              : null,
-        ),
-      );
+      if (infoBundleItem != null) appGroup.add(infoBundleItem);
 
-      // Minimum iOS: the app target, else the project; the Podfile too.
-      final target = _string(
-        configs[_storeConfiguration]?['IPHONEOS_DEPLOYMENT_TARGET'] ??
-            projectConfigs[_storeConfiguration]?['IPHONEOS_DEPLOYMENT_TARGET'],
+      final signingResult = _inspectSigning(
+        effectiveConfigs: effectiveConfigs,
+        storeConfig: storeConfig,
+        storeSettings: storeSettings,
+        pbxRel: pbxRel,
       );
-      final podfile = _podPlatform();
-      final podHigher =
-          target != null && podfile != null && _compare(podfile, target) > 0;
+      teamId = signingResult.teamId;
+      appGroup.addAll(signingResult.items);
+
+      appGroup.add(
+        _inspectDeploymentTarget(storeSettings: storeSettings, pbxRel: pbxRel),
+      );
+    }
+
+    if (infoCorrupt) {
       appGroup.add(
         InspectItem(
-          id: 'deployment_target',
-          label: 'Minimum iOS',
-          value: target,
-          path: pbxRel,
-          status: target == null
-              ? InspectStatus.warning
-              : podHigher
-              ? InspectStatus.error
-              : InspectStatus.ok,
-          code: podHigher ? 'deployment_target.podfile_higher' : null,
-          message: target == null
-              ? 'IPHONEOS_DEPLOYMENT_TARGET is not set.'
-              : podHigher
-              ? "The Podfile asks for iOS $podfile, higher than the app's "
-                    '$target: pods would not build. Set both to $podfile.'
-              : podfile == null
-              ? null
-              : 'Podfile: $podfile',
+          id: 'info_plist',
+          label: 'Info.plist',
+          value: null,
+          path: infoRel,
+          status: InspectStatus.error,
+          code: 'info_plist.unreadable',
+          message: '$infoRel exists but could not be parsed as a plist.',
         ),
       );
     }
 
-    // Version: pubspec, and Info.plist must follow it.
-    final pubspec = _read(['pubspec.yaml']);
-    final version = pubspec == null ? null : _readVersion(pubspec);
-    final info = _plist(['ios', 'Runner', 'Info.plist']);
-    final shortVersion = _string(info?['CFBundleShortVersionString']);
-    final bundleVersion = _string(info?['CFBundleVersion']);
-    final hardCoded = [
-      if (shortVersion != null && !shortVersion.contains(r'$('))
-        'CFBundleShortVersionString = $shortVersion',
-      if (bundleVersion != null && !bundleVersion.contains(r'$('))
-        'CFBundleVersion = $bundleVersion',
-    ];
-    appGroup.add(
-      InspectItem(
-        id: 'version',
-        label: 'Version',
-        value: version == null ? null : '${version.$1} (${version.$2 ?? 1})',
-        path: 'pubspec.yaml',
-        status: version == null
-            ? InspectStatus.warning
-            : hardCoded.isNotEmpty
-            ? InspectStatus.warning
-            : InspectStatus.ok,
-        code: hardCoded.isNotEmpty ? 'version.info_plist_fixed' : null,
-        message: version == null
-            ? 'pubspec.yaml has no version: line.'
-            : hardCoded.isNotEmpty
-            ? 'Info.plist hard-codes ${hardCoded.join(' and ')}, so the pubspec '
-                  r'version is ignored. Use $(FLUTTER_BUILD_NAME) and '
-                  r'$(FLUTTER_BUILD_NUMBER).'
-            : null,
-      ),
+    appGroup.add(_inspectVersion(version: version, info: info));
+
+    final pushResult = _inspectPush(
+      project: project,
+      app: app,
+      storeConfig: storeConfig,
+      buildVariables: buildVariables,
+      pbxRel: pbxRel,
+      info: info,
+      infoRel: infoRel,
+      pubspecInfo: pubspecInfo,
     );
+    if (pushResult.corruptEntitlementsItem case final corruptItem?) {
+      appGroup.add(corruptItem);
+    }
 
     final groups = [
       InspectGroup('app', 'App', appGroup),
-      ?_push(project, app, info),
+      ?pushResult.group,
       ?_firebase(bundleId),
-      ?_otherKeys(info),
+      ?_otherKeys(info, infoRel),
     ];
     return ProjectInspection(
       projectRoot: projectRoot,
@@ -427,98 +392,504 @@ final class ProjectInspector {
     );
   }
 
-  /// Reads the simple top-level Flutter `version:` value without depending on
-  /// a version-editing command. Quoted and unquoted values are supported.
-  static (String, int?)? _readVersion(String pubspec) {
+  // ------------------------------------------------------------------- app
+
+  InspectItem _missingIosAppItem(String? pbxRel) {
+    final message = pbxRel == null
+        ? 'No ios/*.xcodeproj here. Run `flutter create --platforms ios .` '
+              'in the project folder.'
+        : '$pbxRel has no app target or could not be read.';
+    return InspectItem(
+      id: 'ios_project',
+      label: 'iOS project',
+      value: null,
+      status: InspectStatus.error,
+      code: 'project.no_ios_app',
+      message: message,
+    );
+  }
+
+  ({String? bundleId, InspectItem item}) _inspectBundleId({
+    required Map<String, Map<String, Object?>> effectiveConfigs,
+    required String storeConfig,
+    required String? pbxRel,
+  }) {
+    final ids = {
+      for (final MapEntry(:key, :value) in effectiveConfigs.entries)
+        key: _string(value['PRODUCT_BUNDLE_IDENTIFIER']),
+    };
+    final bundleId = ids[storeConfig] ?? ids.values.nonNulls.firstOrNull;
+    final distinct = ids.values.nonNulls.toSet();
+
+    final idsByFlavor = <String, Set<String>>{};
+    for (final MapEntry(:key, :value) in ids.entries) {
+      if (value == null) continue;
+      idsByFlavor.putIfAbsent(_flavorOf(key), () => <String>{}).add(value);
+    }
+    final hasFlavorMismatch = idsByFlavor.values.any((set) => set.length > 1);
+    final hasMultipleFlavors = idsByFlavor.length > 1 && distinct.length > 1;
+    final usesVariable = bundleId != null && _hasBuildVariable(bundleId);
+
+    final InspectStatus status;
+    final String? code;
+    final String message;
+
+    if (bundleId == null) {
+      status = InspectStatus.error;
+      code = 'bundle_id.missing';
+      message = 'The app target has no PRODUCT_BUNDLE_IDENTIFIER.';
+    } else if (hasFlavorMismatch) {
+      status = InspectStatus.error;
+      code = 'bundle_id.configs_differ';
+      message =
+          'The configurations use different IDs: '
+          '${_formatConfigValues(ids)}. '
+          'The App Store build uses $storeConfig.';
+    } else if (usesVariable) {
+      status = InspectStatus.warning;
+      code = 'bundle_id.variable';
+      message = 'Set through a build variable; check the .xcconfig files.';
+    } else if (hasMultipleFlavors) {
+      final summary = [
+        for (final MapEntry(:key, :value) in idsByFlavor.entries)
+          '${key.isEmpty ? 'default' : key} ${value.single}',
+      ].join(', ');
+      status = InspectStatus.ok;
+      code = null;
+      message = 'Flavors use distinct IDs: $summary.';
+    } else {
+      status = InspectStatus.ok;
+      code = null;
+      message = '${effectiveConfigs.keys.join(', ')} agree.';
+    }
+
+    return (
+      bundleId: bundleId,
+      item: InspectItem(
+        id: 'bundle_id',
+        label: 'Bundle ID',
+        value: bundleId,
+        path: pbxRel,
+        status: status,
+        code: code,
+        message: message,
+      ),
+    );
+  }
+
+  List<InspectItem> _inspectOtherTargets({
+    required PbxProject project,
+    required PbxObject app,
+    required String bundleId,
+    required String storeConfig,
+    required String? pbxRel,
+  }) {
+    final items = <InspectItem>[];
+    final appUsesVariable = _hasBuildVariable(bundleId);
+
+    for (final target in project.nativeTargets) {
+      if (target.id == app.id) continue;
+      final name = target.string('name') ?? target.id;
+      final id = _string(
+        project.buildSettings(
+          target,
+          preferredConfiguration: storeConfig,
+        )['PRODUCT_BUNDLE_IDENTIFIER'],
+      );
+      if (id == null) continue;
+
+      final isExtension = _isAppExtension(target);
+      final isTest = _isTestTarget(target);
+
+      final InspectStatus status;
+      final String? code;
+      final String? message;
+
+      if (!isExtension && !isTest) {
+        status = InspectStatus.info;
+        code = null;
+        message = null;
+      } else if (appUsesVariable || _hasBuildVariable(id)) {
+        status = InspectStatus.info;
+        code = null;
+        message = 'Set through a build variable; check the .xcconfig files.';
+      } else if (id.startsWith('$bundleId.')) {
+        status = InspectStatus.ok;
+        code = null;
+        message = null;
+      } else if (isTest) {
+        status = InspectStatus.warning;
+        code = 'bundle_id.target_outside';
+        message = 'Usually $bundleId.$name; it does not affect the App Store.';
+      } else {
+        status = InspectStatus.error;
+        code = 'bundle_id.target_outside';
+        message =
+            'Must start with $bundleId. or the App Store rejects the upload.';
+      }
+
+      items.add(
+        InspectItem(
+          id: 'target_${_slug(name)}',
+          label: '$name bundle ID',
+          value: id,
+          path: pbxRel,
+          status: status,
+          code: code,
+          message: message,
+        ),
+      );
+    }
+
+    return items;
+  }
+
+  InspectItem? _inspectInfoBundleId({
+    required Map<String, Object?>? info,
+    required String infoRel,
+    required String? bundleId,
+  }) {
+    final infoId = _string(info?['CFBundleIdentifier']);
+    final isHardCoded = infoId != null && !_hasBuildVariable(infoId);
+    final differsFromProject =
+        bundleId != null && !_hasBuildVariable(bundleId) && infoId != bundleId;
+    if (!isHardCoded || !differsFromProject) return null;
+
+    return InspectItem(
+      id: 'info_bundle_id',
+      label: 'Info.plist bundle ID',
+      value: infoId,
+      path: infoRel,
+      status: InspectStatus.error,
+      code: 'bundle_id.info_plist',
+      message:
+          'Info.plist hard-codes $infoId; the project uses $bundleId. '
+          r'Set it to $(PRODUCT_BUNDLE_IDENTIFIER).',
+    );
+  }
+
+  ({String? teamId, List<InspectItem> items}) _inspectSigning({
+    required Map<String, Map<String, Object?>> effectiveConfigs,
+    required String storeConfig,
+    required Map<String, Object?> storeSettings,
+    required String? pbxRel,
+  }) {
+    final teams = {
+      for (final MapEntry(:key, :value) in effectiveConfigs.entries)
+        key: _string(value['DEVELOPMENT_TEAM']),
+    };
+    final teamId = teams[storeConfig] ?? teams.values.nonNulls.firstOrNull;
+    final teamSet = teams.values.nonNulls.toSet();
+
+    final InspectStatus teamStatus;
+    final String? teamCode;
+    final String? teamMessage;
+    if (teamId == null) {
+      teamStatus = InspectStatus.info;
+      teamCode = null;
+      teamMessage =
+          'Not set in the project; the signing account in use decides.';
+    } else if (teamSet.length > 1) {
+      teamStatus = InspectStatus.warning;
+      teamCode = 'team.configs_differ';
+      teamMessage =
+          'The configurations use different teams: '
+          '${_formatConfigValues(teams)}.';
+    } else {
+      teamStatus = InspectStatus.ok;
+      teamCode = null;
+      teamMessage = null;
+    }
+
+    final style = _string(
+      storeSettings['CODE_SIGN_STYLE'] ??
+          effectiveConfigs.values
+              .map((config) => config['CODE_SIGN_STYLE'])
+              .nonNulls
+              .firstOrNull,
+    );
+    final signingMessage = style == 'Manual'
+        ? 'Manual in Xcode; xcross signs with its own profiles either way.'
+        : null;
+
+    return (
+      teamId: teamId,
+      items: [
+        InspectItem(
+          id: 'team_id',
+          label: 'Team ID',
+          value: teamId,
+          path: pbxRel,
+          status: teamStatus,
+          code: teamCode,
+          message: teamMessage,
+        ),
+        InspectItem(
+          id: 'signing',
+          label: 'Signing',
+          value: style ?? 'Automatic',
+          path: pbxRel,
+          status: InspectStatus.info,
+          message: signingMessage,
+        ),
+      ],
+    );
+  }
+
+  InspectItem _inspectDeploymentTarget({
+    required Map<String, Object?> storeSettings,
+    required String? pbxRel,
+  }) {
+    final target = _string(storeSettings['IPHONEOS_DEPLOYMENT_TARGET']);
+    final podfile = _podPlatform();
+    final isVariable = target != null && _hasBuildVariable(target);
+    final podHigher =
+        target != null &&
+        !isVariable &&
+        podfile != null &&
+        _compare(podfile, target) > 0;
+
+    final InspectStatus status;
+    final String? code;
+    final String? message;
+
+    if (target == null) {
+      status = InspectStatus.warning;
+      code = null;
+      message = 'IPHONEOS_DEPLOYMENT_TARGET is not set.';
+    } else if (isVariable) {
+      status = InspectStatus.warning;
+      code = 'deployment_target.variable';
+      message = 'Set through a build variable; check the .xcconfig files.';
+    } else if (podHigher) {
+      status = InspectStatus.error;
+      code = 'deployment_target.podfile_higher';
+      message =
+          "The Podfile asks for iOS $podfile, higher than the app's "
+          '$target: pods would not build. Set both to $podfile.';
+    } else {
+      status = InspectStatus.ok;
+      code = null;
+      message = podfile == null ? null : 'Podfile: $podfile';
+    }
+
+    return InspectItem(
+      id: 'deployment_target',
+      label: 'Minimum iOS',
+      value: target,
+      path: pbxRel,
+      status: status,
+      code: code,
+      message: message,
+    );
+  }
+
+  InspectItem _inspectVersion({
+    required (String, int?)? version,
+    required Map<String, Object?>? info,
+  }) {
+    final shortVersion = _string(info?['CFBundleShortVersionString']);
+    final bundleVersion = _string(info?['CFBundleVersion']);
+    final hardCoded = [
+      if (shortVersion != null && !_hasBuildVariable(shortVersion))
+        'CFBundleShortVersionString = $shortVersion',
+      if (bundleVersion != null && !_hasBuildVariable(bundleVersion))
+        'CFBundleVersion = $bundleVersion',
+    ];
+
+    final InspectStatus status;
+    final String? code;
+    final String? message;
+
+    if (version == null) {
+      status = InspectStatus.warning;
+      code = null;
+      message = 'pubspec.yaml has no version: line.';
+    } else if (hardCoded.isNotEmpty) {
+      status = InspectStatus.warning;
+      code = 'version.info_plist_fixed';
+      message =
+          'Info.plist hard-codes ${hardCoded.join(' and ')}, so the pubspec '
+          r'version is ignored. Use $(FLUTTER_BUILD_NAME) and '
+          r'$(FLUTTER_BUILD_NUMBER).';
+    } else {
+      status = InspectStatus.ok;
+      code = null;
+      message = null;
+    }
+
+    return InspectItem(
+      id: 'version',
+      label: 'Version',
+      value: version == null ? null : '${version.$1} (${version.$2 ?? 1})',
+      path: 'pubspec.yaml',
+      status: status,
+      code: code,
+      message: message,
+    );
+  }
+
+  static (String, int?)? _parsePubspecVersion(PubspecInfo? pubspecInfo) {
+    final raw = pubspecInfo?.version;
+    if (raw == null || raw.isEmpty) return null;
     final match = RegExp(
-      r"""^version:\s*["']?([0-9]+(?:\.[0-9]+){1,2})(?:\+([0-9]+))?""",
-      multiLine: true,
-    ).firstMatch(pubspec);
+      r'^([0-9]+(?:\.[0-9]+){1,2}(?:-[0-9A-Za-z.-]+)?)(?:\+([0-9]+))?$',
+    ).firstMatch(raw);
     if (match == null) return null;
     return (match.group(1)!, int.tryParse(match.group(2) ?? ''));
   }
 
   // ------------------------------------------------------------------ push
 
-  InspectGroup? _push(
-    PbxProject? project,
-    PbxObject? app,
-    Map<String, Object>? info,
-  ) {
-    final configured = project == null || app == null
+  ({InspectGroup? group, InspectItem? corruptEntitlementsItem}) _inspectPush({
+    required PbxProject? project,
+    required PbxObject? app,
+    required String storeConfig,
+    required Map<String, String> buildVariables,
+    required String? pbxRel,
+    required Map<String, Object?>? info,
+    required String infoRel,
+    required PubspecInfo? pubspecInfo,
+  }) {
+    final resolver = EntitlementsResolver(
+      fileSystem,
+      paths: paths,
+      warn: _logVerbose,
+    );
+    final declaredSetting = project == null || app == null
         ? null
-        : _string(
-            project.buildSettings(
-              app,
-              preferredConfiguration: _storeConfiguration,
-            )['CODE_SIGN_ENTITLEMENTS'],
-          );
-    final path = configured == null
-        ? paths.join(projectRoot, 'ios', 'Runner', 'Runner.entitlements')
-        : paths.normalize(paths.join(project!.projectDirectory, configured));
-    Map<String, Object>? declared;
-    if (fileSystem.file(path).existsSync()) {
-      try {
-        declared = _parsePlist(fileSystem.file(path).readAsStringSync());
-      } on FormatException {
-        declared = null;
-      }
+        : resolver.declaredSetting(project, app, configuration: storeConfig);
+
+    final String? entitlementsPath;
+    var unresolvedEntitlementsSetting = false;
+    if (declaredSetting != null) {
+      entitlementsPath = resolver.declaredPath(
+        project!,
+        declaredSetting,
+        expand: (value) => _expandBuildSetting(value, buildVariables),
+        subject: app!.string('name') ?? 'the app',
+      );
+      unresolvedEntitlementsSetting = entitlementsPath == null;
+    } else {
+      entitlementsPath = paths.join(
+        projectRoot,
+        'ios',
+        'Runner',
+        'Runner.entitlements',
+      );
     }
+
+    final entitlementsResult = entitlementsPath == null
+        ? null
+        : _readPlistFile(entitlementsPath);
+    final entitlementsExists = entitlementsResult?.exists ?? false;
+    final declared = entitlementsResult?.values;
+    final entitlementsCorrupt = entitlementsExists && declared == null;
+    final entitlementsRel = entitlementsExists ? _rel(entitlementsPath!) : null;
+
     final aps = _string(declared?['aps-environment']);
     final modes = info?['UIBackgroundModes'];
     final remote = modes is List && modes.contains('remote-notification');
     final messaging =
-        _read(['pubspec.yaml'])?.contains('firebase_messaging') ?? false;
-    if (aps == null && !remote && !messaging) return null;
+        pubspecInfo?.dependencies.contains('firebase_messaging') ?? false;
 
-    final linked = project != null && app != null
-        ? _string(
-            project.buildSettings(
-              app,
-              preferredConfiguration: _storeConfiguration,
-            )['CODE_SIGN_ENTITLEMENTS'],
-          )
-        : null;
-    final rel = fileSystem.file(path).existsSync() ? _rel(path) : null;
-    return InspectGroup('push', 'Push notifications', [
-      InspectItem(
+    if (aps == null && !remote && !messaging) {
+      final corruptItem = entitlementsCorrupt
+          ? InspectItem(
+              id: 'entitlements',
+              label: 'Entitlements',
+              value: null,
+              path: entitlementsRel,
+              status: InspectStatus.error,
+              code: 'entitlements.unreadable',
+              message:
+                  '$entitlementsRel exists but could not be parsed as a plist.',
+            )
+          : null;
+      return (group: null, corruptEntitlementsItem: corruptItem);
+    }
+
+    final InspectItem apsItem;
+    if (entitlementsCorrupt) {
+      apsItem = InspectItem(
+        id: 'aps_environment',
+        label: 'Push entitlement',
+        value: null,
+        path: entitlementsRel,
+        status: InspectStatus.error,
+        code: 'push.entitlements_unreadable',
+        message: '$entitlementsRel exists but could not be parsed as a plist.',
+      );
+    } else if (unresolvedEntitlementsSetting) {
+      apsItem = InspectItem(
+        id: 'aps_environment',
+        label: 'Push entitlement',
+        value: declaredSetting,
+        path: pbxRel,
+        status: InspectStatus.warning,
+        code: 'push.entitlements_variable',
+        message:
+            'CODE_SIGN_ENTITLEMENTS ($declaredSetting) uses an unknown build '
+            'setting; check the .xcconfig files.',
+      );
+    } else if (aps == null) {
+      apsItem = InspectItem(
+        id: 'aps_environment',
+        label: 'Push entitlement',
+        value: null,
+        path: entitlementsRel,
+        status: InspectStatus.error,
+        code: 'push.no_entitlement',
+        message:
+            'aps-environment is not in the app entitlements; the iPhone gets '
+            'no push token.',
+      );
+    } else {
+      final devNote = aps == 'development'
+          ? 'App Store and TestFlight builds use production; xcross sets it '
+                'when it signs for the store.'
+          : null;
+      apsItem = InspectItem(
         id: 'aps_environment',
         label: 'Push entitlement',
         value: aps,
-        path: rel,
-        status: aps == null ? InspectStatus.error : InspectStatus.ok,
-        code: aps == null ? 'push.no_entitlement' : null,
-        message: aps == null
-            ? 'aps-environment is not in the app entitlements; the iPhone gets '
-                  'no push token.'
-            : aps == 'development'
-            ? 'App Store and TestFlight builds use production; xcross sets it '
-                  'when it signs for the store.'
-            : null,
-      ),
-      if (linked == null)
+        path: entitlementsRel,
+        message: devNote,
+      );
+    }
+
+    final shouldWarnNotLinked = declaredSetting == null && entitlementsExists;
+    final backgroundMessage = remote
+        ? null
+        : 'UIBackgroundModes has no remote-notification: silent pushes do '
+              'not wake the app (visible notifications still arrive).';
+
+    return (
+      group: InspectGroup('push', 'Push notifications', [
+        apsItem,
+        if (shouldWarnNotLinked)
+          InspectItem(
+            id: 'entitlements_linked',
+            label: 'Entitlements file',
+            value: entitlementsRel,
+            path: entitlementsRel,
+            status: InspectStatus.warning,
+            code: 'push.entitlements_not_linked',
+            message:
+                'Not linked in the Xcode project (no CODE_SIGN_ENTITLEMENTS '
+                'in $storeConfig); neither Xcode nor xcross will embed it.',
+          ),
         InspectItem(
-          id: 'entitlements_linked',
-          label: 'Entitlements file',
-          value: rel,
-          status: InspectStatus.warning,
-          code: 'push.entitlements_not_linked',
-          message:
-              'Xcode does not use it (no CODE_SIGN_ENTITLEMENTS in Release); '
-              'xcross reads it anyway, Xcode on a Mac would not.',
+          id: 'background_mode',
+          label: 'Background notifications',
+          value: remote ? 'remote-notification' : null,
+          path: infoRel,
+          status: remote ? InspectStatus.ok : InspectStatus.info,
+          message: backgroundMessage,
         ),
-      InspectItem(
-        id: 'background_mode',
-        label: 'Background notifications',
-        value: remote ? 'remote-notification' : null,
-        path: 'ios/Runner/Info.plist',
-        status: remote ? InspectStatus.ok : InspectStatus.info,
-        message: remote
-            ? null
-            : 'UIBackgroundModes has no remote-notification: silent pushes do '
-                  'not wake the app (visible notifications still arrive).',
-      ),
-    ]);
+      ]),
+      corruptEntitlementsItem: null,
+    );
   }
 
   // -------------------------------------------------------------- firebase
@@ -527,21 +898,45 @@ final class ProjectInspector {
     const plistPath = 'ios/Runner/GoogleService-Info.plist';
     const optionsPath = 'lib/firebase_options.dart';
     const jsonPath = 'firebase.json';
-    final plist = _plist(['ios', 'Runner', 'GoogleService-Info.plist']);
+
+    final plistResult = _readPlistFile(
+      paths.join(projectRoot, 'ios', 'Runner', 'GoogleService-Info.plist'),
+    );
+    final plist = plistResult.values;
+    final plistCorrupt = plistResult.exists && plist == null;
+
     final options = _read(['lib', 'firebase_options.dart']);
     final firebaseJson = _read(['firebase.json']);
     final iosOptions = options == null ? null : firebaseIosOptions(options);
     final jsonIds = firebaseJson == null
         ? const <String>{}
-        : firebaseJsonIosAppIds(firebaseJson);
-    if (plist == null && iosOptions == null && jsonIds.isEmpty) return null;
+        : firebaseJsonIosAppIds(firebaseJson, logVerbose: _logVerbose);
+
+    if (!plistResult.exists && iosOptions == null && jsonIds.isEmpty) {
+      return null;
+    }
 
     final items = <InspectItem>[];
     final plistBundle = _string(plist?['BUNDLE_ID']);
     final plistApp = _string(plist?['GOOGLE_APP_ID']);
     final plistProject = _string(plist?['PROJECT_ID']);
+    final optionsBundle = _string(iosOptions?['iosBundleId']);
+    final optionsApp = _string(iosOptions?['appId']);
+    final optionsProject = _string(iosOptions?['projectId']);
 
-    if (plist == null) {
+    if (plistCorrupt) {
+      items.add(
+        const InspectItem(
+          id: 'plist',
+          label: 'GoogleService-Info.plist',
+          value: null,
+          path: plistPath,
+          status: InspectStatus.error,
+          code: 'firebase.plist_unreadable',
+          message: '$plistPath exists but could not be parsed as a plist.',
+        ),
+      );
+    } else if (!plistResult.exists) {
       items.add(
         const InspectItem(
           id: 'plist',
@@ -558,19 +953,21 @@ final class ProjectInspector {
     }
 
     // The bundle ID each file is for.
-    for (final (label, value, path) in [
-      ('Plist bundle ID', plistBundle, plistPath),
+    for (final (id, label, value, path) in [
+      ('plist_bundle_id', 'Plist bundle ID', plistBundle, plistPath),
       (
+        'options_bundle_id',
         'firebase_options.dart bundle ID',
-        iosOptions?['iosBundleId'],
+        optionsBundle,
         optionsPath,
       ),
     ]) {
       if (value == null) continue;
-      final ok = bundleId == null || value == bundleId;
+      final ok =
+          bundleId == null || _hasBuildVariable(bundleId) || value == bundleId;
       items.add(
         InspectItem(
-          id: path == plistPath ? 'plist_bundle_id' : 'options_bundle_id',
+          id: id,
           label: label,
           value: value,
           path: path,
@@ -584,61 +981,54 @@ final class ProjectInspector {
       );
     }
 
-    // The Firebase iOS app all three files name.
-    final appIds = <String, String>{
-      plistPath: ?plistApp,
-      optionsPath: ?iosOptions?['appId'],
-      for (final id in jsonIds) '$jsonPath ($id)': id,
-    };
-    final distinctApps = appIds.values.toSet();
-    items.add(
-      InspectItem(
-        id: 'firebase_app_id',
-        label: 'Firebase iOS app',
-        value: plistApp ?? iosOptions?['appId'] ?? jsonIds.firstOrNull,
-        path: plistApp != null ? plistPath : optionsPath,
-        status: distinctApps.length > 1
-            ? InspectStatus.error
-            : InspectStatus.ok,
-        code: distinctApps.length > 1 ? 'firebase.app_mismatch' : null,
-        message: distinctApps.length > 1
-            ? 'The files name different Firebase apps: '
-                  '${appIds.entries.map((e) => '${e.key.split(' ').first} ${e.value}').toSet().join(', ')}.'
-            : appIds.length > 1
-            ? '${appIds.keys.map((k) => k.split(' ').first).toSet().join(', ')} agree.'
-            : null,
-      ),
+    // The Firebase iOS app across GoogleService-Info.plist,
+    // firebase_options.dart, and firebase.json.
+    final firebaseAppItem = _inspectFirebaseAppId(
+      plistApp: plistApp,
+      optionsApp: optionsApp,
+      jsonIds: jsonIds,
+      plistPath: plistPath,
+      optionsPath: optionsPath,
+      jsonPath: jsonPath,
     );
+    if (firebaseAppItem != null) items.add(firebaseAppItem);
 
-    final projects = <String>{?plistProject, ?iosOptions?['projectId']};
-    items.add(
-      InspectItem(
-        id: 'firebase_project',
-        label: 'Firebase project',
-        value: plistProject ?? iosOptions?['projectId'],
-        path: plistProject != null ? plistPath : optionsPath,
-        status: projects.length > 1 ? InspectStatus.error : InspectStatus.ok,
-        code: projects.length > 1 ? 'firebase.project_mismatch' : null,
-        message: projects.length > 1
-            ? 'The plist and firebase_options.dart name different projects: '
-                  '${projects.join(', ')}.'
-            : null,
-      ),
-    );
-    if (_string(plist?['GCM_SENDER_ID']) ?? iosOptions?['messagingSenderId']
-        case final sender?) {
+    final projectValue = plistProject ?? optionsProject;
+    if (projectValue != null) {
+      final projects = <String>{?plistProject, ?optionsProject};
+      final projectsDiffer = projects.length > 1;
+      items.add(
+        InspectItem(
+          id: 'firebase_project',
+          label: 'Firebase project',
+          value: projectValue,
+          path: plistProject != null ? plistPath : optionsPath,
+          status: projectsDiffer ? InspectStatus.error : InspectStatus.ok,
+          code: projectsDiffer ? 'firebase.project_mismatch' : null,
+          message: projectsDiffer
+              ? 'The plist and firebase_options.dart name different projects: '
+                    '${projects.join(', ')}.'
+              : null,
+        ),
+      );
+    }
+
+    final plistSender = _string(plist?['GCM_SENDER_ID']);
+    final optionsSender = _string(iosOptions?['messagingSenderId']);
+    if (plistSender ?? optionsSender case final sender?) {
       items.add(
         InspectItem(
           id: 'sender_id',
           label: 'Sender ID',
           value: sender,
-          path: plistPath,
+          path: plistSender != null ? plistPath : optionsPath,
           status: InspectStatus.info,
         ),
       );
     }
+
     final plistKey = _string(plist?['API_KEY']);
-    final optionsKey = iosOptions?['apiKey'];
+    final optionsKey = _string(iosOptions?['apiKey']);
     if (plistKey ?? optionsKey case final key?) {
       final differ =
           plistKey != null && optionsKey != null && plistKey != optionsKey;
@@ -657,19 +1047,85 @@ final class ProjectInspector {
         ),
       );
     }
-    if (_string(plist?['STORAGE_BUCKET']) ?? iosOptions?['storageBucket']
-        case final bucket?) {
+
+    final plistBucket = _string(plist?['STORAGE_BUCKET']);
+    final optionsBucket = _string(iosOptions?['storageBucket']);
+    if (plistBucket ?? optionsBucket case final bucket?) {
       items.add(
         InspectItem(
           id: 'storage_bucket',
           label: 'Storage bucket',
           value: bucket,
-          path: plistPath,
+          path: plistBucket != null ? plistPath : optionsPath,
           status: InspectStatus.info,
         ),
       );
     }
+
     return InspectGroup('firebase', 'Firebase (iOS app)', items);
+  }
+
+  InspectItem? _inspectFirebaseAppId({
+    required String? plistApp,
+    required String? optionsApp,
+    required Set<String> jsonIds,
+    required String plistPath,
+    required String optionsPath,
+    required String jsonPath,
+  }) {
+    final value = plistApp ?? optionsApp ?? jsonIds.firstOrNull;
+    if (value == null) return null;
+
+    final path = plistApp != null
+        ? plistPath
+        : optionsApp != null
+        ? optionsPath
+        : jsonPath;
+
+    final plistDiffersFromOptions =
+        plistApp != null && optionsApp != null && plistApp != optionsApp;
+    final plistMissingFromJson =
+        plistApp != null && jsonIds.isNotEmpty && !jsonIds.contains(plistApp);
+    final optionsMissingFromJson =
+        optionsApp != null &&
+        jsonIds.isNotEmpty &&
+        !jsonIds.contains(optionsApp);
+    final hasMismatch =
+        plistDiffersFromOptions ||
+        plistMissingFromJson ||
+        optionsMissingFromJson;
+
+    final agreeingSources = [
+      if (plistApp != null) plistPath,
+      if (optionsApp != null) optionsPath,
+      if (jsonIds.isNotEmpty) jsonPath,
+    ];
+
+    final String? message;
+    if (hasMismatch) {
+      final descriptions = [
+        if (plistApp != null) '$plistPath $plistApp',
+        if (optionsApp != null) '$optionsPath $optionsApp',
+        if (jsonIds.isNotEmpty) '$jsonPath ${jsonIds.join(' / ')}',
+      ];
+      message =
+          'The files name different Firebase apps: '
+          '${descriptions.join(', ')}.';
+    } else if (agreeingSources.length > 1) {
+      message = '${agreeingSources.join(', ')} agree.';
+    } else {
+      message = null;
+    }
+
+    return InspectItem(
+      id: 'firebase_app_id',
+      label: 'Firebase iOS app',
+      value: value,
+      path: path,
+      status: hasMismatch ? InspectStatus.error : InspectStatus.ok,
+      code: hasMismatch ? 'firebase.app_mismatch' : null,
+      message: message,
+    );
   }
 
   // ------------------------------------------------------------ other keys
@@ -679,7 +1135,7 @@ final class ProjectInspector {
     caseSensitive: false,
   );
 
-  InspectGroup? _otherKeys(Map<String, Object>? info) {
+  InspectGroup? _otherKeys(Map<String, Object?>? info, String infoRel) {
     final items = <InspectItem>[];
     final delegate = _read(['ios', 'Runner', 'AppDelegate.swift']);
     final maps = delegate == null
@@ -715,7 +1171,7 @@ final class ProjectInspector {
           id: 'info_${_slug(key)}',
           label: key,
           value: empty ? null : value,
-          path: 'ios/Runner/Info.plist',
+          path: infoRel,
           secret: secret,
           status: empty ? InspectStatus.warning : InspectStatus.info,
           code: empty ? 'keys.empty' : null,
@@ -728,32 +1184,123 @@ final class ProjectInspector {
 
   // --------------------------------------------------------------- helpers
 
-  /// Build settings of [target] per configuration name.
-  static Map<String, Map<String, Object?>> _configurations(
+  String _resolveInfoPlistPath({
+    required PbxProject? project,
+    required Map<String, Object?> storeSettings,
+    required Map<String, String> buildVariables,
+  }) {
+    final fallback = paths.join(projectRoot, 'ios', 'Runner', 'Info.plist');
+    if (project == null) return fallback;
+    final configured = _string(storeSettings['INFOPLIST_FILE']);
+    if (configured == null) return fallback;
+    final expanded = _expandBuildSetting(configured, buildVariables);
+    if (_hasBuildVariable(expanded)) {
+      _logVerbose(
+        'INFOPLIST_FILE "$configured" has an unresolved build variable; '
+        'falling back to ios/Runner/Info.plist.',
+      );
+      return fallback;
+    }
+    return paths.isAbsolute(expanded)
+        ? paths.normalize(expanded)
+        : paths.normalize(paths.join(project.projectDirectory, expanded));
+  }
+
+  String _expandBuildSetting(String value, Map<String, String> variables) {
+    try {
+      return expandBuildSettings(value, variables, preserveUnknown: true);
+    } on FormatException catch (error) {
+      _logVerbose('Could not expand build setting "$value": $error');
+      return value;
+    }
+  }
+
+  static Map<String, String> _buildSettingVariables({
+    required PbxProject project,
+    required PbxObject target,
+    required Map<String, Object?> settings,
+    required String configuration,
+  }) => {
+    for (final entry in settings.entries)
+      if (entry.value case final String value) entry.key: value,
+    'TARGET_NAME': ?target.string('name'),
+    'CONFIGURATION': configuration,
+    'PROJECT_DIR': project.projectDirectory,
+    'SOURCE_ROOT': project.projectDirectory,
+    'SRCROOT': project.projectDirectory,
+  };
+
+  /// Configuration names declared on [target], or on the root project if
+  /// [target] declares none.
+  static List<String> _configurationNames(
     PbxProject project,
     PbxObject target,
-  ) => _listSettings(project, target.string('buildConfigurationList'));
-
-  static Map<String, Map<String, Object?>> _projectConfigurations(
-    PbxProject project,
-  ) => _listSettings(
-    project,
-    project.object(project.rootObjectId)?.string('buildConfigurationList'),
-  );
-
-  static Map<String, Map<String, Object?>> _listSettings(
-    PbxProject project,
-    String? listId,
   ) {
+    final targetNames = _listConfigNames(
+      project,
+      target.string('buildConfigurationList'),
+    );
+    if (targetNames.isNotEmpty) return targetNames;
+    return _listConfigNames(
+      project,
+      project.object(project.rootObjectId)?.string('buildConfigurationList'),
+    );
+  }
+
+  static List<String> _listConfigNames(PbxProject project, String? listId) {
     final list = project.object(listId);
-    if (list == null) return const {};
-    return {
+    if (list == null) return const [];
+    return [
       for (final id in list.stringList('buildConfigurations'))
         if (project.object(id) case final config?
             when config.isa == 'XCBuildConfiguration')
-          config.string('name') ?? id: config.map('buildSettings'),
+          config.string('name') ?? id,
+    ];
+  }
+
+  /// Effective (project + target layered) build settings per configuration.
+  static Map<String, Map<String, Object?>> _effectiveConfigurations(
+    PbxProject project,
+    PbxObject target,
+  ) {
+    final names = _configurationNames(project, target);
+    return {
+      for (final name in names)
+        name: project.buildSettings(target, preferredConfiguration: name),
     };
   }
+
+  static String _preferredStoreConfig(Iterable<String> configNames) {
+    if (configNames.contains(_storeConfiguration)) return _storeConfiguration;
+    for (final name in configNames) {
+      if (name.startsWith('$_storeConfiguration-')) return name;
+    }
+    return _storeConfiguration;
+  }
+
+  static String _flavorOf(String configName) =>
+      _flavoredConfigPattern.firstMatch(configName)?.group(1) ?? '';
+
+  static bool _hasBuildVariable(String value) =>
+      value.contains(r'$(') || value.contains(r'${');
+
+  static bool _isAppExtension(PbxObject target) {
+    final type = target.string('productType') ?? '';
+    return type == 'com.apple.product-type.app-extension' ||
+        type.startsWith('com.apple.product-type.app-extension.') ||
+        type == 'com.apple.product-type.tv-app-extension' ||
+        type == 'com.apple.product-type.watchkit2-extension';
+  }
+
+  static bool _isTestTarget(PbxObject target) {
+    final type = target.string('productType') ?? '';
+    return type.contains('bundle.unit-test') || type.contains('ui-testing');
+  }
+
+  static String _formatConfigValues(Map<String, String?> values) => [
+    for (final MapEntry(:key, :value) in values.entries)
+      if (value != null) '$key $value',
+  ].join(', ');
 
   static String? _string(Object? value) {
     if (value is! String) return null;
@@ -824,7 +1371,10 @@ Map<String, String>? firebaseIosOptions(String source) {
 
 /// The iOS Firebase app IDs a FlutterFire `firebase.json` names.
 @internal
-Set<String> firebaseJsonIosAppIds(String source) {
+Set<String> firebaseJsonIosAppIds(
+  String source, {
+  void Function(String message)? logVerbose,
+}) {
   final ids = <String>{};
   void walk(Object? node, {required bool ios}) {
     if (node is Map) {
@@ -845,8 +1395,8 @@ Set<String> firebaseJsonIosAppIds(String source) {
 
   try {
     walk(jsonDecode(source), ios: false);
-  } on FormatException {
-    // Not JSON: nothing to compare.
+  } on FormatException catch (error) {
+    logVerbose?.call('Could not parse firebase.json: $error');
   }
   return ids;
 }

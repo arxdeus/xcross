@@ -17,6 +17,10 @@ void main() {
       runner.argParser.parse(['inspect', 'devices']).command?.command?.name,
       'devices',
     );
+    expect(
+      runner.argParser.parse(['inspect', 'project']).command?.command?.name,
+      'project',
+    );
   });
 
   test('inspect --json owns stdout; the plain summary does not', () {
@@ -42,6 +46,26 @@ void main() {
     );
     expect(
       XcrossCli.ownsMachineStdout(['inspect', 'devices', '--watch'], runner),
+      isFalse,
+    );
+  });
+
+  test('inspect project --json owns stdout', () {
+    expect(
+      XcrossCli.ownsMachineStdout(['inspect', 'project', '--json'], runner),
+      isTrue,
+    );
+    expect(
+      XcrossCli.ownsMachineStdout([
+        '-v',
+        'inspect',
+        'project',
+        '--json',
+      ], runner),
+      isTrue,
+    );
+    expect(
+      XcrossCli.ownsMachineStdout(['inspect', 'project'], runner),
       isFalse,
     );
   });
