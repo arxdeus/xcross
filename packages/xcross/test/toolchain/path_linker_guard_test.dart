@@ -2,6 +2,7 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:cli_kit/host/linux/linux_host.dart';
@@ -635,19 +636,39 @@ final class ListLookup<T extends PlatformHostInterface>
 
 @internal
 final class FixturePosixFileSystem implements HostFileSystemInterface {
-  FixturePosixFileSystem(this.backing);
+  FixturePosixFileSystem(this.backing)
+    : canonicalBacking = Directory(backing).resolveSymbolicLinksSync();
 
   final String backing;
+  final String canonicalBacking;
   final posix = p.Context(style: p.Style.posix, current: '/');
 
   String physical(String path) {
-    if (p.equals(path, backing) || p.isWithin(backing, path)) return path;
+    if (p.equals(path, backing) ||
+        p.isWithin(backing, path) ||
+        p.equals(path, canonicalBacking) ||
+        p.isWithin(canonicalBacking, path)) {
+      return path;
+    }
     final normalized = posix.normalize(posix.absolute(path));
     return p.joinAll([backing, ...posix.split(normalized).skip(1)]);
   }
 
+  String logical(String resolvedPath) {
+    if (p.isWithin(canonicalBacking, resolvedPath)) {
+      final relative = p.relative(resolvedPath, from: canonicalBacking);
+      return posix.joinAll(['/', ...p.split(relative)]);
+    }
+    if (p.isWithin(backing, resolvedPath)) {
+      final relative = p.relative(resolvedPath, from: backing);
+      return posix.joinAll(['/', ...p.split(relative)]);
+    }
+    return resolvedPath.replaceAll(r'\', '/');
+  }
+
   @override
-  File file(String path) => File(physical(path));
+  File file(String path) =>
+      FixturePosixFile(path, File(physical(path)), this, posix);
   @override
   Directory directory(String path) =>
       FixturePosixDirectory(path, Directory(physical(path)), posix);
@@ -660,6 +681,58 @@ final class FixturePosixFileSystem implements HostFileSystemInterface {
   @override
   Future<void> createArchiveLink(String destination, String target) =>
       link(destination).create(target);
+}
+
+@internal
+final class FixturePosixFile implements File {
+  FixturePosixFile(this.path, this._delegate, this._fs, this._posix);
+
+  @override
+  final String path;
+  final File _delegate;
+  final FixturePosixFileSystem _fs;
+  final p.Context _posix;
+
+  @override
+  Directory get parent =>
+      FixturePosixDirectory(_posix.dirname(path), _delegate.parent, _posix);
+
+  @override
+  bool existsSync() => _delegate.existsSync();
+
+  @override
+  String readAsStringSync({Encoding encoding = utf8}) =>
+      _delegate.readAsStringSync(encoding: encoding);
+
+  @override
+  void writeAsStringSync(
+    String contents, {
+    FileMode mode = FileMode.write,
+    Encoding encoding = utf8,
+    bool flush = false,
+  }) => _delegate.writeAsStringSync(
+    contents,
+    mode: mode,
+    encoding: encoding,
+    flush: flush,
+  );
+
+  @override
+  Future<File> writeAsBytes(
+    List<int> bytes, {
+    FileMode mode = FileMode.write,
+    bool flush = false,
+  }) async {
+    await _delegate.writeAsBytes(bytes, mode: mode, flush: flush);
+    return this;
+  }
+
+  @override
+  String resolveSymbolicLinksSync() =>
+      _fs.logical(_delegate.resolveSymbolicLinksSync());
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 @internal
