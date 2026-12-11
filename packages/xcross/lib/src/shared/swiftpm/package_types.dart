@@ -68,6 +68,7 @@ final class SwiftPmBuildResult {
     required this.modulesDir,
     this.dynamicProducts = const [],
     this.frameworkPaths = const [],
+    this.moduleMapFiles = const [],
     this.resourceBundlePaths = const [],
     this.resourceBundles = const [],
   });
@@ -79,6 +80,9 @@ final class SwiftPmBuildResult {
   /// [dylibPaths] as the frameworks the app embeds them as.
   final List<SwiftPmDynamicProduct> dynamicProducts;
   final List<String> frameworkPaths;
+
+  /// Module maps SwiftPM passed as `-fmodule-map-file=` for C/binary targets.
+  final List<String> moduleMapFiles;
 
   /// SwiftPM resource bundles (`<Package>_<Target>.bundle`, e.g. package
   /// privacy manifests) that Xcode copies into the application root.

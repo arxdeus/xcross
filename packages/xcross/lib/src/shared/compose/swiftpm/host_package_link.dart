@@ -86,15 +86,8 @@ String hostPackagesDeploymentTarget(HostSwiftPackages declared) {
 /// build manifest ([debugYaml] is the text of `<scratch>/debug.yaml`),
 /// unique, in first-seen order.
 @internal
-List<String> swiftPmModuleMapFiles(String debugYaml) {
-  final found = <String>{};
-  for (final match in RegExp(
-    r'-fmodule-map-file=((?:[^"\\\s]|\\.)+)',
-  ).allMatches(debugYaml)) {
-    found.add(match.group(1)!.replaceAll(r'\\', r'\'));
-  }
-  return found.toList();
-}
+List<String> swiftPmModuleMapFiles(String debugYaml) =>
+    parseSwiftPmModuleMapFiles(debugYaml);
 
 /// The modules a SwiftPM build in [debugDirectory] makes importable:
 /// `Modules/*.swiftmodule`, binary frameworks `*.framework` in the debug

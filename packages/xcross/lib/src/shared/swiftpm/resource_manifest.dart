@@ -683,3 +683,41 @@ String? swiftPmDevelopmentRegion(String xml) {
   }
   return null;
 }
+
+/// Absolute module map paths passed as `-fmodule-map-file=` in SwiftPM's
+/// build manifest ([debugYaml] is the text of `<scratch>/debug.yaml`),
+/// unique, in first-seen order.
+@internal
+List<String> parseSwiftPmModuleMapFiles(String debugYaml) {
+  const prefix = '-fmodule-map-file=';
+  final quoted = RegExp(r'"-fmodule-map-file=((?:[^"\\]|\\.)+)"');
+  final found = <String>{};
+  for (final line in const LineSplitter().convert(debugYaml)) {
+    final trimmed = line.trimLeft();
+    List<String>? args;
+    if (trimmed.startsWith('args:')) {
+      args = _jsonList(trimmed.substring('args:'.length));
+    } else if (trimmed.startsWith('other-args:')) {
+      args = _jsonList(trimmed.substring('other-args:'.length));
+    }
+    if (args != null) {
+      for (final arg in args) {
+        if (arg.startsWith(prefix) && arg.length > prefix.length) {
+          found.add(arg.substring(prefix.length));
+        }
+      }
+      continue;
+    }
+    for (final match in quoted.allMatches(trimmed)) {
+      try {
+        final decoded = jsonDecode(match.group(0)!);
+        if (decoded is String && decoded.length > prefix.length) {
+          found.add(decoded.substring(prefix.length));
+        }
+      } on FormatException {
+        found.add(match.group(1)!.replaceAll(r'\\', r'\'));
+      }
+    }
+  }
+  return found.toList();
+}

@@ -14,6 +14,7 @@ final class RunnerBinary {
     required this.runnerBinary,
     required this.sdkName,
     this.sdkPath,
+    this.sceneDelegateClass,
   });
 
   final String xcframework;
@@ -24,4 +25,8 @@ final class RunnerBinary {
   /// `SystemVersion.plist` (and the Xcode `version.plist` beside it) supply
   /// the `DT*` provenance keys Xcode stamps into Info.plist.
   final String? sdkPath;
+
+  /// The project's scene delegate when its Runner sources were compiled.
+  /// Null means the generic runner shim's delegate is used.
+  final String? sceneDelegateClass;
 }

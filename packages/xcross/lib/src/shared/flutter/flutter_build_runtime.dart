@@ -168,6 +168,7 @@ final class FlutterBuildRuntime<T extends PlatformHostInterface> {
   late final IosBundleVersionsResolver versions = IosBundleVersionsResolver(
     host.fileSystem,
     projects,
+    xcconfigs,
   );
   late final IosBundleId bundleIds = IosBundleId(
     host.fileSystem,

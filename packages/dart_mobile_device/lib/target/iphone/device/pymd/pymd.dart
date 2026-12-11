@@ -256,6 +256,33 @@ final class Pymd {
     required List<String> deviceArgs,
     required String bundleId,
     required List<String> appArguments,
+  }) => _launchDvt(
+    deviceArgs: deviceArgs,
+    bundleId: bundleId,
+    appArguments: appArguments,
+    suspended: true,
+  );
+
+  /// Launch [bundleId] detached via DVT ProcessControl (without suspending or
+  /// attaching a debugger), returning the device PID.
+  Future<int> launchDetached({
+    required List<String> deviceArgs,
+    required String bundleId,
+    List<String> appArguments = const [],
+  }) => _launchDvt(
+    deviceArgs: deviceArgs,
+    bundleId: bundleId,
+    appArguments: appArguments,
+    suspended: false,
+    timeout: const Duration(seconds: 60),
+  );
+
+  Future<int> _launchDvt({
+    required List<String> deviceArgs,
+    required String bundleId,
+    required List<String> appArguments,
+    required bool suspended,
+    Duration? timeout,
   }) async {
     final joined = PymdLaunchCommand.encode(bundleId, appArguments);
     final args = [
@@ -263,12 +290,12 @@ final class Pymd {
       'dvt',
       'launch',
       ...deviceArgs,
-      '--suspended',
+      if (suspended) '--suspended',
       '--kill-existing',
       '--',
       joined,
     ];
-    final result = await run(args);
+    final result = await run(args, timeout: timeout);
     // stdout line: "Process launched with pid 12345"
     final match = _processLaunchedPidPattern.firstMatch(result.stdout);
     if (match != null) {

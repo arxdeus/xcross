@@ -93,6 +93,47 @@ void main() {
     ]);
   });
 
+  test(
+    'launchDetached omits --suspended and returns the launched pid',
+    () async {
+      final processes = PymdLaunchProcesses();
+      final runner = ProcessRunner(
+        MacOSHost(processes: processes),
+        configuration: ProcessConfiguration(
+          normalizedTools: const {'pymobiledevice3': '/fixture/pymd'},
+          effectiveChildEnvironment: const {},
+        ),
+        log: testLog(),
+        stdinStream: const Stream.empty(),
+        stdoutSink: testSink(),
+        stderrSink: testSink(),
+      );
+      final pymd = Pymd(
+        runner,
+        console: TestDeviceConsole(),
+        localHttp: testLocalHttp(),
+        privileges: PosixPrivileges(runner),
+        hostPolicy: MacOSDeviceHost(runner),
+      );
+      final pid = await pymd.launchDetached(
+        deviceArgs: ['--rsd', 'fd00::1', '1234'],
+        bundleId: 'com.example.app',
+      );
+      expect(pid, 12345);
+      expect(processes.arguments, [
+        'developer',
+        'dvt',
+        'launch',
+        '--rsd',
+        'fd00::1',
+        '1234',
+        '--kill-existing',
+        '--',
+        'com.example.app',
+      ]);
+    },
+  );
+
   final runner = ProcessRunner(
     stdinStream: const Stream.empty(),
     stdoutSink: testSink(),

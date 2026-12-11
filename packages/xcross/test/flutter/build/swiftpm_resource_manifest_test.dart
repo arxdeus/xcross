@@ -717,4 +717,25 @@ let package = Package(name: "Pkg", targets: [
       'a_b',
     );
   });
+
+  test(
+    'parseSwiftPmModuleMapFiles preserves spaces and Windows backslashes',
+    () {
+      const yaml = r'''
+  "C.App-arm64-apple-ios-debug.module":
+    args: ["-Xcc","-fmodule-map-file=/Users/Jane Doe/My App/checkouts/pkg/include/module.modulemap","-I","/Users/Jane Doe/include"]
+    other-args: ["-Xcc","-fmodule-map-file=C:\\Users\\Jane Doe\\My App\\pkg\\module.modulemap"]
+  "C.BlockStyle":
+    other-args:
+      - "-Xcc"
+      - "-fmodule-map-file=/Users/Jane Doe/Block Style/module.modulemap"
+      - "-fmodule-map-file=/Users/Jane Doe/My App/checkouts/pkg/include/module.modulemap"
+''';
+      expect(parseSwiftPmModuleMapFiles(yaml), [
+        '/Users/Jane Doe/My App/checkouts/pkg/include/module.modulemap',
+        r'C:\Users\Jane Doe\My App\pkg\module.modulemap',
+        '/Users/Jane Doe/Block Style/module.modulemap',
+      ]);
+    },
+  );
 }

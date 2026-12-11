@@ -61,9 +61,9 @@ void main() {
       DeviceRunOperation(
         log: testLog(),
         backend: RecordingDeviceBackend(events, phone),
-        osMajorVersion: (device) async {
+        osVersion: (device) async {
           events.add('osMajor:${device.udid}');
-          return 18;
+          return '18.0';
         },
         terminate: ({required udid, required bundleId}) async {
           events.add('terminate:$udid');

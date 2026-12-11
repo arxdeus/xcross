@@ -9,8 +9,8 @@ xcross works with no environment variables set. The ones below override behavior
 key | Signing | `XCROSS_OFFLINE`, `XCROSS_BUNDLE_ID`, `XCROSS_APP_GROUP`, `XCROSS_ANISETTE_URL`
 settings | Config and paths | `XCROSS_CONFIG`, `XCROSS_CACHE_DIR`, XDG and Windows roots
 kotlin | Compose | `KN_VERSION`, `KONAN_DATA_DIR`, `XCROSS_NO_KONAN_CACHE`, `JAVA_HOME`
-smartphone | Device | `XCROSS_TUNNEL_MODE`, `USBMUXD_SOCKET_ADDRESS`
-refresh | Updates | `XCROSS_NO_UPDATE_CHECK`, `GITHUB_TOKEN`, `CI`
+smartphone | Device | `XCROSS_TUNNEL_MODE`, `XCROSS_DDI_DIR`, `USBMUXD_SOCKET_ADDRESS`
+refresh | Updates and output | `XCROSS_EVENTS`, `XCROSS_NO_UPDATE_CHECK`, `GITHUB_TOKEN`, `CI`
 download | Installers | `XCROSS_VERSION`, `INSTALL_DIR`, `XCROSS_*_VERSION`
 ```
 
@@ -50,9 +50,10 @@ $env:XCROSS_OFFLINE = '1'; xcross flutter run
 
 ## Flutter
 
-| Variable       | Default             |                                                                                                      |
-| -------------- | ------------------- | ---------------------------------------------------------------------------------------------------- |
-| `FLUTTER_ROOT` | `flutter` on `PATH` | Flutter SDK. `roots.flutterSdk` in the config sets it for you. `cache prune` keeps this SDK's engine |
+| Variable        | Default             |                                                                                                                           |
+| --------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `FLUTTER_ROOT`  | `flutter` on `PATH` | Flutter SDK. `roots.flutterSdk` in the config sets it for you. `cache prune` keeps this SDK's engine                      |
+| `XCROSS_RUNNER` | `shim`              | Set to `project` to compile the project's own `ios/Runner` Swift/Objective-C sources instead of xcross's generic runner   |
 
 ## Compose Multiplatform
 
@@ -67,16 +68,18 @@ $env:XCROSS_OFFLINE = '1'; xcross flutter run
 
 ## Device
 
-| Variable                 | Default        |                                                                                                       |
-| ------------------------ | -------------- | ----------------------------------------------------------------------------------------------------- |
-| `XCROSS_TUNNEL_MODE`     | `auto`         | `auto`, `kernel` or `userspace`. `auto` prefers the kernel tunnel and falls back to the userspace one |
-| `USBMUXD_SOCKET_ADDRESS` | system default | usbmuxd socket, passed through to `pymobiledevice3`                                                   |
+| Variable                 | Default                         |                                                                                                                          |
+| ------------------------ | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `XCROSS_TUNNEL_MODE`     | `auto`                          | `auto`, `kernel` or `userspace`. `auto` prefers the kernel tunnel and falls back to the userspace one                    |
+| `XCROSS_DDI_DIR`         | `<config>/xcross/DeviceSupport` | Developer Disk Image folder (`DeveloperDiskImage.dmg` and `.signature`) for iOS 15/16 launch. Checked after `--ddi`     |
+| `USBMUXD_SOCKET_ADDRESS` | system default                  | usbmuxd socket, passed through to `pymobiledevice3`                                                                      |
 
 ## Updates and output
 
-| Variable                 | Default |                                                                                    |
-| ------------------------ | ------- | ---------------------------------------------------------------------------------- |
-| `XCROSS_NO_UPDATE_CHECK` | unset   | Any value silences the new-release hint. See [Updates](updates.md)                 |
+| Variable                 | Default      |                                                                                                                           |
+| ------------------------ | ------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| `XCROSS_EVENTS`          | human output | Set to `ndjson` to write versioned machine-readable events to stdout. See [Machine-readable CLI events](cli-events.md)   |
+| `XCROSS_NO_UPDATE_CHECK` | unset        | Any value silences the new-release hint. See [Updates](updates.md)                                                        |
 | `CI`                     |         | When present, the update hint is off                                               |
 | `SUDO_USER`              |         | When present, the update hint is off so root never writes into your home           |
 | `GITHUB_TOKEN`           |         | Sent to the GitHub API when looking up releases, to raise the anonymous rate limit |

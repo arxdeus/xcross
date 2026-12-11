@@ -22,6 +22,7 @@ import 'package:xcross/src/shared/flutter/build/app_extension_builder.dart';
 import 'package:xcross/src/shared/flutter/build/build_warnings.dart';
 import 'package:xcross/src/shared/flutter/build/internal/staged_directory_swap.dart';
 import 'package:xcross/src/shared/flutter/build/ios_bundle_versions.dart';
+import 'package:xcross/src/shared/flutter/build/xcode_configuration.dart';
 import 'package:xcross/src/shared/flutter/constants.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
@@ -52,6 +53,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
         runnerBinary: linked.runner.runnerBinary,
         sdkName: linked.runner.sdkName,
         sdkPath: linked.runner.sdkPath,
+        sceneDelegateClass: linked.runner.sceneDelegateClass,
         pluginLibraries: linked.compiled.plugins?.dylibPaths ?? const [],
         pluginProducts: linked.compiled.plugins?.dynamicProducts ?? const [],
         pluginFrameworks: linked.compiled.plugins?.frameworkPaths ?? const [],
@@ -67,6 +69,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
     required String runnerBinary,
     required String sdkName,
     required String? sdkPath,
+    required String? sceneDelegateClass,
     required List<String> pluginLibraries,
     required List<SwiftPmDynamicProduct> pluginProducts,
     required List<String> pluginFrameworks,
@@ -88,7 +91,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
       copier: runtime.directoryCopier,
     );
     final tmp = await swap.createStaging(dest);
-    final warnings = BuildWarnings(runtime.runner.log);
+    final warnings = context.warnings;
 
     try {
       await _stageBundle(
@@ -101,6 +104,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
         runnerBinary: runnerBinary,
         sdkName: sdkName,
         sdkPath: sdkPath,
+        sceneDelegateClass: sceneDelegateClass,
         pluginLibraries: pluginLibraries,
         pluginProducts: pluginProducts,
         pluginFrameworks: pluginFrameworks,
@@ -205,6 +209,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
     required String runnerBinary,
     required String sdkName,
     required String? sdkPath,
+    required String? sceneDelegateClass,
     required List<String> pluginLibraries,
     required List<SwiftPmDynamicProduct> pluginProducts,
     required List<String> pluginFrameworks,
@@ -327,6 +332,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
       deploymentTarget: deploymentTarget,
       sdkName: sdkName,
       sdkPath: sdkPath,
+      sceneDelegateClass: sceneDelegateClass,
       resources: staged,
       warnings: warnings,
     );
@@ -401,6 +407,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
     required IosDeploymentTarget deploymentTarget,
     required String sdkName,
     required String? sdkPath,
+    required String? sceneDelegateClass,
     required StagedIosResources resources,
     required BuildWarnings warnings,
   }) async {
@@ -422,8 +429,8 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
             ? null
             : XcodeBuildMetadata.load(fileSystem, paths, sdkPath),
       ).keys(runtime.target.buildPlatform),
-      scene: const ScenePolicy.insertRole(
-        delegateClass: 'SceneDelegate',
+      scene: ScenePolicy.insertRole(
+        delegateClass: sceneDelegateClass ?? 'SceneDelegate',
         configurationName: 'flutter',
       ),
       expand: (value) => expandBuildSettings(
@@ -562,9 +569,11 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
   ///
   /// Precedence (lowest → highest):
   ///   1. Hard-coded defaults (`1.0.0` / `1`).
-  ///   2. `Debug.xcconfig` and its includes in textual order, falling back
-  ///      to `Generated.xcconfig` only when no Debug file exists.
-  ///   3. Explicit `--build-name` / `--build-number` CLI flags.
+  ///   2. The selected configuration's xcconfig files (`baseConfigurationPaths`,
+  ///      falling back to `$baseConfiguration.xcconfig` / `Generated.xcconfig`).
+  ///   3. Resolved bundle versions (CLI flags > `pubspec.yaml` > xcconfig >
+  ///      `project.pbxproj` > defaults), passed as xcconfig overrides so
+  ///      derived xcconfig variables expand consistently.
   @visibleForTesting
   Future<Map<String, String>> buildSubstitutionMap({String? sdkName}) async {
     final selectedSdk = sdkName ?? runtime.target.buildPlatform.sdkName;
@@ -574,8 +583,8 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
       'PRODUCT_MODULE_NAME': PlistDefaults.executable,
       'PRODUCT_BUNDLE_IDENTIFIER': bundleId,
       'DEVELOPMENT_LANGUAGE': 'en',
-      'FLUTTER_BUILD_NAME': PlistDefaults.shortVersion,
-      'FLUTTER_BUILD_NUMBER': PlistDefaults.bundleVersion,
+      'FLUTTER_BUILD_NAME': _versions.shortVersion,
+      'FLUTTER_BUILD_NUMBER': _versions.bundleVersion,
       // Xcode expands these from the application target's build settings.
       // Without them, `ios/Runner/Info.plist` (which references them by
       // default) ships a literal "$(MARKETING_VERSION)" as the app version.
@@ -593,18 +602,16 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
       subs['CUSTOM_GROUP_ID'] = hostGroups.first;
     }
 
-    final flutterConfigDirectory = runtime.host.paths.context.join(
-      projectRoot,
-      'ios',
-      'Flutter',
-    );
     final overrides = _buildVersionOverrides();
-    final configuration = _xcodeConfiguration;
+    final baseConfiguration = xcodeBaseConfiguration(options.buildMode);
 
     final pbxproj = runtime.projects.findPbxproj(projectRoot);
     final project = pbxproj == null
         ? null
         : runtime.projects.parseFile(pbxproj);
+    final configuration =
+        project?.configurationName(baseConfiguration, options.flavor) ??
+        baseConfiguration;
     final target = project?.applicationTarget;
 
     final baseConfigurationPaths = project == null || target == null
@@ -614,23 +621,14 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
             preferredConfiguration: configuration,
           );
 
-    final configured = baseConfigurationPaths.isEmpty
-        ? await runtime.xcconfigs.readDebugConfiguration(
-            debugPath: runtime.host.paths.context.join(
-              flutterConfigDirectory,
-              'Debug.xcconfig',
-            ),
-            generatedPath: runtime.host.paths.context.join(
-              flutterConfigDirectory,
-              'Generated.xcconfig',
-            ),
-            configuration: configuration,
-            sdk: selectedSdk,
-            defaults: subs,
-            overrides: overrides,
-          )
+    final xcconfigPaths = baseConfigurationPaths.isNotEmpty
+        ? baseConfigurationPaths
+        : _fallbackXcconfigPaths(baseConfiguration);
+
+    final configured = xcconfigPaths.isEmpty
+        ? const <String, String>{}
         : await runtime.xcconfigs.readFiles(
-            baseConfigurationPaths,
+            xcconfigPaths,
             configuration: configuration,
             sdk: selectedSdk,
             defaults: subs,
@@ -643,16 +641,31 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
     return subs;
   }
 
-  /// Settings pinned by explicit `--build-name` / `--build-number` flags.
+  List<String> _fallbackXcconfigPaths(String baseConfiguration) {
+    final paths = runtime.host.paths.context;
+    final directory = paths.join(projectRoot, 'ios', 'Flutter');
+    final candidates = [
+      paths.join(directory, '$baseConfiguration.xcconfig'),
+      if (baseConfiguration == 'Profile')
+        paths.join(directory, 'Release.xcconfig'),
+      paths.join(directory, 'Generated.xcconfig'),
+    ];
+    for (final candidate in candidates) {
+      if (runtime.host.fileSystem.file(candidate).existsSync()) {
+        return [candidate];
+      }
+    }
+    return const [];
+  }
+
+  /// Resolved bundle version settings passed as xcconfig overrides so both
+  /// Flutter's variables, Xcode's equivalent settings, and any derived
+  /// xcconfig variables expand with the winning version source.
   Map<String, String> _buildVersionOverrides() => {
-    if (options.buildName case final String name) ...{
-      'FLUTTER_BUILD_NAME': name,
-      'MARKETING_VERSION': name,
-    },
-    if (options.buildNumber case final String number) ...{
-      'FLUTTER_BUILD_NUMBER': number,
-      'CURRENT_PROJECT_VERSION': number,
-    },
+    'FLUTTER_BUILD_NAME': _versions.shortVersion,
+    'FLUTTER_BUILD_NUMBER': _versions.bundleVersion,
+    'MARKETING_VERSION': _versions.shortVersion,
+    'CURRENT_PROJECT_VERSION': _versions.bundleVersion,
   };
 }
 

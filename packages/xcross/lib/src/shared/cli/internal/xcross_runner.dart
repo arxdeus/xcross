@@ -48,6 +48,9 @@ final class XcrossRunner extends CommandRunner<void> {
   final bool Function(ArgResults topLevelResults)? _ownsMachineStdout;
 
   @override
+  void printUsage() => log.output.stdout(usage);
+
+  @override
   Future<void> run(Iterable<String> args) async {
     if (_wantsVersion(args)) {
       log.logStatus(XcrossVersion.describe());

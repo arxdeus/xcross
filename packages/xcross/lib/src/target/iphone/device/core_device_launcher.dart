@@ -99,6 +99,49 @@ final class CoreDeviceLauncher {
     }
   }
 
+  /// Launches an already installed app on an iOS 17+ device without attaching
+  /// a debugger or holding the session open. Works for release and ad-hoc
+  /// builds that do not carry `get-task-allow`.
+  Future<void> launchDetached({
+    required String udid,
+    required String bundleId,
+  }) async {
+    if (!await pymd.ensureInstalled()) {
+      throw XcrossError(
+        'pymobiledevice3 is required for iOS 17+ but was not found.',
+      );
+    }
+
+    final transport = await DeviceTransportResolver(
+      pymd,
+      sockets: sockets,
+    ).resolve(udid: udid);
+    pymd.runner.log.logTrace('device transport: ${transport.description}');
+    try {
+      final int pid;
+      try {
+        pid = await pymd.runner.log.logStep(
+          'Launching',
+          () => pymd.launchDetached(
+            deviceArgs: transport.pymdDeviceArgs,
+            bundleId: bundleId,
+          ),
+        );
+      } catch (e) {
+        pymd.runner.log.logTrace('launch failure details: $e');
+        throw XcrossError(launchFailureMessage(e));
+      }
+      pymd.runner.log.logTrace('launched detached pid=$pid');
+      pymd.runner.log.logInfo('Launched', bundleId);
+    } finally {
+      try {
+        await transport.close().timeout(_transportCloseTimeout);
+      } on Object catch (e) {
+        pymd.runner.log.logTrace('cleanup transport: $e');
+      }
+    }
+  }
+
   /// Best-effort: if [bundleId] is already running on the device, terminate it
   /// so a fresh install/launch doesn't collide with a live instance. Reuses the
   /// RSD tunnel (started here is left running for the subsequent launch). Never
