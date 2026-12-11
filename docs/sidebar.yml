@@ -184,6 +184,8 @@
           label: Recipes
     - slug: environment-variables
       label: Environment variables
+    - slug: cli-events
+      label: Machine-readable events
     - slug: caching
       label: Caching
       children:

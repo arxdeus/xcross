@@ -15,6 +15,22 @@ abstract interface class LogOutput {
   void write(String message);
 }
 
+enum LogEventLevel { trace, info, warn, error }
+
+abstract interface class LogEvents {
+  void flush();
+  void message(LogEventLevel level, String message);
+  void stepStarted(String label);
+  void stepOutput(String label, String line);
+  void stepFinished(
+    String label, {
+    required bool ok,
+    required String message,
+    required Duration elapsed,
+  });
+  void event(String type, Map<String, Object?> fields);
+}
+
 final class StreamLogOutput implements LogOutput {
   StreamLogOutput({
     required IOSink stdout,
@@ -41,11 +57,12 @@ final class StreamLogOutput implements LogOutput {
 }
 
 final class Log {
-  Log({required this.output, bool verbose = false})
+  Log({required this.output, bool verbose = false, this.events})
     : _verbose = verbose,
       ansi = Ansi(output.supportsAnsi);
 
   final LogOutput output;
+  final LogEvents? events;
   bool _verbose;
   final Ansi ansi;
   late final Glyph glyph = Glyph(ansi);
@@ -62,7 +79,7 @@ final class Log {
     _verbose = true;
   }
 
-  bool get _fancy => ansi.useAnsi && !_verbose;
+  bool get _fancy => ansi.useAnsi && !_verbose && events == null;
 
   static const _detailColumn = 38;
 
@@ -73,31 +90,63 @@ final class Log {
     return '$message$pad${dim(detail)}';
   }
 
-  void logInfo(String message, [String? value]) => logStatus(
-    '${glyph.info} '
-    '${value == null ? message : '${message.padRight(13)}$value'}',
-  );
+  void logInfo(String message, [String? value]) {
+    if (events != null) {
+      logStatus(
+        value == null
+            ? message
+            : '${message.endsWith(':') ? message : '$message:'} $value',
+      );
+      return;
+    }
+    logStatus(
+      '${glyph.info} '
+      '${value == null ? message : '${message.padRight(13)}$value'}',
+    );
+  }
 
-  void logDone(String message, [String? detail]) => logStatus(
-    '${glyph.ok} ${detail == null ? message : _withDetail(message, detail)}',
-  );
+  void logDone(String message, [String? detail]) {
+    if (events != null) {
+      logStatus(detail == null ? message : '$message ($detail)');
+      return;
+    }
+    logStatus(
+      '${glyph.ok} ${detail == null ? message : _withDetail(message, detail)}',
+    );
+  }
 
   void logStatus(String message) {
+    if (events case final sink?) {
+      sink.message(LogEventLevel.info, message);
+      return;
+    }
     stopStep();
     output.stdout(message);
   }
 
   void logTrace(String message) {
     if (!_verbose) return;
+    if (events case final sink?) {
+      sink.message(LogEventLevel.trace, message);
+      return;
+    }
     output.stdout(dim(message));
   }
 
   void logWarn(String message) {
+    if (events case final sink?) {
+      sink.message(LogEventLevel.warn, message);
+      return;
+    }
     stopStep();
     output.stderr('${glyph.warn} $message');
   }
 
   void logError(String message) {
+    if (events case final sink?) {
+      sink.message(LogEventLevel.error, message);
+      return;
+    }
     stopStep();
     output.stderr('${glyph.bad} $message');
   }
@@ -153,6 +202,10 @@ final class Glyph {
 
 final class Step {
   Step._(this._log, this.label) : _watch = Stopwatch()..start() {
+    if (_log.events case final sink?) {
+      sink.stepStarted(label);
+      return;
+    }
     if (_log._fancy) {
       _draw();
       return;
@@ -182,7 +235,9 @@ final class Step {
     final parts = _partial.split('\n');
     _partial = parts.removeLast();
     for (final line in parts) {
-      if (_log._fancy) {
+      if (_log.events case final sink?) {
+        sink.stepOutput(label, line);
+      } else if (_log._fancy) {
         _tail.add(line);
         if (_tail.length > _tailLines) _tail.removeAt(0);
       } else {
@@ -193,7 +248,7 @@ final class Step {
   }
 
   void done([String? message]) =>
-      _close(_log.glyph.ok, message ?? label, timed: true);
+      _close(_log.glyph.ok, message ?? label, timed: true, ok: true);
 
   void fail([String? message]) => _close(_log.glyph.bad, message ?? label);
 
@@ -257,6 +312,7 @@ final class Step {
   }
 
   void _erase() {
+    if (_log.events != null) return;
     _suspended = true;
     if (_timer == null) return;
     _timer!.cancel();
@@ -266,12 +322,31 @@ final class Step {
     _drawn = 0;
   }
 
-  void _close(String mark, String message, {bool timed = false}) {
+  void _close(
+    String mark,
+    String message, {
+    bool timed = false,
+    bool ok = false,
+  }) {
     if (_closed) return;
     _closed = true;
     if (_log._active == this) _log._active = null;
     _erase();
     _watch.stop();
+    if (_log.events case final sink?) {
+      if (_partial.isNotEmpty) {
+        final remaining = _partial;
+        _partial = '';
+        sink.stepOutput(label, remaining);
+      }
+      sink.stepFinished(
+        label,
+        ok: ok,
+        message: message,
+        elapsed: _watch.elapsed,
+      );
+      return;
+    }
     final body = timed
         ? _log._withDetail(message, _fmtElapsed(_watch.elapsed))
         : message;
