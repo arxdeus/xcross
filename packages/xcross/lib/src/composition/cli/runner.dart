@@ -9,8 +9,10 @@ import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/tui/tui.dart';
 import 'package:completion/completion.dart';
+import 'package:dart_mobile_device/shared/device/models/device.dart';
 import 'package:dart_mobile_device/shared/errors/errors.dart';
 import 'package:dart_mobile_device/target/iphone/device/device_prepare.dart';
+import 'package:dart_mobile_device/target/iphone/device/pymd/pymd_devices.dart';
 import 'package:dart_mobile_device/target/iphone/diagnostics/pymd_device_diagnostics.dart';
 import 'package:darwin_sdk_kit/shared/errors/errors.dart';
 import 'package:meta/meta.dart';
@@ -18,6 +20,8 @@ import 'package:xcross/src/composition/cli/cache_command.dart';
 import 'package:xcross/src/composition/cli/compose_command.dart';
 import 'package:xcross/src/composition/cli/doctor_sections.dart';
 import 'package:xcross/src/composition/cli/flutter_command.dart';
+import 'package:xcross/src/composition/cli/install_command.dart';
+import 'package:xcross/src/composition/cli/sign_command.dart';
 import 'package:xcross/src/composition/cli/upload_command.dart';
 import 'package:xcross/src/composition/ios_target.dart';
 import 'package:xcross/src/composition/xcross_application.dart';
@@ -26,6 +30,7 @@ import 'package:xcross/src/shared/cli/basic/completion_command.dart';
 import 'package:xcross/src/shared/cli/basic/config_command.dart';
 import 'package:xcross/src/shared/cli/basic/doctor_command.dart';
 import 'package:xcross/src/shared/cli/basic/doctor_environment_checks.dart';
+import 'package:xcross/src/shared/cli/basic/inspect_command.dart';
 import 'package:xcross/src/shared/cli/basic/sdk_command.dart';
 import 'package:xcross/src/shared/cli/basic/setup_command.dart';
 import 'package:xcross/src/shared/cli/basic/update_command.dart';
@@ -37,10 +42,15 @@ import 'package:xcross/src/shared/config/config_path_shadow.dart';
 import 'package:xcross/src/shared/config/config_store.dart';
 import 'package:xcross/src/shared/errors/build_error.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
+import 'package:xcross/src/shared/models/pack_result.dart';
 import 'package:xcross/src/shared/update/install_layout.dart';
 import 'package:xcross/src/shared/update/self_update.dart';
 import 'package:xcross/src/shared/update/update_check.dart';
 import 'package:xcross/src/target/iphone/cli/basic/tunnel_command.dart';
+import 'package:xcross/src/target/iphone/device/core_device_launch_profile.dart';
+import 'package:xcross/src/target/iphone/device/ddi_locator.dart';
+import 'package:xcross/src/target/iphone/device/device_run_operation.dart';
+import 'package:xcross/src/target/iphone/device/legacy_device_launcher.dart';
 
 /// Namespace for building and running the xcross CLI.
 @internal
@@ -88,6 +98,117 @@ abstract final class XcrossCli {
       declarative: runtime.config.isConfigured,
     );
     final commands = <Command<void>>[
+      SignCommand(
+        fileSystem: runtime.host.fileSystem,
+        paths: runtime.host.paths.context,
+        temporaryRoot: runtime.host.paths.temporaryRoot,
+        write: runtime.log.output.write,
+        connectedDevices: () async => [
+          for (final device in await PymdDevices(
+            pymd,
+          ).devices(mode: DeviceSearchMode.usb))
+            device.udid,
+        ],
+        signApp:
+            ({
+              required appPath,
+              required bundleId,
+              required deviceUdids,
+            }) async {
+              final operation = await DeviceRunOperation.resolve(
+                pymd,
+                sockets: application.sockets,
+                httpClients: runtime.signingHttpClients,
+                connector: runtime.vmConnector,
+                vmOutput: runtime.vmOutput,
+                hostServices: runtime.appleHostServices,
+                prompt: runtime.commandPrompt,
+              );
+              final signedId = await operation.backend.signForDevices(
+                appPath,
+                deviceUdids: deviceUdids,
+                bundleId: bundleId,
+              );
+              return signedId;
+            },
+      ),
+      InstallCommand(
+        fileSystem: runtime.host.fileSystem,
+        paths: runtime.host.paths.context,
+        temporaryRoot: runtime.host.paths.temporaryRoot,
+        installOnDevice:
+            ({
+              required appPath,
+              required bundleId,
+              required udid,
+              required ddiDirectory,
+              required launch,
+              required resign,
+            }) async {
+              final operation = await DeviceRunOperation.resolve(
+                pymd,
+                sockets: application.sockets,
+                httpClients: runtime.signingHttpClients,
+                connector: runtime.vmConnector,
+                vmOutput: runtime.vmOutput,
+                hostServices: runtime.appleHostServices,
+                prompt: runtime.commandPrompt,
+              );
+              final legacyLauncher = LegacyDeviceLauncher(
+                run: pymd.run,
+                log: runtime.log,
+              );
+              final ddiLocator = DdiLocator(
+                fileSystem: runtime.host.fileSystem,
+                paths: runtime.host.paths.context,
+                environment: runtime.runner.effectiveEnvironment,
+              );
+              if (resign && launch) {
+                await operation.run(
+                  pack: PackResult(outputPath: appPath, bundleId: bundleId),
+                  selector: udid,
+                  mode: DeviceSearchMode.usb,
+                  launchProfile: const CoreDeviceLaunchProfile.native(),
+                  legacyLauncher: legacyLauncher,
+                  ddiLocator: ddiLocator,
+                  ddiDirectory: ddiDirectory,
+                );
+                return;
+              }
+              final device = await operation.backend.resolveDevice(
+                selector: udid,
+                mode: DeviceSearchMode.usb,
+              );
+              if (resign) {
+                await operation.backend.install(
+                  appPath,
+                  device: device,
+                  bundleId: bundleId,
+                );
+              } else {
+                await PymdDevices(pymd).install(
+                  appPath,
+                  udid: device.udid,
+                  overTunnel: device.source == DeviceSource.tunneld,
+                );
+                if (launch) {
+                  await operation.launchInstalled(
+                    device: device,
+                    bundleId: bundleId,
+                    profile: const CoreDeviceLaunchProfile.native(),
+                    legacyLauncher: legacyLauncher,
+                    ddiLocator: ddiLocator,
+                    ddiDirectory: ddiDirectory,
+                  );
+                  return;
+                }
+              }
+              runtime.log.logInfo(
+                'Installed',
+                '$bundleId (open it from its icon)',
+              );
+            },
+      ),
       FlutterCommand(
         runtime,
         pymd,
@@ -157,6 +278,10 @@ abstract final class XcrossCli {
       IdeCommand(ideLauncher),
       UpdateCommand(runtime),
       CompletionCommand(write: runtime.log.output.write),
+      InspectCommand(
+        fileSystem: runtime.host.fileSystem,
+        write: runtime.log.output.write,
+      ),
     ];
     for (final command in commands) {
       if (!excluded.contains(command.name.toLowerCase())) {
@@ -243,7 +368,8 @@ abstract final class XcrossCli {
     try {
       final command = runner.argParser.parse(args).command;
       return command?.name == 'completion' ||
-          command?.name == 'flutter' && command?.command?.name == 'dap';
+          command?.name == 'flutter' && command?.command?.name == 'dap' ||
+          command?.name == 'inspect' && command?['json'] == true;
     } on FormatException {
       return false;
     }
