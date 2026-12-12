@@ -1,0 +1,157 @@
+# Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+# xcross: https://github.com/arxdeus/xcross
+# SPDX-License-Identifier: AGPL-3.0-only
+
+import unittest
+from copy import deepcopy
+from pathlib import Path
+
+import ci_status
+
+REPO = 'owner/repo'
+SHA = 'a' * 40
+MAIN = 'b' * 40
+TITLE = f'Approved integration #12 {SHA}'
+
+
+class Bridge(unittest.TestCase):
+    def setUp(self):
+        repo = dict(id=1, full_name=REPO, default_branch='main')
+        self.pr = dict(number=12, state='open', draft=False,
+                       base=dict(repo=repo, ref='main'), head=dict(repo=repo, ref='topic', sha=SHA))
+        self.run = dict(id=101, run_number=20, run_attempt=2, workflow_id=7,
+                        path=ci_status.PATH, name='Integration Tests', event='pull_request',
+                        repository=repo, head_repository=repo, pull_requests=[deepcopy(self.pr)],
+                        head_sha=SHA, head_branch='topic', status='completed',
+                        conclusion='success', display_title='Topic')
+        self.event = dict(repository=repo, action='completed', workflow_run=self.run)
+        self.jobs = [dict(name=name, run_id=101, run_attempt=2, status='completed',
+                          conclusion='success', head_sha=SHA)
+                     for name in ('Gate', 'Verdict', 'Compose verdict')]
+        self.statuses = []
+        self.posts = []
+        self.live = {}
+        self.compare = 'ahead'
+
+    def fork(self):
+        self.run.update(event='issue_comment', display_title=TITLE, pull_requests=[],
+                        head_sha=MAIN, head_branch='main')
+        self.pr['head']['repo'] = dict(id=2)
+        for job in self.jobs:
+            job['head_sha'] = MAIN
+
+    def fetch(self, path, body=None):
+        if body is not None:
+            self.assertEqual(path, f'statuses/{SHA}')
+            self.posts.append(body)
+            self.statuses.insert(0, body)
+            return {}
+        if path.startswith('actions/runs/101/jobs?filter=latest&per_page=100&page='):
+            offset = 100 * (int(path.split('=')[-1]) - 1)
+            return dict(total_count=len(self.jobs), jobs=self.jobs[offset:offset+100])
+        return {
+            'actions/workflows/integration.yml': dict(path=ci_status.PATH, id=7),
+            'actions/runs/101': {**self.run, **self.live},
+            f'compare/{MAIN}...main': dict(status=self.compare),
+            'pulls/12': self.pr,
+            f'commits/{SHA}/statuses?per_page=100&page=1': self.statuses,
+        }[path]
+
+    def publish(self):
+        self.posts.clear()
+        ci_status.publish(self.event, REPO, self.fetch)
+        return [post['state'] for post in self.posts]
+
+    def test_paginated_same_repo_and_duplicate_delivery(self):
+        self.jobs[:0] = [dict(name='build')] * 100
+        self.assertEqual(self.publish(), ['success', 'success'])
+        self.assertEqual([p['context'] for p in self.posts],
+                         ['Integration Tests', 'Compose Integration Tests'])
+        for post in self.posts:
+            self.assertEqual(post['target_url'], f'https://github.com/{REPO}/actions/runs/101/attempts/2')
+        self.assertEqual(self.publish(), [])
+
+    def test_fork_only_from_bound_comment(self):
+        self.run['display_title'] = TITLE
+        self.pr['head']['repo'] = dict(id=2)
+        self.assertEqual(self.publish(), [])
+        self.fork()
+        for title in (TITLE + '\n', TITLE + ' extra', TITLE[:-1], 'x' + TITLE, TITLE.replace(SHA, MAIN)):
+            self.run['display_title'] = title
+            self.assertEqual(self.publish(), [])
+        self.run['display_title'] = TITLE
+        self.compare = 'diverged'
+        self.assertEqual(self.publish(), [])
+        self.compare = 'identical'
+        self.run['head_branch'] = 'other'
+        self.assertEqual(self.publish(), [])
+        self.run['head_branch'] = 'main'
+        self.assertEqual(self.publish(), ['success', 'success'])
+
+    def test_rejected_check(self):
+        self.fork()
+        for job in self.jobs[1:]:
+            job['conclusion'] = 'skipped'
+        self.assertEqual(self.publish(), [])
+        del self.jobs[1:]
+        self.assertEqual(self.publish(), [])
+
+    def test_untrusted_or_stale(self):
+        link = self.run['pull_requests'][0]
+        for obj, change in [
+            (self.event, dict(action='requested')), (self.run, dict(event='push')),
+            (self.run, dict(path='other.yml')), (self.run, dict(workflow_id=8)),
+            (self.run, dict(head_repository=dict(id=2))), (self.run, dict(pull_requests=[])),
+            (link['head'], dict(sha=MAIN)), (link['base'], dict(ref='release')),
+            (self.pr, dict(draft=True)), (self.pr, dict(state='closed')),
+            (self.pr['base'], dict(ref='other')), (self.pr['head'], dict(sha=MAIN)),
+            (self.run, dict(conclusion='cancelled')), (self.live, dict(run_attempt=3)),
+            (self.live, dict(status='in_progress')), (self.jobs[0], dict(conclusion='skipped')),
+            (self.jobs[2], dict(run_attempt=1)), (self.jobs[1], dict(run_id=100)),
+        ]:
+            with self.subTest(change=change):
+                original = obj.copy()
+                obj.update(change)
+                self.assertEqual(self.publish(), [])
+                obj.clear()
+                obj.update(original)
+
+    def test_duplicate_and_skipped_verdict(self):
+        self.jobs.append(self.jobs[1])
+        self.assertEqual(self.publish(), [])
+        self.jobs.pop()
+        self.jobs[2]['conclusion'] = 'skipped'
+        self.assertEqual(self.publish(), ['failure', 'failure'])
+
+    def test_newer_attempt_and_partial_write_fence(self):
+        self.run['conclusion'] = self.jobs[1]['conclusion'] = 'failure'
+        self.assertEqual(self.publish(), ['failure', 'failure'])
+        self.statuses.pop()
+        self.run['conclusion'] = self.jobs[1]['conclusion'] = 'success'
+        for number, attempt in [(19, 9), (20, 1), (20, 3)]:
+            self.run.update(run_number=number, run_attempt=attempt)
+            for job in self.jobs:
+                job['run_attempt'] = attempt
+            self.assertEqual(self.publish(), ['success', 'success'] if attempt == 3 else [])
+
+    def test_head_moves_while_reading_jobs(self):
+        def fetch(path, body=None):
+            if '/jobs?' in path:
+                self.pr['head']['sha'] = MAIN
+            return self.fetch(path, body)
+        ci_status.publish(self.event, REPO, fetch)
+        self.assertFalse(self.posts)
+
+    def test_writer_is_completed_only_and_trusted(self):
+        text = (Path(__file__).parents[1] / 'workflows/ci-status.yml').read_text()
+        for expected in ('workflow_run:', 'types: [completed]', 'ref: refs/heads/main',
+                         'github.ref_protected', 'persist-credentials: false', 'concurrency:',
+                         'cancel-in-progress: false', 'statuses: write'):
+            self.assertIn(expected, text)
+        for forbidden in ('pull_request:', 'issue_comment:', 'pull_request_target:',
+                          'download-artifact', 'head_sha', 'head_repository'):
+            self.assertNotIn(forbidden, text)
+
+
+if __name__ == '__main__':
+    unittest.main()
