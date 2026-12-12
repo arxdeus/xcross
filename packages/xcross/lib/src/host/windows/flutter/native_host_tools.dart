@@ -16,7 +16,7 @@ import 'package:xcross/src/shared/swiftpm/open_apple_macros.dart';
 
 @internal
 final class WindowsNativeHostTools<T extends WindowsHostInterface>
-    implements NativeHostTools<T> {
+    implements NativeHostTools<T>, NativeAssetLaunchDiagnostics {
   WindowsNativeHostTools(this.host, this.runner) {
     if (!identical(host, runner.host)) {
       throw ArgumentError('Native host tools and runner must share one host');
@@ -56,6 +56,24 @@ final class WindowsNativeHostTools<T extends WindowsHostInterface>
     final resolved = await runner.which('xcross.exe');
     if (resolved == null) throw missingNativeAssetToolForwarderError();
     return resolved;
+  }
+
+  @override
+  ({String outputFragment, String hint})? nativeAssetLaunchDiagnostic(
+    String workspaceRoot,
+  ) {
+    final firstSpace = workspaceRoot.indexOf(' ');
+    if (firstSpace <= 0) return null;
+    final truncatedPath = workspaceRoot.substring(0, firstSpace);
+    return (
+      outputFragment:
+          "'$truncatedPath' is not recognized as an internal or external command",
+      hint:
+          'Flutter could not launch Dart for a native asset hook because the '
+          'xcross cache path contains a space. Use Flutter 3.50.0 or later '
+          'and point xcross to that SDK (for example via roots.flutterSdk in '
+          'the xcross config), then retry. You do not need to move the cache.',
+    );
   }
 
   @override
