@@ -59,13 +59,13 @@ final class WindowsNativeHostTools<T extends WindowsHostInterface>
   }
 
   @override
-  ({String outputFragment, String hint})? nativeAssetLaunchDiagnostic(
+  NativeAssetLaunchDiagnostic? nativeAssetLaunchDiagnostic(
     String workspaceRoot,
   ) {
     final firstSpace = workspaceRoot.indexOf(' ');
     if (firstSpace <= 0) return null;
     final truncatedPath = workspaceRoot.substring(0, firstSpace);
-    return (
+    return NativeAssetLaunchDiagnostic(
       outputFragment:
           "'$truncatedPath' is not recognized as an internal or external command",
       hint:

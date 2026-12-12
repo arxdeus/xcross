@@ -38,7 +38,18 @@ abstract interface class NativeHostTools<T extends PlatformHostInterface>
 /// A host-specific launch failure that can be recognized in Flutter's output.
 @internal
 abstract interface class NativeAssetLaunchDiagnostics {
-  ({String outputFragment, String hint})? nativeAssetLaunchDiagnostic(
+  NativeAssetLaunchDiagnostic? nativeAssetLaunchDiagnostic(
     String workspaceRoot,
   );
+}
+
+@internal
+final class NativeAssetLaunchDiagnostic {
+  const NativeAssetLaunchDiagnostic({
+    required this.outputFragment,
+    required this.hint,
+  });
+
+  final String outputFragment;
+  final String hint;
 }
