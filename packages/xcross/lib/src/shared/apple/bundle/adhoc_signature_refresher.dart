@@ -10,18 +10,22 @@ import 'package:apple_developer_kit/shared/signing/adhoc_signer.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/apple/entitlements/entitlements_resolver.dart';
 import 'package:xcross/src/shared/apple/mach_o.dart';
 import 'package:xcross/src/shared/apple/mach_o_code_signature.dart';
-import 'package:xcross/src/shared/flutter/build/bundle_entitlements.dart';
-import 'package:xcross/src/shared/flutter/build/macho_linkedit_aligner.dart';
-import 'package:xcross/src/shared/flutter/errors.dart';
+import 'package:xcross/src/shared/apple/mach_o_linkedit_aligner.dart';
+import 'package:xcross/src/shared/errors/errors.dart';
 
+/// Refreshes the ad-hoc page hashes of every thin Mach-O binary inside an
+/// assembled Apple bundle, first repairing misaligned `LC_SYMTAB` string
+/// tables.
 @internal
 final class AdHocSignatureRefresher {
-  const AdHocSignatureRefresher(this.fileSystem, this.paths);
+  const AdHocSignatureRefresher(this.fileSystem, this.paths, {this.invalid});
 
   final HostFileSystemInterface fileSystem;
   final p.Context paths;
+  final InvalidMachO? invalid;
 
   /// Refreshes the ad-hoc page hashes of every thin Mach-O in [bundleDir],
   /// first re-aligning a misaligned `LC_SYMTAB` string table, which iOS 27's
@@ -43,9 +47,17 @@ final class AdHocSignatureRefresher {
       final relative = paths.relative(entity.path, from: bundleDir);
       var bytes = await entity.readAsBytes();
       // Before hashing: moving the string table changes the hashed pages.
-      var changed = MachOLinkeditAligner.alignBytes(bytes, source: entity.path);
+      var changed = MachOLinkeditAligner.alignBytes(
+        bytes,
+        source: entity.path,
+        invalid: invalid,
+      );
       if (!changed &&
-          MachOLinkeditAligner.isMisaligned(bytes, source: entity.path)) {
+          MachOLinkeditAligner.isMisaligned(
+            bytes,
+            source: entity.path,
+            invalid: invalid,
+          )) {
         final resigned = _relocate(entity, bytes);
         if (resigned != null) {
           bytes = resigned;
@@ -60,8 +72,7 @@ final class AdHocSignatureRefresher {
       }
       changed |= MachOCodeSignature.refreshAdHocPageHashes(
         bytes,
-        invalid: (message) =>
-            throw FlutterBuildError('${entity.path}: invalid Mach-O: $message'),
+        invalid: (message) => _failInvalid(entity.path, message),
       );
       if (!changed) continue;
       await entity.writeAsBytes(bytes, flush: true);
@@ -79,6 +90,7 @@ final class AdHocSignatureRefresher {
     final relocated = MachOLinkeditAligner.relocateBytes(
       bytes,
       source: entity.path,
+      invalid: invalid,
     );
     if (relocated == null) return null;
     try {
@@ -100,7 +112,7 @@ final class AdHocSignatureRefresher {
     );
     try {
       if (info.existsSync()) {
-        final plist = BundleEntitlements.parsePlist(info.readAsBytesSync());
+        final plist = EntitlementsResolver.parsePlist(info.readAsBytesSync());
         if (plist case {
           'CFBundleIdentifier': final String id,
         } when id.isNotEmpty) {
@@ -111,6 +123,13 @@ final class AdHocSignatureRefresher {
       // Fall back to the name below.
     }
     return paths.basenameWithoutExtension(binary);
+  }
+
+  Never _failInvalid(String binaryPath, String message) {
+    final full = '$binaryPath: invalid Mach-O: $message';
+    final callback = invalid;
+    if (callback != null) callback(full);
+    throw XcrossError(full);
   }
 
   static const _mhExecute = 0x2;

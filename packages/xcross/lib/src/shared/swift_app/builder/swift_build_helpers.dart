@@ -16,7 +16,7 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:propertylistserialization/propertylistserialization.dart';
-import 'package:xcross/src/shared/flutter/build/macho_linkedit_aligner.dart';
+import 'package:xcross/src/shared/apple/mach_o_linkedit_aligner.dart';
 
 /// Pure utility helpers shared by the Swift/Xcode build pipeline.
 @internal

@@ -7,7 +7,7 @@ import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
-import 'package:xcross/src/shared/compose/build/mach_o_validator.dart';
+import 'package:xcross/src/shared/apple/mach_o_validator.dart';
 import 'package:xcross/src/shared/compose/build/process_invocation.dart';
 import 'package:xcross/src/shared/compose/compose_ios_constants.dart';
 import 'package:xcross/src/shared/compose/project/kmp_project.dart';

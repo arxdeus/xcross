@@ -8,6 +8,7 @@ import 'dart:math';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/swiftpm/recursive_directory_copy.dart';
 
 /// Renames [source] to [destination]. Injectable so tests can simulate a
@@ -15,6 +16,19 @@ import 'package:xcross/src/shared/swiftpm/recursive_directory_copy.dart';
 @internal
 typedef DirectoryRenamer =
     Future<void> Function(Directory source, String destination);
+
+/// How [StagedDirectorySwap.swap] handles persistent rename failures.
+@internal
+enum SwapFailurePolicy {
+  /// Deletes any previous destination and copies the staged directory in when
+  /// retries cannot overcome file locks.
+  copyFallback,
+
+  /// Preserves a `.backup-*` copy of an existing destination and attempts to
+  /// restore it if installing the staged directory fails, throwing [XcrossError]
+  /// containing the backup path if restoration also fails.
+  restoreBackup,
+}
 
 /// Builds a directory next to its destination (same volume) and swaps it in
 /// with a rename, so a finished bundle is never copied a second time and the
@@ -32,6 +46,7 @@ final class StagedDirectorySwap {
       Duration(milliseconds: 500),
       Duration(seconds: 1),
     ],
+    this.failurePolicy = SwapFailurePolicy.copyFallback,
     Random? random,
   }) : _rename =
            rename ?? ((source, destination) => source.rename(destination)),
@@ -41,9 +56,9 @@ final class StagedDirectorySwap {
   final p.Context paths;
   final RecursiveDirectoryCopier copier;
 
-  /// Pauses between rename attempts. A rename that still fails after the
-  /// last one falls back to copy plus delete.
+  /// Pauses between rename attempts.
   final List<Duration> retryDelays;
+  final SwapFailurePolicy failurePolicy;
   final DirectoryRenamer _rename;
   final Random _random;
 
@@ -68,7 +83,8 @@ final class StagedDirectorySwap {
     );
   }
 
-  /// Deletes `.<name>.staging-*` and `.<name>.old-*` beside [destination].
+  /// Deletes `.<name>.staging-*`, `.<name>.old-*`, and `.<name>.backup-*`
+  /// beside [destination].
   Future<void> cleanStale(String destination) async {
     final parent = fileSystem.directory(paths.dirname(destination));
     if (!parent.existsSync()) return;
@@ -77,7 +93,11 @@ final class StagedDirectorySwap {
       final name = paths.basename(entity.path);
       if (!name.startsWith(prefix)) continue;
       final rest = name.substring(prefix.length);
-      if (!rest.startsWith('staging-') && !rest.startsWith('old-')) continue;
+      if (!rest.startsWith('staging-') &&
+          !rest.startsWith('old-') &&
+          !rest.startsWith('backup-')) {
+        continue;
+      }
       await _deleteQuietly(entity);
     }
   }
@@ -86,11 +106,17 @@ final class StagedDirectorySwap {
   Future<void> discard(Directory staging) =>
       _deleteQuietly(fileSystem.directory(paths.dirname(staging.path)));
 
-  /// Moves [staging] (from [createStaging]) into place at [destination]. An existing destination is
-  /// renamed aside first (so the window without an app is one rename), then
-  /// deleted. When renames keep failing the staging contents are copied
-  /// instead.
+  /// Moves [staging] (from [createStaging]) into place at [destination].
   Future<void> swap(Directory staging, String destination) async {
+    switch (failurePolicy) {
+      case SwapFailurePolicy.copyFallback:
+        await _swapCopyFallback(staging, destination);
+      case SwapFailurePolicy.restoreBackup:
+        await _swapRestoreBackup(staging, destination);
+    }
+  }
+
+  Future<void> _swapCopyFallback(Directory staging, String destination) async {
     final dest = fileSystem.directory(destination);
     Directory? old;
     if (dest.existsSync()) {
@@ -112,15 +138,77 @@ final class StagedDirectorySwap {
     if (old != null) await _deleteQuietly(old);
   }
 
-  Future<bool> _tryRename(Directory source, String destination) async {
+  Future<void> _swapRestoreBackup(Directory staging, String destination) async {
+    final dest = fileSystem.directory(destination);
+    final baseName = paths.basename(destination);
+    final parentPath = paths.dirname(destination);
+    Directory? backupContainer;
+    String? backupTarget;
+    var preserveBackup = false;
+    try {
+      if (dest.existsSync()) {
+        final suffix = _random.nextInt(1 << 32).toRadixString(16);
+        backupContainer = fileSystem.directory(
+          paths.join(parentPath, '${_prefix(destination)}backup-$suffix'),
+        );
+        await backupContainer.create(recursive: true);
+        backupTarget = paths.join(backupContainer.path, baseName);
+        await _renameWithRetry(dest, backupTarget);
+        preserveBackup = true;
+      }
+      try {
+        await _renameWithRetry(staging, destination);
+      } on Object catch (installError) {
+        if (backupTarget != null &&
+            fileSystem.directory(backupTarget).existsSync()) {
+          try {
+            await _renameWithRetry(
+              fileSystem.directory(backupTarget),
+              destination,
+            );
+            preserveBackup = false;
+            await _deleteQuietly(backupContainer!);
+          } on Object catch (restoreError) {
+            throw XcrossError(
+              'Failed to install staged app at $destination and failed to '
+              'restore previous app. Previous app backup preserved at '
+              '${backupContainer!.path}. Install error: $installError. '
+              'Restore error: $restoreError',
+            );
+          }
+        }
+        rethrow;
+      }
+      preserveBackup = false;
+      if (backupContainer != null) {
+        await _deleteQuietly(backupContainer);
+      }
+    } finally {
+      await discard(staging);
+      if (!preserveBackup && backupContainer != null) {
+        await _deleteQuietly(backupContainer);
+      }
+    }
+  }
+
+  Future<void> _renameWithRetry(Directory source, String destination) async {
     for (var attempt = 0; ; attempt++) {
       try {
         await _rename(source, destination);
-        return true;
+        return;
       } on FileSystemException {
-        if (attempt >= retryDelays.length) return false;
+        if (attempt >= retryDelays.length) rethrow;
         await Future<void>.delayed(retryDelays[attempt]);
       }
+    }
+  }
+
+  Future<bool> _tryRename(Directory source, String destination) async {
+    try {
+      await _renameWithRetry(source, destination);
+      return true;
+    } on FileSystemException {
+      return false;
     }
   }
 

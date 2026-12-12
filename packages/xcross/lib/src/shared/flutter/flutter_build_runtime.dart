@@ -12,11 +12,11 @@ import 'package:meta/meta.dart';
 import 'package:xcross/src/host/shared/flutter/flutter_sdk_host_policy.dart';
 import 'package:xcross/src/host/shared/flutter/native_host_tools.dart';
 import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
+import 'package:xcross/src/shared/apple/build/apple_debug_symbols.dart';
 import 'package:xcross/src/shared/apple/build_settings/xcconfig.dart';
+import 'package:xcross/src/shared/apple/bundle/adhoc_signature_refresher.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/ios_bundle_resources.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
-import 'package:xcross/src/shared/flutter/build/adhoc_signature_refresher.dart';
-import 'package:xcross/src/shared/flutter/build/apple_debug_symbols.dart';
 import 'package:xcross/src/shared/flutter/build/bundle_entitlements.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_aot_snapshotter.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_notice_artifact.dart';
@@ -26,6 +26,7 @@ import 'package:xcross/src/shared/flutter/build/ios_app_extensions.dart';
 import 'package:xcross/src/shared/flutter/build/ios_bundle_id.dart';
 import 'package:xcross/src/shared/flutter/build/ios_engine_cache.dart';
 import 'package:xcross/src/shared/flutter/build/ios_plugin_package.dart';
+import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_options_resolver.dart';
 import 'package:xcross/src/shared/flutter/flutter_project_resolver.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
@@ -122,6 +123,7 @@ final class FlutterBuildRuntime<T extends PlatformHostInterface> {
   late final AdHocSignatureRefresher signatures = AdHocSignatureRefresher(
     host.fileSystem,
     host.paths.context,
+    invalid: (message) => throw FlutterBuildError(message),
   );
   late final RecursiveDirectoryCopier directoryCopier =
       RecursiveDirectoryCopier(

@@ -6,23 +6,28 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
-import 'package:xcross/src/shared/flutter/build/internal/staged_directory_swap.dart';
+import 'package:xcross/src/shared/apple/bundle/staged_directory_swap.dart';
+import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/swiftpm/recursive_directory_copy.dart';
 
-import '../../apple/support/native_test_file_system.dart';
+import '../support/native_test_file_system.dart';
 
 void main() {
-  StagedDirectorySwap swapper({DirectoryRenamer? rename}) =>
-      StagedDirectorySwap(
-        fileSystem: const NativeTestFileSystem(),
-        paths: p.context,
-        copier: RecursiveDirectoryCopier(
-          fileSystem: const NativeTestFileSystem(),
-          paths: p.context,
-        ),
-        rename: rename,
-        retryDelays: const [Duration.zero, Duration.zero],
-      );
+  StagedDirectorySwap swapper({
+    DirectoryRenamer? rename,
+    SwapFailurePolicy failurePolicy = SwapFailurePolicy.copyFallback,
+    List<Duration> retryDelays = const [Duration.zero, Duration.zero],
+  }) => StagedDirectorySwap(
+    fileSystem: const NativeTestFileSystem(),
+    paths: p.context,
+    copier: RecursiveDirectoryCopier(
+      fileSystem: const NativeTestFileSystem(),
+      paths: p.context,
+    ),
+    rename: rename,
+    retryDelays: retryDelays,
+    failurePolicy: failurePolicy,
+  );
 
   late Directory root;
   late String dest;
@@ -112,4 +117,72 @@ void main() {
     await swap.discard(await stageWith(swap, 'new'));
     expect(siblings(), isEmpty);
   });
+
+  test(
+    'restoreBackup policy restores previous destination on install rename failure',
+    () async {
+      await Directory(dest).create(recursive: true);
+      await File(p.join(dest, 'Info.plist')).writeAsString('old');
+      var failedInstall = false;
+      final swap = swapper(
+        failurePolicy: SwapFailurePolicy.restoreBackup,
+        retryDelays: const [],
+        rename: (source, newPath) {
+          if (!failedInstall && newPath == dest && source.path != dest) {
+            failedInstall = true;
+            throw const FileSystemException('install failed');
+          }
+          return source.rename(newPath);
+        },
+      );
+      await expectLater(
+        swap.swap(await stageWith(swap, 'new'), dest),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(File(p.join(dest, 'Info.plist')).readAsStringSync(), 'old');
+      expect(siblings(), ['Runner.app']);
+    },
+  );
+
+  test(
+    'restoreBackup policy preserves backup container and throws XcrossError if restore fails',
+    () async {
+      await Directory(dest).create(recursive: true);
+      await File(p.join(dest, 'Info.plist')).writeAsString('old');
+      var installFailed = false;
+      final swap = swapper(
+        failurePolicy: SwapFailurePolicy.restoreBackup,
+        retryDelays: const [],
+        rename: (source, newPath) {
+          if (newPath == dest && source.path != dest) {
+            if (!installFailed) {
+              installFailed = true;
+              throw const FileSystemException('install failed');
+            }
+            throw const FileSystemException('restore failed');
+          }
+          return source.rename(newPath);
+        },
+      );
+      await expectLater(
+        swap.swap(await stageWith(swap, 'new'), dest),
+        throwsA(
+          isA<XcrossError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('restore failed'), contains('.backup-')),
+          ),
+        ),
+      );
+      final remaining = siblings();
+      expect(remaining, hasLength(1));
+      expect(remaining.single, contains('.backup-'));
+      expect(
+        File(
+          p.join(p.dirname(dest), remaining.single, 'Runner.app', 'Info.plist'),
+        ).readAsStringSync(),
+        'old',
+      );
+    },
+  );
 }

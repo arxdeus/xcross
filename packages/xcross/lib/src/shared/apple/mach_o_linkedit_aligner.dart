@@ -6,7 +6,7 @@ import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/mach_o.dart';
-import 'package:xcross/src/shared/flutter/errors.dart';
+import 'package:xcross/src/shared/errors/errors.dart';
 
 /// Repairs Mach-O symbol tables whose string table is not 8-byte aligned.
 ///
@@ -15,21 +15,20 @@ import 'package:xcross/src/shared/flutter/errors.dart';
 /// `LC_SYMTAB.stroff` directly after the indirect symbol table without
 /// padding. That table holds 4-byte entries, so an odd symbol count leaves
 /// `stroff` 4-byte aligned. Apple's linker always pads to 8, and dyld on iOS
-/// 27 (and some iOS 26 builds) enforces it: loading such a library fails the
-/// whole app with
+/// 27 (and some iOS 26 builds) enforces it: loading such a library fails with
 ///
 ///     mis-aligned LINKEDIT string pool, fileOffset=0x...
 ///
-/// which surfaces to the user as a Dart `Failed to load dynamic library` and a
-/// black screen, with nothing naming the real cause.
+/// which aborts dynamic loading and app launch.
 ///
 /// [alignBytes] slides the string table forward by the few bytes needed, into
 /// the free gap before the next `__LINKEDIT` blob (usually the 16-byte aligned
 /// code signature) when there is one, otherwise shortening it by the same
-/// amount and consuming the run of NUL padding the linker leaves at the end. Byte `stroff + i` becomes `newStroff + i`, so
-/// every `n_strx` index in the symbol table still resolves to its original
-/// name and the file keeps its exact length: no offset outside the string
-/// table moves, and nothing else has to be rewritten.
+/// amount and consuming the run of NUL padding the linker leaves at the end.
+/// Byte `stroff + i` becomes `newStroff + i`, so every `n_strx` index in the
+/// symbol table still resolves to its original name and the file keeps its
+/// exact length: no offset outside the string table moves, and nothing else
+/// has to be rewritten.
 ///
 /// When neither has room, [relocateBytes] moves the string table and the
 /// code signature behind it into a grown copy, which the caller must then
@@ -67,11 +66,15 @@ abstract final class MachOLinkeditAligner {
   /// Aligns the string table inside [bytes] in place.
   ///
   /// Returns true when [bytes] were modified.
-  static bool alignBytes(Uint8List bytes, {required String source}) {
+  static bool alignBytes(
+    Uint8List bytes, {
+    required String source,
+    InvalidMachO? invalid,
+  }) {
     if (!_isMachO64(bytes)) return false;
     final file = MachOFile.parse(
       bytes,
-      invalid: (message) => _invalid(source, message),
+      invalid: (message) => _invalid(source, message, invalid),
     );
 
     MachOLoadCommand? symtab;
@@ -154,8 +157,12 @@ abstract final class MachOLinkeditAligner {
   }
 
   /// Whether the `LC_SYMTAB` string table of [bytes] is not 8-byte aligned.
-  static bool isMisaligned(Uint8List bytes, {required String source}) {
-    final table = _stringTable(bytes, source);
+  static bool isMisaligned(
+    Uint8List bytes, {
+    required String source,
+    InvalidMachO? invalid,
+  }) {
+    final table = _stringTable(bytes, source, invalid);
     return table != null && table.offset % _stringTableAlignment != 0;
   }
 
@@ -163,8 +170,12 @@ abstract final class MachOLinkeditAligner {
   /// the code signature, if any, moved behind it and emptied, for when
   /// [alignBytes] finds no room. The copy must be re-signed. Returns null
   /// when the table is aligned or anything but the signature follows it.
-  static Uint8List? relocateBytes(Uint8List bytes, {required String source}) {
-    final table = _stringTable(bytes, source);
+  static Uint8List? relocateBytes(
+    Uint8List bytes, {
+    required String source,
+    InvalidMachO? invalid,
+  }) {
+    final table = _stringTable(bytes, source, invalid);
     if (table == null || table.offset % _stringTableAlignment == 0) {
       return null;
     }
@@ -222,11 +233,11 @@ abstract final class MachOLinkeditAligner {
   }
 
   static ({MachOFile file, MachOLoadCommand command, int offset, int size})?
-  _stringTable(Uint8List bytes, String source) {
+  _stringTable(Uint8List bytes, String source, InvalidMachO? invalid) {
     if (!_isMachO64(bytes)) return null;
     final file = MachOFile.parse(
       bytes,
-      invalid: (message) => _invalid(source, message),
+      invalid: (message) => _invalid(source, message, invalid),
     );
     for (final command in file.commands) {
       if (command.type != MachOConstants.lcSymtab) continue;
@@ -316,6 +327,9 @@ abstract final class MachOLinkeditAligner {
         MachOConstants.magic64;
   }
 
-  static Never _invalid(String source, String message) =>
-      throw FlutterBuildError('$source: invalid Mach-O: $message');
+  static Never _invalid(String source, String message, InvalidMachO? invalid) {
+    final full = '$source: invalid Mach-O: $message';
+    if (invalid != null) invalid(full);
+    throw XcrossError(full);
+  }
 }

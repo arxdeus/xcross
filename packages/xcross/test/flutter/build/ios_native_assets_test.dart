@@ -31,8 +31,8 @@ import 'package:xcross/src/shared/swiftpm/apple_tool_shims.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/target/simulator/flutter/simulator_flutter_target.dart';
 
+import '../../apple/mach_o_linkedit_aligner_test.dart';
 import '../../host_operations_fixtures.dart';
-import 'macho_linkedit_aligner_test.dart';
 import 'support/native_asset_framework_fixtures.dart';
 import 'support/native_flutter_fixtures.dart';
 

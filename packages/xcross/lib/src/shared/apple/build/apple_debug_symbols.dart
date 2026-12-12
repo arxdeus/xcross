@@ -10,8 +10,7 @@ import 'package:cli_kit/shared/process/process_models.dart';
 import 'package:darwin_sdk_kit/shared/toolchain/darwin_toolchain_resolver.dart';
 import 'package:meta/meta.dart';
 
-/// Writes dSYM bundles with `dsymutil`, as flutter_tools does for profile and
-/// release builds.
+/// Writes dSYM bundles with `dsymutil`, e.g. for profile and release builds.
 ///
 /// Every `dsymutil` on `PATH` and in the LLVM tool directories is tried in
 /// turn, those beside a Swift toolchain last: some toolchains ship an
