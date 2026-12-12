@@ -9,15 +9,21 @@ import 'package:darwin_sdk_kit/target/shared/ios_build_platform.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/flutter/build/ios_plugins.dart';
+import 'package:xcross/src/shared/flutter/build/plugin_overrides.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/shared/swiftpm/manifest_lexer.dart';
 
 @internal
 final class IosDeploymentTargetResolver {
-  IosDeploymentTargetResolver(this.fileSystem, this.paths);
+  IosDeploymentTargetResolver(
+    this.fileSystem,
+    this.paths, {
+    this.environment = const {},
+  });
 
   final HostFileSystemInterface fileSystem;
   final p.Context paths;
+  final Map<String, String> environment;
 
   static final _deploymentTargetPattern = RegExp(
     r'''^\s*IPHONEOS_DEPLOYMENT_TARGET\s*=\s*(["']?)(.*?)\1;\s*$''',
@@ -45,10 +51,23 @@ final class IosDeploymentTargetResolver {
   }
 
   Iterable<String> _pluginPackageFloors(String projectRoot) sync* {
+    final overrides = PluginOverrideLocator(
+      fileSystem: fileSystem,
+      paths: paths,
+      projectRoot: projectRoot,
+      environment: environment,
+    );
     for (final plugin in PluginDiscovery(
       fileSystem,
     ).discoverSync(projectRoot)) {
-      final manifest = fileSystem.file(plugin.swiftPackageManifest);
+      final override = overrides
+          .find(plugin.name, PluginOverrides.versionOf(plugin, paths))
+          .override;
+      final manifest = fileSystem.file(
+        override == null
+            ? plugin.swiftPackageManifest
+            : paths.join(override.directory, 'Package.swift'),
+      );
       if (!manifest.existsSync()) continue;
       for (final version in SwiftPmManifestLexer.iosPlatformVersions(
         manifest.readAsStringSync(),
