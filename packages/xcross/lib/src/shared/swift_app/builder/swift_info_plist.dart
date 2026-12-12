@@ -16,6 +16,7 @@ import 'package:xcross/src/shared/apple/build_settings/build_setting_expander.da
 import 'package:xcross/src/shared/apple/bundle/bundle_pkg_info.dart';
 import 'package:xcross/src/shared/apple/info_plist/info_plist_context.dart';
 import 'package:xcross/src/shared/apple/info_plist/info_plist_contributor.dart';
+import 'package:xcross/src/shared/apple/info_plist/info_plist_generated_keys.dart';
 import 'package:xcross/src/shared/apple/info_plist/info_plist_pipeline.dart';
 import 'package:xcross/src/shared/apple/platform/sdk_plist_metadata.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
@@ -127,45 +128,8 @@ final class SwiftInfoPlist<T extends PlatformHostInterface> {
 
   /// Synthesizes Xcode `INFOPLIST_KEY_*` entries from an evaluated build-setting
   /// map (supporting both `.pbxproj` and `.xcconfig` definitions).
-  Map<String, Object?> synthesizeGeneratedKeys(Map<String, String> settings) {
-    final result = <String, Object?>{};
-    for (final entry in settings.entries) {
-      const prefix = 'INFOPLIST_KEY_';
-      if (!entry.key.startsWith(prefix)) continue;
-      final key = entry.key.substring(prefix.length);
-      if (key.isEmpty) continue;
-      final value = entry.value.trim();
-      switch (key) {
-        case 'UISupportedInterfaceOrientations_iPhone' ||
-            'UISupportedInterfaceOrientations':
-          result['UISupportedInterfaceOrientations'] = value
-              .split(RegExp(r'\s+'))
-              .where((s) => s.isNotEmpty)
-              .toList();
-        case 'UISupportedInterfaceOrientations_iPad':
-          result['UISupportedInterfaceOrientations~ipad'] = value
-              .split(RegExp(r'\s+'))
-              .where((s) => s.isNotEmpty)
-              .toList();
-        case 'UILaunchScreen_Generation':
-          if (_isTruthy(value)) {
-            result.putIfAbsent('UILaunchScreen', () => <String, Object?>{});
-          }
-        case 'UIApplicationSceneManifest_Generation':
-          if (_isTruthy(value)) {
-            result.putIfAbsent(
-              'UIApplicationSceneManifest',
-              () => <String, Object?>{
-                'UIApplicationSupportsMultipleScenes': false,
-              },
-            );
-          }
-        default:
-          result[key] = _parsePlistScalar(value);
-      }
-    }
-    return result;
-  }
+  Map<String, Object?> synthesizeGeneratedKeys(Map<String, String> settings) =>
+      synthesizeInfoPlistGeneratedKeys(settings);
 
   /// Builds and writes the main application's XML `Info.plist` and `PkgInfo`.
   Future<InfoPlistDict> writeAppInfoPlist({
@@ -232,6 +196,8 @@ final class SwiftInfoPlist<T extends PlatformHostInterface> {
       developmentRegion: developmentRegion,
       deviceFamilies: families,
       platformKeys: platformKeys,
+      requireArm64DeviceCapability: target.requiresArm64DeviceCapability,
+      normalizeObjCClassNames: false,
       expand: (value) => expandBuildSettings(value, buildSettings),
     );
 
@@ -249,10 +215,6 @@ final class SwiftInfoPlist<T extends PlatformHostInterface> {
         );
       },
     );
-    if (!target.requiresArm64DeviceCapability &&
-        !mergedSource.containsKey('UIRequiredDeviceCapabilities')) {
-      resolved.remove('UIRequiredDeviceCapabilities');
-    }
     if (extraMetadata.isNotEmpty) {
       resolved.addAll(InfoPlistPipeline.safeMap(extraMetadata, 'Info.plist'));
     }
@@ -383,18 +345,6 @@ final class SwiftInfoPlist<T extends PlatformHostInterface> {
       }
     }
     return ids.isEmpty ? const [1, 2] : ids;
-  }
-
-  bool _isTruthy(String raw) {
-    final normalized = raw.trim().toLowerCase();
-    return normalized == 'yes' || normalized == 'true' || normalized == '1';
-  }
-
-  Object _parsePlistScalar(String raw) {
-    final lower = raw.toLowerCase();
-    if (lower == 'yes' || lower == 'true') return true;
-    if (lower == 'no' || lower == 'false') return false;
-    return raw;
   }
 
   /// Resolves `TARGETED_DEVICE_FAMILY` to `AssetIdiom` set for asset compilation.

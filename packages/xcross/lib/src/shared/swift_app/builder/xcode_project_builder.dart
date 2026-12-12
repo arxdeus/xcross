@@ -11,6 +11,8 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
 import 'package:xcross/src/shared/apple/build/native_target_compiler.dart';
+import 'package:xcross/src/shared/apple/bundle/apple_app_bundle_assembler.dart';
+import 'package:xcross/src/shared/apple/bundle/apple_bundle_embedder.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/xcscheme_reader.dart';
@@ -30,6 +32,7 @@ import 'package:xcross/src/shared/swift_app/project/swiftpm_manifest_info.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/shared/swiftpm/package_builder.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
+import 'package:xcross/src/shared/swiftpm/recursive_directory_copy.dart';
 import 'package:xcross/src/target/shared/swift_app/swift_app_target.dart';
 
 /// Node in a workspace/project cross-container topological target graph.
@@ -74,6 +77,12 @@ final class XcodeBuiltTarget {
     this.usesSwiftPm = false,
     this.usesSwift = false,
     this.entitlements = const {},
+    this.executableName = '',
+    this.marketingVersion = '1.0',
+    this.bundleVersion = '1',
+    this.developmentRegion = 'en',
+    this.rawResources = const [],
+    this.copyResources = const [],
   });
 
   final XcodeTargetNode node;
@@ -98,6 +107,12 @@ final class XcodeBuiltTarget {
   final bool usesSwiftPm;
   final bool usesSwift;
   final Map<String, Object?> entitlements;
+  final String executableName;
+  final String marketingVersion;
+  final String bundleVersion;
+  final String developmentRegion;
+  final List<String> rawResources;
+  final List<({String source, String destinationSubdir})> copyResources;
 }
 
 /// First-class builder for native `.xcodeproj` and `.xcworkspace` + `.xcscheme`
@@ -313,78 +328,91 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
     }
 
     final rootBuilt = builtByKey[rootNode.key]!;
-    final appPath = rootBuilt.bundlePath!;
-    final frameworksDir = paths.join(appPath, 'Frameworks');
-    final pluginsDir = paths.join(appPath, 'PlugIns');
+    final appPath = paths.join(outputDir, '$rootProductName.app');
     final bundleEntitlements = <String, Map<String, Object?>>{
-      if (rootBuilt.entitlements.isNotEmpty) appPath: rootBuilt.entitlements,
+      for (final ext in builtAppExtensions)
+        if (ext.entitlements.isNotEmpty)
+          paths.join('PlugIns', paths.basename(ext.bundlePath!)):
+              ext.entitlements,
     };
 
-    if (embeddedDynamicFrameworks.isNotEmpty) {
-      fs.directory(frameworksDir).createSync(recursive: true);
-      for (final fw in embeddedDynamicFrameworks) {
-        await assembler.copyDynamicFramework(fw, frameworksDir: frameworksDir);
-      }
-    }
-
-    if (embeddedDynamicLibraries.isNotEmpty) {
-      fs.directory(frameworksDir).createSync(recursive: true);
-      for (final lib in embeddedDynamicLibraries) {
-        await assembler.copyDynamicLibrary(lib, frameworksDir: frameworksDir);
-      }
-    }
-
-    if (builtAppExtensions.isNotEmpty) {
-      fs.directory(pluginsDir).createSync(recursive: true);
-      for (final ext in builtAppExtensions) {
-        final destAppex = paths.join(
-          pluginsDir,
-          paths.basename(ext.bundlePath!),
-        );
-        await SwiftBuildHelpers.copyDirectoryMaterialized(
-          ext.bundlePath!,
-          destAppex,
-          fileSystem: fs,
-          paths: paths,
+    final appAssembler = AppleAppBundleAssembler(
+      fileSystem: fs,
+      paths: paths,
+      copier: RecursiveDirectoryCopier(fileSystem: fs, paths: paths),
+      log: runner.log,
+    );
+    await appAssembler.assemble(
+      AppleBundleSpec(
+        destinationAppPath: appPath,
+        executableSourcePath: rootBuilt.binaryPath!,
+        executableName: rootExecutableName,
+        sdkName: target.buildPlatform.sdkName,
+        sdkPath: toolchain.sdkPath,
+        dynamicFrameworks: embeddedDynamicFrameworks,
+        dynamicLibraries: embeddedDynamicLibraries,
+        extensions: [
+          for (final ext in builtAppExtensions)
+            AppleEmbeddedBundle(
+              sourcePath: ext.bundlePath!,
+              bundleName: paths.basename(ext.bundlePath!),
+            ),
+        ],
+        resourceBundles: [
+          for (final bundle in builtBundles)
+            AppleEmbeddedBundle(
+              sourcePath: bundle.bundlePath!,
+              bundleName: paths.basename(bundle.bundlePath!),
+            ),
+        ],
+        makeExecutable: runner.makeExecutable,
+        onWarning: runner.log.logWarn,
+        embedsEntitlements: target.embedsEntitlements,
+        relativeEntitlements: bundleEntitlements,
+        stageCustomContents: (stagingPath) async {
+          if (swiftPmResult != null) {
+            await assembler.embedSwiftPmBuildResult(
+              swiftPmResult,
+              appPath: stagingPath,
+              moduleName: rootBuilt.moduleName,
+              minimumOsVersion: rootMinimumOs,
+              sdkVersion: toolchain.sdkVersion,
+              carCacheDirectory: carCacheDir,
+            );
+          }
+        },
+        stageResourcesAndInfoPlist: (stagingPath) async {
+          final rootEntitlements = await _stageTargetBundleContents(
+            project: rootNode.project,
+            targetObj: rootNode.target,
+            isRoot: true,
+            rootProject: project,
+            productType: rootBuilt.productType,
+            productName: rootBuilt.productName,
+            moduleName: rootBuilt.moduleName,
+            bundleId: rootBundleId,
+            executableName: rootExecutableName,
+            minOs: rootMinimumOs,
+            marketingVersion: rootBuilt.marketingVersion,
+            bundleVersion: rootBuilt.bundleVersion,
+            devRegion: rootBuilt.developmentRegion,
+            settings: rootSettings,
+            rawResources: rootBuilt.rawResources,
+            targetCopyResources: rootBuilt.copyResources,
+            bundleDir: stagingPath,
+            carCacheDir: carCacheDir,
+          );
+          if (rootEntitlements.isNotEmpty) {
+            return {'': rootEntitlements};
+          }
+          return const {};
+        },
+        postAssemble: (stagingPath) => target.postAssembleSign(
+          stagingPath,
+          bundleId: rootBundleId,
           log: runner.log,
-        );
-        if (ext.entitlements.isNotEmpty) {
-          bundleEntitlements[destAppex] = ext.entitlements;
-        }
-      }
-    }
-
-    for (final bundle in builtBundles) {
-      final destBundle = paths.join(
-        appPath,
-        paths.basename(bundle.bundlePath!),
-      );
-      await SwiftBuildHelpers.copyDirectoryMaterialized(
-        bundle.bundlePath!,
-        destBundle,
-        fileSystem: fs,
-        paths: paths,
-        log: runner.log,
-      );
-    }
-
-    if (swiftPmResult != null) {
-      await assembler.embedSwiftPmBuildResult(
-        swiftPmResult,
-        appPath: appPath,
-        moduleName: rootBuilt.moduleName,
-        minimumOsVersion: rootMinimumOs,
-        sdkVersion: toolchain.sdkVersion,
-        carCacheDirectory: carCacheDir,
-      );
-    }
-
-    await assembler.finalizeAppBundle(
-      appPath: appPath,
-      executableName: rootExecutableName,
-      bundleId: rootBundleId,
-      sdkPath: toolchain.sdkPath,
-      bundleEntitlements: bundleEntitlements,
+        ),
+      ),
     );
 
     return PackResult(
@@ -1672,12 +1700,16 @@ $depLines
 
     switch (productType) {
       case PbxProductType.application:
-        bundleDir = paths.join(outputDir, '$productName.app');
-        if (fs.directory(bundleDir).existsSync()) {
-          fs.directory(bundleDir).deleteSync(recursive: true);
+        if (isRoot) {
+          binaryPath = paths.join(builtProductsDir, executableName);
+        } else {
+          bundleDir = paths.join(outputDir, '$productName.app');
+          if (fs.directory(bundleDir).existsSync()) {
+            fs.directory(bundleDir).deleteSync(recursive: true);
+          }
+          fs.directory(bundleDir).createSync(recursive: true);
+          binaryPath = paths.join(bundleDir, executableName);
         }
-        fs.directory(bundleDir).createSync(recursive: true);
-        binaryPath = paths.join(bundleDir, executableName);
       case PbxProductType.appExtension:
         bundleDir = paths.join(builtProductsDir, '$productName.appex');
         if (fs.directory(bundleDir).existsSync()) {
@@ -1801,168 +1833,26 @@ $depLines
 
     var targetEntitlements = const <String, Object?>{};
     if (bundleDir != null) {
-      final sourcePlist = _readTargetSourcePlist(
-        project,
-        targetObj,
-        settings,
-        xtoolInfoOverridePath:
-            isRoot && rootProject.xtoolConfig?.infoPath != null
-            ? paths.joinAll([
-                rootProject.root,
-                ...SwiftBuildHelpers.splitMixedPath(
-                  rootProject.xtoolConfig!.infoPath!,
-                ),
-              ])
-            : null,
-      );
-      final generatedKeys = infoPlist.synthesizeGeneratedKeys(settings.values);
-      final rawLaunchStoryboard =
-          AppResourceCompiler.launchStoryboardNameOfDict({
-            ...generatedKeys,
-            ...?sourcePlist,
-          });
-      final launchStoryboardName = rawLaunchStoryboard == null
-          ? null
-          : settings.expand(rawLaunchStoryboard);
-      final verbatimResources = isRoot
-          ? (rootProject.xtoolConfig?.resources ?? const <String>[])
-          : const <String>[];
-
-      final compiledResources = await resources.compileAndStage(
-        resourcePaths: rawResources,
-        bundleDir: bundleDir,
+      targetEntitlements = await _stageTargetBundleContents(
+        project: project,
+        targetObj: targetObj,
+        isRoot: isRoot,
+        rootProject: rootProject,
+        productType: productType,
+        productName: productName,
         moduleName: moduleName,
-        minimumOsVersion: minOs,
-        appIconName: settings.string('ASSETCATALOG_COMPILER_APPICON_NAME'),
-        alternateAppIconNames: settings.list(
-          'ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES',
-        ),
-        includeAllAppIcons: settings.flag(
-          'ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICONS',
-        ),
-        accentColorName: settings.string(
-          'ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME',
-        ),
-        launchStoryboardName: launchStoryboardName,
-        deviceFamilies: SwiftInfoPlist.assetIdiomsFromSettings(
-          settings.string('TARGETED_DEVICE_FAMILY'),
-        ),
-        carCacheDirectory: carCacheDir,
-        projectRoot: rootProject.root,
-        verbatimResources: verbatimResources,
-      );
-      await _stageCopyResources(
-        targetCopyResources,
+        bundleId: bundleId,
+        executableName: executableName,
+        minOs: minOs,
+        marketingVersion: marketingVersion,
+        bundleVersion: bundleVersion,
+        devRegion: devRegion,
+        settings: settings,
+        rawResources: rawResources,
+        targetCopyResources: targetCopyResources,
         bundleDir: bundleDir,
-        fs: fs,
-        paths: paths,
+        carCacheDir: carCacheDir,
       );
-
-      final entitlementVariables = <String, String>{
-        ...settings.values,
-        'PRODUCT_BUNDLE_IDENTIFIER': bundleId,
-        'PRODUCT_NAME': productName,
-      };
-      if (productType == PbxProductType.application) {
-        final explicitEntitlementsPath =
-            rootProject.xtoolConfig?.entitlementsPath == null
-            ? null
-            : paths.joinAll([
-                rootProject.root,
-                ...SwiftBuildHelpers.splitMixedPath(
-                  rootProject.xtoolConfig!.entitlementsPath!,
-                ),
-              ]);
-        final resolvedEntitlements = assembler.resolveEntitlements(
-          project: project,
-          pbxTarget: targetObj,
-          configuration: settings.configurationName,
-          expand: settings.expand,
-          explicitEntitlementsPath: explicitEntitlementsPath,
-          declaredSetting: settings.string('CODE_SIGN_ENTITLEMENTS'),
-          projectRoot: rootProject.root,
-          appName: productName,
-          searchFirst: [project.projectDirectory, rootProject.root],
-          variables: entitlementVariables,
-          subject: productName,
-        );
-        targetEntitlements = resolvedEntitlements.entitlements;
-        final plistBuildSettings = resolvedEntitlements.appGroups.isEmpty
-            ? settings.values
-            : <String, String>{
-                'CUSTOM_GROUP_ID': resolvedEntitlements.appGroups.first,
-                ...settings.values,
-              };
-
-        final iconPath = rootProject.xtoolConfig?.iconPath == null
-            ? null
-            : paths.joinAll([
-                rootProject.root,
-                ...SwiftBuildHelpers.splitMixedPath(
-                  rootProject.xtoolConfig!.iconPath!,
-                ),
-              ]);
-
-        await infoPlist.writeAppInfoPlist(
-          bundleDir: bundleDir,
-          bundleId: bundleId,
-          executableName: executableName,
-          productName: productName,
-          minimumOsVersion: minOs,
-          sdkPath: toolchain.sdkPath,
-          buildSettings: plistBuildSettings,
-          sourcePlist: sourcePlist,
-          generatedKeys: generatedKeys,
-          extraMetadata: resolvedEntitlements.plistMetadata,
-          compiledResources: compiledResources.assetCatalogResult,
-          marketingVersion: marketingVersion,
-          bundleVersion: bundleVersion,
-          developmentRegion: devRegion,
-          iconPath: iconPath,
-        );
-      } else {
-        final pkgType = productType == PbxProductType.appExtension
-            ? 'XPC!'
-            : 'FMWK';
-        final resolvedEntitlements = productType == PbxProductType.appExtension
-            ? assembler.resolveEntitlements(
-                project: project,
-                pbxTarget: targetObj,
-                configuration: settings.configurationName,
-                expand: settings.expand,
-                declaredSetting: settings.string('CODE_SIGN_ENTITLEMENTS'),
-                allowSearchFallback: false,
-                projectRoot: rootProject.root,
-                appName: productName,
-                variables: entitlementVariables,
-                subject: productName,
-              )
-            : SwiftResolvedEntitlements.empty;
-        targetEntitlements = resolvedEntitlements.entitlements;
-        final auxSettings = resolvedEntitlements.appGroups.isEmpty
-            ? settings.values
-            : <String, String>{
-                'CUSTOM_GROUP_ID': resolvedEntitlements.appGroups.first,
-                ...settings.values,
-              };
-
-        await infoPlist.writeAuxiliaryBundlePlist(
-          bundleDir: bundleDir,
-          packageType: pkgType,
-          bundleId: bundleId,
-          executableName: executableName,
-          productName: productName,
-          minimumOsVersion: minOs,
-          sdkPath: toolchain.sdkPath,
-          buildSettings: auxSettings,
-          sourcePlist: sourcePlist,
-          generatedKeys: generatedKeys,
-          extraMetadata: resolvedEntitlements.plistMetadata,
-          marketingVersion: marketingVersion,
-          bundleVersion: bundleVersion,
-          developmentRegion: devRegion,
-        );
-      }
     }
 
     final isStaticTarget =
@@ -1997,7 +1887,198 @@ $depLines
       usesSwiftPm: usesSwiftPm,
       usesSwift: swiftFiles.isNotEmpty || linksSwift || usesSwiftPm,
       entitlements: targetEntitlements,
+      executableName: executableName,
+      marketingVersion: marketingVersion,
+      bundleVersion: bundleVersion,
+      developmentRegion: devRegion,
+      rawResources: rawResources,
+      copyResources: targetCopyResources,
     );
+  }
+
+  Future<Map<String, Object?>> _stageTargetBundleContents({
+    required PbxProject project,
+    required PbxObject targetObj,
+    required bool isRoot,
+    required SwiftProject rootProject,
+    required PbxProductType productType,
+    required String productName,
+    required String moduleName,
+    required String bundleId,
+    required String executableName,
+    required String minOs,
+    required String marketingVersion,
+    required String bundleVersion,
+    required String devRegion,
+    required ResolvedTargetSettings settings,
+    required List<String> rawResources,
+    required List<({String source, String destinationSubdir})>
+    targetCopyResources,
+    required String bundleDir,
+    required String carCacheDir,
+  }) async {
+    final fs = runner.host.fileSystem;
+    final paths = runner.host.paths.context;
+    final sourcePlist = _readTargetSourcePlist(
+      project,
+      targetObj,
+      settings,
+      xtoolInfoOverridePath: isRoot && rootProject.xtoolConfig?.infoPath != null
+          ? paths.joinAll([
+              rootProject.root,
+              ...SwiftBuildHelpers.splitMixedPath(
+                rootProject.xtoolConfig!.infoPath!,
+              ),
+            ])
+          : null,
+    );
+    final generatedKeys = infoPlist.synthesizeGeneratedKeys(settings.values);
+    final rawLaunchStoryboard = AppResourceCompiler.launchStoryboardNameOfDict({
+      ...generatedKeys,
+      ...?sourcePlist,
+    });
+    final launchStoryboardName = rawLaunchStoryboard == null
+        ? null
+        : settings.expand(rawLaunchStoryboard);
+    final verbatimResources = isRoot
+        ? (rootProject.xtoolConfig?.resources ?? const <String>[])
+        : const <String>[];
+
+    final compiledResources = await resources.compileAndStage(
+      resourcePaths: rawResources,
+      bundleDir: bundleDir,
+      moduleName: moduleName,
+      minimumOsVersion: minOs,
+      appIconName: settings.string('ASSETCATALOG_COMPILER_APPICON_NAME'),
+      alternateAppIconNames: settings.list(
+        'ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES',
+      ),
+      includeAllAppIcons: settings.flag(
+        'ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS',
+      ),
+      accentColorName: settings.string(
+        'ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME',
+      ),
+      launchStoryboardName: launchStoryboardName,
+      deviceFamilies: SwiftInfoPlist.assetIdiomsFromSettings(
+        settings.string('TARGETED_DEVICE_FAMILY'),
+      ),
+      carCacheDirectory: carCacheDir,
+      projectRoot: rootProject.root,
+      verbatimResources: verbatimResources,
+    );
+    await _stageCopyResources(
+      targetCopyResources,
+      bundleDir: bundleDir,
+      fs: fs,
+      paths: paths,
+    );
+
+    final entitlementVariables = <String, String>{
+      ...settings.values,
+      'PRODUCT_BUNDLE_IDENTIFIER': bundleId,
+      'PRODUCT_NAME': productName,
+    };
+    if (productType == PbxProductType.application) {
+      final explicitEntitlementsPath =
+          rootProject.xtoolConfig?.entitlementsPath == null
+          ? null
+          : paths.joinAll([
+              rootProject.root,
+              ...SwiftBuildHelpers.splitMixedPath(
+                rootProject.xtoolConfig!.entitlementsPath!,
+              ),
+            ]);
+      final resolvedEntitlements = assembler.resolveEntitlements(
+        project: project,
+        pbxTarget: targetObj,
+        configuration: settings.configurationName,
+        expand: settings.expand,
+        explicitEntitlementsPath: explicitEntitlementsPath,
+        declaredSetting: settings.string('CODE_SIGN_ENTITLEMENTS'),
+        projectRoot: rootProject.root,
+        appName: productName,
+        searchFirst: [project.projectDirectory, rootProject.root],
+        variables: entitlementVariables,
+        subject: productName,
+      );
+      final plistBuildSettings = resolvedEntitlements.appGroups.isEmpty
+          ? settings.values
+          : <String, String>{
+              'CUSTOM_GROUP_ID': resolvedEntitlements.appGroups.first,
+              ...settings.values,
+            };
+
+      final iconPath = rootProject.xtoolConfig?.iconPath == null
+          ? null
+          : paths.joinAll([
+              rootProject.root,
+              ...SwiftBuildHelpers.splitMixedPath(
+                rootProject.xtoolConfig!.iconPath!,
+              ),
+            ]);
+
+      await infoPlist.writeAppInfoPlist(
+        bundleDir: bundleDir,
+        bundleId: bundleId,
+        executableName: executableName,
+        productName: productName,
+        minimumOsVersion: minOs,
+        sdkPath: toolchain.sdkPath,
+        buildSettings: plistBuildSettings,
+        sourcePlist: sourcePlist,
+        generatedKeys: generatedKeys,
+        extraMetadata: resolvedEntitlements.plistMetadata,
+        compiledResources: compiledResources.assetCatalogResult,
+        marketingVersion: marketingVersion,
+        bundleVersion: bundleVersion,
+        developmentRegion: devRegion,
+        iconPath: iconPath,
+      );
+      return resolvedEntitlements.entitlements;
+    }
+
+    final pkgType = productType == PbxProductType.appExtension
+        ? 'XPC!'
+        : 'FMWK';
+    final resolvedEntitlements = productType == PbxProductType.appExtension
+        ? assembler.resolveEntitlements(
+            project: project,
+            pbxTarget: targetObj,
+            configuration: settings.configurationName,
+            expand: settings.expand,
+            declaredSetting: settings.string('CODE_SIGN_ENTITLEMENTS'),
+            allowSearchFallback: false,
+            projectRoot: rootProject.root,
+            appName: productName,
+            variables: entitlementVariables,
+            subject: productName,
+          )
+        : SwiftResolvedEntitlements.empty;
+    final auxSettings = resolvedEntitlements.appGroups.isEmpty
+        ? settings.values
+        : <String, String>{
+            'CUSTOM_GROUP_ID': resolvedEntitlements.appGroups.first,
+            ...settings.values,
+          };
+
+    await infoPlist.writeAuxiliaryBundlePlist(
+      bundleDir: bundleDir,
+      packageType: pkgType,
+      bundleId: bundleId,
+      executableName: executableName,
+      productName: productName,
+      minimumOsVersion: minOs,
+      sdkPath: toolchain.sdkPath,
+      buildSettings: auxSettings,
+      sourcePlist: sourcePlist,
+      generatedKeys: generatedKeys,
+      extraMetadata: resolvedEntitlements.plistMetadata,
+      marketingVersion: marketingVersion,
+      bundleVersion: bundleVersion,
+      developmentRegion: devRegion,
+    );
+    return resolvedEntitlements.entitlements;
   }
 
   Future<void> _stageCopyResources(

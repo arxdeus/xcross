@@ -71,14 +71,26 @@ final class AppResourceCompiler {
   AppResourceCompiler({
     required this.fileSystem,
     required this.paths,
-    required this.log,
+    this.log,
+    this.onWarn,
     AssetsCarWriter carWriter = const AssetsCarWriter(),
   }) : _carWriter = carWriter;
 
   final HostFileSystemInterface fileSystem;
   final p.Context paths;
-  final Log log;
+  final Log? log;
+  final void Function(String message)? onWarn;
   final AssetsCarWriter _carWriter;
+
+  void _warn(String message) {
+    if (onWarn case final warn?) {
+      warn(message);
+    } else {
+      log?.logWarn(message);
+    }
+  }
+
+  void _trace(String message) => log?.logTrace(message);
 
   /// Default `ASSETCATALOG_COMPILER_APPICON_NAME` of Xcode's templates.
   static const defaultAppIconName = 'AppIcon';
@@ -162,7 +174,7 @@ final class AppResourceCompiler {
     ];
     for (final name in alternateAppIconNames) {
       if (catalog.appIconSet(name) == null) {
-        log.logWarn(
+        _warn(
           'Alternate app icon set "$name" '
           '(ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES) is not in the '
           'asset catalogs; skipping it.',
@@ -180,21 +192,21 @@ final class AppResourceCompiler {
           alternates: alternates,
         );
       } on Object catch (error) {
-        log.logWarn('Could not stage app icon "$iconName": $error');
+        _warn('Could not stage app icon "$iconName": $error');
       }
       if (icons == null) {
         // Warned above.
       } else if (_hasIconFiles(icons)) {
         stagedIcons = icons;
-        log.logTrace('app icon: staged loose "$iconName" icons');
+        _trace('app icon: staged loose "$iconName" icons');
       } else {
-        log.logWarn(
+        _warn(
           'App icon "$iconName" has no usable iPhone or iPad image; the app '
           'will show a blank icon.',
         );
       }
     } else if (catalogs.isNotEmpty && appIconName != null) {
-      log.logWarn(
+      _warn(
         'App icon set "$appIconName" (ASSETCATALOG_COMPILER_APPICON_NAME) is '
         'not in the asset catalogs; the app will show a blank icon.',
       );
@@ -204,7 +216,7 @@ final class AppResourceCompiler {
       if (catalog.colorSet(accentColorName) != null) {
         accent = accentColorName;
       } else {
-        log.logWarn(
+        _warn(
           'Accent color "$accentColorName" '
           '(ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME) is not in the '
           'asset catalogs; NSAccentColorName is not set.',
@@ -255,10 +267,10 @@ final class AppResourceCompiler {
       final result = reader.read(path);
       final name = paths.basename(path);
       for (final diagnostic in result.diagnostics) {
-        log.logWarn('Asset catalog $name: $diagnostic');
+        _warn('Asset catalog $name: $diagnostic');
       }
       if (result.skipped.isNotEmpty) {
-        log.logWarn(
+        _warn(
           'Asset catalog $name: skipping ${result.skipped.join(', ')}; '
           'xcross compiles image, color and app icon sets only.',
         );
@@ -276,11 +288,11 @@ final class AppResourceCompiler {
         fileSystem.file(storyboard).readAsStringSync(),
       );
     } on Object catch (error) {
-      log.logWarn('Could not read launch storyboard $name: $error');
+      _warn('Could not read launch storyboard $name: $error');
       return null;
     }
     if (spec == null) {
-      log.logWarn(
+      _warn(
         'Launch storyboard $name has no initial view controller xcross can '
         'translate; the app launches with a blank screen.',
       );
@@ -310,7 +322,7 @@ final class AppResourceCompiler {
     for (final MapEntry(key: name, value: bytes) in compiled.files.entries) {
       fileSystem.file(paths.join(directory, name)).writeAsBytesSync(bytes);
     }
-    log.logTrace(
+    _trace(
       'launch screen: compiled ${paths.basename(storyboard)} into '
       '${paths.relative(directory, from: bundleDir)}',
     );
@@ -327,11 +339,9 @@ final class AppResourceCompiler {
       fileSystem: fileSystem,
     ).plan(spec, catalog);
     for (final warning in plan.warnings) {
-      log.logWarn('$warning ($name).');
+      _warn('$warning ($name).');
     }
-    log.logTrace(
-      'launch screen: $name → UILaunchScreen ${plan.uiLaunchScreen}',
-    );
+    _trace('launch screen: $name → UILaunchScreen ${plan.uiLaunchScreen}');
     return plan;
   }
 
@@ -370,7 +380,7 @@ final class AppResourceCompiler {
             );
       cached = key == null ? null : paths.join(cacheDirectory!, '$key.car');
     } on Object catch (error) {
-      log.logTrace('Assets.car cache: cannot hash inputs: $error');
+      _trace('Assets.car cache: cannot hash inputs: $error');
       _compileCar(
         catalog,
         destination: destination,
@@ -385,7 +395,7 @@ final class AppResourceCompiler {
       fileSystem
           .file(destination)
           .writeAsBytesSync(fileSystem.file(cached).readAsBytesSync());
-      log.logTrace('Assets.car: reused ${paths.basename(cached)}');
+      _trace('Assets.car: reused ${paths.basename(cached)}');
       return;
     }
     final compiled = _compileCar(
@@ -414,7 +424,7 @@ final class AppResourceCompiler {
         stale.deleteSync();
       }
     } on Object catch (error) {
-      log.logTrace('Assets.car cache: cannot store: $error');
+      _trace('Assets.car cache: cannot store: $error');
     }
   }
 
@@ -439,10 +449,10 @@ final class AppResourceCompiler {
         onSkipped: (name, reason) => skipped.add(
           '  $name${name == appIconName ? ' (app icon)' : ''}: $reason',
         ),
-        onWarning: (warning) => log.logWarn('Assets.car: $warning'),
+        onWarning: (warning) => _warn('Assets.car: $warning'),
       );
     } on AssetsCarException catch (error) {
-      log.logWarn(
+      _warn(
         'Could not compile the asset catalog into Assets.car: '
         '${error.message}. Named images, colors and the launch screen image '
         'will be missing.',
@@ -450,14 +460,14 @@ final class AppResourceCompiler {
       return null;
     }
     if (skipped.isNotEmpty) {
-      log.logWarn(
+      _warn(
         'Assets.car: skipping ${skipped.length} undecodable asset(s); '
         'check or re-export the files (PNG always works):\n'
         '${skipped.join('\n')}',
       );
     }
     fileSystem.file(destination).writeAsBytesSync(bytes);
-    log.logTrace(
+    _trace(
       'Assets.car: ${catalog.imageSets.length} image sets, '
       '${catalog.colorSets.length} color sets'
       '${appIconName == null ? '' : ', app icon $appIconName'}',

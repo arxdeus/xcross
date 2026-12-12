@@ -24,6 +24,8 @@ final class SimulatorComposeTarget<T extends PlatformHostInterface>
   @override
   String get compilerRtName => 'libclang_rt.iossim.a';
   @override
+  bool get embedsEntitlements => false;
+  @override
   String runnerDirectory(String root, String language) =>
       host.paths.context.join(
         root,

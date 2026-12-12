@@ -5,18 +5,16 @@
 @internal
 library;
 
-import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cli_kit/shared/logging/logging.dart';
-import 'package:cli_kit/shared/platform/file_system_inspection.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
-import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:xcross/src/shared/apple/build/apple_native_helpers.dart';
+import 'package:xcross/src/shared/apple/bundle/apple_materialized_copy.dart';
+import 'package:xcross/src/shared/apple/entitlements/entitlements_resolver.dart';
 
 /// Pure utility helpers shared by the Swift/Xcode build pipeline.
 @internal
@@ -178,10 +176,8 @@ abstract final class SwiftBuildHelpers {
 
   /// Splits a possibly forward- or back-slashed relative path into segments so
   /// [paths.joinAll] creates valid host paths on Windows, Linux, and macOS.
-  static List<String> splitMixedPath(String rawPath) => rawPath
-      .split(RegExp(r'[/\\]+'))
-      .where((segment) => segment.isNotEmpty)
-      .toList();
+  static List<String> splitMixedPath(String rawPath) =>
+      AppleMaterializedCopy.splitMixedPath(rawPath);
 
   /// Normalizes `SWIFT_VERSION` values (`5.0` -> `5`, `6.0` -> `6`) for `swiftc`.
   static String? normalizeSwiftVersion(String? raw) =>
@@ -216,81 +212,14 @@ abstract final class SwiftBuildHelpers {
     required p.Context paths,
     required Log log,
     Set<String> visitedDirectories = const {},
-  }) async {
-    final resolvedDir = _resolveLinkTarget(
-      sourceDir,
-      fileSystem: fileSystem,
-      paths: paths,
-      log: log,
-    );
-    if (resolvedDir == null) return;
-
-    final canonical = paths.normalize(resolvedDir);
-    if (visitedDirectories.contains(canonical)) {
-      log.logWarn('Skipping cyclic symlink directory: $sourceDir');
-      return;
-    }
-
-    final src = fileSystem.directory(canonical);
-    if (!src.existsSync()) return;
-
-    fileSystem.directory(destDir).createSync(recursive: true);
-    final nextVisited = {...visitedDirectories, canonical};
-
-    final entries = src.listSync(followLinks: false).toList()
-      ..sort((a, b) => a.path.compareTo(b.path));
-    for (final entry in entries) {
-      final name = paths.basename(entry.path);
-      final targetPath = paths.join(destDir, name);
-      final entityType = fileSystem.typeSync(entry.path, followLinks: false);
-
-      if (entityType == FileSystemEntityType.link) {
-        final target = _resolveLinkTarget(
-          entry.path,
-          fileSystem: fileSystem,
-          paths: paths,
-          log: log,
-        );
-        if (target == null) continue;
-        final targetType = fileSystem.typeSync(target);
-        if (targetType == FileSystemEntityType.directory) {
-          await copyDirectoryMaterialized(
-            target,
-            targetPath,
-            fileSystem: fileSystem,
-            paths: paths,
-            log: log,
-            visitedDirectories: nextVisited,
-          );
-        } else if (targetType == FileSystemEntityType.file) {
-          await copyFileMaterialized(
-            target,
-            targetPath,
-            fileSystem: fileSystem,
-            paths: paths,
-            log: log,
-          );
-        }
-      } else if (entityType == FileSystemEntityType.directory) {
-        await copyDirectoryMaterialized(
-          entry.path,
-          targetPath,
-          fileSystem: fileSystem,
-          paths: paths,
-          log: log,
-          visitedDirectories: nextVisited,
-        );
-      } else if (entityType == FileSystemEntityType.file) {
-        await copyFileMaterialized(
-          entry.path,
-          targetPath,
-          fileSystem: fileSystem,
-          paths: paths,
-          log: log,
-        );
-      }
-    }
-  }
+  }) => AppleMaterializedCopy.copyDirectory(
+    sourceDir,
+    destDir,
+    fileSystem: fileSystem,
+    paths: paths,
+    log: log,
+    visitedDirectories: visitedDirectories,
+  );
 
   /// Copies [sourcePath] to [destPath], dereferencing symlinks with cycle
   /// protection.
@@ -300,49 +229,13 @@ abstract final class SwiftBuildHelpers {
     required HostFileSystemInterface fileSystem,
     required p.Context paths,
     required Log log,
-  }) async {
-    final resolved = _resolveLinkTarget(
-      sourcePath,
-      fileSystem: fileSystem,
-      paths: paths,
-      log: log,
-    );
-    if (resolved == null) return;
-    final srcFile = fileSystem.file(resolved);
-    if (!srcFile.existsSync()) return;
-
-    final destFile = fileSystem.file(destPath);
-    destFile.parent.createSync(recursive: true);
-    final bytes = await srcFile.readAsBytes();
-    await destFile.writeAsBytes(bytes, flush: true);
-  }
-
-  static String? _resolveLinkTarget(
-    String path, {
-    required HostFileSystemInterface fileSystem,
-    required p.Context paths,
-    required Log log,
-  }) {
-    var current = path;
-    final seen = <String>{};
-    for (var depth = 0; depth < 32; depth++) {
-      final type = fileSystem.typeSync(current, followLinks: false);
-      if (type != FileSystemEntityType.link) {
-        return current;
-      }
-      final normalized = paths.normalize(current);
-      if (!seen.add(normalized)) {
-        log.logWarn('Skipping cyclic symlink at $path');
-        return null;
-      }
-      final rawTarget = fileSystem.link(current).targetSync();
-      current = paths.isAbsolute(rawTarget)
-          ? rawTarget
-          : paths.normalize(paths.join(paths.dirname(current), rawTarget));
-    }
-    log.logWarn('Skipping deeply nested symlink chain at $path');
-    return null;
-  }
+  }) => AppleMaterializedCopy.copyFile(
+    sourcePath,
+    destPath,
+    fileSystem: fileSystem,
+    paths: paths,
+    log: log,
+  );
 
   /// Returns whether source files define their own entry point (`main.swift`,
   /// `@main`, `@UIApplicationMain`, `NSExtensionMain`, or C `main`).
@@ -370,32 +263,9 @@ abstract final class SwiftBuildHelpers {
     log: log,
   );
 
-  static const _plistDoctype =
-      '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
-      '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">';
-
   /// Parses either a binary (`bplist00`) or XML Apple `.plist` payload into a
   /// Dart object, stripping any leading UTF-8 BOM and suppressing parser
   /// stdout noise.
-  static Object parsePlistBytes(Uint8List bytes) => runZoned(() {
-    if (bytes.length >= 6 &&
-        bytes[0] == 0x62 &&
-        bytes[1] == 0x70 &&
-        bytes[2] == 0x6c &&
-        bytes[3] == 0x69 &&
-        bytes[4] == 0x73 &&
-        bytes[5] == 0x74) {
-      return PropertyListSerialization.propertyListWithData(
-        bytes.buffer.asByteData(bytes.offsetInBytes, bytes.lengthInBytes),
-      );
-    }
-    var xml = utf8.decode(bytes);
-    if (xml.startsWith('\uFEFF')) {
-      xml = xml.substring(1);
-    }
-    if (!xml.contains('<!DOCTYPE') && xml.contains('<plist')) {
-      xml = xml.replaceFirst('<plist', '$_plistDoctype\n<plist');
-    }
-    return PropertyListSerialization.propertyListWithString(xml);
-  }, zoneSpecification: ZoneSpecification(print: (_, _, _, _) {}));
+  static Object parsePlistBytes(Uint8List bytes) =>
+      EntitlementsResolver.parsePlist(bytes);
 }

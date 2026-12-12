@@ -14,6 +14,7 @@ import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
 import 'package:xcross/src/shared/apple/build/native_target_compiler.dart';
 import 'package:xcross/src/shared/apple/build_settings/build_setting_expander.dart';
+import 'package:xcross/src/shared/apple/bundle/apple_app_bundle_assembler.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/models/pack_result.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_build_helpers.dart';
@@ -28,6 +29,7 @@ import 'package:xcross/src/shared/swift_app/project/xtool_config.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/shared/swiftpm/package_builder.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
+import 'package:xcross/src/shared/swiftpm/recursive_directory_copy.dart';
 import 'package:xcross/src/shared/swiftpm/swiftpm_workspace.dart';
 import 'package:xcross/src/target/shared/swift_app/swift_app_target.dart';
 
@@ -130,48 +132,6 @@ final class SwiftPmAppBuilder<T extends PlatformHostInterface> {
     }
 
     final appPath = paths.join(outputDir, '$appName.app');
-    if (fs.directory(appPath).existsSync()) {
-      fs.directory(appPath).deleteSync(recursive: true);
-    }
-    fs.directory(appPath).createSync(recursive: true);
-
-    final destExecutable = paths.join(appPath, executableName);
-    await SwiftBuildHelpers.copyFileMaterialized(
-      execResult.executablePath,
-      destExecutable,
-      fileSystem: fs,
-      paths: paths,
-      log: runner.log,
-    );
-    runner.makeExecutable(destExecutable);
-
-    await assembler.embedSwiftPmExecutableResult(
-      execResult,
-      appPath: appPath,
-      moduleName: SwiftBuildHelpers.sanitizeModuleName(productName),
-      minimumOsVersion: minimumOsVersion,
-      sdkVersion: toolchain.sdkVersion,
-      carCacheDirectory: carCacheDir,
-    );
-
-    final bundleEntitlements = <String, Map<String, Object?>>{};
-    final extensions = project.xtoolConfig?.extensions ?? const [];
-    if (extensions.isNotEmpty) {
-      await _buildExtensions(
-        extensions,
-        project: project,
-        packageRoot: packageRoot,
-        manifest: manifest,
-        workspace: workspace,
-        appPath: appPath,
-        appBundleId: bundleId,
-        minimumOsVersion: minimumOsVersion,
-        swiftPmConfig: swiftPmConfig,
-        carCacheDir: carCacheDir,
-        bundleEntitlements: bundleEntitlements,
-      );
-    }
-
     final xtoolConfig = project.xtoolConfig;
     final verbatimResources = xtoolConfig?.resources ?? const <String>[];
     final sourcePlistPath = xtoolConfig?.infoPath == null
@@ -181,103 +141,153 @@ final class SwiftPmAppBuilder<T extends PlatformHostInterface> {
             ...SwiftBuildHelpers.splitMixedPath(xtoolConfig!.infoPath!),
           ]);
     final sourcePlist = infoPlist.readPlistIfExists(sourcePlistPath);
+    final sanitizedModule = SwiftBuildHelpers.sanitizeModuleName(productName);
+    final bundleEntitlements = <String, Map<String, Object?>>{};
 
-    final buildSettings = <String, String>{
-      'PRODUCT_NAME': productName,
-      'PRODUCT_MODULE_NAME': SwiftBuildHelpers.sanitizeModuleName(productName),
-      'PRODUCT_BUNDLE_IDENTIFIER': bundleId,
-      'EXECUTABLE_NAME': executableName,
-      'IPHONEOS_DEPLOYMENT_TARGET': minimumOsVersion,
-      'MARKETING_VERSION': '1.0',
-      'CURRENT_PROJECT_VERSION': '1',
-      'DEVELOPMENT_LANGUAGE': 'en',
-      'TARGET_NAME': productName,
-      'SRCROOT': project.root,
-      'PROJECT_DIR': project.root,
-    };
-
-    final explicitAppEntitlementsPath = xtoolConfig?.entitlementsPath == null
-        ? null
-        : paths.joinAll([
-            project.root,
-            ...SwiftBuildHelpers.splitMixedPath(xtoolConfig!.entitlementsPath!),
-          ]);
-    final resolvedEntitlements = assembler.resolveEntitlements(
-      projectRoot: project.root,
-      appName: appName,
-      explicitEntitlementsPath: explicitAppEntitlementsPath,
-      searchFirst: [packageRoot, project.root],
-      variables: buildSettings,
-      subject: appName,
+    final appAssembler = AppleAppBundleAssembler(
+      fileSystem: fs,
+      paths: paths,
+      copier: RecursiveDirectoryCopier(fileSystem: fs, paths: paths),
+      log: runner.log,
     );
-    if (resolvedEntitlements.appGroups.isNotEmpty) {
-      buildSettings.putIfAbsent(
-        'CUSTOM_GROUP_ID',
-        () => resolvedEntitlements.appGroups.first,
-      );
-    }
-    if (resolvedEntitlements.entitlements.isNotEmpty) {
-      bundleEntitlements[appPath] = resolvedEntitlements.entitlements;
-    }
-
-    final rawLaunchStoryboard = sourcePlist == null
-        ? null
-        : AppResourceCompiler.launchStoryboardNameOfDict(sourcePlist);
-    final launchStoryboardName = rawLaunchStoryboard == null
-        ? null
-        : expandBuildSettings(rawLaunchStoryboard, buildSettings);
-    final compiledResources = verbatimResources.isEmpty
-        ? null
-        : await resources.compileAndStage(
-            resourcePaths: const [],
-            bundleDir: appPath,
-            moduleName: SwiftBuildHelpers.sanitizeModuleName(productName),
+    await appAssembler.assemble(
+      AppleBundleSpec(
+        destinationAppPath: appPath,
+        executableSourcePath: execResult.executablePath,
+        executableName: executableName,
+        sdkName: target.buildPlatform.sdkName,
+        sdkPath: toolchain.sdkPath,
+        makeExecutable: runner.makeExecutable,
+        onWarning: runner.log.logWarn,
+        embedsEntitlements: target.embedsEntitlements,
+        stageCustomContents: (stagingPath) async {
+          await assembler.embedSwiftPmExecutableResult(
+            execResult,
+            appPath: stagingPath,
+            moduleName: sanitizedModule,
             minimumOsVersion: minimumOsVersion,
-            launchStoryboardName: launchStoryboardName,
+            sdkVersion: toolchain.sdkVersion,
             carCacheDirectory: carCacheDir,
-            projectRoot: project.root,
-            verbatimResources: verbatimResources,
           );
+          final extensions = project.xtoolConfig?.extensions ?? const [];
+          if (extensions.isNotEmpty) {
+            await _buildExtensions(
+              extensions,
+              project: project,
+              packageRoot: packageRoot,
+              manifest: manifest,
+              workspace: workspace,
+              appPath: stagingPath,
+              appBundleId: bundleId,
+              minimumOsVersion: minimumOsVersion,
+              swiftPmConfig: swiftPmConfig,
+              carCacheDir: carCacheDir,
+              bundleEntitlements: bundleEntitlements,
+            );
+          }
+        },
+        stageResourcesAndInfoPlist: (stagingPath) async {
+          final buildSettings = <String, String>{
+            'PRODUCT_NAME': productName,
+            'PRODUCT_MODULE_NAME': sanitizedModule,
+            'PRODUCT_BUNDLE_IDENTIFIER': bundleId,
+            'EXECUTABLE_NAME': executableName,
+            'IPHONEOS_DEPLOYMENT_TARGET': minimumOsVersion,
+            'MARKETING_VERSION': '1.0',
+            'CURRENT_PROJECT_VERSION': '1',
+            'DEVELOPMENT_LANGUAGE': 'en',
+            'TARGET_NAME': productName,
+            'SRCROOT': project.root,
+            'PROJECT_DIR': project.root,
+          };
 
-    final iconPath = xtoolConfig?.iconPath == null
-        ? null
-        : paths.joinAll([
-            project.root,
-            ...SwiftBuildHelpers.splitMixedPath(xtoolConfig!.iconPath!),
-          ]);
+          final explicitAppEntitlementsPath =
+              xtoolConfig?.entitlementsPath == null
+              ? null
+              : paths.joinAll([
+                  project.root,
+                  ...SwiftBuildHelpers.splitMixedPath(
+                    xtoolConfig!.entitlementsPath!,
+                  ),
+                ]);
+          final resolvedEntitlements = assembler.resolveEntitlements(
+            projectRoot: project.root,
+            appName: appName,
+            explicitEntitlementsPath: explicitAppEntitlementsPath,
+            searchFirst: [packageRoot, project.root],
+            variables: buildSettings,
+            subject: appName,
+          );
+          if (resolvedEntitlements.appGroups.isNotEmpty) {
+            buildSettings.putIfAbsent(
+              'CUSTOM_GROUP_ID',
+              () => resolvedEntitlements.appGroups.first,
+            );
+          }
+          if (resolvedEntitlements.entitlements.isNotEmpty) {
+            bundleEntitlements[''] = resolvedEntitlements.entitlements;
+          }
 
-    final hasCustomLaunch =
-        (sourcePlist?.keys.any(
-              (k) =>
-                  k == 'UILaunchScreen' ||
-                  k.startsWith('UILaunchScreen~') ||
-                  k == 'UILaunchStoryboardName' ||
-                  k.startsWith('UILaunchStoryboardName~'),
-            ) ??
-            false) ||
-        (compiledResources?.assetCatalogResult?.storyboardCompiled ?? false);
+          final rawLaunchStoryboard = sourcePlist == null
+              ? null
+              : AppResourceCompiler.launchStoryboardNameOfDict(sourcePlist);
+          final launchStoryboardName = rawLaunchStoryboard == null
+              ? null
+              : expandBuildSettings(rawLaunchStoryboard, buildSettings);
+          final compiledResources = verbatimResources.isEmpty
+              ? null
+              : await resources.compileAndStage(
+                  resourcePaths: const [],
+                  bundleDir: stagingPath,
+                  moduleName: sanitizedModule,
+                  minimumOsVersion: minimumOsVersion,
+                  launchStoryboardName: launchStoryboardName,
+                  carCacheDirectory: carCacheDir,
+                  projectRoot: project.root,
+                  verbatimResources: verbatimResources,
+                );
 
-    await infoPlist.writeAppInfoPlist(
-      bundleDir: appPath,
-      bundleId: bundleId,
-      executableName: executableName,
-      productName: productName,
-      minimumOsVersion: minimumOsVersion,
-      sdkPath: toolchain.sdkPath,
-      buildSettings: buildSettings,
-      sourcePlist: sourcePlist,
-      extraMetadata: resolvedEntitlements.plistMetadata,
-      compiledResources: compiledResources?.assetCatalogResult,
-      iconPath: iconPath,
-      includeDefaultLaunchScreen: !hasCustomLaunch,
-    );
+          final iconPath = xtoolConfig?.iconPath == null
+              ? null
+              : paths.joinAll([
+                  project.root,
+                  ...SwiftBuildHelpers.splitMixedPath(xtoolConfig!.iconPath!),
+                ]);
 
-    await assembler.finalizeAppBundle(
-      appPath: appPath,
-      executableName: executableName,
-      bundleId: bundleId,
-      sdkPath: toolchain.sdkPath,
-      bundleEntitlements: bundleEntitlements,
+          final hasCustomLaunch =
+              (sourcePlist?.keys.any(
+                    (k) =>
+                        k == 'UILaunchScreen' ||
+                        k.startsWith('UILaunchScreen~') ||
+                        k == 'UILaunchStoryboardName' ||
+                        k.startsWith('UILaunchStoryboardName~'),
+                  ) ??
+                  false) ||
+              (compiledResources?.assetCatalogResult?.storyboardCompiled ??
+                  false);
+
+          await infoPlist.writeAppInfoPlist(
+            bundleDir: stagingPath,
+            bundleId: bundleId,
+            executableName: executableName,
+            productName: productName,
+            minimumOsVersion: minimumOsVersion,
+            sdkPath: toolchain.sdkPath,
+            buildSettings: buildSettings,
+            sourcePlist: sourcePlist,
+            extraMetadata: resolvedEntitlements.plistMetadata,
+            compiledResources: compiledResources?.assetCatalogResult,
+            iconPath: iconPath,
+            includeDefaultLaunchScreen: !hasCustomLaunch,
+          );
+          return bundleEntitlements;
+        },
+        postAssemble: (stagingPath) => target.postAssembleSign(
+          stagingPath,
+          bundleId: bundleId,
+          log: runner.log,
+        ),
+      ),
     );
 
     return PackResult(
@@ -571,7 +581,8 @@ let package = Package(
         );
       }
       if (extEntitlements.entitlements.isNotEmpty) {
-        bundleEntitlements[extBundleDir] = extEntitlements.entitlements;
+        bundleEntitlements[paths.relative(extBundleDir, from: appPath)] =
+            extEntitlements.entitlements;
       }
 
       await infoPlist.writeAuxiliaryBundlePlist(

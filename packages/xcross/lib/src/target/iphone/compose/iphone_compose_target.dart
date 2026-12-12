@@ -22,6 +22,8 @@ final class IPhoneComposeTarget<T extends PlatformHostInterface>
   @override
   String get compilerRtName => 'libclang_rt.ios.a';
   @override
+  bool get embedsEntitlements => true;
+  @override
   String runnerDirectory(String root, String language) => language == 'swift'
       ? p.join(root, 'build', 'xcross-compose')
       : p.join(root, 'iosApp', '.build', 'runner');

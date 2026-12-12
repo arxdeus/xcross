@@ -987,8 +987,15 @@ PRODUCT_NAME = BaseName
 
       // Pure-ObjC HostObjcApp must link via swiftc because StaticSwiftKit uses Swift,
       // and must receive StaticSwiftKit's transitive system libs / frameworks / weak frameworks.
-      final appLinkCall = harness.processHandler.invocations.firstWhere(
-        (i) => i.arguments.contains(ctx.join(result.outputPath, 'HostObjcApp')),
+      final appLinkCall = harness.processHandler.invocations.firstWhere((i) {
+        final outIdx = i.arguments.indexOf('-o');
+        return outIdx >= 0 &&
+            outIdx + 1 < i.arguments.length &&
+            ctx.basename(i.arguments[outIdx + 1]) == 'HostObjcApp';
+      });
+      expect(
+        File(ctx.join(result.outputPath, 'HostObjcApp')).existsSync(),
+        isTrue,
       );
       expect(ctx.basename(appLinkCall.executable), startsWith('swiftc'));
       expect(
