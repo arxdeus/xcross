@@ -154,11 +154,11 @@ Shared by `xcross_flutter_build`, `xcross_compose_build`, and `xcross_swift_buil
 |---|---|---|
 | `project_dir` | `.` | Project root, the build runs there |
 | `configuration` | `release` | `debug` or `release`, also `profile` for Flutter |
-| `ipa` | `true` | `.ipa` instead of `.app` |
+| `ipa` | `true` | `.ipa` instead of `.app`. Set `ipa: false` when `target_platform: "simulator"` (simulator builds only produce `.app` and fail if `--ipa` is passed) |
 | `export_method` | `development` | `app-store` or `ad-hoc` sign with an Apple Distribution identity (`--export-method`), always produce an `.ipa`, and reject `udid`/`device_id`. `app-store` needs `configuration: "release"`. Both are `iphone` only. Env `XCROSS_EXPORT_METHOD` |
 | `sign` | `false` | Development-sign for one device. Needs `udid` (CI has no device attached) or `device_id` |
 | `udid` / `device_id` | | `-u` / `-d` |
-| `target_platform` | | `iphone` or `simulator` (no signing) |
+| `target_platform` | | `iphone` or `simulator` (no signing; set `ipa: false` with `simulator` because `ipa` defaults to `true`) |
 | `bundle_id_mode` | | `original`/`prefixed` → `XCROSS_BUNDLE_ID` |
 | `app_group` | | → `XCROSS_APP_GROUP` (API keys cannot create App Groups) |
 | `offline` | `false` | → `XCROSS_OFFLINE=1` |

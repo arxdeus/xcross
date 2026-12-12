@@ -106,8 +106,8 @@ The integrations ship with xcross itself, starting with the release after 2.2.0.
 | `working-directory`                                        | `.`                       | Project directory                                                                                                                 |
 | `framework`                                                | `auto`                    | `auto`, `flutter`, `compose` or `swift` (`auto` detects `pubspec.yaml`, Gradle files, or `xtool.yml` / `Package.swift` / `*.xcworkspace` / `*.xcodeproj`) |
 | `mode`                                                     | `release`                 | Flutter `debug`, `profile`, `release`. Compose and Swift `debug`, `release`                                                       |
-| `ipa`                                                      | `true`                    | `.ipa` instead of `.app`                                                                                                          |
-| `target-platform`                                          | `iphone`                  | `iphone` or `simulator`                                                                                                           |
+| `ipa`                                                      | `true`                    | `.ipa` instead of `.app`. Set `ipa: false` when `target-platform: simulator` (simulator builds only produce `.app` and fail if `--ipa` is passed) |
+| `target-platform`                                          | `iphone`                  | `iphone` or `simulator` (set `ipa: false` when using `simulator`)                                                                 |
 | `sign`                                                     | `false`                   | Sign with a development profile                                                                                                   |
 | `udid`                                                     |                           | Device to sign for, required with `sign`                                                                                          |
 | `export-method`                                            | `development`             | `app-store` (needs `mode: release`) or `ad-hoc` sign with a distribution identity and always package an `.ipa`. No `udid`         |
@@ -164,7 +164,7 @@ include:
 
 The component adds one job, `xcross-ios`, on a Linux runner. The default image is `ghcr.io/cirruslabs/flutter:stable`. For Compose, pass an image with JDK 21, such as `eclipse-temurin:21-jdk-noble`. For Swift / Xcode builds (`framework: swift` or `auto`), any supported Ubuntu/Debian base image works (`toolchain: auto` installs Swift and LLVM). Its defaults read these CI/CD variables: `XCODE_XIP_URL`, `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID`, `APP_STORE_CONNECT_PRIVATE_KEY` (base64, or a File variable) and `XCROSS_CI_SIGNING_STATE` (base64, or a File variable). It also forwards `project`, `scheme`, `product`, `bundle-id` and `app-name` for Swift/Xcode builds.
 
-The Darwin SDK is cached under the project, at `.xcross-ci/config/xcross/swift-sdks/`. Credentials never go into a cache or artifact: `after_script` deletes them. The `.ipa` or `.app` is uploaded as an artifact, and later jobs get `XCROSS_OUTPUT_PATH`, `XCROSS_OUTPUT_IPA_PATH`, `XCROSS_OUTPUT_BUNDLE_ID` and `XCROSS_OUTPUT_SIGNED` through a dotenv report. Every input is listed in [`ci/gitlab/README.md`](../ci/gitlab/README.md).
+The Darwin SDK is cached under the project, at `.xcross-ci/config/xcross/swift-sdks/`. Credentials never go into a cache or artifact: `after_script` deletes them. The `.ipa` or `.app` is uploaded as an artifact, and later jobs get `XCROSS_OUTPUT_PATH`, `XCROSS_OUTPUT_IPA_PATH`, `XCROSS_OUTPUT_APP_PATH`, `XCROSS_OUTPUT_BUNDLE_ID`, `XCROSS_OUTPUT_FRAMEWORK` and `XCROSS_OUTPUT_SIGNED` through a dotenv report. Set `ipa: false` alongside `target-platform: simulator` so simulator builds output `.app` instead of failing on `--ipa`. Every input is listed in [`ci/gitlab/README.md`](../ci/gitlab/README.md).
 
 ## fastlane
 
@@ -204,7 +204,7 @@ end
 | `xcross_cleanup`              | `xcross auth clean` and deletes the key files, for `after_all` and `error`                                                                                  |
 | `xcross_upload`               | Uploads `IPA_OUTPUT_PATH` to App Store Connect and waits for processing                                                                                     |
 
-All three build actions expose the same lane outputs, including `XCROSS_OUTPUT_PATH`, `IPA_OUTPUT_PATH` and `DSYM_OUTPUT_PATH`.
+All three build actions expose the same lane outputs, including `XCROSS_OUTPUT_PATH`, `IPA_OUTPUT_PATH` and `DSYM_OUTPUT_PATH`. Pass `ipa: false` when building with `target_platform: "simulator"` since `ipa` defaults to `true`.
 
 For TestFlight, sign and upload without a Mac:
 

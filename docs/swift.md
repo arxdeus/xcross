@@ -91,6 +91,9 @@ MyApp/
 
 Project names must match `^[a-zA-Z_][a-zA-Z0-9_-]*$`. Hyphens are converted to underscores for the Swift module identifier (`my-app` becomes module `my_app`).
 
+> [!NOTE]
+> `xcross sdk install` stores the Darwin Swift SDK bundle (`xcross-darwin.artifactbundle`) at `<configRoot>/xcross/swift-sdks` (`~/.config/xcross/swift-sdks` on Linux/macOS, `%APPDATA%\xcross\swift-sdks` on Windows) rather than SwiftPM's default `~/.swiftpm/swift-sdks`. To let SourceKit-LSP resolve `"arm64-apple-ios"`, set `swiftPM.swiftSDKsDirectory` to that `swift-sdks` directory in your SourceKit-LSP configuration or register the bundle with `swift sdk install`.
+
 ## Project detection
 
 `xcross swift` resolves the project container in the same precedence order as `xtool 2.0.0`:
