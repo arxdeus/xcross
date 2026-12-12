@@ -297,7 +297,7 @@ final class SwiftProjectDiscovery {
 
     final entries = rootDir.listSync(followLinks: false);
 
-    final workspaces = _matchingBundleDirs(entries, '.xcworkspace');
+    final workspaces = _matchingBundleDirs(rootPath, entries, '.xcworkspace');
     if (workspaces.length > 1) {
       final names = workspaces.map(paths.basename).join(', ');
       throw XcrossError(
@@ -312,7 +312,7 @@ final class SwiftProjectDiscovery {
       );
     }
 
-    final xcodeProjects = _matchingBundleDirs(entries, '.xcodeproj');
+    final xcodeProjects = _matchingBundleDirs(rootPath, entries, '.xcodeproj');
     if (xcodeProjects.length > 1) {
       final names = xcodeProjects.map(paths.basename).join(', ');
       throw XcrossError(
@@ -393,6 +393,7 @@ final class SwiftProjectDiscovery {
   }
 
   List<String> _matchingBundleDirs(
+    String directoryPath,
     List<FileSystemEntity> entries,
     String suffix,
   ) {
@@ -404,7 +405,7 @@ final class SwiftProjectDiscovery {
       if (name.startsWith('.') || !name.toLowerCase().endsWith(lowerSuffix)) {
         continue;
       }
-      result.add(paths.normalize(entity.path));
+      result.add(paths.normalize(paths.join(directoryPath, name)));
     }
     result.sort();
     return result;
@@ -427,7 +428,7 @@ final class SwiftProjectDiscovery {
       final match = _versionedManifestPattern.firstMatch(name);
       if (match == null) continue;
       versioned.add((
-        path: paths.normalize(entity.path),
+        path: paths.normalize(paths.join(directoryPath, name)),
         version: _parseVersionParts(match.group(1)!),
       ));
     }

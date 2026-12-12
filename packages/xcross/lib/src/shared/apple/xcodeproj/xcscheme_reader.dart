@@ -237,7 +237,11 @@ final class XcschemeReader {
           dir
               .listSync(followLinks: false)
               .whereType<File>()
-              .map((file) => paths.normalize(file.path))
+              .map(
+                (file) => paths.normalize(
+                  paths.join(directoryPath, paths.basename(file.path)),
+                ),
+              )
               .where(
                 (filePath) =>
                     paths.extension(filePath).toLowerCase() == '.xcscheme',
@@ -262,15 +266,18 @@ final class XcschemeReader {
       isShared: true,
     );
 
-    final userDataDir = fileSystem.directory(
-      paths.join(normalizedContainer, 'xcuserdata'),
-    );
+    final userDataPath = paths.join(normalizedContainer, 'xcuserdata');
+    final userDataDir = fileSystem.directory(userDataPath);
     if (userDataDir.existsSync()) {
       final userDirs =
           userDataDir
               .listSync(followLinks: false)
               .whereType<Directory>()
-              .map((dir) => paths.normalize(dir.path))
+              .map(
+                (dir) => paths.normalize(
+                  paths.join(userDataPath, paths.basename(dir.path)),
+                ),
+              )
               .where(
                 (dirPath) =>
                     paths.extension(dirPath).toLowerCase() == '.xcuserdatad',

@@ -469,7 +469,10 @@ void main() {
       );
 
       final swiftCompile = harness.processHandler.invocations.firstWhere(
-        (i) => i.executable.endsWith('swiftc') && i.arguments.contains('-c'),
+        (i) =>
+            harness.host.paths.toolNameKey(ctx.basename(i.executable)) ==
+                'swiftc' &&
+            i.arguments.contains('-c'),
       );
       expect(swiftCompile.arguments, contains('-emit-objc-header'));
       expect(swiftCompile.arguments, contains('-emit-objc-header-path'));

@@ -145,32 +145,49 @@ abstract final class SwiftBuildHelpers {
         continue;
       }
 
-      final rootDir = fileSystem.directory(paths.normalize(candidate));
+      final normalizedCandidate = paths.normalize(candidate);
+      final rootDir = fileSystem.directory(normalizedCandidate);
       if (!rootDir.existsSync()) {
         addUnique(candidate);
         continue;
       }
-      _collectSubdirectories(rootDir, paths: paths, onDirectory: addUnique);
+      _collectSubdirectories(
+        normalizedCandidate,
+        fileSystem: fileSystem,
+        paths: paths,
+        onDirectory: addUnique,
+      );
     }
 
     return resolved;
   }
 
   static void _collectSubdirectories(
-    Directory directory, {
+    String logicalDir, {
+    required HostFileSystemInterface fileSystem,
     required p.Context paths,
     required void Function(String) onDirectory,
   }) {
-    onDirectory(directory.path);
-    final children = directory.listSync(followLinks: false).toList()
-      ..sort((a, b) => a.path.compareTo(b.path));
-    for (final entry in children) {
+    final normalizedDir = paths.normalize(logicalDir);
+    onDirectory(normalizedDir);
+    final directory = fileSystem.directory(normalizedDir);
+    final childNames = <String>[];
+    for (final entry in directory.listSync(followLinks: false)) {
       if (entry is! Directory) continue;
       final name = paths.basename(entry.path);
       if (name.startsWith('.')) continue;
       final ext = paths.extension(name).toLowerCase();
       if (_skippedSearchBundleExtensions.contains(ext)) continue;
-      _collectSubdirectories(entry, paths: paths, onDirectory: onDirectory);
+      childNames.add(name);
+    }
+    childNames.sort();
+    for (final name in childNames) {
+      _collectSubdirectories(
+        paths.join(normalizedDir, name),
+        fileSystem: fileSystem,
+        paths: paths,
+        onDirectory: onDirectory,
+      );
     }
   }
 

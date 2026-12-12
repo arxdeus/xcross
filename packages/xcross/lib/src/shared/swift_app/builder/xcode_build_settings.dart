@@ -437,8 +437,9 @@ final class XcodeBuildSettingsEvaluator {
     final dir = fileSystem.directory(project.projectDirectory);
     if (dir.existsSync()) {
       for (final entry in dir.listSync(followLinks: false)) {
-        if (paths.extension(entry.path).toLowerCase() == '.xcodeproj') {
-          return entry.path;
+        final name = paths.basename(entry.path);
+        if (paths.extension(name).toLowerCase() == '.xcodeproj') {
+          return paths.join(project.projectDirectory, name);
         }
       }
     }

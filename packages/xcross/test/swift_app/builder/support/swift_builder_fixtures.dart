@@ -238,7 +238,7 @@ final class FixtureProcessHandler implements HostProcessInterface {
       fakeBinDir,
       paths.executableName(name),
     );
-    return File(candidate).existsSync() ? candidate : null;
+    return File(paths.ioPath(candidate)).existsSync() ? candidate : null;
   }
 
   @override
@@ -308,7 +308,7 @@ final class FixtureProcessHandler implements HostProcessInterface {
 
     if (toolName == 'llvm-ar' || toolName == 'ar') {
       if (arguments.length >= 2 && arguments.first == 'rcs') {
-        File(arguments[1])
+        File(paths.ioPath(arguments[1]))
           ..parent.createSync(recursive: true)
           ..writeAsStringSync('!<arch>\n');
       }
@@ -326,23 +326,25 @@ final class FixtureProcessHandler implements HostProcessInterface {
       }
       if (arguments.contains('-emit-module-path')) {
         final idx = arguments.indexOf('-emit-module-path');
-        File(arguments[idx + 1])
+        File(paths.ioPath(arguments[idx + 1]))
           ..parent.createSync(recursive: true)
           ..writeAsStringSync('SWIFT_MODULE_FIXTURE');
       }
       if (arguments.contains('-emit-objc-header-path')) {
         final idx = arguments.indexOf('-emit-objc-header-path');
-        File(arguments[idx + 1])
+        File(paths.ioPath(arguments[idx + 1]))
           ..parent.createSync(recursive: true)
           ..writeAsStringSync('// Generated Swift ObjC bridging header\n');
       }
       if (arguments.contains('-output-file-map')) {
         final idx = arguments.indexOf('-output-file-map');
-        final map = jsonDecode(File(arguments[idx + 1]).readAsStringSync());
+        final map = jsonDecode(
+          File(paths.ioPath(arguments[idx + 1])).readAsStringSync(),
+        );
         if (map is Map) {
           for (final entry in map.values) {
             if (entry is Map && entry['object'] is String) {
-              File(entry['object'] as String)
+              File(paths.ioPath(entry['object'] as String))
                 ..parent.createSync(recursive: true)
                 ..writeAsStringSync('swift-obj');
             }
@@ -361,7 +363,7 @@ final class FixtureProcessHandler implements HostProcessInterface {
 
     if (toolName == 'git') {
       if (arguments.contains('checkout') && workingDirectory != null) {
-        File(ctx.join(workingDirectory, 'Package.swift'))
+        File(paths.ioPath(ctx.join(workingDirectory, 'Package.swift')))
           ..createSync(recursive: true)
           ..writeAsStringSync('// swift-tools-version: 6.1\n');
       }
@@ -405,25 +407,12 @@ final class FixtureProcessHandler implements HostProcessInterface {
       return FixtureChildProcess(stdout: '$outDir\n');
     }
 
-    Directory(outDir).createSync(recursive: true);
+    Directory(paths.ioPath(outDir)).createSync(recursive: true);
     final packagePathIdx = arguments.indexOf('--package-path');
     final packagePath =
         packagePathIdx >= 0 && packagePathIdx + 1 < arguments.length
         ? arguments[packagePathIdx + 1]
         : '';
-    if (ctx.basename(packagePath) == 'OpenAppleMacros') {
-      File(ctx.join(outDir, paths.executableName('OpenAppleMacrosServer')))
-        ..createSync(recursive: true)
-        ..writeAsStringSync('macro-server-fixture');
-      return FixtureChildProcess();
-    }
-    Directory(ctx.join(outDir, 'Modules')).createSync(recursive: true);
-    File(ctx.join(scratchDir, '$config.yaml'))
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync('client:\n  name: basic\n');
-    File(
-      ctx.join(outDir, 'description.json'),
-    ).writeAsStringSync(jsonEncode({'swiftCommands': <String, Object>{}}));
 
     String? productName;
     final productIdx = arguments.indexOf('--product');
@@ -437,23 +426,48 @@ final class FixtureProcessHandler implements HostProcessInterface {
         }
       }
     }
+    if (productName == openAppleMacrosProduct ||
+        ctx.basename(packagePath) == 'OpenAppleMacros') {
+      File(
+          paths.ioPath(
+            ctx.join(outDir, paths.executableName(openAppleMacrosProduct)),
+          ),
+        )
+        ..createSync(recursive: true)
+        ..writeAsStringSync('macro-server-fixture');
+      return FixtureChildProcess();
+    }
+    Directory(
+      paths.ioPath(ctx.join(outDir, 'Modules')),
+    ).createSync(recursive: true);
+    File(paths.ioPath(ctx.join(scratchDir, '$config.yaml')))
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync('client:\n  name: basic\n');
+    File(
+      paths.ioPath(ctx.join(outDir, 'description.json')),
+    ).writeAsStringSync(jsonEncode({'swiftCommands': <String, Object>{}}));
+
     if (productName != null && productName.isNotEmpty) {
       if (productName == 'XcrossXcodeDeps') {
         File(
-          ctx.join(outDir, 'lib$productName.dylib'),
+          paths.ioPath(ctx.join(outDir, 'lib$productName.dylib')),
         ).writeAsBytesSync(linkableMachODylib());
       } else {
-        File(ctx.join(outDir, productName)).writeAsBytesSync(linkableMachO());
+        File(
+          paths.ioPath(ctx.join(outDir, productName)),
+        ).writeAsBytesSync(linkableMachO());
       }
       File(
-        ctx.join(outDir, 'Modules', '$productName.swiftmodule'),
+        paths.ioPath(ctx.join(outDir, 'Modules', '$productName.swiftmodule')),
       ).writeAsStringSync('SWIFT_MODULE_FIXTURE');
     } else if (ctx.basename(packagePath) == 'xcode-swiftpm-deps') {
       File(
-        ctx.join(outDir, 'libXcrossXcodeDeps.dylib'),
+        paths.ioPath(ctx.join(outDir, 'libXcrossXcodeDeps.dylib')),
       ).writeAsBytesSync(linkableMachODylib());
       File(
-        ctx.join(outDir, 'Modules', 'XcrossXcodeDeps.swiftmodule'),
+        paths.ioPath(
+          ctx.join(outDir, 'Modules', 'XcrossXcodeDeps.swiftmodule'),
+        ),
       ).writeAsStringSync('SWIFT_MODULE_FIXTURE');
     }
 
@@ -465,7 +479,7 @@ final class FixtureProcessHandler implements HostProcessInterface {
     final expanded = _expandResponseFiles(arguments);
     final idx = expanded.lastIndexOf('-o');
     if (idx < 0 || idx + 1 >= expanded.length) return;
-    final outFile = File(expanded[idx + 1]);
+    final outFile = File(paths.ioPath(expanded[idx + 1]));
     outFile.parent.createSync(recursive: true);
     outFile.writeAsBytesSync(bytes);
   }
@@ -474,7 +488,7 @@ final class FixtureProcessHandler implements HostProcessInterface {
     final result = <String>[];
     for (final arg in arguments) {
       if (arg.startsWith('@') && arg.length > 1) {
-        final file = File(arg.substring(1));
+        final file = File(paths.ioPath(arg.substring(1)));
         if (file.existsSync()) {
           for (final line in file.readAsLinesSync()) {
             final trimmed = line.trim();

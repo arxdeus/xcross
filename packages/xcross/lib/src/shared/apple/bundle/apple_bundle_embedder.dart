@@ -298,18 +298,23 @@ final class AppleBundleEmbedder {
     );
 
     final appFrameworksDir = paths.join(appPath, 'Frameworks');
-    final pluginsDir = fileSystem.directory(paths.join(appPath, 'PlugIns'));
+    final pluginsPath = paths.join(appPath, 'PlugIns');
+    final pluginsDir = fileSystem.directory(pluginsPath);
     if (!pluginsDir.existsSync()) return;
 
     final plugins = pluginsDir.listSync(followLinks: false).toList()
-      ..sort((a, b) => a.path.compareTo(b.path));
+      ..sort(
+        (a, b) => paths.basename(a.path).compareTo(paths.basename(b.path)),
+      );
     for (final entry in plugins) {
-      if (entry is! Directory || paths.extension(entry.path) != '.appex') {
+      final name = paths.basename(entry.path);
+      if (entry is! Directory || paths.extension(name) != '.appex') {
         continue;
       }
-      final extExec = _bundleExecutableName(entry.path);
+      final appexPath = paths.join(pluginsPath, name);
+      final extExec = _bundleExecutableName(appexPath);
       final copiedForExt = await backDeploy.embed(
-        bundleDir: entry.path,
+        bundleDir: appexPath,
         sdkRoot: sdkRoot,
         platform: platform,
         executableName: extExec,
@@ -333,7 +338,7 @@ final class AppleBundleEmbedder {
         if (extCopy.existsSync()) extCopy.deleteSync();
       }
       final extFrameworksDir = fileSystem.directory(
-        paths.join(entry.path, 'Frameworks'),
+        paths.join(appexPath, 'Frameworks'),
       );
       if (extFrameworksDir.existsSync() &&
           extFrameworksDir.listSync().isEmpty) {
@@ -355,19 +360,24 @@ final class AppleBundleEmbedder {
     );
     await _alignFrameworksDir(paths.join(appPath, 'Frameworks'));
 
-    final pluginsDir = fileSystem.directory(paths.join(appPath, 'PlugIns'));
+    final pluginsPath = paths.join(appPath, 'PlugIns');
+    final pluginsDir = fileSystem.directory(pluginsPath);
     if (!pluginsDir.existsSync()) return;
     final plugins = pluginsDir.listSync(followLinks: false).toList()
-      ..sort((a, b) => a.path.compareTo(b.path));
+      ..sort(
+        (a, b) => paths.basename(a.path).compareTo(paths.basename(b.path)),
+      );
     for (final entry in plugins) {
-      if (entry is Directory && paths.extension(entry.path) == '.appex') {
-        final extExec = _bundleExecutableName(entry.path);
+      final name = paths.basename(entry.path);
+      if (entry is Directory && paths.extension(name) == '.appex') {
+        final appexPath = paths.join(pluginsPath, name);
+        final extExec = _bundleExecutableName(appexPath);
         await AppleNativeHelpers.alignMachOFile(
-          paths.join(entry.path, extExec),
+          paths.join(appexPath, extExec),
           fileSystem: fileSystem,
           log: log,
         );
-        await _alignFrameworksDir(paths.join(entry.path, 'Frameworks'));
+        await _alignFrameworksDir(paths.join(appexPath, 'Frameworks'));
       }
     }
   }
@@ -376,18 +386,22 @@ final class AppleBundleEmbedder {
     final dir = fileSystem.directory(dirPath);
     if (!dir.existsSync()) return;
     final entries = dir.listSync(followLinks: false).toList()
-      ..sort((a, b) => a.path.compareTo(b.path));
+      ..sort(
+        (a, b) => paths.basename(a.path).compareTo(paths.basename(b.path)),
+      );
     for (final entry in entries) {
-      if (entry is Directory && paths.extension(entry.path) == '.framework') {
-        final execName = _bundleExecutableName(entry.path);
+      final name = paths.basename(entry.path);
+      final entryPath = paths.join(dirPath, name);
+      if (entry is Directory && paths.extension(name) == '.framework') {
+        final execName = _bundleExecutableName(entryPath);
         await AppleNativeHelpers.alignMachOFile(
-          paths.join(entry.path, execName),
+          paths.join(entryPath, execName),
           fileSystem: fileSystem,
           log: log,
         );
-      } else if (entry is File && paths.extension(entry.path) == '.dylib') {
+      } else if (entry is File && paths.extension(name) == '.dylib') {
         await AppleNativeHelpers.alignMachOFile(
-          entry.path,
+          entryPath,
           fileSystem: fileSystem,
           log: log,
         );

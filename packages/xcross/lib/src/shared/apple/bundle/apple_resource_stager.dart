@@ -299,28 +299,34 @@ final class AppleResourceStager {
     final xcstringsFiles = <String>[];
     final xibFiles = <String>[];
 
-    void scan(Directory dir) {
-      final children = dir.listSync(followLinks: false).toList()
-        ..sort((a, b) => a.path.compareTo(b.path));
+    void scan(String logicalDir) {
+      final children =
+          fileSystem.directory(logicalDir).listSync(followLinks: false).toList()
+            ..sort(
+              (a, b) =>
+                  paths.basename(a.path).compareTo(paths.basename(b.path)),
+            );
       for (final entry in children) {
-        final ext = paths.extension(entry.path).toLowerCase();
+        final name = paths.basename(entry.path);
+        final entryPath = paths.join(logicalDir, name);
+        final ext = paths.extension(name).toLowerCase();
         if (entry is Directory) {
           if (ext == '.xcassets') {
-            catalogs.add(entry.path);
+            catalogs.add(entryPath);
           } else {
-            scan(entry);
+            scan(entryPath);
           }
         } else if (entry is File) {
           if (ext == '.xcstrings') {
-            xcstringsFiles.add(entry.path);
+            xcstringsFiles.add(entryPath);
           } else if (ext == '.xib') {
-            xibFiles.add(entry.path);
+            xibFiles.add(entryPath);
           }
         }
       }
     }
 
-    scan(rootDir);
+    scan(resourceBundleDir);
 
     if (catalogs.isNotEmpty) {
       await AppResourceCompiler(

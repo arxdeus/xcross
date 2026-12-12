@@ -788,7 +788,8 @@ let package = Package(
     required HostFileSystemInterface fs,
     required p.Context paths,
   }) {
-    final dir = fs.directory(sourceRoot);
+    final normalizedRoot = paths.normalize(sourceRoot);
+    final dir = fs.directory(normalizedRoot);
     if (!dir.existsSync()) {
       throw XcrossError(
         'Extension source directory does not exist: $sourceRoot',
@@ -800,23 +801,34 @@ let package = Package(
     final cFiles = <String>[];
     final cxxFiles = <String>[];
 
-    final entries = dir.listSync(recursive: true, followLinks: false).toList()
-      ..sort((a, b) => a.path.compareTo(b.path));
-    for (final entry in entries) {
-      if (entry is! File) continue;
-      switch (paths.extension(entry.path).toLowerCase()) {
-        case '.swift':
-          swiftFiles.add(entry.path);
-        case '.m':
-          objcFiles.add(entry.path);
-        case '.mm':
-          objcxxFiles.add(entry.path);
-        case '.c':
-          cFiles.add(entry.path);
-        case '.cpp' || '.cc' || '.cxx':
-          cxxFiles.add(entry.path);
+    void scan(String logicalDir) {
+      final entries =
+          fs.directory(logicalDir).listSync(followLinks: false).toList()..sort(
+            (a, b) => paths.basename(a.path).compareTo(paths.basename(b.path)),
+          );
+      for (final entry in entries) {
+        final name = paths.basename(entry.path);
+        final childPath = paths.join(logicalDir, name);
+        if (entry is Directory) {
+          scan(childPath);
+        } else if (entry is File) {
+          switch (paths.extension(name).toLowerCase()) {
+            case '.swift':
+              swiftFiles.add(childPath);
+            case '.m':
+              objcFiles.add(childPath);
+            case '.mm':
+              objcxxFiles.add(childPath);
+            case '.c':
+              cFiles.add(childPath);
+            case '.cpp' || '.cc' || '.cxx':
+              cxxFiles.add(childPath);
+          }
+        }
       }
     }
+
+    scan(normalizedRoot);
     return (
       swiftFiles: swiftFiles,
       objcFiles: objcFiles,

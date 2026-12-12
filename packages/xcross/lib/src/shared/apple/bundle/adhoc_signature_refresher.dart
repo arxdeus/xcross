@@ -37,14 +37,14 @@ final class AdHocSignatureRefresher {
     void Function(String message)? warn,
   }) async {
     final refreshed = <String>[];
-    final entities = fileSystem
-        .directory(bundleDir)
+    final bundleDirectory = fileSystem.directory(bundleDir);
+    final entities = bundleDirectory
         .listSync(recursive: true, followLinks: false)
         .whereType<File>()
         .toList();
     for (final entity in entities) {
       if (!await _isThinMachO(entity)) continue;
-      final relative = paths.relative(entity.path, from: bundleDir);
+      final relative = paths.relative(entity.path, from: bundleDirectory.path);
       var bytes = await entity.readAsBytes();
       // Before hashing: moving the string table changes the hashed pages.
       var changed = MachOLinkeditAligner.alignBytes(

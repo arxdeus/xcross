@@ -414,7 +414,7 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
     void addDir(String dir) {
       if (dir.isEmpty) return;
       final normalized = paths.normalize(dir);
-      if (seen.add(normalized)) dirs.add(normalized);
+      if (seen.add(normalized)) dirs.add(dir);
     }
 
     for (final dir in request.frameworkSearchPaths) {
@@ -772,10 +772,16 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
       args.addAll(['-F', dir]);
     }
     if (request.includeSdkFrameworksDirInSearchPaths) {
-      final sdkFrameworks = paths.normalize(
-        paths.join(toolchain.sdkPath, 'System', 'Library', 'Frameworks'),
+      final sdkFrameworks = paths.join(
+        toolchain.sdkPath,
+        'System',
+        'Library',
+        'Frameworks',
       );
-      if (!expandedFrameworkDirs.contains(sdkFrameworks)) {
+      final normalizedSdkFrameworks = paths.normalize(sdkFrameworks);
+      if (!expandedFrameworkDirs.any(
+        (dir) => paths.normalize(dir) == normalizedSdkFrameworks,
+      )) {
         args.addAll(['-F', sdkFrameworks]);
       }
     }

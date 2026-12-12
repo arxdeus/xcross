@@ -62,6 +62,7 @@ void main() {
   for (final hostKind in ['macos', 'linux', 'windows']) {
     test(
       'SimulatorComposeTarget signs frameworks, dylibs, and Runner in-process on $hostKind without codesign',
+      testOn: hostKind == 'windows' ? null : '!windows',
       () async {
         final root = Directory.systemTemp.createTempSync('sim-compose-sign-');
         addTearDown(() => root.deleteSync(recursive: true));
@@ -89,7 +90,9 @@ void main() {
           final host = WindowsHost(
             architecture: 'x64',
             temporaryDirectory: root.path,
-            fileSystem: const ForwardSlashFileSystem(),
+            fileSystem: Platform.isWindows
+                ? null
+                : const ForwardSlashFileSystem(),
           );
           target = SimulatorComposeTarget(
             SimulatorTarget(host),

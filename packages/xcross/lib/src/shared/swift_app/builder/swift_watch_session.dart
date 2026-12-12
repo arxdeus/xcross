@@ -119,10 +119,9 @@ final class SwiftSourceWatcher {
 
     for (final root in roots) {
       final normalized = paths.normalize(root);
-      final rootDir = fileSystem.directory(normalized);
-      if (!rootDir.existsSync()) continue;
+      if (!fileSystem.directory(normalized).existsSync()) continue;
       _scanDirectory(
-        rootDir,
+        normalized,
         files: files,
         seen: seen,
         visitedDirs: visitedDirs,
@@ -189,34 +188,39 @@ final class SwiftSourceWatcher {
   }
 
   void _scanDirectory(
-    Directory directory, {
+    String logicalDir, {
     required List<String> files,
     required Set<String> seen,
     required Set<String> visitedDirs,
   }) {
-    final dirKey = _directoryVisitKey(directory);
+    final directory = fileSystem.directory(logicalDir);
+    if (!directory.existsSync()) return;
+    final dirKey = _directoryVisitKey(directory, fallbackPath: logicalDir);
     if (!visitedDirs.add(dirKey)) return;
 
     final List<FileSystemEntity> entries;
     try {
       entries = directory.listSync(followLinks: false).toList()
-        ..sort((a, b) => a.path.compareTo(b.path));
+        ..sort(
+          (a, b) => paths.basename(a.path).compareTo(paths.basename(b.path)),
+        );
     } on FileSystemException {
       return;
     }
 
     for (final entry in entries) {
       final name = paths.basename(entry.path);
+      final childPath = paths.normalize(paths.join(logicalDir, name));
       final FileSystemEntityType type;
       try {
-        type = fileSystem.typeSync(entry.path, followLinks: false);
+        type = fileSystem.typeSync(childPath, followLinks: false);
       } on FileSystemException {
         continue;
       }
       if (type == FileSystemEntityType.directory && entry is Directory) {
         if (_skippedDirectoriesLower.contains(name.toLowerCase())) continue;
         _scanDirectory(
-          entry,
+          childPath,
           files: files,
           seen: seen,
           visitedDirs: visitedDirs,
@@ -224,19 +228,21 @@ final class SwiftSourceWatcher {
       } else if (type == FileSystemEntityType.file &&
           entry is File &&
           _isWatchedFile(name)) {
-        final normalized = paths.normalize(entry.path);
-        if (seen.add(paths.canonicalize(normalized))) {
-          files.add(normalized);
+        if (seen.add(paths.canonicalize(childPath))) {
+          files.add(childPath);
         }
       }
     }
   }
 
-  String _directoryVisitKey(Directory directory) {
+  String _directoryVisitKey(
+    Directory directory, {
+    required String fallbackPath,
+  }) {
     try {
       return paths.canonicalize(directory.resolveSymbolicLinksSync());
     } on FileSystemException {
-      return paths.canonicalize(directory.path);
+      return paths.canonicalize(fallbackPath);
     }
   }
 

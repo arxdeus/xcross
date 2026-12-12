@@ -766,21 +766,23 @@ final class DoctorSections<T extends PlatformHostInterface> {
 
     final files = <String>{};
     for (final root in dirs) {
-      _walkSwiftFiles(fs.directory(root), files);
+      _walkSwiftFiles(paths.normalize(root), files);
     }
     return files.toList()..sort();
   }
 
-  void _walkSwiftFiles(Directory dir, Set<String> out) {
+  void _walkSwiftFiles(String logicalDir, Set<String> out) {
+    final fs = runtime.host.fileSystem;
     final paths = runtime.host.paths.context;
     final List<FileSystemEntity> entries;
     try {
-      entries = dir.listSync(followLinks: false);
+      entries = fs.directory(logicalDir).listSync(followLinks: false);
     } on FileSystemException {
       return;
     }
     for (final entry in entries) {
       final name = paths.basename(entry.path);
+      final childPath = paths.normalize(paths.join(logicalDir, name));
       if (entry is Directory) {
         if (name.startsWith('.') ||
             name == 'build' ||
@@ -788,10 +790,10 @@ final class DoctorSections<T extends PlatformHostInterface> {
             name.endsWith('Tests')) {
           continue;
         }
-        _walkSwiftFiles(entry, out);
+        _walkSwiftFiles(childPath, out);
       } else if (entry is File &&
           paths.extension(name).toLowerCase() == '.swift') {
-        out.add(paths.normalize(entry.path));
+        out.add(childPath);
       }
     }
   }

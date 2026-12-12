@@ -703,11 +703,11 @@ PRODUCT_NAME = BaseName
       expect(resolved.string('PRODUCT_NAME'), 'Overridden App');
       expect(resolved.string('PRODUCT_MODULE_NAME'), 'Overridden_App');
       expect(resolved.list('HEADER_SEARCH_PATHS'), [
-        ctx.join(root, 'My Headers'),
-        ctx.join(root, 'Extra Headers'),
+        '$root/My Headers',
+        '$root/Extra Headers',
       ]);
       expect(resolved.list('OTHER_CFLAGS'), [
-        "'-I${ctx.join(root, 'Vendor Inc')}'",
+        "'-I$root/Vendor Inc'",
         '-DFOO=1',
       ]);
       expect(

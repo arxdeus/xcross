@@ -95,16 +95,15 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
     String manifestName = 'debug.yaml',
   }) async {
     final binaryName = executableName ?? productName;
-    final executableFile = fileSystem.file(p.join(targetOutputDir, binaryName));
+    final binaryPath = p.join(targetOutputDir, binaryName);
+    final executableFile = fileSystem.file(binaryPath);
     if (!executableFile.existsSync() || await executableFile.length() == 0) {
       throw SwiftPmError(
         'swift build did not produce the $productName executable '
         '($binaryName) in $targetOutputDir',
       );
     }
-    final executablePath = p.absolute(
-      fileSystem.processPath(executableFile.path),
-    );
+    final executablePath = p.absolute(fileSystem.processPath(binaryPath));
     final discovered = await _discoverProducts(
       targetOutputDir,
       packageIdentities: packageIdentities,
@@ -156,25 +155,25 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
     final targets = <String>[];
 
     await for (final entity in fileSystem.directory(targetOutputDir).list()) {
-      if (entity is File && p.extension(entity.path) == '.dylib') {
-        dylibPaths.add(p.absolute(fileSystem.processPath(entity.path)));
+      final entityName = p.basename(entity.path);
+      final entityPath = p.join(targetOutputDir, entityName);
+      if (entity is File && p.extension(entityName) == '.dylib') {
+        dylibPaths.add(p.absolute(fileSystem.processPath(entityPath)));
         continue;
       }
       if (entity is! Directory) continue;
-      final extension = p.extension(entity.path);
+      final extension = p.extension(entityName);
       if (extension == '.bundle') {
-        resourceBundlePaths.add(
-          p.absolute(fileSystem.processPath(entity.path)),
-        );
+        resourceBundlePaths.add(p.absolute(fileSystem.processPath(entityPath)));
       } else if (extension == '.build') {
-        targets.add(p.basenameWithoutExtension(entity.path));
+        targets.add(p.basenameWithoutExtension(entityName));
       } else if (extension == '.framework') {
         final binary = fileSystem.file(
-          p.join(entity.path, p.basenameWithoutExtension(entity.path)),
+          p.join(entityPath, p.basenameWithoutExtension(entityName)),
         );
         if (binary.existsSync() &&
             isDynamicLibrary(await binary.readAsBytes())) {
-          frameworkPaths.add(p.absolute(fileSystem.processPath(entity.path)));
+          frameworkPaths.add(p.absolute(fileSystem.processPath(entityPath)));
         }
       }
     }

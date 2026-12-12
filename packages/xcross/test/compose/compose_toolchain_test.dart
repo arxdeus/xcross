@@ -531,6 +531,7 @@ void main() {
     });
 
     test(
+      testOn: '!windows',
       'overlay installer copies ios_simulator_arm64 when present and isComplete requires it',
       () async {
         final home = Directory.systemTemp.createTempSync(

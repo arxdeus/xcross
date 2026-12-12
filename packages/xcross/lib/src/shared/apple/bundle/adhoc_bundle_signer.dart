@@ -47,20 +47,25 @@ final class AdHocBundleSigner {
       alignLinkedit: alignLinkedit,
     );
 
-    final pluginsDir = fileSystem.directory(paths.join(appPath, 'PlugIns'));
+    final pluginsPath = paths.join(appPath, 'PlugIns');
+    final pluginsDir = fileSystem.directory(pluginsPath);
     if (pluginsDir.existsSync()) {
       final entries = pluginsDir.listSync(followLinks: false).toList()
-        ..sort((a, b) => a.path.compareTo(b.path));
+        ..sort(
+          (a, b) => paths.basename(a.path).compareTo(paths.basename(b.path)),
+        );
       for (final entry in entries) {
-        if (entry is Directory && entry.path.endsWith('.appex')) {
-          final extName = paths.basenameWithoutExtension(entry.path);
+        final name = paths.basename(entry.path);
+        if (entry is Directory && name.endsWith('.appex')) {
+          final appexPath = paths.join(pluginsPath, name);
+          final extName = paths.basenameWithoutExtension(name);
           await _signFrameworksDir(
-            paths.join(entry.path, 'Frameworks'),
+            paths.join(appexPath, 'Frameworks'),
             parentBundleId: '$fallbackBundleId.$extName',
             alignLinkedit: alignLinkedit,
           );
           await _signBundle(
-            entry.path,
+            appexPath,
             fallbackIdentifier: '$fallbackBundleId.$extName',
             requiredBinary: true,
             alignLinkedit: alignLinkedit,
@@ -86,21 +91,24 @@ final class AdHocBundleSigner {
     if (!dir.existsSync()) return;
 
     final entries = dir.listSync(followLinks: false).toList()
-      ..sort((a, b) => a.path.compareTo(b.path));
+      ..sort(
+        (a, b) => paths.basename(a.path).compareTo(paths.basename(b.path)),
+      );
     for (final entry in entries) {
-      if (entry is Directory && entry.path.endsWith('.framework')) {
-        final fwName = paths.basenameWithoutExtension(entry.path);
+      final name = paths.basename(entry.path);
+      final entryPath = paths.join(frameworksPath, name);
+      if (entry is Directory && name.endsWith('.framework')) {
+        final fwName = paths.basenameWithoutExtension(name);
         await _signBundle(
-          entry.path,
+          entryPath,
           fallbackIdentifier: '$parentBundleId.framework.$fwName',
           requiredBinary: false,
           alignLinkedit: alignLinkedit,
         );
-      } else if (entry is File && entry.path.endsWith('.dylib')) {
-        final dylibName = paths.basename(entry.path);
+      } else if (entry is File && name.endsWith('.dylib')) {
         await _signMachOFile(
-          entry.path,
-          identifier: dylibName,
+          entryPath,
+          identifier: name,
           infoPlist: null,
           alignLinkedit: alignLinkedit,
         );

@@ -57,15 +57,18 @@ abstract final class AppleMaterializedCopy {
     final nextVisited = {...visitedDirectories, canonical};
 
     final entries = src.listSync(followLinks: false).toList()
-      ..sort((a, b) => a.path.compareTo(b.path));
+      ..sort(
+        (a, b) => paths.basename(a.path).compareTo(paths.basename(b.path)),
+      );
     for (final entry in entries) {
       final name = paths.basename(entry.path);
+      final entryPath = paths.join(canonical, name);
       final targetPath = paths.join(destDir, name);
-      final entityType = fileSystem.typeSync(entry.path, followLinks: false);
+      final entityType = fileSystem.typeSync(entryPath, followLinks: false);
 
       if (entityType == FileSystemEntityType.link) {
         final target = _resolveLinkTarget(
-          entry.path,
+          entryPath,
           fileSystem: fileSystem,
           paths: paths,
           log: log,
@@ -95,7 +98,7 @@ abstract final class AppleMaterializedCopy {
         }
       } else if (entityType == FileSystemEntityType.directory) {
         await copyDirectory(
-          entry.path,
+          entryPath,
           targetPath,
           fileSystem: fileSystem,
           paths: paths,
@@ -105,7 +108,7 @@ abstract final class AppleMaterializedCopy {
         );
       } else if (entityType == FileSystemEntityType.file) {
         await copyFile(
-          entry.path,
+          entryPath,
           targetPath,
           fileSystem: fileSystem,
           paths: paths,

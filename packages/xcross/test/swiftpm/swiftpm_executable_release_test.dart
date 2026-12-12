@@ -50,6 +50,7 @@ import 'package:xcross/src/shared/swiftpm/checkout_manifest_normalizer.dart';
 import 'package:xcross/src/shared/swiftpm/errors.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/shared/swiftpm/librarian_resolver.dart';
+import 'package:xcross/src/shared/swiftpm/macho_dylib_rewriter.dart';
 import 'package:xcross/src/shared/swiftpm/open_apple_macros.dart';
 import 'package:xcross/src/shared/swiftpm/package_builder.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
@@ -1130,6 +1131,30 @@ commands:
       r'C:\MyApp\Package.swift',
     );
   });
+
+  test(
+    'MachODylibRewriter rewrites LC_LOAD_DYLIB entries carrying Windows backslashes',
+    () {
+      final exeBytes = testMachOBinary(
+        loads: [
+          '/usr/lib/libSystem.B.dylib',
+          r'C:\Users\runner\scratch\arm64-apple-ios\release\libHelper.dylib',
+        ],
+      );
+      final changed = MachODylibRewriter.rewriteBytes(
+        exeBytes,
+        dylibName: 'CustomExe',
+        producedDylibNames: const {'libHelper.dylib'},
+        producedInstallNames: const {
+          'libHelper.dylib': '@rpath/Helper.framework/Helper',
+        },
+      );
+      expect(changed, isTrue);
+      final decoded = utf8.decode(exeBytes, allowMalformed: true);
+      expect(decoded, contains('@rpath/Helper.framework/Helper'));
+      expect(decoded, isNot(contains(r'C:\Users\runner')));
+    },
+  );
 
   test('buildExecutable honors allowModuleWarmup: false and passes release & '
       'executable flags cleanly', () async {
