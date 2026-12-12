@@ -15,7 +15,7 @@ abstract interface class ComposeHost<T extends PlatformHostInterface> {
   String get runningExecutable;
   String get konanTarget;
   String hostArtifact(String version);
-  List<String> installationArtifacts(String version);
+  bool get requiresIosOverlay;
   String konancExecutable(String kotlinHome);
   String javaExecutable(String javaHome);
   String gradleWrapper(String projectRoot);

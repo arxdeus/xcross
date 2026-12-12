@@ -73,41 +73,17 @@ final class ComposeToolchainInstaller<T extends PlatformHostInterface> {
     final staging = await runner.host.fileSystem
         .directory(p.dirname(options.kotlinHome))
         .createTemp('.compose-staging-');
-    final overlayExtract = options.overlayArchiveUrl == null
-        ? null
-        : await cache.createTemp('compose-overlay-');
+    final overlayExtract = options.host.requiresIosOverlay
+        ? await cache.createTemp('compose-overlay-')
+        : null;
     try {
       final hostArchive = runner.host.fileSystem.file(
         p.join(downloads.path, options.host.hostArtifact(options.version)),
       );
-      final overlayArchive = options.overlayArchiveUrl == null
+      // Check for a usable overlay before downloading the host archive.
+      final overlayArchive = overlayExtract == null
           ? null
-          : runner.host.fileSystem.file(
-              p.join(
-                downloads.path,
-                options.host
-                    .installationArtifacts(options.version)
-                    .skip(1)
-                    .first,
-              ),
-            );
-      // The overlay goes first so an unpublished overlay fails before the
-      // larger host archive is downloaded.
-      if (overlayArchive != null) {
-        final url = options.overlayArchiveUrl!;
-        try {
-          await downloadToFile(url, overlayArchive);
-        } on DownloadNotFoundError {
-          throw XcrossError(
-            unpublishedOverlayMessage(
-              version: options.version,
-              hostClassifier: options.host.classifier,
-              artifact: p.basename(overlayArchive.path),
-              url: url,
-            ),
-          );
-        }
-      }
+          : await _downloadOverlay(options, downloads, downloadToFile);
       try {
         await downloadToFile(options.hostArchiveUrl, hostArchive);
       } on DownloadNotFoundError {
@@ -130,7 +106,7 @@ final class ComposeToolchainInstaller<T extends PlatformHostInterface> {
         await _copyOverlay(_archiveRoot(overlayExtract), staging);
       }
       await _patchJars(staging);
-      await _writeCompletionMarker(options, staging);
+      await _writeCompletionMarker(options, staging, overlayArchive);
       await ComposeDirectoryPublisher(
         files: runner.host.fileSystem,
         renameDirectory: _rename,
@@ -160,18 +136,31 @@ final class ComposeToolchainInstaller<T extends PlatformHostInterface> {
       'gradle/libs.versions.toml or gradle.properties (or KN_VERSION), or use '
       'a released Kotlin version.';
 
-  static String unpublishedOverlayMessage({
-    required String version,
-    required String hostClassifier,
-    required String artifact,
-    required String url,
-  }) =>
-      'Kotlin $version is not supported by xcross on $hostClassifier hosts: '
-      'JetBrains has not published $artifact on Maven Central ($url). xcross '
-      'takes the iOS (ios_arm64) platform libraries from that archive to build '
-      'on Linux and Windows. Use a Kotlin version that publishes it, such as '
-      '${ComposeSetupOptions.defaultKotlinNativeVersion}, until xcross '
-      'supports this release.';
+  Future<File> _downloadOverlay(
+    ComposeSetupOptions<T> options,
+    Directory downloads,
+    DownloadToFile downloadToFile,
+  ) async {
+    for (final artifact in options.overlayArtifacts) {
+      final archive = runner.host.fileSystem.file(
+        p.join(downloads.path, artifact),
+      );
+      try {
+        await downloadToFile(options.archiveUrl(artifact), archive);
+        return archive;
+      } on DownloadNotFoundError {
+        continue;
+      }
+    }
+    final urls = options.overlayArtifacts.map(options.archiveUrl).join(', ');
+    throw XcrossError(
+      'Kotlin ${options.version} is not supported by xcross on ${options.host.classifier} hosts: '
+      'neither macOS archive is available on Maven Central ($urls). '
+      'Linux and Windows need the iOS (ios_arm64) platform libraries from one of them. '
+      'Use a Kotlin version that publishes a macOS archive, such as '
+      '${ComposeSetupOptions.defaultKotlinNativeVersion}.',
+    );
+  }
 
   static bool isComplete(ComposeSetupOptions options) {
     if (!options.host.host.fileSystem
@@ -185,7 +174,12 @@ final class ComposeToolchainInstaller<T extends PlatformHostInterface> {
     if (!marker.existsSync()) return false;
     final actual = _parseMarker(marker.readAsStringSync());
     final expected = _parseMarker(completionMarkerContent(options));
-    return expected.entries.every((e) => actual[e.key] == e.value);
+    return expected.entries.every((e) {
+      if (e.key == 'overlayArchive' && options.host.requiresIosOverlay) {
+        return options.overlayArtifacts.contains(actual[e.key]);
+      }
+      return actual[e.key] == e.value;
+    });
   }
 
   bool _isComplete(ComposeSetupOptions options) => isComplete(options);
@@ -347,17 +341,28 @@ final class ComposeToolchainInstaller<T extends PlatformHostInterface> {
   Future<void> _writeCompletionMarker(
     ComposeSetupOptions options,
     Directory root,
+    File? overlayArchive,
   ) async {
     final marker = runner.host.fileSystem.file(completionMarkerPath(root.path));
     await marker.parent.create(recursive: true);
-    await marker.writeAsString(completionMarkerContent(options));
+    await marker.writeAsString(
+      completionMarkerContent(
+        options,
+        overlayArtifact: overlayArchive == null
+            ? null
+            : p.basename(overlayArchive.path),
+      ),
+    );
   }
 
-  static String completionMarkerContent(ComposeSetupOptions options) =>
+  static String completionMarkerContent(
+    ComposeSetupOptions options, {
+    String? overlayArtifact,
+  }) =>
       'version=${options.version}\n'
       'host=${options.host.classifier}\n'
       'hostArchive=${options.host.hostArtifact(options.version)}\n'
-      'overlayArchive=${options.host.installationArtifacts(options.version).skip(1).firstOrNull ?? 'none'}\n';
+      'overlayArchive=${overlayArtifact ?? options.overlayArtifacts.firstOrNull ?? 'none'}\n';
 
   /// Parses `key=value` marker lines. Only the keys [completionMarkerContent]
   /// writes are compared, so markers from older xcross versions (which also

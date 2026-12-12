@@ -30,7 +30,7 @@ final class MacOSComposeHost<T extends MacOSHostInterface>
       ? isArm64Architecture(architecture)
       : isX64Architecture(architecture);
   @override
-  List<String> installationArtifacts(String version) => [hostArtifact(version)];
+  bool get requiresIosOverlay => false;
   @override
   String resolveAppleTool(
     String directory,
