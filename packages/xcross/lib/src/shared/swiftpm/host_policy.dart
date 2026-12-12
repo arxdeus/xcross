@@ -4,6 +4,7 @@
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/swiftpm/package_types.dart';
 
 @internal
 abstract interface class SwiftPmHostPolicy {
@@ -20,7 +21,11 @@ abstract interface class SwiftPmHostPolicy {
   Map<String, String> get sourceEnvironment;
   Future<Map<String, String>> hostEnvironment();
 
-  Future<bool> repairBuildPlan(String scratchPath, String targetBuildDir);
+  Future<bool> repairBuildPlan(
+    String scratchPath,
+    String targetBuildDir, {
+    SwiftPmBuildConfiguration configuration = SwiftPmBuildConfiguration.debug,
+  });
 
   List<String> selectInteropTargets(
     List<String> planned,

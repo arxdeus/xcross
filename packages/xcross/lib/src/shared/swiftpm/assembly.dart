@@ -25,7 +25,7 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
   final SwiftPmHostBuildServices<T> hostBuildServices;
   final SwiftPmArtifactFileSystem fileSystem;
 
-  /// Finds and fixes every dylib emitted into SwiftPM's target debug output.
+  /// Finds and fixes every dylib emitted into SwiftPM's target output.
   ///
   /// [productName] names the aggregate dynamic product; its
   /// `lib<productName>.dylib` must exist in [targetDebugDir].
@@ -37,17 +37,28 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
     String targetDebugDir, {
     required String productName,
     Map<String, String> packageIdentities = const {},
+    SwiftPmBuildConfiguration? configuration,
+    String manifestName = 'debug.yaml',
   }) async {
-    final dylibPaths = <String>[];
-    await for (final entity in fileSystem.directory(targetDebugDir).list()) {
-      if (entity is File && p.extension(entity.path) == '.dylib') {
-        dylibPaths.add(p.absolute(fileSystem.processPath(entity.path)));
-      }
-    }
-    dylibPaths.sort();
-
     final aggregateName = 'lib$productName.dylib';
-    final aggregatePath = dylibPaths
+    final aggregateFile = fileSystem.file(
+      p.join(targetDebugDir, aggregateName),
+    );
+    if (!aggregateFile.existsSync()) {
+      throw SwiftPmError(
+        'swift build did not produce the $productName library '
+        '($aggregateName) in $targetDebugDir',
+      );
+    }
+    final discovered = await _discoverProducts(
+      targetDebugDir,
+      packageIdentities: packageIdentities,
+      manifestName: _resolveManifestName(
+        configuration: configuration,
+        manifestName: manifestName,
+      ),
+    );
+    final aggregatePath = discovered.dylibPaths
         .where((path) => p.basename(path) == aggregateName)
         .firstOrNull;
     if (aggregatePath == null) {
@@ -56,51 +67,156 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
         '($aggregateName) in $targetDebugDir',
       );
     }
+    return SwiftPmBuildResult(
+      libraryPath: aggregatePath,
+      dylibPaths: discovered.dylibPaths,
+      dynamicProducts: discovered.dynamicProducts,
+      frameworkPaths: discovered.frameworkPaths,
+      moduleMapFiles: discovered.moduleMapFiles,
+      resourceBundlePaths: discovered.resourceBundlePaths,
+      resourceBundles: discovered.resourceBundles,
+      modulesDir: discovered.modulesPath,
+    );
+  }
 
-    final dylibNames = dylibPaths.map(p.basename).toSet();
-    for (final path in dylibPaths) {
-      await hostBuildServices.rewriteDylib(path, dylibNames);
+  /// Finds the compiled Mach-O executable and all sibling dylibs, dynamic
+  /// frameworks, resource bundles, Swift modules, and module maps in
+  /// [targetOutputDir].
+  ///
+  /// Unlike [discoverAndRewriteDylibs], this does not require
+  /// `lib<productName>.dylib`, and rewrites any sibling `.dylib` products plus
+  /// the executable's load commands pointing to them.
+  Future<SwiftPmExecutableResult> discoverExecutable(
+    String targetOutputDir, {
+    required String productName,
+    String? executableName,
+    Map<String, String> packageIdentities = const {},
+    SwiftPmBuildConfiguration? configuration,
+    String manifestName = 'debug.yaml',
+  }) async {
+    final binaryName = executableName ?? productName;
+    final executableFile = fileSystem.file(p.join(targetOutputDir, binaryName));
+    if (!executableFile.existsSync() || await executableFile.length() == 0) {
+      throw SwiftPmError(
+        'swift build did not produce the $productName executable '
+        '($binaryName) in $targetOutputDir',
+      );
     }
-    final productInstallNames = {
-      for (final name in dylibNames)
-        name: swiftPmDynamicProductInstallName(swiftPmDynamicProductName(name)),
-    };
-    for (final path in dylibPaths) {
-      await _adoptFrameworkInstallName(path, productInstallNames);
-    }
-    // SwiftPM emits .swiftmodule files into a sibling `Modules` directory;
-    // app-extension targets importing a plugin need it on their include path.
-    final modulesPath = p.join(targetDebugDir, 'Modules');
+    final executablePath = p.absolute(
+      fileSystem.processPath(executableFile.path),
+    );
+    final discovered = await _discoverProducts(
+      targetOutputDir,
+      packageIdentities: packageIdentities,
+      manifestName: _resolveManifestName(
+        configuration: configuration,
+        manifestName: manifestName,
+      ),
+      rewriteExecutablePath: executablePath,
+    );
+    return SwiftPmExecutableResult(
+      executablePath: executablePath,
+      dylibPaths: discovered.dylibPaths,
+      dynamicProducts: discovered.dynamicProducts,
+      frameworkPaths: discovered.frameworkPaths,
+      moduleMapFiles: discovered.moduleMapFiles,
+      resourceBundlePaths: discovered.resourceBundlePaths,
+      resourceBundles: discovered.resourceBundles,
+      modulesPath: discovered.modulesPath,
+    );
+  }
+
+  static String _resolveManifestName({
+    required SwiftPmBuildConfiguration? configuration,
+    required String manifestName,
+  }) => manifestName != SwiftPmBuildConfiguration.debug.manifestName
+      ? manifestName
+      : (configuration?.manifestName ?? manifestName);
+
+  Future<
+    ({
+      List<String> dylibPaths,
+      List<SwiftPmDynamicProduct> dynamicProducts,
+      List<String> frameworkPaths,
+      List<String> moduleMapFiles,
+      List<String> resourceBundlePaths,
+      List<SwiftPmResourceBundle> resourceBundles,
+      String? modulesPath,
+    })
+  >
+  _discoverProducts(
+    String targetOutputDir, {
+    required Map<String, String> packageIdentities,
+    required String manifestName,
+    String? rewriteExecutablePath,
+  }) async {
+    final dylibPaths = <String>[];
     final frameworkPaths = <String>[];
     final resourceBundlePaths = <String>[];
-    await for (final entity in fileSystem.directory(targetDebugDir).list()) {
-      if (entity is Directory && p.extension(entity.path) == '.bundle') {
+    final targets = <String>[];
+
+    await for (final entity in fileSystem.directory(targetOutputDir).list()) {
+      if (entity is File && p.extension(entity.path) == '.dylib') {
+        dylibPaths.add(p.absolute(fileSystem.processPath(entity.path)));
+        continue;
+      }
+      if (entity is! Directory) continue;
+      final extension = p.extension(entity.path);
+      if (extension == '.bundle') {
         resourceBundlePaths.add(
           p.absolute(fileSystem.processPath(entity.path)),
         );
-        continue;
-      }
-      if (entity is! Directory || p.extension(entity.path) != '.framework') {
-        continue;
-      }
-      final binary = fileSystem.file(
-        p.join(entity.path, p.basenameWithoutExtension(entity.path)),
-      );
-      if (binary.existsSync() && isDynamicLibrary(await binary.readAsBytes())) {
-        frameworkPaths.add(p.absolute(fileSystem.processPath(entity.path)));
+      } else if (extension == '.build') {
+        targets.add(p.basenameWithoutExtension(entity.path));
+      } else if (extension == '.framework') {
+        final binary = fileSystem.file(
+          p.join(entity.path, p.basenameWithoutExtension(entity.path)),
+        );
+        if (binary.existsSync() &&
+            isDynamicLibrary(await binary.readAsBytes())) {
+          frameworkPaths.add(p.absolute(fileSystem.processPath(entity.path)));
+        }
       }
     }
+    dylibPaths.sort();
     frameworkPaths.sort();
-    resourceBundlePaths.sort();
-    // `<scratch>/<triple>/debug`: SwiftPM's build manifest names the source
-    // of every resource it copied into a bundle.
-    final manifest = fileSystem.file(
-      p.join(p.dirname(p.dirname(targetDebugDir)), 'debug.yaml'),
-    );
+
+    if (dylibPaths.isNotEmpty) {
+      final dylibNames = dylibPaths.map(p.basename).toSet();
+      for (final path in dylibPaths) {
+        await hostBuildServices.rewriteDylib(path, dylibNames);
+      }
+      final productInstallNames = {
+        for (final name in dylibNames)
+          name: swiftPmDynamicProductInstallName(
+            swiftPmDynamicProductName(name),
+          ),
+      };
+      for (final path in dylibPaths) {
+        await _adoptFrameworkInstallName(path, productInstallNames);
+      }
+      if (rewriteExecutablePath != null) {
+        await _rewriteExecutableDylibLoads(
+          rewriteExecutablePath,
+          productInstallNames,
+        );
+      }
+    }
+
+    // SwiftPM emits .swiftmodule files into a sibling `Modules` directory;
+    // app-extension targets importing a plugin or library need it on their
+    // include path.
+    final modulesPath = p.join(targetOutputDir, 'Modules');
+
+    // `<scratch>/<triple>/<config>`: SwiftPM's build manifest names the
+    // source of every resource it copied into a bundle.
+    final scratchPath = p.dirname(p.dirname(targetOutputDir));
+    final manifest = fileSystem.file(p.join(scratchPath, manifestName));
     var copies = const <String, List<SwiftPmBundleResource>>{};
     var versions = const <String, String>{};
     var linkCommands = const <String, Set<String>>{};
     var moduleMapFiles = const <String>[];
+    String? rootPackageManifest;
     if (manifest.existsSync()) {
       try {
         final text = await manifest.readAsString();
@@ -108,11 +224,11 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
         versions = parseSwiftPmTargetDeploymentVersions(text);
         linkCommands = parseSwiftPmLinkedTargets(text, p.context);
         moduleMapFiles = parseSwiftPmModuleMapFiles(text);
+        rootPackageManifest = parseSwiftPmRootPackageManifest(text, p.context);
       } on FileSystemException {
         // Unreadable: fall back to copying the built bundles as they are.
       }
     }
-    final scratchPath = p.dirname(p.dirname(targetDebugDir));
     final state = fileSystem.file(p.join(scratchPath, 'workspace-state.json'));
     var locations = const <String, String>{};
     var packages = const <SwiftPmPackageReference>[];
@@ -125,12 +241,7 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
         // Unreadable: bundle identifiers fall back to the package name.
       }
     }
-    final targets = <String>[];
-    await for (final entity in fileSystem.directory(targetDebugDir).list()) {
-      if (entity is Directory && p.extension(entity.path) == '.build') {
-        targets.add(p.basenameWithoutExtension(entity.path));
-      }
-    }
+
     // A bundle whose every `copy-tool` output is a dangling link (SDWebImage
     // copies a git symlink pointing outside its target) is never recreated
     // once the products directory is wiped: llbuild recorded the dangling
@@ -150,16 +261,15 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
       linked,
     )) {
       resourceBundlePaths.add(
-        p.absolute(fileSystem.processPath(p.join(targetDebugDir, name))),
+        p.absolute(fileSystem.processPath(p.join(targetOutputDir, name))),
       );
     }
     resourceBundlePaths.sort();
+
     final packageMinimums = <String, String?>{};
-    String? packageMinimum(SwiftPmPackageReference package) =>
-        packageMinimums.putIfAbsent(package.directory, () {
-          final manifest = fileSystem.file(
-            p.join(package.directory, 'Package.swift'),
-          );
+    String? manifestMinimum(String manifestPath) =>
+        packageMinimums.putIfAbsent(manifestPath, () {
+          final manifest = fileSystem.file(manifestPath);
           try {
             return manifest.existsSync()
                 ? swiftPmPackageMinimumOsVersion(manifest.readAsStringSync())
@@ -168,12 +278,13 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
             return null;
           }
         });
+    String? packageMinimum(SwiftPmPackageReference package) =>
+        manifestMinimum(p.join(package.directory, 'Package.swift'));
+
     final packageCopyRules = <String, List<String>?>{};
-    List<String>? copyRules(SwiftPmPackageReference package, String target) =>
-        packageCopyRules.putIfAbsent('${package.directory}\u0000$target', () {
-          final manifest = fileSystem.file(
-            p.join(package.directory, 'Package.swift'),
-          );
+    List<String>? manifestCopyRules(String manifestPath, String target) =>
+        packageCopyRules.putIfAbsent('$manifestPath\u0000$target', () {
+          final manifest = fileSystem.file(manifestPath);
           try {
             return manifest.existsSync()
                 ? swiftPmTargetCopyRules(manifest.readAsStringSync(), target)
@@ -182,6 +293,7 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
             return null;
           }
         });
+
     SwiftPmResourceBundle describe(String path) {
       final name = p.basename(path);
       final resources = copies[name];
@@ -198,17 +310,27 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
                   ? null
                   : stem.substring(0, stem.length - target.length - 1))
               ?.toLowerCase();
+      final minimumOs =
+          (declared == null ? null : packageMinimum(declared.package)) ??
+          (target == null ? null : versions[target]) ??
+          (rootPackageManifest == null
+              ? null
+              : manifestMinimum(rootPackageManifest));
+      final rules = declared != null && target != null
+          ? manifestCopyRules(
+              p.join(declared.package.directory, 'Package.swift'),
+              target,
+            )
+          : rootPackageManifest != null && target != null
+          ? manifestCopyRules(rootPackageManifest, target)
+          : null;
       return SwiftPmResourceBundle(
         bundlePath: path,
         resources: resources,
         packageIdentity: packageIdentities[identity] ?? identity,
         targetName: target,
-        minimumOsVersion:
-            (declared == null ? null : packageMinimum(declared.package)) ??
-            (target == null ? null : versions[target]),
-        copyRules: declared == null || target == null
-            ? null
-            : copyRules(declared.package, target),
+        minimumOsVersion: minimumOs,
+        copyRules: rules,
       );
     }
 
@@ -239,20 +361,43 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
       return SwiftPmDynamicProduct(libraryPath: path, packageIdentity: null);
     }
 
-    return SwiftPmBuildResult(
-      libraryPath: aggregatePath,
-      dylibPaths: List.unmodifiable(dylibPaths),
-      dynamicProducts: List.unmodifiable(dylibPaths.map(product)),
-      frameworkPaths: List.unmodifiable(frameworkPaths),
-      moduleMapFiles: List.unmodifiable(moduleMapFiles),
-      resourceBundlePaths: List.unmodifiable(resourceBundlePaths),
-      resourceBundles: List.unmodifiable([
+    return (
+      dylibPaths: List<String>.unmodifiable(dylibPaths),
+      dynamicProducts: List<SwiftPmDynamicProduct>.unmodifiable(
+        dylibPaths.map(product),
+      ),
+      frameworkPaths: List<String>.unmodifiable(frameworkPaths),
+      moduleMapFiles: List<String>.unmodifiable(moduleMapFiles),
+      resourceBundlePaths: List<String>.unmodifiable(resourceBundlePaths),
+      resourceBundles: List<SwiftPmResourceBundle>.unmodifiable([
         for (final path in resourceBundlePaths) describe(path),
       ]),
-      modulesDir: fileSystem.directory(modulesPath).existsSync()
+      modulesPath: fileSystem.directory(modulesPath).existsSync()
           ? p.absolute(modulesPath)
           : null,
     );
+  }
+
+  Future<void> _rewriteExecutableDylibLoads(
+    String path,
+    Map<String, String> productInstallNames,
+  ) async {
+    final file = fileSystem.file(path);
+    final bytes = await file.readAsBytes();
+    if (bytes.length < MachOConstants.headerSize64) return;
+    if (ByteData.sublistView(bytes).getUint32(0, Endian.little) !=
+        MachOConstants.magic64) {
+      return;
+    }
+    if (MachODylibRewriter.rewriteBytes(
+      bytes,
+      dylibName: p.basename(path),
+      producedDylibNames: const {},
+      producedInstallNames: productInstallNames,
+      source: path,
+    )) {
+      await file.writeAsBytes(bytes, flush: true);
+    }
   }
 
   /// Gives the dylib at [path] the install name of the framework the app

@@ -5,8 +5,10 @@
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/swiftpm/build_execution.dart';
+import 'package:xcross/src/shared/swiftpm/build_plan.dart';
 import 'package:xcross/src/shared/swiftpm/interop_consumer_repair.dart';
 import 'package:xcross/src/shared/swiftpm/manifest_target_alias.dart';
+import 'package:xcross/src/shared/swiftpm/package_types.dart';
 
 @internal
 final class SwiftPmBuildSession<T extends PlatformHostInterface>
@@ -16,12 +18,14 @@ final class SwiftPmBuildSession<T extends PlatformHostInterface>
     required this.command,
     required this.consumerRepair,
     required this.targetAlias,
+    this.configuration = SwiftPmBuildConfiguration.debug,
   });
   final SwiftPmBuildExecution<T> execution;
   @override
   final SwiftPmBuildCommand command;
   final SwiftPmInteropConsumerRepair<T> consumerRepair;
   final SwiftPmManifestTargetAlias targetAlias;
+  final SwiftPmBuildConfiguration configuration;
   bool _manifestCurrent = false;
   @override
   Future<void> build() async {
@@ -34,11 +38,15 @@ final class SwiftPmBuildSession<T extends PlatformHostInterface>
     await execution.execute(
       SwiftPmBuildCommand(
         executable: command.executable,
-        arguments: [...command.arguments, '--target', target],
+        arguments: SwiftPmBuildPlan.argumentsForTarget(
+          command.arguments,
+          target,
+        ),
         environment: command.environment,
         scratchPath: command.scratchPath,
         targetBuildDir: command.targetBuildDir,
         consumerProducts: command.consumerProducts,
+        configuration: configuration,
       ),
     );
     _manifestCurrent = true;
@@ -62,6 +70,7 @@ final class SwiftPmBuildSession<T extends PlatformHostInterface>
       targetBuildDir: command.targetBuildDir,
       target: first,
       extra: rest,
+      configuration: configuration,
       build: () => buildTarget(first),
     );
     if (aliased == true) return;

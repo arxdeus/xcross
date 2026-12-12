@@ -10,6 +10,7 @@ import 'package:crypto/crypto.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/swiftpm/errors.dart';
+import 'package:xcross/src/shared/swiftpm/package_types.dart';
 import 'package:xcross/src/shared/swiftpm/response_arguments.dart';
 
 /// Win32 extended-length path prefix. Foundation mishandles it in some
@@ -74,17 +75,34 @@ final class WindowsSwiftPlanRepair {
 
   Future<bool> repairWindowsGeneratedBuildFiles(
     String scratchPath,
-    String targetBuildDir,
-  ) async {
+    String targetBuildDir, {
+    SwiftPmBuildConfiguration? configuration,
+  }) async {
     final root = runner.host.fileSystem.directory(targetBuildDir);
     if (!root.existsSync()) return false;
-    var changed = await repairWindowsSwiftResponseFiles(scratchPath);
-    changed = await _repairJsonPlans(root, scratchPath) || changed;
+    final effective = configuration ?? _inferConfiguration(targetBuildDir);
+    var changed = await repairWindowsSwiftResponseFiles(
+      scratchPath,
+      configuration: effective,
+    );
+    changed =
+        await _repairJsonPlans(root, scratchPath, configuration: effective) ||
+        changed;
     changed = await _repairResourceBundleAccessors(root) || changed;
     return changed;
   }
 
-  Future<bool> _repairJsonPlans(Directory root, String scratchPath) async {
+  static SwiftPmBuildConfiguration _inferConfiguration(String targetBuildDir) =>
+      p.basename(targetBuildDir) ==
+          SwiftPmBuildConfiguration.release.directoryName
+      ? SwiftPmBuildConfiguration.release
+      : SwiftPmBuildConfiguration.debug;
+
+  Future<bool> _repairJsonPlans(
+    Directory root,
+    String scratchPath, {
+    required SwiftPmBuildConfiguration configuration,
+  }) async {
     var changed = false;
     final hostTriple = switch (runner.host.architecture) {
       'arm64' => 'aarch64-unknown-windows-msvc',
@@ -98,7 +116,7 @@ final class WindowsSwiftPlanRepair {
           p.join(
             scratchPath,
             hostTriple,
-            'debug',
+            configuration.directoryName,
             'plugin-tools-description.json',
           ),
         ),
@@ -149,9 +167,15 @@ final class WindowsSwiftPlanRepair {
 
   /// llbuild's shell commands bypass compiler response-file fallback.
   /// Keep the generated graph intact, replacing only oversized compiler argv.
-  Future<bool> repairWindowsSwiftResponseFiles(String scratchPath) async {
+  Future<bool> repairWindowsSwiftResponseFiles(
+    String scratchPath, {
+    SwiftPmBuildConfiguration? configuration,
+  }) async {
     var changed = false;
-    for (final plan in _llbuildPlans(scratchPath)) {
+    for (final plan in _llbuildPlans(
+      scratchPath,
+      configuration: configuration,
+    )) {
       final lines = (await plan.readAsString()).split('\n');
       var repaired = false;
       for (var i = 0; i < lines.length; i++) {
@@ -254,12 +278,24 @@ final class WindowsSwiftPlanRepair {
     }
   }
 
-  /// The top-level llbuild plans (`*.yaml`) SwiftPM wrote to [scratchPath].
-  Iterable<File> _llbuildPlans(String scratchPath) => runner.host.fileSystem
-      .directory(scratchPath)
-      .listSync()
-      .whereType<File>()
-      .where((plan) => p.extension(plan.path) == '.yaml');
+  /// The top-level llbuild plans (`*.yaml`) SwiftPM wrote to [scratchPath],
+  /// scoped to [configuration] (plus `plugin-tools.yaml`) when supplied.
+  Iterable<File> _llbuildPlans(
+    String scratchPath, {
+    SwiftPmBuildConfiguration? configuration,
+  }) {
+    if (configuration == null) {
+      return runner.host.fileSystem
+          .directory(scratchPath)
+          .listSync()
+          .whereType<File>()
+          .where((plan) => p.extension(plan.path) == '.yaml');
+    }
+    return [
+      for (final name in [configuration.manifestName, 'plugin-tools.yaml'])
+        runner.host.fileSystem.file(p.join(scratchPath, name)),
+    ].where((plan) => plan.existsSync());
+  }
 
   /// Where [repairWindowsSwiftResponseFiles] keeps response files.
   static String _responseCacheDirectory(String scratchPath) =>

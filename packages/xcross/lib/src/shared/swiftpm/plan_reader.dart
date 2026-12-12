@@ -9,6 +9,7 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/swiftpm/artifact_filesystem.dart';
 import 'package:xcross/src/shared/swiftpm/errors.dart';
+import 'package:xcross/src/shared/swiftpm/package_types.dart';
 import 'package:xcross/src/shared/swiftpm/response_arguments.dart';
 import 'package:xcross/src/shared/swiftpm/response_file_reader.dart';
 
@@ -299,9 +300,12 @@ final class SwiftPmPlanReader {
 
   bool manifestCarriesInteropSearchPaths(
     String scratchPath,
-    List<String> interopArguments,
-  ) {
-    final manifest = fileSystem.file(p.join(scratchPath, 'debug.yaml'));
+    List<String> interopArguments, {
+    SwiftPmBuildConfiguration configuration = SwiftPmBuildConfiguration.debug,
+  }) {
+    final manifest = fileSystem.file(
+      p.join(scratchPath, configuration.manifestName),
+    );
     final String text;
     try {
       text = manifest.readAsStringSync();
