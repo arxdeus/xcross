@@ -429,7 +429,7 @@ xcross swift run --watch
 | `--sign`            | off         | Sign with `xcross auth` credentials and a development profile (`iphone` only)                                                                                              |
 | `-d`, `--device-id` |             | Device id or name to sign for (with `--sign`)                                                                                                                              |
 | `-u`, `--udid`      |             | Device UDID to sign for (with `--sign`; wins over `-d`)                                                                                                                    |
-| `--export-method`   | `development` | `development`, `app-store` (needs `--configuration release`), or `ad-hoc`. Distribution implies signing + `.ipa` (`iphone` only; rejects device selectors)                |
+| `--export-method`   | `development` | `development`, `app-store` (needs `--configuration release`), or `ad-hoc`. Distribution implies signing (`iphone` only; rejects device selectors). Pass `--ipa` to package a `.ipa` instead of a `.app` |
 | `--target-platform` | `iphone`    | `iphone` (outputs to `build/xcross-ios/`) or `simulator` (outputs to `build/xcross-ios/simulator/` natively on Windows, Linux and macOS)                                   |
 | `-v`, `--verbose`   | off         | Full compiler and linker output                                                                                                                                            |
 
