@@ -108,6 +108,8 @@ try {
     Assert-Equal ([IO.File]::ReadAllText($env:XCROSS_SETUP_RESULT).Trim()) "llvm=$(Split-Path -Parent $working)" "$backend persists the working linker's directory"
     Assert-Equal (& $needsInstall) $false "$backend skips installation with working PATH fallback"
     if ($backend -eq 'direct') {
+      $requiredLlvmBin = Join-Path $root 'Missing LLVM/bin'
+      Assert-Equal (& $needsInstall) $true 'direct installs with a missing explicit root even when PATH has a working linker'
       $requiredLlvmBin = Split-Path -Parent $swift
       Assert-Equal (& $needsInstall) $true 'direct requires a working linker at the explicit root'
       $requiredLlvmBin = Split-Path -Parent $working

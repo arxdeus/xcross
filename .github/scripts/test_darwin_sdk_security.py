@@ -306,14 +306,13 @@ class WorkflowSecurityTests(unittest.TestCase):
 
     def test_direct_setup_installs_a_missing_pinned_llvm_directory(self):
         source = (ROOT / "setup/direct.ps1").read_text()
-        missing = re.search(r"(?m)^\$llvmDirMissing = (.+)$", source)
-        self.assertIsNotNone(missing)
-        self.assertIn("$LlvmDir -and", missing.group(1))
-        self.assertIn("ld64.lld.exe", missing.group(1))
+        required_bin = re.search(r"(?m)^\$requiredLlvmBin = if \(\$LlvmDir\) \{ Join-Path \$LlvmDir 'bin' \}$", source)
+        self.assertIsNotNone(required_bin)
+        self.assertRegex(source, r"(?m)^  \$candidates = if \(\$RequiredBin\) \{\n    Join-Path \$RequiredBin 'ld64\.lld\.exe'\n  \} else \{")
         gate = re.search(r"(?m)^if \(\(Test-Wanted 'llvm'\) -and \((.+)\)\) \{$", source)
         self.assertIsNotNone(gate)
-        self.assertTrue(gate.group(1).startswith("$llvmDirMissing -or "))
-        self.assertLess(missing.start(), gate.start())
+        self.assertRegex(gate.group(1), r"(?:^| -or )-not \(Find-IosLinker \$requiredLlvmBin\)$")
+        self.assertLess(required_bin.start(), gate.start())
 
     def test_architecture_runs_on_main_push_and_non_draft_pull_requests(self):
         source = (WORKFLOWS / "architecture.yml").read_text()
