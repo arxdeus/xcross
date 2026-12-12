@@ -11,7 +11,7 @@ import subprocess
 
 PATH = '.github/workflows/integration.yml'
 CONTEXTS = ('Integration Tests', 'Compose Integration Tests')
-APPROVAL = re.compile(r'Approved integration #([1-9][0-9]*) ([0-9a-fA-F]{40})')
+APPROVAL = re.compile(r'Approved integration #([1-9][0-9]*) /check ([0-9a-fA-F]{40})')
 
 
 def api(path, body=None):
@@ -67,18 +67,22 @@ def current_head(pr, number, sha, repo, run):
 
 def result(run, fetch):
     names = ('Gate', 'Verdict', 'Compose verdict')
+    # Partial retries retain successful dependencies in the latest listing.
+    # Only an executed verdict can tie that listing to this completion.
+    current_verdict = False
     found = {}
     for job in pages(fetch, f"actions/runs/{run['id']}/jobs?filter=latest", 'jobs'):
         name = job['name']
         if name not in names:
             continue
         if (name in found or job['run_id'] != run['id'] or job['head_sha'] != run['head_sha']
-                or job['status'] != 'completed' or job['run_attempt'] != run['run_attempt']):
+                or job['status'] != 'completed' or not 1 <= job['run_attempt'] <= run['run_attempt']):
             return None
         found[name] = job['conclusion']
-    # A rejected /check can have a successful Gate but no executed verdicts.
-    if found.get('Gate') != 'success' or not any(
-            found.get(name) in ('success', 'failure', 'timed_out') for name in names[1:]):
+        if (name in names[1:] and job['run_attempt'] == run['run_attempt']
+                and job['conclusion'] in ('success', 'failure', 'timed_out')):
+            current_verdict = True
+    if found.get('Gate') != 'success' or not current_verdict:
         return None
     if run['conclusion'] == 'success' and all(found.get(n) == 'success' for n in names):
         return 'success'

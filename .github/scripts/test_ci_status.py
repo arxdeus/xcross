@@ -11,7 +11,7 @@ import ci_status
 REPO = 'owner/repo'
 SHA = 'a' * 40
 MAIN = 'b' * 40
-TITLE = f'Approved integration #12 {SHA}'
+TITLE = f'Approved integration #12 /check {SHA}'
 
 
 class Bridge(unittest.TestCase):
@@ -107,7 +107,8 @@ class Bridge(unittest.TestCase):
             (self.pr['base'], dict(ref='other')), (self.pr['head'], dict(sha=MAIN)),
             (self.run, dict(conclusion='cancelled')), (self.live, dict(run_attempt=3)),
             (self.live, dict(status='in_progress')), (self.jobs[0], dict(conclusion='skipped')),
-            (self.jobs[2], dict(run_attempt=1)), (self.jobs[1], dict(run_id=100)),
+            (self.jobs[2], dict(run_attempt=3)), (self.jobs[1], dict(run_id=100)),
+            (self.jobs[0], dict(run_attempt=0)), (self.jobs[1], dict(head_sha=MAIN)),
         ]:
             with self.subTest(change=change):
                 original = obj.copy()
@@ -115,6 +116,31 @@ class Bridge(unittest.TestCase):
                 self.assertEqual(self.publish(), [])
                 obj.clear()
                 obj.update(original)
+
+    def test_partial_retry(self):
+        self.pr['merge_commit_sha'] = MAIN  # REST jobs use the PR head, not the merge.
+        self.jobs[0]['run_attempt'] = self.jobs[1]['run_attempt'] = 1
+        self.assertEqual(self.publish(), ['success', 'success'])
+        self.run['run_attempt'] = self.jobs[1]['run_attempt'] = 3
+        self.run['conclusion'] = self.jobs[1]['conclusion'] = 'failure'
+        self.assertEqual(self.publish(), ['failure', 'failure'])
+
+    def test_retry_requires_executed_current_verdict(self):
+        self.fork()
+        self.jobs[1]['run_attempt'] = self.jobs[2]['run_attempt'] = 1
+        self.assertEqual(self.publish(), [])
+        self.jobs[2]['run_attempt'] = 2
+        for conclusion in ('skipped', 'cancelled', 'neutral'):
+            self.jobs[2]['conclusion'] = conclusion
+            self.assertEqual(self.publish(), [])
+
+    def test_attempt_changes_between_writes(self):
+        def fetch(path, body=None):
+            if body is not None:
+                self.live.update(run_attempt=3, status='in_progress')
+            return self.fetch(path, body)
+        ci_status.publish(self.event, REPO, fetch)
+        self.assertEqual(len(self.posts), 1)
 
     def test_duplicate_and_skipped_verdict(self):
         self.jobs.append(self.jobs[1])
@@ -146,7 +172,8 @@ class Bridge(unittest.TestCase):
         text = (Path(__file__).parents[1] / 'workflows/ci-status.yml').read_text()
         for expected in ('workflow_run:', 'types: [completed]', 'ref: refs/heads/main',
                          'github.ref_protected', 'persist-credentials: false', 'concurrency:',
-                         'cancel-in-progress: false', 'statuses: write'):
+                         "workflow_run.conclusion == 'success'", "workflow_run.conclusion == 'failure'",
+                         'queue: max', 'cancel-in-progress: false', 'statuses: write'):
             self.assertIn(expected, text)
         for forbidden in ('pull_request:', 'issue_comment:', 'pull_request_target:',
                           'download-artifact', 'head_sha', 'head_repository'):
