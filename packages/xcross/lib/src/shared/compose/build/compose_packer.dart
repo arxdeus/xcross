@@ -10,6 +10,7 @@ import 'package:darwin_sdk_kit/shared/sdk/darwin_sdk_repository.dart';
 import 'package:darwin_sdk_kit/shared/toolchain/darwin_toolchain_resolver.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/apple/build/command_line_spiller.dart';
 import 'package:xcross/src/shared/compose/build/compose_app_assembler.dart';
 import 'package:xcross/src/shared/compose/build/gradle_klib_builder.dart';
 import 'package:xcross/src/shared/compose/build/kotlin_framework_builder.dart';
@@ -100,6 +101,7 @@ final class ComposePacker<T extends PlatformHostInterface> {
     required Downloader downloader,
     required DarwinToolchainResolver<T> tools,
     required DarwinSdkRepository<T> sdkRepository,
+    required CommandLineSpiller? commandLineSpiller,
     String? cacheRoot,
     int processorCount = 1,
     ComposeSwiftPmBuilder<T>? swiftPmBuilder,
@@ -115,6 +117,7 @@ final class ComposePacker<T extends PlatformHostInterface> {
          sdkRepository: sdkRepository,
          cacheRoot: cacheRoot,
          processorCount: processorCount,
+         commandLineSpiller: commandLineSpiller,
        );
 
   ComposePacker.withSeams({
@@ -126,6 +129,7 @@ final class ComposePacker<T extends PlatformHostInterface> {
     required DarwinSdkRepository<T> sdkRepository,
     required Log log,
     required Downloader downloader,
+    CommandLineSpiller? commandLineSpiller,
     String? cacheRoot,
     int processorCount = 1,
     ComposeEnsureToolchain<T>? ensureToolchain,
@@ -147,6 +151,7 @@ final class ComposePacker<T extends PlatformHostInterface> {
          downloader: downloader,
          cacheRoot: cacheRoot,
          processorCount: processorCount,
+         commandLineSpiller: commandLineSpiller,
        ),
        _ensureToolchain = ensureToolchain,
        _buildKlib = buildKlib,
@@ -446,7 +451,11 @@ final class ComposePacker<T extends PlatformHostInterface> {
     Future<String> buildRunner() {
       switch (project.entryKind) {
         case KmpEntryKind.runnableApp:
-          return (_buildObjcRunner ?? ObjcRunnerBuilder(runner).build)(
+          return (_buildObjcRunner ??
+              ObjcRunnerBuilder(
+                runner,
+                commandLineSpiller: context.commandLineSpiller,
+              ).build)(
             project: project,
             frameworkPath: frameworkPath,
             toolchain: toolchain,
@@ -454,7 +463,11 @@ final class ComposePacker<T extends PlatformHostInterface> {
         case KmpEntryKind.swiftApp:
           final build =
               _buildSwiftRunner ??
-              SwiftRunnerBuilder(runner, macroPlugins: macroPlugins).build;
+              SwiftRunnerBuilder(
+                runner,
+                commandLineSpiller: context.commandLineSpiller,
+                macroPlugins: macroPlugins,
+              ).build;
           // Without packages, the call (and so the swiftc arguments) is
           // exactly what it was before Swift packages were supported.
           return packages == null

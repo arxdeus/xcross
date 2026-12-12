@@ -10,11 +10,10 @@ import 'dart:io';
 import 'package:meta/meta.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/apple/build/command_line_spiller.dart';
-import 'package:xcross/src/shared/swift_app/builder/native_target_compiler.dart';
+import 'package:xcross/src/shared/apple/build/native_target_compiler.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_build_helpers.dart';
-import 'package:xcross/src/shared/swift_app/project/swift_build_options.dart';
 
-import 'support/swift_builder_fixtures.dart';
+import '../../swift_app/builder/support/swift_builder_fixtures.dart';
 
 /// Recording [CommandLineSpiller] verifying every tool invocation passes
 /// through the injected spiller.
@@ -117,7 +116,6 @@ void main() {
           moduleName: 'MixedKit',
           productKind: NativeTargetProductKind.framework,
           minimumOsVersion: '16.0',
-          configuration: SwiftConfiguration.debug,
           intermediatesDir: intermediates,
           outputBinaryPath: fwBinary,
           moduleOutputDir: moduleDir,
@@ -251,7 +249,7 @@ void main() {
           moduleName: 'Core',
           productKind: NativeTargetProductKind.staticLibrary,
           minimumOsVersion: '17.0',
-          configuration: SwiftConfiguration.release,
+          configuration: NativeBuildConfiguration.release,
           intermediatesDir: ctx.join(harness.rootDir.path, 'inter-static'),
           outputBinaryPath: staticLib,
           cFiles: [libC],
@@ -270,7 +268,7 @@ void main() {
           moduleName: 'MyApp',
           productKind: NativeTargetProductKind.application,
           minimumOsVersion: '17.0',
-          configuration: SwiftConfiguration.release,
+          configuration: NativeBuildConfiguration.release,
           intermediatesDir: ctx.join(harness.rootDir.path, 'inter-app'),
           outputBinaryPath: appBin,
           swiftFiles: [mainSwift],
@@ -313,7 +311,6 @@ void main() {
           moduleName: 'ShareExt',
           productKind: NativeTargetProductKind.appExtension,
           minimumOsVersion: '16.0',
-          configuration: SwiftConfiguration.debug,
           intermediatesDir: ctx.join(harness.rootDir.path, 'inter-ext'),
           outputBinaryPath: appexBin,
           swiftFiles: [extSwift],
@@ -353,7 +350,6 @@ void main() {
           moduleName: 'WidgetExt',
           productKind: NativeTargetProductKind.appExtension,
           minimumOsVersion: '16.0',
-          configuration: SwiftConfiguration.debug,
           intermediatesDir: ctx.join(harness.rootDir.path, 'inter-widget'),
           outputBinaryPath: widgetBin,
           swiftFiles: [widgetSwift],
@@ -390,7 +386,6 @@ void main() {
           moduleName: 'ObjcSwiftApp',
           productKind: NativeTargetProductKind.application,
           minimumOsVersion: '16.0',
-          configuration: SwiftConfiguration.debug,
           intermediatesDir: ctx.join(harness.rootDir.path, 'inter-objcswift'),
           outputBinaryPath: outBin,
           objcFiles: [objcFile],
@@ -465,7 +460,6 @@ void main() {
           moduleName: 'SwiftCxxKit',
           productKind: NativeTargetProductKind.staticLibrary,
           minimumOsVersion: '16.0',
-          configuration: SwiftConfiguration.debug,
           intermediatesDir: ctx.join(harness.rootDir.path, 'inter-swiftcxx'),
           moduleOutputDir: ctx.join(harness.rootDir.path, 'mods-swiftcxx'),
           outputBinaryPath: outBin,

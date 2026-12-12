@@ -16,7 +16,7 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:propertylistserialization/propertylistserialization.dart';
-import 'package:xcross/src/shared/apple/mach_o_linkedit_aligner.dart';
+import 'package:xcross/src/shared/apple/build/apple_native_helpers.dart';
 
 /// Pure utility helpers shared by the Swift/Xcode build pipeline.
 @internal
@@ -184,16 +184,8 @@ abstract final class SwiftBuildHelpers {
       .toList();
 
   /// Normalizes `SWIFT_VERSION` values (`5.0` -> `5`, `6.0` -> `6`) for `swiftc`.
-  static String? normalizeSwiftVersion(String? raw) {
-    if (raw == null) return null;
-    final trimmed = raw.trim();
-    if (trimmed.isEmpty) return null;
-    if (trimmed.endsWith('.0')) {
-      final stem = trimmed.substring(0, trimmed.length - 2);
-      if (int.tryParse(stem) != null) return stem;
-    }
-    return trimmed;
-  }
+  static String? normalizeSwiftVersion(String? raw) =>
+      AppleNativeHelpers.normalizeSwiftVersion(raw);
 
   /// Sanitizes a target/product name into a valid Swift/C module identifier.
   static String sanitizeModuleName(String raw) {
@@ -352,11 +344,6 @@ abstract final class SwiftBuildHelpers {
     return null;
   }
 
-  static final RegExp _entryPointPattern = RegExp(
-    r'(?:^|\s)@(?:main|UIApplicationMain)\b|\bNSExtensionMain\b|\bint\s+main\s*\(',
-    multiLine: true,
-  );
-
   /// Returns whether source files define their own entry point (`main.swift`,
   /// `@main`, `@UIApplicationMain`, `NSExtensionMain`, or C `main`).
   static bool hasExplicitEntryPoint({
@@ -364,24 +351,12 @@ abstract final class SwiftBuildHelpers {
     required List<String> cStyleFiles,
     required HostFileSystemInterface fileSystem,
     required p.Context paths,
-  }) {
-    for (final swiftFile in swiftFiles) {
-      if (paths.basename(swiftFile) == 'main.swift') return true;
-      final file = fileSystem.file(swiftFile);
-      if (file.existsSync() &&
-          _entryPointPattern.hasMatch(file.readAsStringSync())) {
-        return true;
-      }
-    }
-    for (final nativeFile in cStyleFiles) {
-      final file = fileSystem.file(nativeFile);
-      if (file.existsSync() &&
-          _entryPointPattern.hasMatch(file.readAsStringSync())) {
-        return true;
-      }
-    }
-    return false;
-  }
+  }) => AppleNativeHelpers.hasExplicitEntryPoint(
+    swiftFiles: swiftFiles,
+    cStyleFiles: cStyleFiles,
+    fileSystem: fileSystem,
+    paths: paths,
+  );
 
   /// Ensures thin 64-bit Mach-O files at [binaryPath] have an 8-byte aligned
   /// `LC_SYMTAB.stroff` so modern iOS dyld accepts binaries linked off-macOS.
@@ -389,32 +364,11 @@ abstract final class SwiftBuildHelpers {
     String binaryPath, {
     required HostFileSystemInterface fileSystem,
     required Log log,
-  }) async {
-    final file = fileSystem.file(binaryPath);
-    if (!file.existsSync()) return;
-    var bytes = await file.readAsBytes();
-    if (!_isThinMachO64(bytes)) return;
-    var changed = MachOLinkeditAligner.alignBytes(bytes, source: binaryPath);
-    if (!changed &&
-        MachOLinkeditAligner.isMisaligned(bytes, source: binaryPath)) {
-      final relocated = MachOLinkeditAligner.relocateBytes(
-        bytes,
-        source: binaryPath,
-      );
-      if (relocated != null) {
-        bytes = relocated;
-        changed = true;
-      }
-    }
-    if (changed) {
-      await file.writeAsBytes(bytes, flush: true);
-      log.logTrace('Realigned LINKEDIT string table in $binaryPath');
-    }
-  }
-
-  static bool _isThinMachO64(Uint8List bytes) =>
-      bytes.length >= 4 &&
-      ByteData.sublistView(bytes).getUint32(0, Endian.little) == 0xFEEDFACF;
+  }) => AppleNativeHelpers.alignMachOFile(
+    binaryPath,
+    fileSystem: fileSystem,
+    log: log,
+  );
 
   static const _plistDoctype =
       '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '

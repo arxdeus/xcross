@@ -17,6 +17,7 @@ import 'package:darwin_sdk_kit/target/simulator/simulator_target.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:xcross/src/host/windows/apple/windows_command_line_spiller.dart';
 import 'package:xcross/src/shared/apple/lld_linker_version.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
 import 'package:xcross/src/shared/flutter/build/build_warnings.dart';
@@ -1402,6 +1403,95 @@ void main() {
             ),
           ]),
         );
+      },
+    );
+
+    test(
+      'spills long clang, swiftc, and ld64.lld command lines through CommandLineSpiller',
+      () async {
+        write('ios/Runner/AppDelegate.swift', '@main class AppDelegate {}');
+        write('ios/Runner/Extra.m', 'int extra(void) { return 0; }');
+        final swiftSources = discover();
+
+        final swiftRuntime = testIPhoneRuntime();
+        final spiller = WindowsCommandLineSpiller.forFileSystem(
+          fileSystem: swiftRuntime.host.fileSystem,
+          paths: swiftRuntime.host.paths.context,
+          threshold: 64,
+        );
+        final spilledRuntime = testIPhoneRuntime(commandLineSpiller: spiller);
+        final swiftCalls = <({String label, List<String> args})>[];
+        final swiftBuilder = ProjectRunnerBuilder.withSeams(
+          spilledRuntime,
+          locateSwiftc: () async => '/bin/swiftc',
+          resolveClang: (_) async => '/bin/clang',
+          resolveLd64Lld: () async => '/bin/ld64.lld',
+          runChecked: (executable, arguments, {required label}) async {
+            swiftCalls.add((label: label, args: arguments));
+            final outIndex = arguments.indexOf('-o');
+            if (outIndex >= 0 && outIndex + 1 < arguments.length) {
+              File(arguments[outIndex + 1])
+                ..parent.createSync(recursive: true)
+                ..writeAsStringSync('binary');
+            } else {
+              // Combined swiftc args may have -o inside the response file.
+              File(p.join(outputDir.path, 'Runner'))
+                ..parent.createSync(recursive: true)
+                ..writeAsStringSync('binary');
+            }
+          },
+        );
+        await swiftBuilder.build(
+          sources: swiftSources,
+          sdk: DarwinSdk(sdkBundle.path),
+          flutterXcframework: flutterXcframework.path,
+          outputDir: outputDir.path,
+          deploymentTarget: const IosDeploymentTarget(
+            '15.0',
+            platform: IPhoneBuildPlatform(),
+          ),
+        );
+
+        expect(swiftCalls.map((c) => c.label), ['clang', 'clang', 'swiftc']);
+        for (final call in swiftCalls) {
+          final rspArg = call.args.singleWhere((arg) => arg.startsWith('@'));
+          expect(File(rspArg.substring(1)).existsSync(), isTrue);
+        }
+
+        // Objective-C only build also spills both clang and ld64.lld invocations.
+        await Directory(
+          p.join(project.path, 'ios', 'Runner'),
+        ).delete(recursive: true);
+        write('ios/Runner/main.m', 'int main() { return 0; }');
+        final objcSources = discover();
+        final objcCalls = <({String label, List<String> args})>[];
+        final objcBuilder = ProjectRunnerBuilder.withSeams(
+          spilledRuntime,
+          resolveClang: (_) async => '/bin/clang',
+          resolveLd64Lld: () async => '/bin/ld64.lld',
+          runChecked: (executable, arguments, {required label}) async {
+            objcCalls.add((label: label, args: arguments));
+            File(p.join(outputDir.path, 'Runner'))
+              ..parent.createSync(recursive: true)
+              ..writeAsStringSync('binary');
+          },
+        );
+        await objcBuilder.build(
+          sources: objcSources,
+          sdk: DarwinSdk(sdkBundle.path),
+          flutterXcframework: flutterXcframework.path,
+          outputDir: outputDir.path,
+          deploymentTarget: const IosDeploymentTarget(
+            '15.0',
+            platform: IPhoneBuildPlatform(),
+          ),
+        );
+
+        expect(objcCalls.map((c) => c.label), ['clang', 'clang', 'ld64.lld']);
+        for (final call in objcCalls) {
+          final rspArg = call.args.singleWhere((arg) => arg.startsWith('@'));
+          expect(File(rspArg.substring(1)).existsSync(), isTrue);
+        }
       },
     );
   });

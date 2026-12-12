@@ -13,6 +13,7 @@ import 'package:xcross/src/host/shared/flutter/flutter_sdk_host_policy.dart';
 import 'package:xcross/src/host/shared/flutter/native_host_tools.dart';
 import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
 import 'package:xcross/src/shared/apple/build/apple_debug_symbols.dart';
+import 'package:xcross/src/shared/apple/build/command_line_spiller.dart';
 import 'package:xcross/src/shared/apple/build_settings/xcconfig.dart';
 import 'package:xcross/src/shared/apple/bundle/adhoc_signature_refresher.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/ios_bundle_resources.dart';
@@ -86,6 +87,7 @@ final class FlutterBuildRuntime<T extends PlatformHostInterface> {
     required this.plugins,
     required this.downloader,
     required this.resolution,
+    required this.commandLineSpiller,
     this.aotCompilers,
   }) {
     if (!identical(target.host, runner.host) ||
@@ -202,6 +204,7 @@ final class FlutterBuildRuntime<T extends PlatformHostInterface> {
   final DarwinSdkRepository<T> sdkRepository;
   final DarwinToolchainResolver<T> toolchain;
   final FlutterResolutionConfiguration resolution;
+  final CommandLineSpiller commandLineSpiller;
 
   /// Finds the iOS AOT compiler for profile and release builds; `null` when
   /// this runtime builds debug only.

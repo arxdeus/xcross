@@ -195,6 +195,7 @@ final class MacOSXcrossHostContext
       toolchain: toolchain,
       localHttp: localHttp,
       installer: installer,
+      operations: operations,
       resolution: resolution,
       config: config,
     );
@@ -259,6 +260,7 @@ final class MacOSXcrossHostContext
     required DarwinToolchainResolver<MacOSHostInterface> toolchain,
     required LocalHttp<MacOSHostInterface> localHttp,
     required SdkInstall<MacOSHostInterface> installer,
+    required HostOperations operations,
     required FlutterResolutionConfiguration resolution,
     required XcrossRuntimeConfig config,
   }) {
@@ -321,6 +323,7 @@ final class MacOSXcrossHostContext
       renderer: PosixAppleToolShimRenderer(host),
       sdkPolicy: PosixFlutterSdkPolicy(),
       resolution: resolution,
+      commandLineSpiller: operations.commandLineSpiller,
       aotCompilers: composeIosAotCompilerLocator(
         runner: runner,
         downloader: downloader,

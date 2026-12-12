@@ -10,13 +10,13 @@ import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
+import 'package:xcross/src/shared/apple/build/native_target_compiler.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/xcscheme_reader.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/xcworkspace_reader.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/models/pack_result.dart';
-import 'package:xcross/src/shared/swift_app/builder/native_target_compiler.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_build_helpers.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_bundle_assembler.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_bundle_resources.dart';
@@ -1745,7 +1745,9 @@ $depLines
         moduleName: moduleName,
         productKind: nativeKind,
         minimumOsVersion: minOs,
-        configuration: configuration,
+        configuration: configuration == SwiftConfiguration.debug
+            ? NativeBuildConfiguration.debug
+            : NativeBuildConfiguration.release,
         intermediatesDir: targetIntermediates,
         outputBinaryPath: binaryPath,
         moduleOutputDir: moduleOutputDir,

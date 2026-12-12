@@ -48,6 +48,7 @@ final class IPhoneBuildFeatures<T extends PlatformHostInterface>
     tools: runtime.darwinToolchain,
     sdkRepository: runtime.sdkRepository,
     cacheRoot: runtime.config.roots?.konanData,
+    commandLineSpiller: runtime.operations.commandLineSpiller,
     swiftPmBuilder: () => swiftPmBuilder,
   );
   @override

@@ -11,7 +11,9 @@ import 'package:darwin_sdk_kit/host/shared/darwin_toolchain_locations.dart';
 import 'package:darwin_sdk_kit/shared/sdk/darwin_sdk.dart';
 import 'package:darwin_sdk_kit/shared/sdk/darwin_sdk_repository.dart';
 import 'package:darwin_sdk_kit/shared/toolchain/darwin_toolchain_resolver.dart';
+import 'package:darwin_sdk_kit/target/shared/ios_build_platform.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/apple/build/apple_native_toolchain.dart';
 import 'package:xcross/src/shared/apple/build/command_line_spiller.dart';
 import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
@@ -20,7 +22,8 @@ import 'package:xcross/src/target/shared/swift_app/swift_app_target.dart';
 /// Resolved cross-compilation toolchain paths for building Swift/ObjC/C/C++
 /// iOS targets on any host OS.
 @internal
-final class SwiftToolchain<T extends PlatformHostInterface> {
+final class SwiftToolchain<T extends PlatformHostInterface>
+    implements AppleNativeToolchain {
   const SwiftToolchain({
     required this.target,
     required this.sdk,
@@ -40,18 +43,36 @@ final class SwiftToolchain<T extends PlatformHostInterface> {
 
   final SwiftAppTarget<T> target;
   final DarwinSdk sdk;
+  @override
   final String sdkPath;
+  @override
   final String sdkVersion;
+  @override
   final String swiftc;
+  @override
   final String clang;
+  @override
   final String clangxx;
+  @override
   final String ld64Lld;
+  @override
   final String llvmAr;
+  @override
   final String swiftResourceDir;
+  @override
   final String? clangBuiltinsDir;
+  @override
   final String? compilerRtLibrary;
+  @override
   final String? subframeworksDir;
+  @override
   final CommandLineSpiller commandLineSpiller;
+
+  @override
+  IosBuildPlatformInterface get buildPlatform => target.buildPlatform;
+
+  @override
+  String? get sdkBundlePath => sdk.swiftSdkPath;
 }
 
 /// Resolves [SwiftToolchain] tools and Darwin SDK paths for [target].

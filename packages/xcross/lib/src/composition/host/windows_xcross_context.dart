@@ -341,6 +341,7 @@ final class WindowsXcrossHostContext
       renderer: WindowsAppleToolShimRenderer(host),
       sdkPolicy: WindowsFlutterSdkPolicy(),
       resolution: resolution,
+      commandLineSpiller: operations.commandLineSpiller,
       aotCompilers: composeIosAotCompilerLocator(
         runner: runner,
         downloader: downloader,

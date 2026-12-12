@@ -201,6 +201,7 @@ final class LinuxXcrossHostContext
       toolchain: toolchain,
       localHttp: localHttp,
       installer: installer,
+      operations: operations,
       resolution: resolution,
       config: config,
     );
@@ -294,6 +295,7 @@ final class LinuxXcrossHostContext
     required DarwinToolchainResolver<LinuxHostInterface> toolchain,
     required LocalHttp<LinuxHostInterface> localHttp,
     required SdkInstall<LinuxHostInterface> installer,
+    required HostOperations operations,
     required FlutterResolutionConfiguration resolution,
     required XcrossRuntimeConfig config,
   }) {
@@ -356,6 +358,7 @@ final class LinuxXcrossHostContext
       renderer: PosixAppleToolShimRenderer(host),
       sdkPolicy: PosixFlutterSdkPolicy(),
       resolution: resolution,
+      commandLineSpiller: operations.commandLineSpiller,
       aotCompilers: composeIosAotCompilerLocator(
         runner: runner,
         downloader: downloader,

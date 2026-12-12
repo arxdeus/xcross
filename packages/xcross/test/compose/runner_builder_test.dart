@@ -12,6 +12,7 @@ import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:xcross/src/host/windows/apple/windows_command_line_spiller.dart';
 import 'package:xcross/src/shared/compose/build/objc_runner_builder.dart';
 import 'package:xcross/src/shared/compose/build/swift_runner_builder.dart';
 import 'package:xcross/src/shared/compose/project/kmp_project.dart';
@@ -703,6 +704,83 @@ void main() {
       );
     });
   }
+
+  test(
+    'ObjcRunnerBuilder spills oversized clang/ld64.lld arguments via CommandLineSpiller',
+    () async {
+      final fixture = ComposeFixture.create(
+        session,
+        session.fixtureIPhoneTarget,
+      )..createSdk();
+      addTearDown(fixture.dispose);
+      final calls = <List<String>>[];
+      final spiller = WindowsCommandLineSpiller.forFileSystem(
+        fileSystem: fixture.target.host.fileSystem,
+        paths: fixture.target.host.paths.context,
+        threshold: 64,
+      );
+
+      await ObjcRunnerBuilder.withSeams(
+        fixture.toolchain.runner,
+        commandLineSpiller: spiller,
+        runChecked: (executable, arguments, {workingDirectory}) async {
+          calls.add(arguments);
+          if (executable == fixture.toolchain.ld64Lld) {
+            fixture.writeMachO(p.join(fixture.objcBuildDir, 'Runner'));
+          }
+        },
+      ).build(
+        project: fixture.objcProject,
+        frameworkPath: fixture.frameworkPath,
+        toolchain: fixture.toolchain,
+      );
+
+      expect(calls, hasLength(2));
+      for (final callArgs in calls) {
+        final rspArg = callArgs.singleWhere((arg) => arg.startsWith('@'));
+        final rspFile = File(rspArg.substring(1));
+        expect(rspFile.existsSync(), isTrue);
+        expect(rspFile.readAsStringSync().trim(), isNotEmpty);
+      }
+    },
+  );
+
+  test(
+    'SwiftRunnerBuilder spills oversized swiftc arguments via CommandLineSpiller',
+    () async {
+      final fixture = ComposeFixture.create(
+        session,
+        session.fixtureIPhoneTarget,
+      )..createSdk();
+      addTearDown(fixture.dispose);
+      late List<String> swiftArgs;
+      final spiller = WindowsCommandLineSpiller.forFileSystem(
+        fileSystem: fixture.target.host.fileSystem,
+        paths: fixture.target.host.paths.context,
+        threshold: 64,
+      );
+
+      await SwiftRunnerBuilder.withSeams(
+        fixture.toolchain.runner,
+        commandLineSpiller: spiller,
+        runChecked: (executable, arguments, {workingDirectory}) async {
+          swiftArgs = arguments;
+          fixture.writeMachO(
+            p.join(fixture.root, 'build', 'xcross-compose', 'Runner'),
+          );
+        },
+      ).build(
+        project: fixture.swiftProject,
+        frameworkPath: fixture.frameworkPath,
+        toolchain: fixture.toolchain,
+      );
+
+      final rspArg = swiftArgs.singleWhere((arg) => arg.startsWith('@'));
+      final rspFile = File(rspArg.substring(1));
+      expect(rspFile.existsSync(), isTrue);
+      expect(rspFile.readAsStringSync(), contains('-target'));
+    },
+  );
 }
 
 final _validMachOOutputs = <MachOOutput>[
