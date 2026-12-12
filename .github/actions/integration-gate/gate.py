@@ -24,13 +24,16 @@ def resolve(env, fetch=api):
     if event == "pull_request":
         return {
             "run": True,
-            "sha": env["PR_HEAD_SHA"],
+            "sha": env["EVENT_SHA"],
             "trusted": env.get("PR_HEAD_REPO") == repository,
             "pr": env["PR_NUMBER"],
         }
 
     workflow = f"{repository}/.github/workflows/integration.yml@refs/heads/main"
-    if env.get("GITHUB_REF") != "refs/heads/main" or env.get("GITHUB_WORKFLOW_REF") != workflow:
+    allowed = {workflow}
+    if event in ("workflow_dispatch", "schedule"):
+        allowed.add(f"{repository}/.github/workflows/ci-full.yml@refs/heads/main")
+    if env.get("GITHUB_REF") != "refs/heads/main" or env.get("GITHUB_WORKFLOW_REF") not in allowed:
         return denied
     if event in ("push", "workflow_dispatch", "schedule"):
         return {"run": True, "sha": env["EVENT_SHA"], "trusted": True, "pr": ""}

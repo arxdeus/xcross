@@ -178,7 +178,8 @@ class ArchitectureWorkflowTests(unittest.TestCase):
                 self.assertIn('[[ "$GATE" == success && -n "$PLAN_ID" && "$FLUTTER" =~ ^(true|false)$ && "$COMPOSE" =~ ^(true|false)$ ]] ||', script)
                 self.assertIn("{ echo '::error::plan_invalid'; exit 1; }", script)
                 self.assertIn('if [[ "$FLUTTER" == true || "$COMPOSE" == true ]]; then', script)
-                self.assertIn('[[ "$HOST" == success && "$SCENE" == success && "$CASE" == success ]] ||', script)
+                self.assertIn('[[ "$HOST" == success && "$CASE" == success &&', script)
+                self.assertIn('( "$SCENE" == success || ( "$SCENE" == failure && "$SIBLING" == failure ) ) ]] ||', script)
                 self.assertIn('{ echo "::error::native-host=$HOST scene-lifecycle=$SCENE case=$CASE"; exit 1; }', script)
                 self.assertIn('[[ "$HOST" == skipped && "$SCENE" == skipped ]]', script)
                 self.assertIn('expected=skipped', script)
@@ -235,10 +236,13 @@ class ArchitectureWorkflowTests(unittest.TestCase):
                     with self.assertRaises((AssertionError, KeyError, IndexError)):
                         self.check_simulator_uploads(original.replace(old, new), job, artifact, staged)
 
-    def required_step(self, steps, name):
+    def required_step(self, steps, name, prerequisite=None):
         self.assertIn(name, steps)
         step = steps[name]
-        self.assertNotIn('if', step)
+        if prerequisite:
+            self.assertEqual(step['if'], f"${{{{ !cancelled() && steps.{prerequisite}.outcome == 'success' }}}}")
+        else:
+            self.assertNotIn('if', step)
         self.assertIn(step.get('continue-on-error', 'false'), ('false', False))
         return step['script']
 
@@ -287,7 +291,7 @@ class ArchitectureWorkflowTests(unittest.TestCase):
         ):
             compare = [name for name in steps if name.startswith(f'Compare {mode} ')]
             self.assertEqual(len(compare), 1)
-            script = self.required_step(steps, compare[0])
+            script = self.required_step(steps, compare[0], 'reference')
             self.assertIn('for app in $AOT_APPS; do', script)
             self.assertIn(f'sections={smoke}', script)
             self.assertIn(f'[ "$app" = plugins ] && sections={plugins}', script)
@@ -296,7 +300,7 @@ class ArchitectureWorkflowTests(unittest.TestCase):
             self.assertIn(f'"--expect=$RUNNER_TEMP/reference/$app-{mode}.json" \\', script)
             self.assertIn('"--sections=$sections" ||', script)
             self.assertIn('exit "$failed"', script)
-        registrant = self.required_step(steps, 'Compare the Dart plugin registrant with flutter build ios')
+        registrant = self.required_step(steps, 'Compare the Dart plugin registrant with flutter build ios', 'reference')
         self.assertIn('diff -u "$RUNNER_TEMP/reference/plugins-registrant.dart" \\', registrant)
         self.assertIn('"$RUNNER_TEMP/cross/flutter-aot-digests-$host/plugins-registrant.dart" ||', registrant)
         self.assertIn('{ echo "::error::$host Dart plugin registrant differs from flutter build ios"; failed=1; }', registrant)
@@ -333,13 +337,13 @@ class ArchitectureWorkflowTests(unittest.TestCase):
         steps = workflow_steps(lines)
         for host in hosts:
             name = f'Download precompiled apps {host}'
-            self.required_step(steps, name)
+            self.required_step(steps, name, 'checkout')
             self.assertEqual(steps[name]['uses'], './.github/actions/download-build-artifact')
             body = step_body(lines, name).splitlines()
             self.assertIn(f'          name: flutter-aot-apps-{host}', body)
             self.assertIn(f'          producer: Flutter SwiftPM build ({host})', body)
             self.assertIn(f'          path: ${{{{ runner.temp }}}}/aot-apps/flutter-aot-apps-{host}', body)
-        run = self.required_step(steps, 'Run release and profile apps as Mac Catalyst')
+        run = self.required_step(steps, 'Run release and profile apps as Mac Catalyst', 'checkout')
         self.assertIn('for host in $AOT_RUN_HOSTS; do', run)
         self.assertIn('for mode in release profile; do', run)
         self.assertIn('python3 .github/scripts/aot_run_smoke.py \\', run)

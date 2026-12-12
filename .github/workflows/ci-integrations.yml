@@ -17,6 +17,7 @@ on:
       - .github/workflows/ci-integrations.yml
       - .github/scripts/test_xcross_ci.py
       - .github/scripts/test_ci_integrations.py
+      - .github/scripts/test_sdk_cache_key.py
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
@@ -25,6 +26,7 @@ on:
       - .github/workflows/ci-integrations.yml
       - .github/scripts/test_xcross_ci.py
       - .github/scripts/test_ci_integrations.py
+      - .github/scripts/test_sdk_cache_key.py
   workflow_call:
     inputs:
       end_to_end:
@@ -39,6 +41,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-integrations-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lint:
@@ -70,7 +76,7 @@ jobs:
           print("YAML OK")
           EOF
       - name: Driver and template tests
-        run: python3 -m unittest -v test_xcross_ci test_ci_integrations
+        run: python3 -m unittest -v test_xcross_ci test_ci_integrations test_sdk_cache_key
         working-directory: .github/scripts
 
   fastlane:

@@ -84,9 +84,14 @@ def result(run, fetch):
             current_verdict = True
     if found.get('Gate') != 'success' or not current_verdict:
         return None
-    if run['conclusion'] == 'success' and all(found.get(n) == 'success' for n in names):
-        return 'success'
-    return 'failure'
+    verdicts = [found.get(n) for n in names[1:]]
+    if run['conclusion'] == 'success' and verdicts == ['success', 'success']:
+        return dict.fromkeys(CONTEXTS, 'success')
+    # Only isolate an explicit test failure. A missing, skipped or ambiguous
+    # verdict, or an unexplained workflow failure, invalidates the pair.
+    if run['conclusion'] == 'failure' and set(verdicts) == {'success', 'failure'}:
+        return dict(zip(CONTEXTS, verdicts))
+    return dict.fromkeys(CONTEXTS, 'failure')
 
 
 def publish(event, repository, fetch=api):
@@ -142,7 +147,7 @@ def publish(event, repository, fetch=api):
         if context in pending:
             if not current():
                 return
-            fetch(f'statuses/{sha}', {'context': context, 'state': state,
+            fetch(f'statuses/{sha}', {'context': context, 'state': state[context],
                                      'description': description, 'target_url': url})
 
 

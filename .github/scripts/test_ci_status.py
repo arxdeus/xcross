@@ -123,7 +123,7 @@ class Bridge(unittest.TestCase):
         self.assertEqual(self.publish(), ['success', 'success'])
         self.run['run_attempt'] = self.jobs[1]['run_attempt'] = 3
         self.run['conclusion'] = self.jobs[1]['conclusion'] = 'failure'
-        self.assertEqual(self.publish(), ['failure', 'failure'])
+        self.assertEqual(self.publish(), ['failure', 'success'])
 
     def test_retry_requires_executed_current_verdict(self):
         self.fork()
@@ -151,7 +151,7 @@ class Bridge(unittest.TestCase):
 
     def test_newer_attempt_and_partial_write_fence(self):
         self.run['conclusion'] = self.jobs[1]['conclusion'] = 'failure'
-        self.assertEqual(self.publish(), ['failure', 'failure'])
+        self.assertEqual(self.publish(), ['failure', 'success'])
         self.statuses.pop()
         self.run['conclusion'] = self.jobs[1]['conclusion'] = 'success'
         for number, attempt in [(19, 9), (20, 1), (20, 3)]:

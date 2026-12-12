@@ -50,11 +50,17 @@ class GateTests(unittest.TestCase):
                 self.assertEqual(gate.resolve({**env, **change}, self.fail), DENIED)
         self.assertEqual(gate.resolve(dict(MAIN, EVENT_NAME='unknown'), self.fail), DENIED)
 
-    def test_pr_runs_head_and_trusts_only_same_repository(self):
+    def test_full_workflow_is_not_an_approval_authority(self):
+        env = dict(COMMENT, GITHUB_WORKFLOW_REF=f'{REPO}/.github/workflows/ci-full.yml@refs/heads/main')
+        for event in ('workflow_dispatch', 'schedule'):
+            self.assertTrue(gate.resolve(dict(env, EVENT_NAME=event), self.fail)['trusted'])
+        self.assertEqual(gate.resolve(env, self.fail), DENIED)
+
+    def test_pr_runs_merge_and_trusts_only_same_repository(self):
         for repo, trusted in ((REPO, True), ('fork/repo', False)):
             env = dict(MAIN, EVENT_NAME='pull_request', GITHUB_REF='refs/pull/7/merge',
                        PR_HEAD_REPO=repo, PR_HEAD_SHA=SHA, PR_NUMBER='7')
-            self.assertEqual(gate.resolve(env, self.fail), dict(APPROVED, trusted=trusted))
+            self.assertEqual(gate.resolve(env, self.fail), dict(APPROVED, sha=MAIN['EVENT_SHA'], trusted=trusted))
 
     def test_exact_command_on_new_pr_comment_only(self):
         for body in ('', '/check', '/check abc', '/check ' + 'g' * 40, '/check ' + SHA[:-1],

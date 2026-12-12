@@ -48,7 +48,7 @@ runs:
       env:
         CACHE_KEY: ${{ steps.sdk-path.outputs.cache-key }}
       run: |
-        echo "::error::Darwin SDK cache $CACHE_KEY is missing. Run the \"Warm Darwin SDK cache\" workflow from protected main."
+        echo "::error::sdk_unavailable: Darwin SDK cache $CACHE_KEY is missing. Run the \"Warm Darwin SDK cache\" workflow from protected main."
         exit 1
 
     - name: Relocate Darwin SDK restored onto the workspace drive

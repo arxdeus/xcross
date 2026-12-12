@@ -327,49 +327,60 @@ class WorkflowSecurityTests(unittest.TestCase):
         self.assertIn("if: github.event.pull_request.draft != true", job(source, "architecture"))
         self.assertRegex(triggers, r"(?m)^  workflow_dispatch:\s*$")
 
-    def test_integration_runs_on_main_push_pull_request_open_or_maintainer_check(self):
-        for name in ("integration.yml",):
-            with self.subTest(workflow=name):
-                source = (WORKFLOWS / name).read_text()
-                triggers = re.search(r"(?ms)^on:\n(.*?)^\S", source).group(1)
-                self.assertIn("  push:\n    branches:\n      - main\n", triggers)
-                self.assertIn("  pull_request:\n    types: [opened, reopened, ready_for_review]\n", triggers)
-                self.assertIn("  issue_comment:\n    types: [created]\n", triggers)
-                self.assertRegex(triggers, r"(?m)^  workflow_dispatch:\s*$")
-                self.assertNotIn("inputs", triggers)
-                self.assertNotIn("synchronize", triggers)
-                gate = job(source, "gate")
-                self.assertIn("startsWith(github.event.comment.body, '/check')", gate)
-                self.assertIn("github.event.pull_request.draft != true", gate)
-                self.assertIn("uses: ./.github/actions/integration-gate", gate)
-                self.assertNotIn("contents: write", gate)
-                for checkout in re.findall(r"(?ms)uses: actions/checkout@\S+.*?\n\n", source):
-                    if "sparse-checkout" not in checkout:
-                        self.assertIn("ref: ${{ needs.gate.outputs.sha }}", checkout)
-                self.assertNotIn("github.event.comment.body }}", source)
+    def test_pr_workflow_is_read_only_and_tracks_every_ready_head(self):
+        source = (WORKFLOWS / "integration.yml").read_text()
+        triggers = source.split("\non:\n")[1].split("\npermissions:")[0]
+        self.assertNotIn("  push:", triggers)
+        self.assertIn("  pull_request:\n    branches: [main]\n    types: [opened, synchronize, reopened, ready_for_review]", triggers)
+        self.assertIn("  issue_comment:\n    types: [created]", triggers)
+        self.assertIn("  workflow_call:", triggers)
+        self.assertIn("  workflow_dispatch:", triggers)
+        self.assertNotIn("paths:", triggers)
+        self.assertIn("github.event.pull_request.number || github.run_id", source)
+        self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", source)
+        gate = job(source, "gate")
+        self.assertIn("startsWith(github.event.comment.body, '/check')", gate)
+        self.assertIn("github.event.pull_request.draft != true", gate)
+        self.assertIn("uses: ./.github/actions/integration-gate", gate)
+        self.assertNotRegex(source, r"(?m)^ +[a-z-]+: write$")
+        self.assertNotIn("actions/commit-status", source)
+        for checkout in re.findall(r"(?ms)uses: actions/checkout@\S+.*?\n\n", source):
+            if "sparse-checkout" not in checkout:
+                self.assertIn("ref: ${{ needs.gate.outputs.sha }}", checkout)
+        self.assertNotIn("github.event.comment.body }}", source)
 
-    def test_integration_reports_one_required_status_per_context_on_the_checked_commit(self):
+    def test_verdicts_require_every_applicable_job_and_no_advisory_report(self):
         source = (WORKFLOWS / "integration.yml").read_text()
         jobs = re.findall(r"(?m)^  ([a-z-]+):$", source.split("\njobs:\n", 1)[1])
-        verdicts = ("verdict", "compose-verdict")
         covered = set()
-        for name, context in (("verdict", "Integration Tests"), ("compose-verdict", "Compose Integration Tests")):
-            with self.subTest(verdict=name):
-                verdict = job(source, name)
-                needs = re.search(r"(?m)^    needs: \[(.+)\]$", verdict).group(1).split(", ")
-                covered.update(needs)
-                self.assertIn("gate", needs)
-                self.assertIn("simulator-report", needs)
-                self.assertEqual(any(j.startswith("compose-") for j in needs), name == "compose-verdict")
-                self.assertIn("always() && needs.gate.outputs.run == 'true'", verdict)
-                self.assertIn("sha: ${{ needs.gate.outputs.sha }}", verdict)
-                self.assertIn(f"context: {context}\n", verdict)
-                self.assertIn("contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')", verdict)
-                self.assertIn("run: exit 1", verdict)
-                gate = job(source, "gate")
-                self.assertIn("state: pending", gate)
-                self.assertIn(f"context: {context}\n", gate)
-        self.assertEqual(covered, {j for j in jobs if j not in verdicts})
+        for name in ("verdict", "compose-verdict"):
+            verdict = job(source, name)
+            needs = re.search(r"(?m)^    needs: \[(.+)\]$", verdict).group(1).split(", ")
+            covered.update(needs)
+            self.assertIn("gate", needs)
+            self.assertNotIn("simulator-report", needs)
+            self.assertEqual(any(j.startswith("compose-") for j in needs), name == "compose-verdict")
+            self.assertIn("always() && needs.gate.outputs.run == 'true'", verdict)
+            self.assertIn("needs.gate.outputs.trusted == 'true'", verdict)
+            for dependency in needs:
+                self.assertIn(f"needs.{dependency}.result", verdict)
+            self.assertIn("plan_invalid", verdict)
+            self.assertIn("expected=success", verdict)
+            self.assertIn('echo "passed=true" >> "$GITHUB_OUTPUT"', verdict)
+        self.assertEqual(covered, set(jobs) - {"verdict", "compose-verdict", "simulator-report"})
+
+    def test_grouped_cases_never_cache_or_upload_an_sdk(self):
+        for case in ("compose-build-case", "scene-lifecycle-case", "cross-simulator-case"):
+            source = (ROOT / ".github/actions" / case / "action.yml").read_text()
+            for _, _, body in steps(source):
+                if "actions/cache" in body or "actions/upload-artifact" in body:
+                    paths = re.findall(r"(?m)^        path: (?!\|)(.+)$|^          (\S.*)$", body.split("        key:")[0])
+                    self.assertTrue(paths)
+                    for fields in paths:
+                        path = ''.join(fields)
+                        self.assertTrue(path.startswith("${{ runner.temp }}/"), path)
+                        self.assertRegex(path, r"/(gradle/(wrapper/dists|caches/modules-2)|konan/kotlin-native-prebuilt-\*|evidence|ios-simulator-smoke)(/|$)")
+                        self.assertNotRegex(path.lower(), r"darwin|sdk|xcross|\.\.")
 
 
 if __name__ == "__main__":
