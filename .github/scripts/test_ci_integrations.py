@@ -32,6 +32,32 @@ def block(text, key):
     return match.group(1) if match else ""
 
 
+class WorkflowTest(unittest.TestCase):
+    jobs = block((ROOT / ".github/workflows/ci-integrations.yml").read_text(), "jobs")
+
+    def test_release_driver_matrix(self):
+        driver = self.jobs.split("  driver:\n")[1].split("  action:\n")[0]
+        hosts = re.search(r"os: \[(.*?)\]", driver).group(1).split(", ")
+        self.assertCountEqual(hosts, ["ubuntu-24.04", "ubuntu-24.04-arm", "windows-2022", "windows-11-arm"])
+        self.assertIn("XCROSS_VERSION: latest", driver)
+        self.assertIn("XCROSS_VERIFY_ATTESTATION: 'true'", driver)
+        for command in ("install-xcross", "install-toolchain", "sdk-cache-key"):
+            self.assertIn(f"bash ci/xcross-ci.sh {command}", driver)
+
+    def test_unsigned_smoke_stays_manual(self):
+        checks, publish = self.jobs.split("  publish-gem:\n")
+        self.assertNotIn("secrets.", checks)
+        self.assertIn("if: startsWith(github.ref, 'refs/tags/v')", publish)
+        smoke = checks.split("  action:\n")[1]
+        self.assertIn("if: github.event_name == 'workflow_dispatch' && inputs.end_to_end\n", smoke)
+        self.assertIn("uses: ./\n", smoke)
+        self.assertIn("sdk-cache-key: xcross-darwin-linux-x64", smoke)
+        self.assertIn('test "$CACHE_HIT" = true', smoke)
+        self.assertIn('test "$SIGNED" = false', smoke)
+        self.assertIn("bundle exec ruby -Ilib spec/unsigned_flutter_smoke.rb", smoke)
+        self.assertNotRegex(smoke, r"(?m)^ +(?:sign|upload|xcode-xip|app-store-connect-[\w-]+):")
+
+
 class ActionTest(unittest.TestCase):
     def test_every_input_is_forwarded(self):
         inputs = re.findall(r"^  ([a-z0-9-]+):\n", block(ACTION, "inputs"), re.M)
