@@ -4,8 +4,8 @@
 
 name: xcross iOS build
 description: >-
-  Build and sign Flutter and Compose iOS apps (.ipa/.app) on Linux and
-  Windows runners. No Mac, no Xcode.
+  Build and sign Flutter, Compose, and Swift/Xcode iOS apps (.ipa/.app) on Linux
+  and Windows runners. No Mac, no Xcode.
 author: arxdeus
 
 branding:
@@ -15,15 +15,18 @@ branding:
 inputs:
   # What to build -----------------------------------------------------------
   working-directory:
-    description: Project directory (the one with pubspec.yaml or the Gradle build).
+    description: Project directory (with pubspec.yaml, Gradle build, Xcode project/workspace, or Package.swift).
     required: false
     default: .
   framework:
-    description: auto, flutter or compose. auto picks flutter for pubspec.yaml, compose for a Gradle build.
+    description: >-
+      auto, flutter, compose or swift. auto picks flutter for pubspec.yaml,
+      compose for a Gradle build, swift for xtool.yml, Package.swift,
+      .xcworkspace or .xcodeproj.
     required: false
     default: auto
   mode:
-    description: Build mode. Flutter debug, profile or release. Compose debug or release.
+    description: Build mode. Flutter debug, profile or release. Compose and Swift debug or release.
     required: false
     default: release
   ipa:
@@ -31,7 +34,7 @@ inputs:
     required: false
     default: 'true'
   target-platform:
-    description: iphone or simulator (simulator builds are debug-only for Flutter, macOS-only for Compose).
+    description: iphone or simulator (simulator builds are debug-only for Flutter, macOS-only for Compose, any host for Swift).
     required: false
     default: iphone
   # Signing ------------------------------------------------------------------
@@ -148,21 +151,35 @@ inputs:
     description: Run flutter pub get first.
     required: false
     default: 'true'
-  # Compose -------------------------------------------------------------------
+  # Compose and Swift ---------------------------------------------------------
   bundle-id:
-    description: Compose CFBundleIdentifier override (--bundle-id).
+    description: Compose or Swift CFBundleIdentifier override (--bundle-id).
     required: false
     default: ''
   app-name:
-    description: Compose iOS product name override (--app-name).
+    description: Compose or Swift iOS product name override (--app-name).
     required: false
     default: ''
+  # Compose -------------------------------------------------------------------
   entry:
     description: Compose entry point, auto, swift or kotlin.
     required: false
     default: ''
   ios-app-dir:
     description: Compose iOS app folder, relative to the project.
+    required: false
+    default: ''
+  # Swift ---------------------------------------------------------------------
+  project:
+    description: Swift or Xcode container override (.xcodeproj, .xcworkspace, or Package.swift; --project).
+    required: false
+    default: ''
+  scheme:
+    description: Xcode scheme override (--scheme).
+    required: false
+    default: ''
+  product:
+    description: SwiftPM or Xcode product override (--product).
     required: false
     default: ''
   # Toolchain -----------------------------------------------------------------
@@ -237,7 +254,7 @@ outputs:
     description: App Store Connect build upload id, when upload is true.
     value: ${{ steps.upload.outputs.upload-id }}
   framework:
-    description: flutter or compose.
+    description: flutter, compose or swift.
     value: ${{ steps.build.outputs.framework }}
   xcross-version:
     description: The xcross release that built the app.
@@ -350,6 +367,9 @@ runs:
         XCROSS_APP_NAME: ${{ inputs.app-name }}
         XCROSS_ENTRY: ${{ inputs.entry }}
         XCROSS_IOS_APP_DIR: ${{ inputs.ios-app-dir }}
+        XCROSS_SWIFT_PROJECT: ${{ inputs.project }}
+        XCROSS_SCHEME: ${{ inputs.scheme }}
+        XCROSS_PRODUCT: ${{ inputs.product }}
         XCROSS_VERBOSE: ${{ inputs.verbose }}
         XCROSS_EXTRA_ARGS: ${{ inputs.extra-args }}
       run: bash "$GITHUB_ACTION_PATH/ci/xcross-ci.sh" build

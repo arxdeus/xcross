@@ -11,7 +11,7 @@ Gem::Specification.new do |spec|
   spec.version       = Fastlane::Xcross::VERSION
   spec.authors       = ["Artemis Kushner"]
   spec.email         = ["hello@arxdeus.dev"]
-  spec.summary       = "Build and sign Flutter and Compose Multiplatform iOS apps on Linux and Windows with xcross"
+  spec.summary       = "Build and sign Flutter, Compose Multiplatform, and Swift/Xcode iOS apps on Linux and Windows with xcross"
   spec.description   = "fastlane actions that install the xcross CLI, authenticate with an App Store Connect API key, and build signed or unsigned iOS .ipa/.app bundles without a Mac."
   spec.homepage      = "https://github.com/arxdeus/xcross"
   spec.license       = "AGPL-3.0-only"
