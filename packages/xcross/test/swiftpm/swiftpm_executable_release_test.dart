@@ -21,6 +21,7 @@ import 'package:darwin_sdk_kit/shared/toolchain/darwin_toolchain_resolver.dart';
 import 'package:darwin_sdk_kit/target/iphone/iphone_build_platform.dart';
 import 'package:darwin_sdk_kit/target/iphone/iphone_target.dart';
 import 'package:darwin_sdk_kit/target/simulator/simulator_build_platform.dart';
+import 'package:darwin_sdk_kit/target/simulator/simulator_target.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
@@ -40,6 +41,7 @@ import 'package:xcross/src/host/shared/swiftpm/posix_dependency_preparation.dart
 import 'package:xcross/src/host/shared/swiftpm/posix_gate_platform.dart';
 import 'package:xcross/src/host/windows/swiftpm/host_build_services.dart';
 import 'package:xcross/src/host/windows/swiftpm/swiftpm_host_policy.dart';
+import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
 import 'package:xcross/src/shared/swiftpm/apple_host_tools.dart';
 import 'package:xcross/src/shared/swiftpm/apple_tool_shims.dart';
 import 'package:xcross/src/shared/swiftpm/artifact_publication_coordinator.dart';
@@ -55,6 +57,9 @@ import 'package:xcross/src/shared/swiftpm/resource_manifest.dart';
 import 'package:xcross/src/shared/swiftpm/runtime.dart';
 import 'package:xcross/src/shared/swiftpm/swiftpm_workspace.dart';
 import 'package:xcross/src/target/iphone/flutter/iphone_flutter_target.dart';
+import 'package:xcross/src/target/iphone/swiftpm/iphone_swiftpm_target.dart';
+import 'package:xcross/src/target/shared/swiftpm/swiftpm_target_policy.dart';
+import 'package:xcross/src/target/simulator/swiftpm/simulator_swiftpm_target.dart';
 
 import 'swiftpm_test_context.dart';
 
@@ -323,7 +328,11 @@ final class FakeAppleHostTools
       launcher ?? executable;
 }
 
-Future<String> _createMinimalSdkBundle(String root) async {
+Future<String> _createMinimalSdkBundle(
+  String root, {
+  String sdkVersion = '',
+  bool createCompilerRt = false,
+}) async {
   final bundle = p.join(root, 'xcross-darwin.artifactbundle');
   for (final file in [
     p.join(bundle, 'info.json'),
@@ -343,6 +352,17 @@ Future<String> _createMinimalSdkBundle(String root) async {
     p.join(
       bundle,
       'Developer',
+      'Toolchains',
+      'XcodeDefault.xctoolchain',
+      'usr',
+      'lib',
+      'swift',
+      'iphonesimulator',
+      'layouts-arm64.yaml',
+    ),
+    p.join(
+      bundle,
+      'Developer',
       'Runtimes',
       'XcodeDefault.xctoolchain',
       'usr',
@@ -354,20 +374,51 @@ Future<String> _createMinimalSdkBundle(String root) async {
       ..parent.createSync(recursive: true)
       ..writeAsStringSync('{}');
   }
-  Directory(
-    p.join(
-      bundle,
-      'Developer',
-      'Platforms',
-      'iPhoneOS.platform',
-      'Developer',
-      'SDKs',
-      'iPhoneOS.sdk',
-      'System',
-      'Library',
-      'Frameworks',
-    ),
-  ).createSync(recursive: true);
+  for (final platform in const [
+    ('iPhoneOS', 'iPhoneOS'),
+    ('iPhoneSimulator', 'iPhoneSimulator'),
+  ]) {
+    File(
+        p.join(
+          bundle,
+          'Developer',
+          'Platforms',
+          '${platform.$1}.platform',
+          'Developer',
+          'SDKs',
+          '${platform.$2}$sdkVersion.sdk',
+          'System',
+          'Library',
+          'Frameworks',
+          'Foundation.framework',
+          'Foundation.tbd',
+        ),
+      )
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync('--- !tapi-tbd\n');
+  }
+  if (createCompilerRt) {
+    final darwinDir = Directory(
+      p.join(
+        bundle,
+        'Developer',
+        'Toolchains',
+        'XcodeDefault.xctoolchain',
+        'usr',
+        'lib',
+        'clang',
+        '21',
+        'lib',
+        'darwin',
+      ),
+    )..createSync(recursive: true);
+    File(
+      p.join(darwinDir.path, 'libclang_rt.ios.a'),
+    ).writeAsStringSync('!<arch>\n');
+    File(
+      p.join(darwinDir.path, 'libclang_rt.iossim.a'),
+    ).writeAsStringSync('!<arch>\n');
+  }
   // Stamp TBD patch so TbdBundlePatch skips traversal.
   File(p.join(bundle, '.xcross-tbd-patch-v1')).writeAsStringSync('ok');
   return bundle;
@@ -380,6 +431,8 @@ SwiftPmRuntime<PlatformHostInterface> _createRecordingWindowsPolicyRuntime({
   required RecordingHostProcesses Function(HostProcessInterface) wrapProcesses,
   required Map<String, String> environment,
   required void Function(RecordingHostProcesses) attachRecorder,
+  SwiftPmTargetPolicy<PlatformHostInterface> Function(PlatformHostInterface)?
+  targetPolicy,
 }) {
   final recorder = wrapProcesses(innerHost.processes);
   attachRecorder(recorder);
@@ -404,7 +457,9 @@ SwiftPmRuntime<PlatformHostInterface> _createRecordingWindowsPolicyRuntime({
     runner,
     const FakeDarwinToolchainLocations(),
   );
-  final policy = IPhoneFlutterTarget<PlatformHostInterface>(IPhoneTarget(host));
+  final policy =
+      targetPolicy?.call(host) ??
+      IPhoneFlutterTarget<PlatformHostInterface>(IPhoneTarget(host));
   final tools = AppleToolShimResolver<PlatformHostInterface>(
     policy.target,
     runner,
@@ -621,6 +676,103 @@ void main() {
       );
       expect(extraRpath, isNot(contains('@executable_path/Frameworks')));
     });
+
+    test(
+      'executableBuildArguments emits Darwin -arch, -platform_version, and compiler-rt',
+      () {
+        final deviceArgs = SwiftPmBuildPlan.executableBuildArguments(
+          productName: 'MyDeviceApp',
+          linkerPlatform: 'ios',
+          minimumOsVersion: '17.0',
+          sdkVersion: '26.5',
+          compilerRtLibrary: '/sdk/libclang_rt.ios.a',
+        );
+        expect(deviceArgs, [
+          '--product',
+          'MyDeviceApp',
+          '-Xswiftc',
+          '-Xlinker',
+          '-Xswiftc',
+          '-rpath',
+          '-Xswiftc',
+          '-Xlinker',
+          '-Xswiftc',
+          '@executable_path/Frameworks',
+          '-Xswiftc',
+          '-Xlinker',
+          '-Xswiftc',
+          '-arch',
+          '-Xswiftc',
+          '-Xlinker',
+          '-Xswiftc',
+          'arm64',
+          '-Xswiftc',
+          '-Xlinker',
+          '-Xswiftc',
+          '-platform_version',
+          '-Xswiftc',
+          '-Xlinker',
+          '-Xswiftc',
+          'ios',
+          '-Xswiftc',
+          '-Xlinker',
+          '-Xswiftc',
+          '17.0',
+          '-Xswiftc',
+          '-Xlinker',
+          '-Xswiftc',
+          '26.5',
+          '-Xswiftc',
+          '-Xlinker',
+          '-Xswiftc',
+          '/sdk/libclang_rt.ios.a',
+        ]);
+
+        final simulatorArgs = SwiftPmBuildPlan.executableBuildArguments(
+          productName: 'MySimApp',
+          linkerPlatform: 'ios-simulator',
+          minimumOsVersion: '18.0',
+          compilerRtLibrary: '/sdk/libclang_rt.iossim.a',
+        );
+        expect(
+          simulatorArgs,
+          containsAllInOrder([
+            '-Xswiftc',
+            '-Xlinker',
+            '-Xswiftc',
+            '-arch',
+            '-Xswiftc',
+            '-Xlinker',
+            '-Xswiftc',
+            'arm64',
+            '-Xswiftc',
+            '-Xlinker',
+            '-Xswiftc',
+            '-platform_version',
+            '-Xswiftc',
+            '-Xlinker',
+            '-Xswiftc',
+            'ios-simulator',
+            '-Xswiftc',
+            '-Xlinker',
+            '-Xswiftc',
+            '18.0',
+            '-Xswiftc',
+            '-Xlinker',
+            '-Xswiftc',
+            defaultDarwinSdkVersion,
+            '-Xswiftc',
+            '-Xlinker',
+            '-Xswiftc',
+            '/sdk/libclang_rt.iossim.a',
+          ]),
+        );
+        expect(
+          simulatorArgs.join(' '),
+          isNot(contains('-Xswiftc -Xlinker -Xswiftc -Xlinker')),
+        );
+      },
+    );
 
     test('argumentsForTarget strips --product and replaces --target', () {
       const base = [
@@ -1293,4 +1445,541 @@ let package = Package(
       containsAllInOrder(['--configuration', 'release']),
     );
   });
+
+  test(
+    'buildExecutable emits Darwin -arch, -platform_version, and compiler-rt '
+    'for device and simulator while keeping library dylib builds unchanged',
+    () async {
+      for (final scenario in [
+        (
+          label: 'device',
+          deployment: const IosDeploymentTarget(
+            '17.0',
+            platform: IPhoneBuildPlatform(),
+          ),
+          targetPolicy: (PlatformHostInterface host) =>
+              IPhoneSwiftPmTarget<PlatformHostInterface>(IPhoneTarget(host)),
+          expectedRt: 'libclang_rt.ios.a',
+          expectedLinkerPlatform: 'ios',
+          expectedTriple: 'arm64-apple-ios',
+        ),
+        (
+          label: 'simulator',
+          deployment: const IosDeploymentTarget(
+            '18.0',
+            platform: SimulatorBuildPlatform(),
+          ),
+          targetPolicy: (PlatformHostInterface host) =>
+              SimulatorSwiftPmTarget<PlatformHostInterface>(
+                SimulatorTarget(host),
+              ),
+          expectedRt: 'libclang_rt.iossim.a',
+          expectedLinkerPlatform: 'ios-simulator',
+          expectedTriple: 'arm64-apple-ios-simulator',
+        ),
+      ]) {
+        final fixture = await _createExecutableDriverFixture(
+          createCompilerRt: true,
+          sdkVersion: '26.5',
+          targetPolicy: scenario.targetPolicy,
+          targetTriple: scenario.expectedTriple,
+          productName: 'SampleApp',
+        );
+        final workspace = fixture.builder.workspaceFor(
+          fixture.tmp.path,
+          environment: fixture.env,
+        );
+        fixture.attachWorkspace(workspace);
+
+        await fixture.builder.buildExecutable(
+          workspace: workspace,
+          packageDir: fixture.packageDir.path,
+          productName: 'SampleApp',
+          deploymentTarget: scenario.deployment,
+          configuration: SwiftPmBuildConfiguration.release,
+          allowModuleWarmup: false,
+        );
+
+        final execBuildCall = fixture.recorder.invocations.firstWhere(
+          (call) =>
+              call.arguments.contains('--package-path') &&
+              call.arguments.contains('--product') &&
+              call.arguments.contains('SampleApp'),
+        );
+        final expectedRtPath = p.join(
+          fixture.sdkBundle,
+          'Developer',
+          'Toolchains',
+          'XcodeDefault.xctoolchain',
+          'usr',
+          'lib',
+          'clang',
+          '21',
+          'lib',
+          'darwin',
+          scenario.expectedRt,
+        );
+        expect(
+          execBuildCall.arguments,
+          containsAllInOrder([
+            '-Xswiftc',
+            '-Xlinker',
+            '-Xswiftc',
+            '-arch',
+            '-Xswiftc',
+            '-Xlinker',
+            '-Xswiftc',
+            'arm64',
+            '-Xswiftc',
+            '-Xlinker',
+            '-Xswiftc',
+            '-platform_version',
+            '-Xswiftc',
+            '-Xlinker',
+            '-Xswiftc',
+            scenario.expectedLinkerPlatform,
+            '-Xswiftc',
+            '-Xlinker',
+            '-Xswiftc',
+            scenario.deployment.version,
+            '-Xswiftc',
+            '-Xlinker',
+            '-Xswiftc',
+            '26.5',
+            '-Xswiftc',
+            '-Xlinker',
+            '-Xswiftc',
+            expectedRtPath,
+          ]),
+          reason: scenario.label,
+        );
+        expect(
+          execBuildCall.arguments.join(' '),
+          isNot(contains('-Xswiftc -Xlinker -Xswiftc -Xlinker')),
+          reason: scenario.label,
+        );
+
+        // Library dylib builds (`builder.build`) keep their existing arguments.
+        fixture.recorder.invocations.clear();
+        await fixture.builder.build(
+          workspace: workspace,
+          packageDir: fixture.packageDir.path,
+          productName: 'SampleLib',
+          deploymentTarget: scenario.deployment,
+          configuration: SwiftPmBuildConfiguration.release,
+          allowModuleWarmup: false,
+        );
+        final libBuildCall = fixture.recorder.invocations.firstWhere(
+          (call) =>
+              call.arguments.contains('--package-path') &&
+              call.arguments.contains('--build-system') &&
+              !call.arguments.contains('--target'),
+        );
+        expect(
+          libBuildCall.arguments,
+          isNot(contains('-platform_version')),
+          reason: scenario.label,
+        );
+        expect(
+          libBuildCall.arguments,
+          isNot(contains(expectedRtPath)),
+          reason: scenario.label,
+        );
+      }
+    },
+  );
+
+  test(
+    'buildExecutable with allowModuleWarmup: false cleans up newly created '
+    'Package.resolved on success and failure while preserving existing lockfiles',
+    () async {
+      const target = IosDeploymentTarget(
+        '17.0',
+        platform: IPhoneBuildPlatform(),
+      );
+
+      // 1) Missing beforehand + allowModuleWarmup: false -> created during resolve,
+      //    available during swift build, and deleted in finally.
+      var sawResolvedDuringBuild = false;
+      final cleanFixture = await _createExecutableDriverFixture(
+        createCompilerRt: true,
+        sdkVersion: '26.5',
+        targetTriple: 'arm64-apple-ios',
+        productName: 'SampleApp',
+        onResolve: (packageDir) {
+          File(
+            p.join(packageDir, 'Package.resolved'),
+          ).writeAsStringSync('{"version":3}\n');
+        },
+        onMainBuild: (packageDir) {
+          sawResolvedDuringBuild = File(
+            p.join(packageDir, 'Package.resolved'),
+          ).existsSync();
+        },
+      );
+      final cleanWorkspace = cleanFixture.builder.workspaceFor(
+        cleanFixture.tmp.path,
+        environment: cleanFixture.env,
+      );
+      cleanFixture.attachWorkspace(cleanWorkspace);
+
+      await cleanFixture.builder.buildExecutable(
+        workspace: cleanWorkspace,
+        packageDir: cleanFixture.packageDir.path,
+        productName: 'SampleApp',
+        deploymentTarget: target,
+        configuration: SwiftPmBuildConfiguration.release,
+        allowModuleWarmup: false,
+      );
+      expect(sawResolvedDuringBuild, isTrue);
+      expect(
+        File(
+          p.join(cleanFixture.packageDir.path, 'Package.resolved'),
+        ).existsSync(),
+        isFalse,
+      );
+
+      // 2) Missing beforehand + allowModuleWarmup: false + build failure -> still deleted.
+      final failingFixture = await _createExecutableDriverFixture(
+        createCompilerRt: true,
+        sdkVersion: '26.5',
+        targetTriple: 'arm64-apple-ios',
+        productName: 'SampleApp',
+        onResolve: (packageDir) {
+          File(
+            p.join(packageDir, 'Package.resolved'),
+          ).writeAsStringSync('{"version":3}\n');
+        },
+        mainBuildExitCode: 1,
+      );
+      final failingWorkspace = failingFixture.builder.workspaceFor(
+        failingFixture.tmp.path,
+        environment: failingFixture.env,
+      );
+      failingFixture.attachWorkspace(failingWorkspace);
+
+      await expectLater(
+        () => failingFixture.builder.buildExecutable(
+          workspace: failingWorkspace,
+          packageDir: failingFixture.packageDir.path,
+          productName: 'SampleApp',
+          deploymentTarget: target,
+          configuration: SwiftPmBuildConfiguration.release,
+          allowModuleWarmup: false,
+        ),
+        throwsA(anything),
+      );
+      expect(
+        File(
+          p.join(failingFixture.packageDir.path, 'Package.resolved'),
+        ).existsSync(),
+        isFalse,
+      );
+
+      // 3) Pre-existing Package.resolved + allowModuleWarmup: false -> preserved.
+      final existingFixture = await _createExecutableDriverFixture(
+        createCompilerRt: true,
+        sdkVersion: '26.5',
+        targetTriple: 'arm64-apple-ios',
+        productName: 'SampleApp',
+      );
+      final existingResolved = File(
+        p.join(existingFixture.packageDir.path, 'Package.resolved'),
+      )..writeAsStringSync('{"pins":[{"identity":"kept"}]}\n');
+      final existingWorkspace = existingFixture.builder.workspaceFor(
+        existingFixture.tmp.path,
+        environment: existingFixture.env,
+      );
+      existingFixture.attachWorkspace(existingWorkspace);
+
+      await existingFixture.builder.buildExecutable(
+        workspace: existingWorkspace,
+        packageDir: existingFixture.packageDir.path,
+        productName: 'SampleApp',
+        deploymentTarget: target,
+        configuration: SwiftPmBuildConfiguration.release,
+        allowModuleWarmup: false,
+      );
+      expect(existingResolved.existsSync(), isTrue);
+      expect(
+        existingResolved.readAsStringSync(),
+        '{"pins":[{"identity":"kept"}]}\n',
+      );
+
+      // 4) Missing beforehand + default allowModuleWarmup (true) -> kept.
+      final warmupFixture = await _createExecutableDriverFixture(
+        createCompilerRt: true,
+        sdkVersion: '26.5',
+        targetTriple: 'arm64-apple-ios',
+        productName: 'SampleApp',
+        onResolve: (packageDir) {
+          File(
+            p.join(packageDir, 'Package.resolved'),
+          ).writeAsStringSync('{"version":3}\n');
+        },
+      );
+      final warmupWorkspace = warmupFixture.builder.workspaceFor(
+        warmupFixture.tmp.path,
+        environment: warmupFixture.env,
+      );
+      warmupFixture.attachWorkspace(warmupWorkspace);
+      Directory(
+        p.join(warmupFixture.packageDir.path, 'Sources', 'XcrossModuleWarmup'),
+      ).createSync(recursive: true);
+
+      await warmupFixture.builder.buildExecutable(
+        workspace: warmupWorkspace,
+        packageDir: warmupFixture.packageDir.path,
+        productName: 'SampleApp',
+        deploymentTarget: target,
+        configuration: SwiftPmBuildConfiguration.release,
+      );
+      expect(
+        File(
+          p.join(warmupFixture.packageDir.path, 'Package.resolved'),
+        ).existsSync(),
+        isTrue,
+      );
+    },
+  );
+}
+
+Future<
+  ({
+    Directory tmp,
+    String sdkBundle,
+    Directory packageDir,
+    Map<String, String> env,
+    RecordingHostProcesses recorder,
+    SwiftPmPackageBuilder<PlatformHostInterface> builder,
+    void Function(SwiftPmWorkspace) attachWorkspace,
+  })
+>
+_createExecutableDriverFixture({
+  required String sdkVersion,
+  required bool createCompilerRt,
+  required String targetTriple,
+  required String productName,
+  SwiftPmTargetPolicy<PlatformHostInterface> Function(PlatformHostInterface)?
+  targetPolicy,
+  void Function(String packageDir)? onResolve,
+  void Function(String packageDir)? onMainBuild,
+  int mainBuildExitCode = 0,
+}) async {
+  final tmp = Directory.systemTemp.createTempSync('swiftpm_exec_driver_');
+  addTearDown(() => tmp.deleteSync(recursive: true));
+
+  final innerHost = detectPlatformHost();
+  final sdkBundle = await _createMinimalSdkBundle(
+    tmp.path,
+    sdkVersion: sdkVersion,
+    createCompilerRt: createCompilerRt,
+  );
+  final fakeBin = Directory(p.join(tmp.path, 'bin'))..createSync();
+  for (final tool in [
+    'swift',
+    'swift-package',
+    'swift-build',
+    'swiftc',
+    'clang',
+    'clang++',
+    'llvm-ar',
+    'ar',
+    'ld64.lld',
+    'git',
+  ]) {
+    final path = p.join(fakeBin.path, innerHost.paths.executableName(tool));
+    File(path).writeAsStringSync('#!/bin/sh\nexit 0\n');
+    innerHost.fileSystem.makeExecutable(path);
+  }
+  final fakeMacro = File(p.join(tmp.path, 'fake-open-apple-macros'))
+    ..writeAsStringSync('#!/bin/sh\nexit 0\n');
+  innerHost.fileSystem.makeExecutable(fakeMacro.path);
+  final macroBinDir = Directory(p.join(tmp.path, 'macro-bin'))..createSync();
+  final macroServerPath = p.join(
+    macroBinDir.path,
+    innerHost.paths.executableName('OpenAppleMacrosServer'),
+  );
+  File(macroServerPath).writeAsStringSync('#!/bin/sh\nexit 0\n');
+  innerHost.fileSystem.makeExecutable(macroServerPath);
+  final clangResourceDir = Directory(p.join(tmp.path, 'clang-resource'))
+    ..createSync(recursive: true);
+  File(p.join(clangResourceDir.path, 'include', 'stdbool.h'))
+    ..parent.createSync(recursive: true)
+    ..writeAsStringSync('#pragma once\n');
+
+  final packageDir = Directory(p.join(tmp.path, '${productName}Pkg'))
+    ..createSync(recursive: true);
+  File(p.join(packageDir.path, 'Package.swift')).writeAsStringSync('''
+// swift-tools-version: 5.9
+import PackageDescription
+let package = Package(
+  name: "${productName}Pkg",
+  platforms: [.iOS(.v17)],
+  products: [.executable(name: "$productName", targets: ["$productName"])],
+  targets: [.executableTarget(name: "$productName", path: "Sources/$productName")]
+)
+''');
+  File(p.join(packageDir.path, 'Sources', productName, 'main.swift'))
+    ..parent.createSync(recursive: true)
+    ..writeAsStringSync('print("hi")\n');
+
+  late RecordingHostProcesses recorder;
+  final fakeProcesses = <FakeProcess>[];
+  addTearDown(
+    () => Future.wait(fakeProcesses.map((process) => process.dispose())),
+  );
+  FakeProcess track(FakeProcess process) {
+    fakeProcesses.add(process);
+    return process;
+  }
+
+  final existingPath = innerHost.environment.lookup(
+    innerHost.environment.values,
+    'PATH',
+  );
+  final env = innerHost.environment.overlay(innerHost.environment.values, {
+    'PATH': innerHost.environment.joinPathList([
+      fakeBin.path,
+      if (existingPath != null && existingPath.isNotEmpty) existingPath,
+    ]),
+    'XCROSS_CACHE_DIR': p.join(tmp.path, 'cache'),
+    'XCROSS_OPEN_APPLE_MACROS': fakeMacro.path,
+  });
+
+  SwiftPmWorkspace? workspace;
+  final runtime = _createRecordingWindowsPolicyRuntime(
+    innerHost: innerHost,
+    sdkBundle: sdkBundle,
+    fakeBinDir: fakeBin.path,
+    environment: env,
+    targetPolicy: targetPolicy,
+    attachRecorder: (r) => recorder = r,
+    wrapProcesses: (delegate) => RecordingHostProcesses(
+      delegate,
+      fakeBin.path,
+      innerHost.paths,
+      (executable, arguments, workingDirectory, environment) async {
+        final tool = innerHost.paths.toolNameKey(
+          p.basenameWithoutExtension(executable),
+        );
+        if (tool == 'clang' || tool == 'clang++' || tool == 'swiftc') {
+          if (arguments.contains('-print-resource-dir')) {
+            return track(FakeProcess(stdoutText: '${clangResourceDir.path}\n'));
+          }
+          if (arguments.contains('-print-target-info')) {
+            return track(
+              FakeProcess(
+                stdoutText: jsonEncode({
+                  'compilerVersion': '6.0',
+                  'paths': {'runtimeResourcePath': tmp.path},
+                }),
+              ),
+            );
+          }
+          if (arguments.contains('--version')) {
+            return track(FakeProcess(stdoutText: 'clang version 19.0.0\n'));
+          }
+          return track(FakeProcess());
+        }
+        final isSwiftDriver = tool == 'swift' || tool == 'swift-build';
+        if (isSwiftDriver && arguments.contains('--show-bin-path')) {
+          return track(FakeProcess(stdoutText: '${macroBinDir.path}\n'));
+        }
+        if ((tool == 'swift-package' ||
+                (tool == 'swift' && arguments.contains('package'))) &&
+            arguments.contains('resolve')) {
+          onResolve?.call(packageDir.path);
+          return track(FakeProcess());
+        }
+        if (tool == 'swift-package' ||
+            (tool == 'swift' && arguments.contains('package'))) {
+          return track(
+            FakeProcess(
+              stdoutText: jsonEncode({
+                'name': '${productName}Pkg',
+                'platforms': [
+                  {'platformName': 'ios', 'version': '17.0'},
+                ],
+                'products': [
+                  {
+                    'name': productName,
+                    'targets': [productName],
+                    'type': {'executable': null},
+                  },
+                ],
+                'targets': [
+                  {
+                    'name': productName,
+                    'type': 'executable',
+                    'path': 'Sources/$productName',
+                    'dependencies': <Object>[],
+                    'resources': <Object>[],
+                  },
+                ],
+              }),
+            ),
+          );
+        }
+        final activeWorkspace = workspace;
+        if (activeWorkspace != null &&
+            isSwiftDriver &&
+            arguments.contains(packageDir.path) &&
+            arguments.contains('--target')) {
+          final releaseDir = p.join(
+            activeWorkspace.scratch,
+            targetTriple,
+            'release',
+          );
+          Directory(releaseDir).createSync(recursive: true);
+          File(p.join(releaseDir, 'description.json')).writeAsStringSync(
+            jsonEncode({'swiftCommands': <String, Object>{}}),
+          );
+          File(
+            p.join(activeWorkspace.scratch, 'release.yaml'),
+          ).writeAsStringSync('client:\n  name: basic\n');
+        }
+        if (activeWorkspace != null &&
+            isSwiftDriver &&
+            arguments.contains(packageDir.path) &&
+            !arguments.contains('--target')) {
+          onMainBuild?.call(packageDir.path);
+          if (mainBuildExitCode != 0) {
+            return track(
+              FakeProcess(
+                stderrText: 'error: simulated build failure\n',
+                code: mainBuildExitCode,
+              ),
+            );
+          }
+          final releaseDir = p.join(
+            activeWorkspace.scratch,
+            targetTriple,
+            'release',
+          );
+          Directory(releaseDir).createSync(recursive: true);
+          File(
+            p.join(releaseDir, productName),
+          ).writeAsBytesSync(testMachOBinary());
+          File(
+            p.join(releaseDir, 'libSampleLib.dylib'),
+          ).writeAsBytesSync(testMachOBinary(fileType: _mhDylib));
+          File(
+            p.join(activeWorkspace.scratch, 'release.yaml'),
+          ).writeAsStringSync('client:\n  name: basic\n');
+        }
+        return track(FakeProcess());
+      },
+    ),
+  );
+
+  return (
+    tmp: tmp,
+    sdkBundle: sdkBundle,
+    packageDir: packageDir,
+    env: env,
+    recorder: recorder,
+    builder: SwiftPmPackageBuilder(runtime),
+    attachWorkspace: (SwiftPmWorkspace ws) => workspace = ws,
+  );
 }

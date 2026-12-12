@@ -6,7 +6,6 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/swiftpm/build_driver.dart';
-import 'package:xcross/src/shared/swiftpm/build_plan.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/shared/swiftpm/open_apple_macros.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
@@ -142,11 +141,9 @@ final class SwiftPmPackageBuilder<T extends PlatformHostInterface> {
       deploymentTarget: deploymentTarget,
       configuration: configuration,
       allowModuleWarmup: allowModuleWarmup,
-      extraSwiftBuildArguments: SwiftPmBuildPlan.executableBuildArguments(
-        productName: productName,
-        extraLinkerArguments: extraLinkerArguments,
-        extraSwiftBuildArguments: extraSwiftBuildArguments,
-      ),
+      executableProduct: true,
+      extraLinkerArguments: extraLinkerArguments,
+      extraSwiftBuildArguments: extraSwiftBuildArguments,
       interopTargetCandidates: interopTargetCandidates,
       interopConsumers: interopConsumers,
       swiftPmArtifactJunctionCapability: swiftPmArtifactJunctionCapability,

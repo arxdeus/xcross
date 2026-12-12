@@ -8,6 +8,7 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
 import 'package:xcross/src/shared/swiftpm/errors.dart';
 import 'package:xcross/src/shared/swiftpm/filesystem.dart';
 import 'package:xcross/src/shared/swiftpm/host_policy.dart';
@@ -77,6 +78,10 @@ final class SwiftPmBuildPlan<T extends PlatformHostInterface> {
   /// SwiftPM arguments specific to building an executable product.
   static List<String> executableBuildArguments({
     required String productName,
+    String? linkerPlatform,
+    String? minimumOsVersion,
+    String? sdkVersion,
+    String? compilerRtLibrary,
     List<String> extraLinkerArguments = const [],
     List<String> extraSwiftBuildArguments = const [],
   }) {
@@ -84,6 +89,18 @@ final class SwiftPmBuildPlan<T extends PlatformHostInterface> {
     final hasCustomRpath =
         _hasRpathArgument(extraLinkerArguments) ||
         _hasRpathArgument(extraSwiftBuildArguments);
+    final darwinLinkerArguments = <String>[
+      if (linkerPlatform != null && minimumOsVersion != null) ...[
+        '-arch',
+        'arm64',
+        '-platform_version',
+        linkerPlatform,
+        minimumOsVersion,
+        sdkVersion ?? defaultDarwinSdkVersion,
+      ],
+      if (compilerRtLibrary != null && compilerRtLibrary.isNotEmpty)
+        compilerRtLibrary,
+    ];
     return [
       if (!hasProduct) ...['--product', productName],
       if (!hasCustomRpath) ...[
@@ -96,12 +113,10 @@ final class SwiftPmBuildPlan<T extends PlatformHostInterface> {
         '-Xswiftc',
         '@executable_path/Frameworks',
       ],
-      for (final argument in extraLinkerArguments) ...[
-        '-Xswiftc',
-        '-Xlinker',
-        '-Xswiftc',
-        argument,
-      ],
+      for (final argument in [
+        ...darwinLinkerArguments,
+        ...extraLinkerArguments,
+      ]) ...['-Xswiftc', '-Xlinker', '-Xswiftc', argument],
       ...extraSwiftBuildArguments,
     ];
   }
