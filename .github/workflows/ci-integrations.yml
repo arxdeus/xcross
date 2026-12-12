@@ -25,6 +25,11 @@ on:
       - .github/workflows/ci-integrations.yml
       - .github/scripts/test_xcross_ci.py
       - .github/scripts/test_ci_integrations.py
+  workflow_call:
+    inputs:
+      end_to_end:
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       end_to_end:
@@ -140,7 +145,7 @@ jobs:
 
   action:
     name: Action end to end
-    if: github.event_name == 'workflow_dispatch' && inputs.end_to_end
+    if: (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && inputs.end_to_end
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -189,10 +194,17 @@ jobs:
           bundle install --jobs 4
           bundle exec ruby -Ilib spec/unsigned_flutter_smoke.rb
 
+  preflight:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/ci-release-preflight.yml
+
   publish-gem:
     name: Publish fastlane-plugin-xcross
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: fastlane
+    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push' && needs.preflight.result == 'success'
+    needs: [fastlane, preflight]
     runs-on: ubuntu-24.04
     defaults:
       run:

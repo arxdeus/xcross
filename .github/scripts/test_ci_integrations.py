@@ -33,7 +33,13 @@ def block(text, key):
 
 
 class WorkflowTest(unittest.TestCase):
-    jobs = block((ROOT / ".github/workflows/ci-integrations.yml").read_text(), "jobs")
+    workflow = (ROOT / ".github/workflows/ci-integrations.yml").read_text()
+    jobs = block(workflow, "jobs")
+
+    def test_smoke_defaults_off(self):
+        for trigger in ("workflow_call", "workflow_dispatch"):
+            self.assertRegex(self.workflow, rf"  {trigger}:\n    inputs:\n      end_to_end:\n"
+                             r"(?:        description: .*\n)?        type: boolean\n        default: false\n")
 
     def test_release_driver_matrix(self):
         driver = self.jobs.split("  driver:\n")[1].split("  action:\n")[0]
@@ -44,12 +50,12 @@ class WorkflowTest(unittest.TestCase):
         for command in ("install-xcross", "install-toolchain", "sdk-cache-key"):
             self.assertIn(f"bash ci/xcross-ci.sh {command}", driver)
 
-    def test_unsigned_smoke_stays_manual(self):
+    def test_unsigned_smoke_requires_opt_in(self):
         checks, publish = self.jobs.split("  publish-gem:\n")
         self.assertNotIn("secrets.", checks)
         self.assertIn("if: startsWith(github.ref, 'refs/tags/v')", publish)
         smoke = checks.split("  action:\n")[1]
-        self.assertIn("if: github.event_name == 'workflow_dispatch' && inputs.end_to_end\n", smoke)
+        self.assertIn("if: (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && inputs.end_to_end\n", smoke)
         self.assertIn("uses: ./\n", smoke)
         self.assertIn("sdk-cache-key: xcross-darwin-linux-x64", smoke)
         self.assertIn('test "$CACHE_HIT" = true', smoke)
