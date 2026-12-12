@@ -12,11 +12,13 @@ import 'package:xcross/src/host/macos/update/macos_update_policy.dart';
 import 'package:xcross/src/host/shared/sdk/inherited_swift_environment.dart';
 import 'package:xcross/src/host/shared/setup/posix_setup_script.dart';
 import 'package:xcross/src/host/shared/update/posix_dart_launcher.dart';
+import 'package:xcross/src/host/windows/apple/windows_command_line_spiller.dart';
 import 'package:xcross/src/host/windows/sdk/windows_swift_environment.dart';
 import 'package:xcross/src/host/windows/sdk/windows_swift_toolchain_host.dart';
 import 'package:xcross/src/host/windows/setup/windows_setup_script.dart';
 import 'package:xcross/src/host/windows/update/windows_update_policy.dart';
 import 'package:xcross/src/host/windows/xcrun/windows_executable.dart';
+import 'package:xcross/src/shared/apple/build/command_line_spiller.dart';
 import 'package:xcross/src/shared/setup/host_operations.dart';
 
 @internal
@@ -33,6 +35,7 @@ HostOperations windowsHostOperations(
     update: WindowsUpdatePolicy(host, privileges),
     normalizeExecutable: executable.normalize,
     acceptDartLauncher: executable.acceptDartLauncher,
+    commandLineSpiller: WindowsCommandLineSpiller(host),
   );
 }
 
@@ -50,6 +53,7 @@ HostOperations linuxHostOperations(
     update: LinuxUpdatePolicy(host, runner, privileges),
     normalizeExecutable: launcher.normalizeExecutable,
     acceptDartLauncher: launcher.accept,
+    commandLineSpiller: const PassthroughCommandLineSpiller(),
   );
 }
 
@@ -67,5 +71,6 @@ HostOperations macOSHostOperations(
     update: MacOSUpdatePolicy(host, runner, privileges),
     normalizeExecutable: launcher.normalizeExecutable,
     acceptDartLauncher: launcher.accept,
+    commandLineSpiller: const PassthroughCommandLineSpiller(),
   );
 }
