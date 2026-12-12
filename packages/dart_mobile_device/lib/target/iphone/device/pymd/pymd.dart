@@ -477,11 +477,17 @@ final class Pymd {
 
   /// Env for child pymobiledevice3 processes.
   ///
+  /// On Windows, match Dart's UTF-8 decoding even when Python would use
+  /// the active ANSI code page for redirected output.
+  ///
   /// On Linux, pymobiledevice3 defaults to TCP `127.0.0.1:27015` (Apple Mobile
   /// Device Service). With usbipd that port is closed, so point at the local
   /// unix socket when it exists and the caller hasn't set the env already.
   Map<String, String> usbmuxEnvironment() {
-    final env = Map<String, String>.from(runner.effectiveEnvironment);
+    final host = runner.host;
+    final env = host.environment.overlay(runner.effectiveEnvironment, {
+      if (host is WindowsHostInterface) 'PYTHONIOENCODING': 'utf-8',
+    });
     final existing = env['USBMUXD_SOCKET_ADDRESS'];
     if (existing != null && existing.isNotEmpty) return env;
     final addr = resolvedUsbmuxAddress();
