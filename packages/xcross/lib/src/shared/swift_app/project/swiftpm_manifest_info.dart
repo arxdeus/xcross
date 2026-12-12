@@ -223,36 +223,25 @@ final class SwiftPmManifestInfo {
   static SwiftPmManifestInfo? tryParseManifestFallback(
     String packageSwiftText,
   ) {
-    final code = SwiftPmManifestLexer.swiftCodeMask(packageSwiftText);
-    final constants = SwiftPmManifestLexer.manifestStringConstants(
-      packageSwiftText,
-    );
-    final packageCall = _findTopLevelPackageCall(packageSwiftText, code);
+    final source = _stripComments(packageSwiftText);
+    final code = SwiftPmManifestLexer.swiftCodeMask(source);
+    final constants = SwiftPmManifestLexer.manifestStringConstants(source);
+    final packageCall = _findTopLevelPackageCall(source, code);
     if (packageCall == null) return null;
 
     final args = _splitCallArguments(packageCall, code);
     final packageName = _stringValue(args['name'], constants);
     if (packageName == null || packageName.isEmpty) return null;
 
-    final iosVersions = SwiftPmManifestLexer.iosPlatformVersions(
-      packageSwiftText,
-    );
+    final iosVersions = SwiftPmManifestLexer.iosPlatformVersions(source);
     final iosDeploymentTarget = iosVersions.isEmpty ? null : iosVersions.first;
 
-    final productsText = _resolveArrayText(
-      args['products'],
-      packageSwiftText,
-      code,
-    );
+    final productsText = _resolveArrayText(args['products'], source, code);
     final products = productsText != null
         ? _parseProductsFallback(productsText, constants)
-        : _parseStandaloneProductsFallback(packageSwiftText, code, constants);
+        : _parseStandaloneProductsFallback(source, code, constants);
 
-    final targetsText = _resolveArrayText(
-      args['targets'],
-      packageSwiftText,
-      code,
-    );
+    final targetsText = _resolveArrayText(args['targets'], source, code);
     final targets = targetsText != null
         ? _parseTargetsFallback(targetsText, constants)
         : const <SwiftPmTargetInfo>[];
@@ -528,6 +517,68 @@ final class SwiftPmManifestInfo {
     return -1;
   }
 
+  static String _stripComments(String source) {
+    final buffer = StringBuffer();
+    var i = 0;
+    while (i < source.length) {
+      if (source.startsWith('//', i)) {
+        final end = source.indexOf('\n', i + 2);
+        if (end < 0) break;
+        i = end;
+        continue;
+      }
+      if (source.startsWith('/*', i)) {
+        var depth = 0;
+        do {
+          if (source.startsWith('/*', i)) {
+            depth++;
+            i += 2;
+          } else if (source.startsWith('*/', i)) {
+            depth--;
+            i += 2;
+          } else {
+            i++;
+          }
+        } while (i < source.length && depth > 0);
+        buffer.write(' ');
+        continue;
+      }
+
+      var hashes = 0;
+      while (i + hashes < source.length && source[i + hashes] == '#') {
+        hashes++;
+      }
+      final quote = i + hashes;
+      if (quote < source.length &&
+          source[quote] == '"' &&
+          (hashes == 0 || quote > i)) {
+        final quotes = source.startsWith('"""', quote) ? 3 : 1;
+        final delimiter =
+            '${quotes == 3 ? '"""' : '"'}${List.filled(hashes, '#').join()}';
+        var cursor = quote + quotes;
+        while (cursor < source.length) {
+          if (source.startsWith(delimiter, cursor)) {
+            cursor += delimiter.length;
+            break;
+          }
+          if (hashes == 0 && source[cursor] == r'\') {
+            cursor += 2;
+          } else {
+            cursor++;
+          }
+        }
+        final end = cursor.clamp(0, source.length);
+        buffer.write(source.substring(i, end));
+        i = end;
+        continue;
+      }
+
+      buffer.write(source[i]);
+      i++;
+    }
+    return buffer.toString();
+  }
+
   static List<String> _splitTopLevelComma(String inner, List<bool> code) {
     final parts = <String>[];
     var parenDepth = 0;
@@ -552,13 +603,13 @@ final class SwiftPmManifestInfo {
           if (braceDepth > 0) braceDepth--;
         case ',':
           if (parenDepth == 0 && bracketDepth == 0 && braceDepth == 0) {
-            final segment = inner.substring(start, i).trim();
+            final segment = _stripComments(inner.substring(start, i)).trim();
             if (segment.isNotEmpty) parts.add(segment);
             start = i + 1;
           }
       }
     }
-    final tail = inner.substring(start).trim();
+    final tail = _stripComments(inner.substring(start)).trim();
     if (tail.isNotEmpty) parts.add(tail);
     return parts;
   }
@@ -568,19 +619,25 @@ final class SwiftPmManifestInfo {
     List<bool> fullCode,
   ) {
     final open = callText.indexOf('(');
-    final close = callText.lastIndexOf(')');
-    if (open < 0 || close <= open) return const {};
+    if (open < 0) return const {};
+    final callCode = fullCode.length == callText.length
+        ? fullCode
+        : SwiftPmManifestLexer.swiftCodeMask(callText);
+    final close = _indexOfMatchingDelimiter(callText, open, callCode);
+    if (close <= open) return const {};
     final inner = callText.substring(open + 1, close);
-    final code = fullCode.length == callText.length
-        ? fullCode.sublist(open + 1, close)
-        : SwiftPmManifestLexer.swiftCodeMask(inner);
+    final code = callCode.sublist(open + 1, close);
     final args = <String, String>{};
     for (final part in _splitTopLevelComma(inner, code)) {
-      final partCode = SwiftPmManifestLexer.swiftCodeMask(part);
-      final colonIndex = _firstTopLevelColon(part, partCode);
+      final cleanedPart = _stripComments(part).trim();
+      if (cleanedPart.isEmpty) continue;
+      final partCode = SwiftPmManifestLexer.swiftCodeMask(cleanedPart);
+      final colonIndex = _firstTopLevelColon(cleanedPart, partCode);
       if (colonIndex <= 0) continue;
-      final label = part.substring(0, colonIndex).trim();
-      final value = part.substring(colonIndex + 1).trim();
+      final label = _stripComments(cleanedPart.substring(0, colonIndex)).trim();
+      final value = _stripComments(
+        cleanedPart.substring(colonIndex + 1),
+      ).trim();
       if (label.isNotEmpty && value.isNotEmpty) {
         args[label] = value;
       }
@@ -660,7 +717,9 @@ final class SwiftPmManifestInfo {
       if (equalsIndex < 0) continue;
       final openBracket = fullSource.indexOf('[', equalsIndex);
       if (openBracket < 0) continue;
-      final between = fullSource.substring(equalsIndex + 1, openBracket).trim();
+      final between = _stripComments(
+        fullSource.substring(equalsIndex + 1, openBracket),
+      ).trim();
       if (between.isNotEmpty) continue;
       final closeBracket = _indexOfMatchingDelimiter(
         fullSource,
@@ -708,7 +767,7 @@ final class SwiftPmManifestInfo {
     String entry,
     Map<String, String> constants,
   ) {
-    final trimmed = entry.trim();
+    final trimmed = _stripComments(entry).trim();
     final isLibrary =
         trimmed.startsWith('.library(') ||
         RegExp(r'^(?:Product\s*\.)?\.?library\s*\(').hasMatch(trimmed);
@@ -763,7 +822,7 @@ final class SwiftPmManifestInfo {
     String entry,
     Map<String, String> constants,
   ) {
-    final trimmed = entry.trim();
+    final trimmed = _stripComments(entry).trim();
     final typeMatch = RegExp(
       r'^(?:Target\s*\.)?\.(target|executableTarget|testTarget|macro|plugin|binaryTarget|systemLibrary)\s*\(',
     ).firstMatch(trimmed);
@@ -809,7 +868,7 @@ final class SwiftPmManifestInfo {
     final code = SwiftPmManifestLexer.swiftCodeMask(inner);
     final resources = <SwiftPmResourceInfo>[];
     for (final item in _splitTopLevelComma(inner, code)) {
-      final itemTrimmed = item.trim();
+      final itemTrimmed = _stripComments(item).trim();
       final match = RegExp(
         r'^\.(process|copy|embedInCode)\s*\(',
       ).firstMatch(itemTrimmed);
@@ -822,8 +881,10 @@ final class SwiftPmManifestInfo {
       };
       if (rule == null) continue;
       final open = itemTrimmed.indexOf('(');
-      final close = itemTrimmed.lastIndexOf(')');
-      if (open < 0 || close <= open) continue;
+      if (open < 0) continue;
+      final itemCode = SwiftPmManifestLexer.swiftCodeMask(itemTrimmed);
+      final close = _indexOfMatchingDelimiter(itemTrimmed, open, itemCode);
+      if (close <= open) continue;
       final argInner = itemTrimmed.substring(open + 1, close);
       final argParts = _splitTopLevelComma(
         argInner,
@@ -848,7 +909,7 @@ final class SwiftPmManifestInfo {
     final code = SwiftPmManifestLexer.swiftCodeMask(inner);
     final deps = <SwiftPmTargetDependencyInfo>[];
     for (final item in _splitTopLevelComma(inner, code)) {
-      final itemTrimmed = item.trim();
+      final itemTrimmed = _stripComments(item).trim();
       final stringDep = _stringValue(itemTrimmed, constants);
       if (stringDep != null && stringDep.isNotEmpty) {
         deps.add(
@@ -859,42 +920,50 @@ final class SwiftPmManifestInfo {
         );
         continue;
       }
+      final depMatch = RegExp(
+        r'^\.(target|byName|product)\s*\(',
+      ).firstMatch(itemTrimmed);
+      if (depMatch == null) continue;
       final args = _splitCallArguments(
         itemTrimmed,
         SwiftPmManifestLexer.swiftCodeMask(itemTrimmed),
       );
-      if (itemTrimmed.startsWith('.target(')) {
-        final name = _stringValue(args['name'], constants);
-        if (name != null && name.isNotEmpty) {
-          deps.add(
-            SwiftPmTargetDependencyInfo(
-              kind: SwiftPmTargetDependencyKind.target,
-              name: name,
-            ),
-          );
-        }
-      } else if (itemTrimmed.startsWith('.byName(')) {
-        final name = _stringValue(args['name'], constants);
-        if (name != null && name.isNotEmpty) {
-          deps.add(
-            SwiftPmTargetDependencyInfo(
-              kind: SwiftPmTargetDependencyKind.byName,
-              name: name,
-            ),
-          );
-        }
-      } else if (itemTrimmed.startsWith('.product(')) {
-        final name = _stringValue(args['name'], constants);
-        final pkg = _stringValue(args['package'], constants);
-        if (name != null && name.isNotEmpty && pkg != null && pkg.isNotEmpty) {
-          deps.add(
-            SwiftPmTargetDependencyInfo(
-              kind: SwiftPmTargetDependencyKind.product,
-              name: name,
-              package: pkg,
-            ),
-          );
-        }
+      switch (depMatch.group(1)) {
+        case 'target':
+          final name = _stringValue(args['name'], constants);
+          if (name != null && name.isNotEmpty) {
+            deps.add(
+              SwiftPmTargetDependencyInfo(
+                kind: SwiftPmTargetDependencyKind.target,
+                name: name,
+              ),
+            );
+          }
+        case 'byName':
+          final name = _stringValue(args['name'], constants);
+          if (name != null && name.isNotEmpty) {
+            deps.add(
+              SwiftPmTargetDependencyInfo(
+                kind: SwiftPmTargetDependencyKind.byName,
+                name: name,
+              ),
+            );
+          }
+        case 'product':
+          final name = _stringValue(args['name'], constants);
+          final pkg = _stringValue(args['package'], constants);
+          if (name != null &&
+              name.isNotEmpty &&
+              pkg != null &&
+              pkg.isNotEmpty) {
+            deps.add(
+              SwiftPmTargetDependencyInfo(
+                kind: SwiftPmTargetDependencyKind.product,
+                name: name,
+                package: pkg,
+              ),
+            );
+          }
       }
     }
     return List.unmodifiable(deps);

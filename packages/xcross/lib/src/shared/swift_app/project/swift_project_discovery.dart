@@ -14,12 +14,13 @@ import 'package:xcross/src/shared/apple/build_settings/build_setting_expander.da
 import 'package:xcross/src/shared/apple/build_settings/xcconfig.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
+import 'package:xcross/src/shared/apple/xcodeproj/xcscheme_reader.dart';
+import 'package:xcross/src/shared/apple/xcodeproj/xcworkspace_reader.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_build_options.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_project.dart';
 import 'package:xcross/src/shared/swift_app/project/swiftpm_manifest_info.dart';
 import 'package:xcross/src/shared/swift_app/project/xtool_config.dart';
-import 'package:xml/xml.dart';
 
 /// Discovers a regular Swift / Xcode iOS project following `xtool 2.0.0`
 /// container precedence:
@@ -45,13 +46,20 @@ final class SwiftProjectDiscovery {
   static final RegExp _versionedManifestPattern = RegExp(
     r'^Package@swift-(.+)\.swift$',
   );
+  static final RegExp _conditionalKeyPattern = RegExp(
+    r'^([^\[\]]+?)(\s*(?:\[[^\]]+\])+)$',
+  );
+  static final RegExp _qualifierPattern = RegExp(r'\[([^\]]+)\]');
+  static final RegExp _inheritedPattern = RegExp(
+    r'\$\((?:inherited)\)|\$\{(?:inherited)\}',
+  );
 
   /// Discovers and describes the Swift / Xcode project at [root].
   SwiftProject discover(
     String root, {
     SwiftBuildOptions options = const SwiftBuildOptions(),
   }) {
-    final rootPath = paths.normalize(root);
+    final rootPath = paths.normalize(paths.absolute(root));
     final rootDir = fileSystem.directory(rootPath);
     if (!rootDir.existsSync()) {
       throw XcrossError('Project directory does not exist: $rootPath');
@@ -114,6 +122,8 @@ final class SwiftProjectDiscovery {
     required String xcodeprojPath,
     required PbxObject target,
     required String configuration,
+    String sdk = 'iphoneos',
+    String arch = 'arm64',
     void Function(String xcconfigPath, FormatException error)? onXcconfigError,
   }) {
     final layers = pbx.configurationLayers(
@@ -138,6 +148,8 @@ final class SwiftProjectDiscovery {
           final xcconfigValues = xcconfigResolver.readFilesSync(
             [xcconfig],
             configuration: resolvedConfig,
+            sdk: sdk,
+            arch: arch,
             defaults: values,
           );
           // XcconfigEvaluation.resolved() only returns keys written inside the
@@ -146,29 +158,114 @@ final class SwiftProjectDiscovery {
             ...values,
             for (final entry in xcconfigValues.entries)
               entry.key: entry.value
-                  .replaceAll(r'$(inherited)', values[entry.key] ?? '')
+                  .replaceAll(_inheritedPattern, values[entry.key] ?? '')
                   .trim(),
           };
         } on FormatException catch (error) {
           onXcconfigError?.call(xcconfig, error);
         }
       }
-      for (final MapEntry(:key, :value) in layer.settings.entries) {
-        final raw = switch (value) {
-          final String text => text,
-          final List<Object?> list => list.whereType<String>().join(' '),
-          _ => null,
-        };
-        if (raw != null) {
-          final inherited = values[key] ?? '';
-          values[key] = raw.contains(r'$(inherited)')
-              ? raw.replaceAll(r'$(inherited)', inherited).trim()
-              : raw;
+      final unconditional = <MapEntry<String, Object?>>[];
+      final conditional =
+          <
+            ({
+              String baseKey,
+              int conditions,
+              int literalCharacters,
+              int index,
+              Object? value,
+            })
+          >[];
+      var index = 0;
+      for (final entry in layer.settings.entries) {
+        final match = _conditionalKeyPattern.firstMatch(entry.key);
+        if (match == null) {
+          unconditional.add(entry);
+        } else {
+          final specificity = _matchQualifiers(
+            match.group(2)!,
+            configuration: resolvedConfig,
+            sdk: sdk,
+            arch: arch,
+          );
+          if (specificity != null) {
+            conditional.add((
+              baseKey: match.group(1)!.trim(),
+              conditions: specificity.conditions,
+              literalCharacters: specificity.literalCharacters,
+              index: index,
+              value: entry.value,
+            ));
+          }
         }
+        index++;
+      }
+
+      for (final entry in unconditional) {
+        _applyRawBuildSetting(values, entry.key, entry.value);
+      }
+
+      conditional.sort((a, b) {
+        final byConditions = a.conditions.compareTo(b.conditions);
+        if (byConditions != 0) return byConditions;
+        final byLiterals = a.literalCharacters.compareTo(b.literalCharacters);
+        if (byLiterals != 0) return byLiterals;
+        return a.index.compareTo(b.index);
+      });
+      for (final entry in conditional) {
+        _applyRawBuildSetting(values, entry.baseKey, entry.value);
       }
     }
     return values;
   }
+
+  static void _applyRawBuildSetting(
+    Map<String, String> values,
+    String key,
+    Object? value,
+  ) {
+    final raw = switch (value) {
+      final String text => text,
+      final List<Object?> list => list.whereType<String>().join(' '),
+      _ => null,
+    };
+    if (raw == null) return;
+    final inherited = values[key] ?? '';
+    values[key] = _inheritedPattern.hasMatch(raw)
+        ? raw.replaceAll(_inheritedPattern, inherited).trim()
+        : raw;
+  }
+
+  static ({int conditions, int literalCharacters})? _matchQualifiers(
+    String rawQualifiers, {
+    required String configuration,
+    required String sdk,
+    required String arch,
+  }) {
+    var conditions = 0;
+    var literalCharacters = 0;
+    for (final match in _qualifierPattern.allMatches(rawQualifiers)) {
+      final qualifier = match.group(1)!;
+      final eq = qualifier.indexOf('=');
+      final kind = eq < 0 ? 'config' : qualifier.substring(0, eq).trim();
+      final pattern = (eq < 0 ? qualifier : qualifier.substring(eq + 1)).trim();
+      final actual = switch (kind.toLowerCase()) {
+        'config' => configuration,
+        'sdk' => sdk,
+        'arch' => arch,
+        _ => null,
+      };
+      if (actual == null || !_globMatches(pattern, actual)) return null;
+      conditions++;
+      literalCharacters += pattern.replaceAll('*', '').length;
+    }
+    return (conditions: conditions, literalCharacters: literalCharacters);
+  }
+
+  static bool _globMatches(String pattern, String actual) => RegExp(
+    '^${RegExp.escape(pattern).replaceAll(r'\*', '.*')}\$',
+    caseSensitive: false,
+  ).hasMatch(actual);
 
   ({SwiftProjectKind kind, String containerPath}) _resolveContainer({
     required String rootPath,
@@ -250,15 +347,16 @@ final class SwiftProjectDiscovery {
         ? paths.normalize(rawPath)
         : paths.normalize(paths.join(rootPath, rawPath));
     final name = paths.basename(resolved);
+    final lowerName = name.toLowerCase();
 
-    if (name.endsWith('.xcworkspace')) {
+    if (lowerName.endsWith('.xcworkspace')) {
       if (!fileSystem.directory(resolved).existsSync()) {
         throw XcrossError('$source: Xcode workspace not found at $resolved.');
       }
       return (kind: SwiftProjectKind.xcodeWorkspace, containerPath: resolved);
     }
 
-    if (name.endsWith('.xcodeproj')) {
+    if (lowerName.endsWith('.xcodeproj')) {
       if (!fileSystem.directory(resolved).existsSync()) {
         throw XcrossError('$source: Xcode project not found at $resolved.');
       }
@@ -298,11 +396,14 @@ final class SwiftProjectDiscovery {
     List<FileSystemEntity> entries,
     String suffix,
   ) {
+    final lowerSuffix = suffix.toLowerCase();
     final result = <String>[];
     for (final entity in entries) {
       if (entity is! Directory) continue;
       final name = paths.basename(entity.path);
-      if (name.startsWith('.') || !name.endsWith(suffix)) continue;
+      if (name.startsWith('.') || !name.toLowerCase().endsWith(lowerSuffix)) {
+        continue;
+      }
       result.add(paths.normalize(entity.path));
     }
     result.sort();
@@ -397,18 +498,26 @@ final class SwiftProjectDiscovery {
     required String? scheme,
     required SwiftBuildOptions options,
   }) {
+    final preferredProduct = _nonEmpty(options.product) ?? xtoolConfig?.product;
+    final selection = resolveWorkspaceSelection(
+      xcodeprojPath,
+      kind: SwiftProjectKind.xcodeProject,
+      requestedScheme: scheme,
+      preferredProduct: preferredProduct,
+    );
+    final effectiveConfig =
+        selection.scheme?.configurationFor(
+          release: options.configuration == SwiftConfiguration.release,
+        ) ??
+        options.configuration.xcodeName;
     final metadata = _readXcodeprojMetadata(
       xcodeprojPath,
-      configuration: options.configuration.xcodeName,
-      preferredTargetName: _nonEmpty(options.product) ?? scheme,
+      configuration: effectiveConfig,
+      preferredTargetName: selection.preferredTargetName,
     );
     final containerName = paths.basenameWithoutExtension(xcodeprojPath);
     final product =
-        _nonEmpty(options.product) ??
-        xtoolConfig?.product ??
-        metadata.productName ??
-        scheme ??
-        containerName;
+        preferredProduct ?? metadata.productName ?? scheme ?? containerName;
     final bundleId =
         _nonEmpty(options.bundleId) ??
         xtoolConfig?.tryResolveBundleId(product) ??
@@ -438,25 +547,29 @@ final class SwiftProjectDiscovery {
     required String? scheme,
     required SwiftBuildOptions options,
   }) {
-    final referencedProjects = _workspaceProjectPaths(workspacePath);
-    final chosenProject = _pickWorkspaceProject(
-      referencedProjects,
-      preferredName: _nonEmpty(options.product) ?? scheme,
+    final preferredProduct = _nonEmpty(options.product) ?? xtoolConfig?.product;
+    final selection = resolveWorkspaceSelection(
+      workspacePath,
+      kind: SwiftProjectKind.xcodeWorkspace,
+      requestedScheme: scheme,
+      preferredProduct: preferredProduct,
     );
+    final effectiveConfig =
+        selection.scheme?.configurationFor(
+          release: options.configuration == SwiftConfiguration.release,
+        ) ??
+        options.configuration.xcodeName;
+    final chosenProject = selection.xcodeprojPath;
     final metadata = chosenProject == null
         ? (productName: null, bundleId: null, iosDeploymentTarget: null)
         : _readXcodeprojMetadata(
             chosenProject,
-            configuration: options.configuration.xcodeName,
-            preferredTargetName: _nonEmpty(options.product) ?? scheme,
+            configuration: effectiveConfig,
+            preferredTargetName: selection.preferredTargetName,
           );
     final containerName = paths.basenameWithoutExtension(workspacePath);
     final product =
-        _nonEmpty(options.product) ??
-        xtoolConfig?.product ??
-        metadata.productName ??
-        scheme ??
-        containerName;
+        preferredProduct ?? metadata.productName ?? scheme ?? containerName;
     final bundleId =
         _nonEmpty(options.bundleId) ??
         xtoolConfig?.tryResolveBundleId(product) ??
@@ -475,6 +588,146 @@ final class SwiftProjectDiscovery {
       bundleId: bundleId,
       appName: appName,
       iosDeploymentTarget: metadata.iosDeploymentTarget,
+    );
+  }
+
+  /// Resolves the primary `.xcodeproj` path, selected [Xcscheme], and target
+  /// name hint for [containerPath] across `.xcodeproj` and `.xcworkspace`.
+  ({String? xcodeprojPath, Xcscheme? scheme, String? preferredTargetName})
+  resolveWorkspaceSelection(
+    String containerPath, {
+    required SwiftProjectKind kind,
+    String? requestedScheme,
+    String? preferredProduct,
+  }) {
+    final productNeedle = _nonEmpty(preferredProduct);
+    final schemeNeedle = _nonEmpty(requestedScheme);
+
+    if (kind == SwiftProjectKind.xcodeProject) {
+      final schemes = _discoverUniqueSchemes([containerPath]);
+      final selectedScheme = _selectScheme(schemes, wanted: schemeNeedle);
+      return (
+        xcodeprojPath: containerPath,
+        scheme: selectedScheme,
+        preferredTargetName:
+            productNeedle ??
+            _nonEmpty(selectedScheme?.runnableTargetName) ??
+            schemeNeedle,
+      );
+    }
+
+    final ws = XcworkspaceReader(fileSystem, paths).tryRead(containerPath);
+    final referencedProjects = <String>[
+      for (final candidate in ws?.xcodeprojPaths ?? const <String>[])
+        if (fileSystem.directory(candidate).existsSync()) candidate,
+    ];
+    final schemes = _discoverUniqueSchemes([
+      containerPath,
+      ...referencedProjects,
+    ]);
+    final selectedScheme = _selectScheme(schemes, wanted: schemeNeedle);
+
+    if (referencedProjects.isEmpty) {
+      return (
+        xcodeprojPath: null,
+        scheme: selectedScheme,
+        preferredTargetName:
+            productNeedle ??
+            _nonEmpty(selectedScheme?.runnableTargetName) ??
+            schemeNeedle,
+      );
+    }
+
+    final parsedProjects = <String, PbxProject?>{};
+    PbxProject? parseProject(String projPath) => parsedProjects.putIfAbsent(
+      paths.canonicalize(projPath),
+      () => _pbxReader.parseFile(paths.join(projPath, 'project.pbxproj')),
+    );
+
+    if (productNeedle != null) {
+      for (final project in referencedProjects) {
+        final pbx = parseProject(project);
+        if (pbx != null &&
+            _selectXcodeTarget(pbx, preferredName: productNeedle) != null) {
+          return (
+            xcodeprojPath: project,
+            scheme: selectedScheme,
+            preferredTargetName: productNeedle,
+          );
+        }
+      }
+      final byBasename = _matchProjectByName(referencedProjects, productNeedle);
+      if (byBasename != null) {
+        return (
+          xcodeprojPath: byBasename,
+          scheme: selectedScheme,
+          preferredTargetName: productNeedle,
+        );
+      }
+    }
+
+    if (selectedScheme != null) {
+      final fromScheme = _resolveProjectFromScheme(
+        selectedScheme,
+        referencedProjects: referencedProjects,
+        parseProject: parseProject,
+      );
+      if (fromScheme != null) {
+        return (
+          xcodeprojPath: fromScheme.xcodeprojPath,
+          scheme: selectedScheme,
+          preferredTargetName:
+              productNeedle ?? fromScheme.targetName ?? schemeNeedle,
+        );
+      }
+    }
+
+    final bySchemeName = schemeNeedle == null
+        ? null
+        : _matchProjectByName(referencedProjects, schemeNeedle);
+    if (bySchemeName != null) {
+      return (
+        xcodeprojPath: bySchemeName,
+        scheme: selectedScheme,
+        preferredTargetName:
+            productNeedle ??
+            _nonEmpty(selectedScheme?.runnableTargetName) ??
+            schemeNeedle,
+      );
+    }
+
+    if (referencedProjects.length == 1) {
+      return (
+        xcodeprojPath: referencedProjects.single,
+        scheme: selectedScheme,
+        preferredTargetName:
+            productNeedle ??
+            _nonEmpty(selectedScheme?.runnableTargetName) ??
+            schemeNeedle,
+      );
+    }
+
+    for (final project in referencedProjects) {
+      final pbx = _pbxReader.parseFile(paths.join(project, 'project.pbxproj'));
+      if (pbx?.applicationTarget != null) {
+        return (
+          xcodeprojPath: project,
+          scheme: selectedScheme,
+          preferredTargetName:
+              productNeedle ??
+              _nonEmpty(selectedScheme?.runnableTargetName) ??
+              schemeNeedle,
+        );
+      }
+    }
+
+    return (
+      xcodeprojPath: referencedProjects.first,
+      scheme: selectedScheme,
+      preferredTargetName:
+          productNeedle ??
+          _nonEmpty(selectedScheme?.runnableTargetName) ??
+          schemeNeedle,
     );
   }
 
@@ -534,104 +787,146 @@ final class SwiftProjectDiscovery {
   PbxObject? _selectXcodeTarget(PbxProject pbx, {String? preferredName}) {
     if (preferredName != null) {
       for (final target in pbx.nativeTargets) {
-        if (target.string('productType') ==
-                'com.apple.product-type.application' &&
-            target.string('name') == preferredName) {
+        if (pbx.productTypeOf(target) == PbxProductType.application &&
+            (target.string('productName') == preferredName ||
+                target.string('name') == preferredName)) {
           return target;
         }
       }
       for (final target in pbx.nativeTargets) {
-        if (target.string('name') == preferredName) return target;
+        if (target.string('productName') == preferredName ||
+            target.string('name') == preferredName) {
+          return target;
+        }
       }
     }
     return pbx.applicationTarget;
   }
 
-  List<String> _workspaceProjectPaths(String workspacePath) {
-    final dataFile = fileSystem.file(
-      paths.join(workspacePath, 'contents.xcworkspacedata'),
-    );
-    if (!dataFile.existsSync()) return const [];
-    final XmlDocument doc;
-    try {
-      doc = XmlDocument.parse(dataFile.readAsStringSync());
-    } on XmlException {
-      return const [];
-    }
-
-    final workspaceParent = paths.dirname(workspacePath);
-    final result = <String>[];
-    void visit(XmlElement element, String currentDir) {
-      if (element.name.local == 'Group') {
-        final nextDir = _resolveWorkspaceLocation(
-          element.getAttribute('location'),
-          currentDir: currentDir,
-          containerDir: workspaceParent,
-        );
-        for (final child in element.childElements) {
-          visit(child, nextDir ?? currentDir);
-        }
-        return;
-      }
-      if (element.name.local == 'FileRef') {
-        final resolved = _resolveWorkspaceLocation(
-          element.getAttribute('location'),
-          currentDir: currentDir,
-          containerDir: workspaceParent,
-        );
-        if (resolved != null &&
-            resolved.endsWith('.xcodeproj') &&
-            fileSystem.directory(resolved).existsSync()) {
-          result.add(resolved);
-        }
-        return;
-      }
-      for (final child in element.childElements) {
-        visit(child, currentDir);
+  List<Xcscheme> _discoverUniqueSchemes(List<String> containerPaths) {
+    final schemes = XcschemeReader(
+      fileSystem,
+      paths,
+    ).discoverSchemes(containerPaths);
+    final seen = <String>{};
+    final unique = <Xcscheme>[];
+    for (final scheme in schemes) {
+      if (seen.add(scheme.name.toLowerCase())) {
+        unique.add(scheme);
       }
     }
-
-    visit(doc.rootElement, workspaceParent);
-    return result;
+    return unique;
   }
 
-  String? _resolveWorkspaceLocation(
-    String? location, {
-    required String currentDir,
-    required String containerDir,
+  Xcscheme? _selectScheme(List<Xcscheme> schemes, {String? wanted}) {
+    if (schemes.isEmpty) return null;
+    if (wanted != null) {
+      for (final scheme in schemes) {
+        if (scheme.name == wanted) return scheme;
+      }
+      final lower = wanted.toLowerCase();
+      for (final scheme in schemes) {
+        if (scheme.name.toLowerCase() == lower) return scheme;
+      }
+      return null;
+    }
+    return schemes.length == 1 ? schemes.single : null;
+  }
+
+  ({String xcodeprojPath, String? targetName})? _resolveProjectFromScheme(
+    Xcscheme scheme, {
+    required List<String> referencedProjects,
+    required PbxProject? Function(String projPath) parseProject,
   }) {
-    if (location == null || location.isEmpty) return null;
-    final colon = location.indexOf(':');
-    if (colon < 0) return null;
-    final kind = location.substring(0, colon);
-    final rel = location.substring(colon + 1);
-    if (rel.isEmpty) return null;
-    return switch (kind) {
-      'group' => paths.normalize(paths.join(currentDir, rel)),
-      'container' => paths.normalize(paths.join(containerDir, rel)),
-      'absolute' => paths.normalize(rel),
-      _ => null,
+    final refs = <XcschemeBuildableReference>[
+      ?scheme.launchAction?.runnable,
+      for (final entry in scheme.buildAction.entries)
+        if (entry.buildForRunning && entry.buildableReference != null)
+          entry.buildableReference!,
+    ];
+    final byCanonical = <String, String>{
+      for (final proj in referencedProjects) paths.canonicalize(proj): proj,
     };
-  }
 
-  String? _pickWorkspaceProject(
-    List<String> projects, {
-    String? preferredName,
-  }) {
-    if (projects.isEmpty) return null;
-    if (preferredName != null) {
-      for (final project in projects) {
-        if (paths.basenameWithoutExtension(project) == preferredName) {
-          return project;
+    String? resolveContainer(XcschemeBuildableReference ref) {
+      final resolved =
+          ref.resolveContainerProjectPath(
+            paths.dirname(scheme.containerPath),
+            paths,
+          ) ??
+          (ref.referencedContainer == 'container:' &&
+                  paths.extension(scheme.containerPath).toLowerCase() ==
+                      '.xcodeproj'
+              ? scheme.containerPath
+              : null);
+      if (resolved == null) return null;
+      return byCanonical[paths.canonicalize(resolved)];
+    }
+
+    PbxObject? findTarget(PbxProject pbx, XcschemeBuildableReference ref) =>
+        (ref.blueprintIdentifier != null
+            ? pbx.targetById(ref.blueprintIdentifier!)
+            : null) ??
+        (ref.blueprintName != null
+            ? pbx.targetByName(ref.blueprintName!)
+            : null);
+
+    for (final ref in refs) {
+      final matchedProject = resolveContainer(ref);
+      if (matchedProject != null) {
+        final pbx = parseProject(matchedProject);
+        if (pbx != null) {
+          final target = findTarget(pbx, ref);
+          if (target != null &&
+              pbx.productTypeOf(target) == PbxProductType.application) {
+            return (
+              xcodeprojPath: matchedProject,
+              targetName: target.string('name') ?? ref.blueprintName,
+            );
+          }
+        }
+        continue;
+      }
+      if (ref.blueprintIdentifier != null || ref.blueprintName != null) {
+        for (final project in referencedProjects) {
+          final pbx = parseProject(project);
+          if (pbx == null) continue;
+          final target = findTarget(pbx, ref);
+          if (target != null &&
+              pbx.productTypeOf(target) == PbxProductType.application) {
+            return (
+              xcodeprojPath: project,
+              targetName: target.string('name') ?? ref.blueprintName,
+            );
+          }
         }
       }
     }
-    if (projects.length == 1) return projects.single;
-    for (final project in projects) {
-      final pbx = _pbxReader.parseFile(paths.join(project, 'project.pbxproj'));
-      if (pbx?.applicationTarget != null) return project;
+
+    final runnable = scheme.launchAction?.runnable;
+    if (runnable != null) {
+      final matchedProject = resolveContainer(runnable);
+      if (matchedProject != null) {
+        return (
+          xcodeprojPath: matchedProject,
+          targetName: runnable.blueprintName,
+        );
+      }
     }
-    return projects.first;
+    return null;
+  }
+
+  String? _matchProjectByName(List<String> projects, String name) {
+    for (final project in projects) {
+      if (paths.basenameWithoutExtension(project) == name) return project;
+    }
+    final lower = name.toLowerCase();
+    for (final project in projects) {
+      if (paths.basenameWithoutExtension(project).toLowerCase() == lower) {
+        return project;
+      }
+    }
+    return null;
   }
 
   static bool _isSwiftManifestName(String name) =>

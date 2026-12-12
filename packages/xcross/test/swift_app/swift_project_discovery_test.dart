@@ -337,6 +337,240 @@ OTHER_LDFLAGS = $(inherited) -ObjC
   );
 
   test(
+    'canonicalizes relative root via normalize(absolute(root)) and infers swift package init product',
+    () {
+      writeFile('Package.swift', '''
+// swift-tools-version: 6.3
+// The swift-tools-version declares the minimum version of Swift required to build this package.
+
+import PackageDescription
+
+let package = Package(
+    name: "InitExec",
+    targets: [
+        // Targets are the basic building blocks of a package, defining a module or a test suite.
+        // Targets can depend on other targets in this package and products from dependencies.
+        .executableTarget(
+            name: "InitExec"
+        ),
+    ],
+    swiftLanguageModes: [.v6]
+)
+''');
+
+      final host = detectPlatformHost();
+      final subDir = Directory(p.join(root.path, 'sub'))..createSync();
+      final subPaths = p.Context(style: paths.style, current: subDir.path);
+      final subDiscovery = SwiftProjectDiscovery(host.fileSystem, subPaths);
+
+      final discovered = subDiscovery.discover('..');
+      expect(discovered.root, p.normalize(p.absolute(root.path)));
+      expect(discovered.product, 'InitExec');
+      expect(discovered.appName, 'InitExec');
+    },
+  );
+
+  test(
+    r'resolveLayeredBuildSettings evaluates conditional [sdk]/[config]/[arch] and ${inherited}',
+    () {
+      writeFile('Cond.xcodeproj/project.pbxproj', r'''
+// !$*UTF8*$!
+{
+  archiveVersion = 1;
+  objectVersion = 56;
+  objects = {
+    P0 = {
+      isa = PBXProject;
+      buildConfigurationList = PL;
+      targets = (T1);
+    };
+    PL = { isa = XCConfigurationList; buildConfigurations = (PR); };
+    PR = {
+      isa = XCBuildConfiguration;
+      name = Release;
+      buildSettings = {
+        OTHER_LDFLAGS = "-ObjC";
+        "OTHER_LDFLAGS[sdk=iphoneos*]" = "$(inherited) -lproj";
+      };
+    };
+    T1 = {
+      isa = PBXNativeTarget;
+      name = CondApp;
+      productType = "com.apple.product-type.application";
+      buildConfigurationList = TL;
+    };
+    TL = { isa = XCConfigurationList; buildConfigurations = (TR); };
+    TR = {
+      isa = XCBuildConfiguration;
+      name = Release;
+      buildSettings = {
+        PRODUCT_NAME = CondApp;
+        PRODUCT_BUNDLE_IDENTIFIER = "com.example.base";
+        "PRODUCT_BUNDLE_IDENTIFIER[config=Release]" = "com.example.rel";
+        "PRODUCT_BUNDLE_IDENTIFIER[sdk=iphonesimulator*]" = "com.example.sim";
+        "OTHER_LDFLAGS[sdk=iphoneos*]" = "${inherited} -ltarget";
+        "OTHER_LDFLAGS[sdk=iphoneos*][arch=arm64]" = "$(inherited) -larm64";
+        "OTHER_LDFLAGS[sdk=iphonesimulator*]" = "$(inherited) -lsim";
+        "IPHONEOS_DEPLOYMENT_TARGET[sdk=iphoneos*]" = "18.0";
+      };
+    };
+  };
+  rootObject = P0;
+}
+''');
+
+      final discovered = discovery.discover(
+        root.path,
+        options: const SwiftBuildOptions(
+          configuration: SwiftConfiguration.release,
+        ),
+      );
+      expect(discovered.bundleId, 'com.example.rel');
+      expect(discovered.iosDeploymentTarget, '18.0');
+
+      final host = detectPlatformHost();
+      final pbx = PbxProjectReader(
+        host.fileSystem,
+        paths,
+      ).parseFile(p.join(root.path, 'Cond.xcodeproj', 'project.pbxproj'))!;
+      final resolved = SwiftProjectDiscovery.resolveLayeredBuildSettings(
+        pbx,
+        fileSystem: host.fileSystem,
+        paths: paths,
+        xcconfigResolver: XcconfigResolver(host.fileSystem, paths),
+        xcodeprojPath: p.join(root.path, 'Cond.xcodeproj'),
+        target: pbx.applicationTarget!,
+        configuration: 'Release',
+      );
+      expect(resolved['PRODUCT_BUNDLE_IDENTIFIER'], 'com.example.rel');
+      expect(resolved['OTHER_LDFLAGS'], '-ObjC -lproj -ltarget -larm64');
+    },
+  );
+
+  test(
+    'resolves workspace project via XcworkspaceReader and selected Xcscheme',
+    () {
+      writeFile('Modules/Lib.xcodeproj/project.pbxproj', r'''
+// !$*UTF8*$!
+{
+  archiveVersion = 1;
+  objectVersion = 56;
+  objects = {
+    P0 = { isa = PBXProject; buildConfigurationList = PL; targets = (T1); };
+    PL = { isa = XCConfigurationList; buildConfigurations = (PR); };
+    PR = { isa = XCBuildConfiguration; name = Release; buildSettings = {}; };
+    T1 = {
+      isa = PBXNativeTarget;
+      name = LibTarget;
+      productType = "com.apple.product-type.framework";
+      buildConfigurationList = TL;
+    };
+    TL = { isa = XCConfigurationList; buildConfigurations = (TR); };
+    TR = { isa = XCBuildConfiguration; name = Release; buildSettings = { PRODUCT_NAME = LibTarget; }; };
+  };
+  rootObject = P0;
+}
+''');
+      writeFile('Apps/Alpha.xcodeproj/project.pbxproj', _samplePbxproj);
+      writeFile('Apps/Beta.XCODEPROJ/project.pbxproj', r'''
+// !$*UTF8*$!
+{
+  archiveVersion = 1;
+  objectVersion = 56;
+  objects = {
+    P0 = { isa = PBXProject; buildConfigurationList = PL; targets = (TB); };
+    PL = { isa = XCConfigurationList; buildConfigurations = (PR); };
+    PR = { isa = XCBuildConfiguration; name = Release; buildSettings = { IPHONEOS_DEPLOYMENT_TARGET = 18.2; }; };
+    TB = {
+      isa = PBXNativeTarget;
+      name = BetaTarget;
+      productName = BetaApp;
+      productType = "com.apple.product-type.application";
+      buildConfigurationList = TL;
+    };
+    TL = { isa = XCConfigurationList; buildConfigurations = (TR); };
+    TR = {
+      isa = XCBuildConfiguration;
+      name = Release;
+      buildSettings = {
+        PRODUCT_NAME = BetaApp;
+        PRODUCT_BUNDLE_IDENTIFIER = "com.example.beta";
+      };
+    };
+  };
+  rootObject = P0;
+}
+''');
+      writeFile('Suite.xcworkspace/contents.xcworkspacedata', '''
+<?xml version="1.0" encoding="UTF-8"?>
+<Workspace version = "1.0">
+  <Group location = "group:Modules">
+    <FileRef location = "group:Lib.xcodeproj"></FileRef>
+  </Group>
+  <Group location = "container:">
+    <FileRef location = "group:Apps/Alpha.xcodeproj"></FileRef>
+    <FileRef location = "self:../Apps/Beta.XCODEPROJ"></FileRef>
+  </Group>
+</Workspace>
+''');
+      writeFile(
+        'Suite.xcworkspace/xcshareddata/xcschemes/LaunchBeta.xcscheme',
+        '''
+<?xml version="1.0" encoding="UTF-8"?>
+<Scheme version = "1.7">
+  <BuildAction parallelizeBuildables = "YES" buildImplicitDependencies = "YES">
+    <BuildActionEntries>
+      <BuildActionEntry buildForRunning = "YES">
+        <BuildableReference
+          BuildableIdentifier = "primary"
+          BlueprintIdentifier = "T1"
+          BuildableName = "LibTarget.framework"
+          BlueprintName = "LibTarget"
+          ReferencedContainer = "container:Modules/Lib.xcodeproj">
+        </BuildableReference>
+      </BuildActionEntry>
+      <BuildActionEntry buildForRunning = "YES">
+        <BuildableReference
+          BuildableIdentifier = "primary"
+          BlueprintIdentifier = "TB"
+          BuildableName = "BetaApp.app"
+          BlueprintName = "BetaTarget"
+          ReferencedContainer = "container:Apps/Beta.XCODEPROJ">
+        </BuildableReference>
+      </BuildActionEntry>
+    </BuildActionEntries>
+  </BuildAction>
+  <LaunchAction buildConfiguration = "Debug">
+    <BuildableProductRunnable>
+      <BuildableReference
+        BuildableIdentifier = "primary"
+        BlueprintIdentifier = "TB"
+        BuildableName = "BetaApp.app"
+        BlueprintName = "BetaTarget"
+        ReferencedContainer = "container:Apps/Beta.XCODEPROJ">
+      </BuildableReference>
+    </BuildableProductRunnable>
+  </LaunchAction>
+  <ArchiveAction buildConfiguration = "Release" />
+</Scheme>
+''',
+      );
+
+      final selected = discovery.discover(
+        root.path,
+        options: const SwiftBuildOptions(
+          configuration: SwiftConfiguration.release,
+          scheme: 'LaunchBeta',
+        ),
+      );
+      expect(selected.kind, SwiftProjectKind.xcodeWorkspace);
+      expect(selected.product, 'BetaApp');
+      expect(selected.bundleId, 'com.example.beta');
+      expect(selected.iosDeploymentTarget, '18.2');
+    },
+  );
+
+  test(
     'errors on missing root, empty dir, or missing explicit projectPath',
     () {
       expect(

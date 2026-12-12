@@ -85,7 +85,7 @@ final class XtoolConfig {
       );
     }
 
-    final iconPath = _optionalString(
+    final iconPath = _optionalRelativePath(
       root['iconPath'],
       sourcePath: sourcePath,
       field: 'iconPath',
@@ -125,33 +125,34 @@ final class XtoolConfig {
         sourcePath: sourcePath,
         field: 'bundleID',
       ),
-      product: _optionalString(
+      product: _optionalProductName(
         root['product'],
         sourcePath: sourcePath,
         field: 'product',
       ),
-      project: _optionalString(
+      project: _optionalRelativePath(
         root['project'],
         sourcePath: sourcePath,
         field: 'project',
+        allowRootDot: true,
       ),
       scheme: _optionalString(
         root['scheme'],
         sourcePath: sourcePath,
         field: 'scheme',
       ),
-      infoPath: _optionalString(
+      infoPath: _optionalRelativePath(
         root['infoPath'],
         sourcePath: sourcePath,
         field: 'infoPath',
       ),
-      entitlementsPath: _optionalString(
+      entitlementsPath: _optionalRelativePath(
         root['entitlementsPath'],
         sourcePath: sourcePath,
         field: 'entitlementsPath',
       ),
       iconPath: iconPath,
-      resources: _optionalStringList(
+      resources: _optionalRelativePathList(
         root['resources'],
         sourcePath: sourcePath,
         field: 'resources',
@@ -261,7 +262,7 @@ final class XtoolConfig {
         strict: strictUnknownKeys,
         warn: warn,
       );
-      final product = _requiredString(
+      final product = _requiredProductName(
         map['product'],
         sourcePath: sourcePath,
         field: '$fieldPrefix.product',
@@ -272,7 +273,7 @@ final class XtoolConfig {
           '$fieldPrefix.',
         );
       }
-      final infoPath = _requiredString(
+      final infoPath = _requiredRelativePath(
         map['infoPath'],
         sourcePath: sourcePath,
         field: '$fieldPrefix.infoPath',
@@ -286,12 +287,12 @@ final class XtoolConfig {
             field: '$fieldPrefix.bundleID',
           ),
           infoPath: infoPath,
-          resources: _optionalStringList(
+          resources: _optionalRelativePathList(
             map['resources'],
             sourcePath: sourcePath,
             field: '$fieldPrefix.resources',
           ),
-          entitlementsPath: _optionalString(
+          entitlementsPath: _optionalRelativePath(
             map['entitlementsPath'],
             sourcePath: sourcePath,
             field: '$fieldPrefix.entitlementsPath',
@@ -385,7 +386,7 @@ final class XtoolConfig {
     return trimmed;
   }
 
-  static List<String> _optionalStringList(
+  static List<String> _optionalRelativePathList(
     Object? raw, {
     required String sourcePath,
     required String field,
@@ -397,10 +398,130 @@ final class XtoolConfig {
     final items = <String>[];
     for (var i = 0; i < raw.length; i++) {
       items.add(
-        _requiredString(raw[i], sourcePath: sourcePath, field: '$field[$i]'),
+        _requiredRelativePath(
+          raw[i],
+          sourcePath: sourcePath,
+          field: '$field[$i]',
+        ),
       );
     }
     return List.unmodifiable(items);
+  }
+
+  static String _requiredRelativePath(
+    Object? raw, {
+    required String sourcePath,
+    required String field,
+    bool allowRootDot = false,
+  }) {
+    final value = _requiredString(raw, sourcePath: sourcePath, field: field);
+    return _validateRelativePath(
+      value,
+      sourcePath: sourcePath,
+      field: field,
+      allowRootDot: allowRootDot,
+    );
+  }
+
+  static String? _optionalRelativePath(
+    Object? raw, {
+    required String sourcePath,
+    required String field,
+    bool allowRootDot = false,
+  }) {
+    final value = _optionalString(raw, sourcePath: sourcePath, field: field);
+    if (value == null) return null;
+    return _validateRelativePath(
+      value,
+      sourcePath: sourcePath,
+      field: field,
+      allowRootDot: allowRootDot,
+    );
+  }
+
+  static String _validateRelativePath(
+    String value, {
+    required String sourcePath,
+    required String field,
+    bool allowRootDot = false,
+  }) {
+    if (value.contains('\x00') ||
+        value.contains('\r') ||
+        value.contains('\n')) {
+      throw XcrossError(
+        '$sourcePath: "$field" contains invalid control characters.',
+      );
+    }
+    if (value.startsWith('/') ||
+        value.startsWith(r'\') ||
+        RegExp('^[A-Za-z]:').hasMatch(value)) {
+      throw XcrossError(
+        '$sourcePath: "$field" must be a relative path inside the project '
+        'root (got "$value").',
+      );
+    }
+    var depth = 0;
+    for (final segment in value.split(RegExp(r'[/\\]'))) {
+      if (segment.isEmpty || segment == '.') continue;
+      if (segment == '..') {
+        if (depth == 0) {
+          throw XcrossError(
+            '$sourcePath: "$field" must stay inside the project root '
+            '(got "$value").',
+          );
+        }
+        depth--;
+      } else {
+        depth++;
+      }
+    }
+    if (!allowRootDot && depth == 0) {
+      throw XcrossError(
+        '$sourcePath: "$field" must reference a path inside the project root '
+        '(got "$value").',
+      );
+    }
+    return value;
+  }
+
+  static String _requiredProductName(
+    Object? raw, {
+    required String sourcePath,
+    required String field,
+  }) => _validateProductName(
+    _requiredString(raw, sourcePath: sourcePath, field: field),
+    sourcePath: sourcePath,
+    field: field,
+  );
+
+  static String? _optionalProductName(
+    Object? raw, {
+    required String sourcePath,
+    required String field,
+  }) {
+    final value = _optionalString(raw, sourcePath: sourcePath, field: field);
+    if (value == null) return null;
+    return _validateProductName(value, sourcePath: sourcePath, field: field);
+  }
+
+  static String _validateProductName(
+    String value, {
+    required String sourcePath,
+    required String field,
+  }) {
+    if (value == '.' ||
+        value.contains('..') ||
+        value.contains('/') ||
+        value.contains(r'\') ||
+        value.contains(':') ||
+        value.contains('\x00') ||
+        value.contains('\r') ||
+        value.contains('\n')) {
+      throw XcrossError(
+        '$sourcePath: "$field" must be a single path-safe name (got "$value").',
+      );
+    }
+    return value;
   }
 }
 

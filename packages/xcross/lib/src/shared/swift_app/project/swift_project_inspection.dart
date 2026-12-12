@@ -16,8 +16,6 @@ import 'package:xcross/src/shared/apple/build_settings/xcconfig.dart';
 import 'package:xcross/src/shared/apple/entitlements/entitlements_resolver.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
-import 'package:xcross/src/shared/apple/xcodeproj/xcscheme_reader.dart';
-import 'package:xcross/src/shared/apple/xcodeproj/xcworkspace_reader.dart';
 import 'package:xcross/src/shared/flutter/project/project_inspection.dart';
 import 'package:xcross/src/shared/inspect/plist_reader.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_build_helpers.dart';
@@ -82,9 +80,10 @@ final class SwiftProjectInspector {
     }
     for (final entity in entries) {
       final name = paths.basename(entity.path);
+      final lower = name.toLowerCase();
       if (entity is Directory) {
         if (!name.startsWith('.') &&
-            (name.endsWith('.xcworkspace') || name.endsWith('.xcodeproj'))) {
+            (lower.endsWith('.xcworkspace') || lower.endsWith('.xcodeproj'))) {
           return true;
         }
       } else if (entity is File && _versionedManifestPattern.hasMatch(name)) {
@@ -405,7 +404,14 @@ final class SwiftProjectInspector {
       ),
     ];
 
-    final xcodeprojPath = _resolveXcodeprojPath(project);
+    final selection = SwiftProjectDiscovery(fileSystem, paths)
+        .resolveWorkspaceSelection(
+          project.containerPath,
+          kind: project.kind,
+          requestedScheme: project.scheme,
+          preferredProduct: project.xtoolConfig?.product,
+        );
+    final xcodeprojPath = selection.xcodeprojPath;
     final pbxPath = xcodeprojPath == null
         ? null
         : paths.join(xcodeprojPath, 'project.pbxproj');
@@ -413,10 +419,7 @@ final class SwiftProjectInspector {
     final pbxRel = pbxPath == null ? containerRel : _rel(pbxPath);
     final app = pbx == null
         ? null
-        : _selectAppTarget(
-            pbx,
-            preferredName: project.product ?? project.scheme,
-          );
+        : _selectAppTarget(pbx, preferredName: selection.preferredTargetName);
 
     if (pbx == null || app == null) {
       appGroup.add(
@@ -442,10 +445,7 @@ final class SwiftProjectInspector {
       );
     }
 
-    final schemeConfig = _preferredSchemeArchiveConfig(
-      project,
-      xcodeprojPath: xcodeprojPath,
-    );
+    final schemeConfig = selection.scheme?.archiveAction?.buildConfiguration;
     final configNames = _configurationNames(pbx, app);
     final storeConfig = _preferredStoreConfig(
       configNames,
@@ -522,9 +522,8 @@ final class SwiftProjectInspector {
     final info = infoResult?.values;
     final infoExists = infoResult?.exists ?? false;
     final infoCorrupt = infoExists && info == null;
-    final generatesPlist = pbx.generatesInfoPlist(
-      app,
-      configuration: storeConfig,
+    final generatesPlist = _isTruthyBuildSetting(
+      storeSettings['GENERATE_INFOPLIST_FILE'],
     );
 
     if (infoPath != null &&
@@ -643,61 +642,6 @@ final class SwiftProjectInspector {
         ?_otherKeys(info, infoRel),
       ],
     );
-  }
-
-  String? _resolveXcodeprojPath(SwiftProject project) {
-    if (project.kind == SwiftProjectKind.xcodeProject) {
-      return project.containerPath;
-    }
-    final ws = XcworkspaceReader(
-      fileSystem,
-      paths,
-    ).tryRead(project.containerPath);
-    if (ws == null || ws.xcodeprojPaths.isEmpty) return null;
-    final preferred = project.product ?? project.scheme;
-    if (preferred != null) {
-      for (final candidate in ws.xcodeprojPaths) {
-        if (paths.basenameWithoutExtension(candidate) == preferred) {
-          return candidate;
-        }
-      }
-    }
-    for (final candidate in ws.xcodeprojPaths) {
-      final parsed = pbxReader.parseFile(
-        paths.join(candidate, 'project.pbxproj'),
-      );
-      if (parsed?.applicationTarget != null) return candidate;
-    }
-    return ws.xcodeprojPaths.first;
-  }
-
-  String? _preferredSchemeArchiveConfig(
-    SwiftProject project, {
-    required String? xcodeprojPath,
-  }) {
-    final schemes = XcschemeReader(
-      fileSystem,
-      paths,
-    ).discoverSchemes([project.containerPath, ?xcodeprojPath]);
-    if (schemes.isEmpty) return null;
-    final wanted = project.scheme;
-    if (wanted != null && wanted.trim().isNotEmpty) {
-      final needle = wanted.trim();
-      for (final scheme in schemes) {
-        if (scheme.name == needle) {
-          return scheme.archiveAction?.buildConfiguration;
-        }
-      }
-      for (final scheme in schemes) {
-        if (scheme.name.toLowerCase() == needle.toLowerCase()) {
-          return scheme.archiveAction?.buildConfiguration;
-        }
-      }
-    }
-    if (schemes.length == 1) {
-      return schemes.single.archiveAction?.buildConfiguration;
-    }
-    return null;
   }
 
   PbxObject? _selectAppTarget(PbxProject pbx, {String? preferredName}) {
@@ -1050,9 +994,7 @@ final class SwiftProjectInspector {
       paths: paths,
       warn: _logVerbose,
     );
-    final declaredSetting = project == null || app == null
-        ? null
-        : resolver.declaredSetting(project, app, configuration: storeConfig);
+    final declaredSetting = _string(buildVariables['CODE_SIGN_ENTITLEMENTS']);
 
     String? entitlementsPath;
     var unresolvedEntitlementsSetting = false;
@@ -1348,6 +1290,11 @@ final class SwiftProjectInspector {
     if (value is! String) return null;
     final text = value.trim();
     return text.isEmpty ? null : text;
+  }
+
+  static bool _isTruthyBuildSetting(String? value) {
+    final normalized = value?.trim().toUpperCase();
+    return normalized == 'YES' || normalized == 'TRUE' || normalized == '1';
   }
 
   static String _slug(String text) => text

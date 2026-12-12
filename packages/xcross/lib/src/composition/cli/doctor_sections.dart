@@ -736,6 +736,7 @@ final class DoctorSections<T extends PlatformHostInterface> {
   List<String> _collectSwiftPmSources(SwiftProject project) {
     final fs = runtime.host.fileSystem;
     final paths = runtime.host.paths.context;
+    final packageRoot = paths.dirname(project.containerPath);
     final dirs = <String>[];
     final manifest = project.manifestInfo;
     if (manifest != null && manifest.targets.isNotEmpty) {
@@ -746,15 +747,15 @@ final class DoctorSections<T extends PlatformHostInterface> {
         }
         final dir = target.path != null
             ? paths.joinAll([
-                project.root,
+                packageRoot,
                 ...SwiftBuildHelpers.splitMixedPath(target.path!),
               ])
-            : paths.join(project.root, 'Sources', target.name);
+            : paths.join(packageRoot, 'Sources', target.name);
         if (fs.directory(dir).existsSync()) dirs.add(dir);
       }
     }
     if (dirs.isEmpty) {
-      final defaultSources = paths.join(project.root, 'Sources');
+      final defaultSources = paths.join(packageRoot, 'Sources');
       if (fs.directory(defaultSources).existsSync()) {
         dirs.add(defaultSources);
       }
@@ -796,6 +797,7 @@ final class DoctorSections<T extends PlatformHostInterface> {
   _resolveSwiftPmPackageModules(SwiftProject project) {
     final fs = runtime.host.fileSystem;
     final paths = runtime.host.paths.context;
+    final packageRoot = paths.dirname(project.containerPath);
     final manifestText = fs.file(project.containerPath).readAsStringSync();
     final urlDepPattern = RegExp(r'\.package\s*\([^)]*?\burl\s*:\s*"([^"]+)"');
     final pathDepPattern = RegExp(
@@ -845,7 +847,7 @@ final class DoctorSections<T extends PlatformHostInterface> {
       final resolved = paths.isAbsolute(rawPath)
           ? rawPath
           : paths.joinAll([
-              project.root,
+              packageRoot,
               ...SwiftBuildHelpers.splitMixedPath(rawPath),
             ]);
       readLocal(resolved);

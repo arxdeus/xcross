@@ -239,4 +239,65 @@ void main() {
     );
     expect(overwritten.packageName, 'Existing');
   });
+
+  test(
+    'quotes YAML string scalars in xtool.yml and rejects invalid identifier dots',
+    () async {
+      for (final badId in ['.com.example', 'com.example.', 'com..example']) {
+        await expectLater(
+          scaffolder.scaffold(
+            SwiftScaffoldOptions(
+              name: 'DotTest',
+              targetDirectory: p.join(root.path, 'bad-org'),
+              orgId: badId,
+            ),
+          ),
+          throwsA(isA<XcrossError>()),
+          reason: 'orgId: $badId',
+        );
+        await expectLater(
+          scaffolder.scaffold(
+            SwiftScaffoldOptions(
+              name: 'DotTest',
+              targetDirectory: p.join(root.path, 'bad-bundle'),
+              bundleId: badId,
+            ),
+          ),
+          throwsA(isA<XcrossError>()),
+          reason: 'bundleId: $badId',
+        );
+      }
+
+      final projectDir = p.join(root.path, 'true');
+      await scaffolder.scaffold(
+        SwiftScaffoldOptions(
+          name: 'true',
+          targetDirectory: projectDir,
+          orgId: 'null',
+        ),
+      );
+      final xtoolText = File(
+        p.join(projectDir, 'xtool.yml'),
+      ).readAsStringSync();
+      expect(xtoolText, contains('orgID: "null"'));
+      expect(xtoolText, contains('product: "true"'));
+      final parsed = XtoolConfig.parse(xtoolText);
+      expect(parsed.orgID, 'null');
+      expect(parsed.product, 'true');
+
+      final yesBundleDir = p.join(root.path, 'yes');
+      await scaffolder.scaffold(
+        SwiftScaffoldOptions(
+          name: 'yes',
+          targetDirectory: yesBundleDir,
+          bundleId: 'yes',
+        ),
+      );
+      final yesXtool = XtoolConfig.parse(
+        File(p.join(yesBundleDir, 'xtool.yml')).readAsStringSync(),
+      );
+      expect(yesXtool.bundleID, 'yes');
+      expect(yesXtool.product, 'yes');
+    },
+  );
 }

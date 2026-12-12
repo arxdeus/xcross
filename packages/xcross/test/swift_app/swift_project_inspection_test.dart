@@ -460,6 +460,180 @@ extensions:
         );
       },
     );
+
+    test(
+      'reads GENERATE_INFOPLIST_FILE and CODE_SIGN_ENTITLEMENTS from xcconfig and [sdk=iphoneos*] settings',
+      () {
+        write('DemoSwiftApp.xcodeproj/project.pbxproj', r'''
+// !$*UTF8*$!
+{
+  archiveVersion = 1;
+  objectVersion = 56;
+  objects = {
+    P0 = {
+      isa = PBXProject;
+      mainGroup = G0;
+      buildConfigurationList = PL;
+      targets = (T1);
+    };
+    G0 = {
+      isa = PBXGroup;
+      children = (F_CFG);
+      sourceTree = "<group>";
+    };
+    F_CFG = {
+      isa = PBXFileReference;
+      path = Settings.xcconfig;
+      sourceTree = "<group>";
+    };
+    PL = {
+      isa = XCConfigurationList;
+      buildConfigurations = (PR);
+    };
+    PR = {
+      isa = XCBuildConfiguration;
+      name = Release;
+      buildSettings = {
+        IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+      };
+    };
+    T1 = {
+      isa = PBXNativeTarget;
+      name = DemoSwiftApp;
+      buildConfigurationList = L1;
+      productType = "com.apple.product-type.application";
+    };
+    L1 = {
+      isa = XCConfigurationList;
+      buildConfigurations = (A1);
+    };
+    A1 = {
+      isa = XCBuildConfiguration;
+      name = Release;
+      baseConfigurationReference = F_CFG;
+      buildSettings = {
+        PRODUCT_NAME = DemoSwiftApp;
+        PRODUCT_BUNDLE_IDENTIFIER = com.example.swiftapp;
+        INFOPLIST_FILE = DemoSwiftApp/Generated-Info.plist;
+        "CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = Config/iOS.entitlements;
+      };
+    };
+  };
+  rootObject = P0;
+}
+''');
+        write('Settings.xcconfig', 'GENERATE_INFOPLIST_FILE = YES\n');
+        write(
+          'Config/iOS.entitlements',
+          _plist(
+            '\t<key>aps-environment</key>\n\t<string>production</string>\n',
+          ),
+        );
+
+        final report = inspectSwift();
+        expect(
+          report.items.where((i) => i.code == 'info_plist.missing'),
+          isEmpty,
+        );
+        expect(
+          report.items.singleWhere((i) => i.id == 'aps_environment').value,
+          'production',
+        );
+      },
+    );
+
+    test(
+      'selects workspace project from scheme BuildableReference and deduplicates scheme names',
+      () {
+        write('First.xcodeproj/project.pbxproj', _pbxproj());
+        write('Second.xcodeproj/project.pbxproj', r'''
+// !$*UTF8*$!
+{
+  archiveVersion = 1;
+  objectVersion = 56;
+  objects = {
+    P0 = { isa = PBXProject; buildConfigurationList = PL; targets = (TS); };
+    PL = { isa = XCConfigurationList; buildConfigurations = (PS); };
+    PS = {
+      isa = XCBuildConfiguration;
+      name = Staging;
+      buildSettings = { IPHONEOS_DEPLOYMENT_TARGET = 18.1; };
+    };
+    TS = {
+      isa = PBXNativeTarget;
+      name = SecondApp;
+      buildConfigurationList = LS;
+      productType = "com.apple.product-type.application";
+    };
+    LS = { isa = XCConfigurationList; buildConfigurations = (CS); };
+    CS = {
+      isa = XCBuildConfiguration;
+      name = Staging;
+      buildSettings = {
+        PRODUCT_NAME = SecondApp;
+        PRODUCT_BUNDLE_IDENTIFIER = com.example.second.staging;
+        GENERATE_INFOPLIST_FILE = YES;
+      };
+    };
+  };
+  rootObject = P0;
+}
+''');
+        write('Suite.xcworkspace/contents.xcworkspacedata', '''
+<?xml version="1.0" encoding="UTF-8"?>
+<Workspace version="1.0">
+  <FileRef location="group:First.xcodeproj"></FileRef>
+  <FileRef location="group:Second.xcodeproj"></FileRef>
+</Workspace>
+''');
+        const schemeXml = '''
+<?xml version="1.0" encoding="UTF-8"?>
+<Scheme version="1.7">
+  <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES">
+    <BuildActionEntries>
+      <BuildActionEntry buildForRunning="YES">
+        <BuildableReference
+          BuildableIdentifier="primary"
+          BlueprintIdentifier="TS"
+          BuildableName="SecondApp.app"
+          BlueprintName="SecondApp"
+          ReferencedContainer="container:Second.xcodeproj">
+        </BuildableReference>
+      </BuildActionEntry>
+    </BuildActionEntries>
+  </BuildAction>
+  <LaunchAction buildConfiguration="Debug">
+    <BuildableProductRunnable>
+      <BuildableReference
+        BuildableIdentifier="primary"
+        BlueprintIdentifier="TS"
+        BuildableName="SecondApp.app"
+        BlueprintName="SecondApp"
+        ReferencedContainer="container:Second.xcodeproj">
+      </BuildableReference>
+    </BuildableProductRunnable>
+  </LaunchAction>
+  <ArchiveAction buildConfiguration="Staging" />
+</Scheme>
+''';
+        write(
+          'Suite.xcworkspace/xcshareddata/xcschemes/OnlyScheme.xcscheme',
+          schemeXml,
+        );
+        // Duplicate scheme in project container should not hide the archive configuration.
+        write(
+          'Second.xcodeproj/xcshareddata/xcschemes/OnlyScheme.xcscheme',
+          schemeXml,
+        );
+
+        final report = inspectSwift();
+        expect(report.bundleId, 'com.example.second.staging');
+        expect(
+          report.items.singleWhere((i) => i.id == 'deployment_target').value,
+          '18.1',
+        );
+      },
+    );
   });
 
   group('InspectProjectCommand dispatch preserves Flutter behavior', () {

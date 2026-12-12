@@ -281,6 +281,144 @@ extensions:
         ),
       );
     });
+
+    test(
+      'rejects absolute paths and .. escapes leaving projectRoot for all path fields',
+      () {
+        for (final badPath in [
+          '/etc/passwd.png',
+          r'\Windows\System32\icon.png',
+          r'\\server\share\icon.png',
+          'C:/secret/icon.png',
+          r'C:\secret\icon.png',
+          '../escape.png',
+          'Assets/../../escape.png',
+          r'Assets\..\..\escape.png',
+          '.',
+        ]) {
+          expect(
+            () => XtoolConfig.parse('version: 1\niconPath: "$badPath"\n'),
+            throwsA(isA<XcrossError>()),
+            reason: 'iconPath: $badPath',
+          );
+        }
+
+        for (final badPath in [
+          '/abs/secret.plist',
+          r'C:\abs\secret.plist',
+          '../secret.plist',
+          'Support/../../secret.plist',
+          '.',
+        ]) {
+          expect(
+            () => XtoolConfig.parse('version: 1\ninfoPath: "$badPath"\n'),
+            throwsA(isA<XcrossError>()),
+            reason: 'infoPath: $badPath',
+          );
+          expect(
+            () =>
+                XtoolConfig.parse('version: 1\nentitlementsPath: "$badPath"\n'),
+            throwsA(isA<XcrossError>()),
+            reason: 'entitlementsPath: $badPath',
+          );
+          expect(
+            () => XtoolConfig.parse('version: 1\nresources:\n  - "$badPath"\n'),
+            throwsA(isA<XcrossError>()),
+            reason: 'resources: $badPath',
+          );
+          expect(
+            () => XtoolConfig.parse('''
+version: 1
+extensions:
+  - product: Widget
+    infoPath: "$badPath"
+'''),
+            throwsA(isA<XcrossError>()),
+            reason: 'extensions[0].infoPath: $badPath',
+          );
+          expect(
+            () => XtoolConfig.parse('''
+version: 1
+extensions:
+  - product: Widget
+    infoPath: Ext/Info.plist
+    entitlementsPath: "$badPath"
+'''),
+            throwsA(isA<XcrossError>()),
+            reason: 'extensions[0].entitlementsPath: $badPath',
+          );
+          expect(
+            () => XtoolConfig.parse('''
+version: 1
+extensions:
+  - product: Widget
+    infoPath: Ext/Info.plist
+    resources:
+      - "$badPath"
+'''),
+            throwsA(isA<XcrossError>()),
+            reason: 'extensions[0].resources: $badPath',
+          );
+        }
+
+        for (final badProject in [
+          '/abs/Shared/App.xcodeproj',
+          r'C:\Shared\App.xcodeproj',
+          '../Shared/App.xcodeproj',
+          'Sub/../../Shared/App.xcodeproj',
+        ]) {
+          expect(
+            () => XtoolConfig.parse('version: 1\nproject: "$badProject"\n'),
+            throwsA(isA<XcrossError>()),
+            reason: 'project: $badProject',
+          );
+        }
+
+        // Normalized internal paths that stay inside projectRoot are allowed.
+        final normalized = XtoolConfig.parse('''
+version: 1
+project: Sub/../App.xcodeproj
+infoPath: Support/../Resources/Info.plist
+iconPath: Assets/../Icons/AppIcon.png
+entitlementsPath: Support/../App.entitlements
+resources:
+  - Assets/Sub/../Fonts
+''');
+        expect(normalized.project, 'Sub/../App.xcodeproj');
+        expect(normalized.infoPath, 'Support/../Resources/Info.plist');
+      },
+    );
+
+    test(
+      'rejects unsafe path characters in product and extensions[*].product',
+      () {
+        for (final badProduct in [
+          '../evil',
+          'dir/Widget',
+          r'dir\Widget',
+          '..',
+          '.',
+          'C:Widget',
+          '   ',
+        ]) {
+          expect(
+            () => XtoolConfig.parse('version: 1\nproduct: "$badProduct"\n'),
+            throwsA(isA<XcrossError>()),
+            reason: 'product: $badProduct',
+          );
+          expect(
+            () => XtoolConfig.parse('''
+version: 1
+extensions:
+  - product: "$badProduct"
+    infoPath: Ext/Info.plist
+'''),
+            throwsA(isA<XcrossError>()),
+            reason: 'extensions[0].product: $badProduct',
+          );
+        }
+      },
+    );
   });
 
   group('XtoolConfigReader', () {

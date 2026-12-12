@@ -246,7 +246,7 @@ void main() {
         ).readAsStringSync();
         expect(pkg, contains('.executable('));
         final xtool = File(p.join(projectDir, 'xtool.yml')).readAsStringSync();
-        expect(xtool, contains('bundleID: dev.acme.custom'));
+        expect(xtool, contains('bundleID: "dev.acme.custom"'));
         expect(xtool, contains('skipLSP: true'));
         expect(
           File(
@@ -956,6 +956,79 @@ void main() {
         expect(seenProfiles.first.arguments, ['--flag']);
       },
     );
+
+    test(
+      '-w watch session watches external --project container directory outside projectRoot',
+      () async {
+        final temp = Directory.systemTemp.createTempSync(
+          'swift-run-watch-ext-',
+        );
+        addTearDown(() => temp.deleteSync(recursive: true));
+        final workspaceRoot = Directory(p.join(temp.path, 'app-root'))
+          ..createSync(recursive: true);
+        final externalPkg = Directory(p.join(temp.path, 'external-pkg'))
+          ..createSync(recursive: true);
+        final extSource =
+            File(p.join(externalPkg.path, 'Sources', 'ExtApp', 'App.swift'))
+              ..parent.createSync(recursive: true)
+              ..writeAsStringSync('import SwiftUI\n// v1\n');
+        File(p.join(externalPkg.path, 'Package.swift')).writeAsStringSync('''
+// swift-tools-version: 6.0
+import PackageDescription
+let package = Package(
+    name: "ExtApp",
+    targets: [.executableTarget(name: "ExtApp")]
+)
+''');
+
+        final host = nativeHost(workspaceRoot);
+        final launched = <String>[];
+        var builds = 0;
+
+        final cmd = SwiftRunCommand.withSeams(
+          log: log_fixture.testLog(),
+          files: host.fileSystem,
+          paths: host.paths.context,
+          projectRoot: workspaceRoot.path,
+          packOperation: ({required options, required targetPlatform}) async {
+            builds++;
+            return PackResult(
+              outputPath: p.join(workspaceRoot.path, 'Ext_$builds.app'),
+              bundleId: 'dev.example.ext',
+              projectRoot: workspaceRoot.path,
+            );
+          },
+          runDevice:
+              ({
+                required pack,
+                required selector,
+                required mode,
+                required launchProfile,
+                onRestartRequested,
+              }) async {
+                launched.add(pack.outputPath);
+                if (launched.length == 1) {
+                  extSource.writeAsStringSync('import SwiftUI\n// v2\n');
+                  expect(await onRestartRequested!(), isTrue);
+                }
+              },
+        );
+        final runner = CommandRunner<void>('xcross', 'test')..addCommand(cmd);
+
+        await runner.run([
+          'run',
+          '--watch',
+          '--project',
+          '../external-pkg/Package.swift',
+        ]);
+
+        expect(builds, 2);
+        expect(launched, [
+          p.join(workspaceRoot.path, 'Ext_1.app'),
+          p.join(workspaceRoot.path, 'Ext_2.app'),
+        ]);
+      },
+    );
   });
 
   group('DoctorSections.swift', () {
@@ -1159,6 +1232,56 @@ let package = Package(
         );
         expect(
           checks.singleWhere((c) => c.name == 'Swift imports').status,
+          DoctorStatus.success,
+        );
+      },
+    );
+
+    test(
+      'scans nested SwiftPM package sources from containerPath when xtool.yml sets project:',
+      () async {
+        write('/project/xtool.yml', '''
+version: 1
+orgID: com.example
+project: SubPkg/Package.swift
+''');
+        write('/project/SubPkg/Package.swift', '''
+// swift-tools-version: 6.0
+import PackageDescription
+let package = Package(
+    name: "NestedApp",
+    platforms: [.iOS(.v17)],
+    products: [.library(name: "NestedApp", targets: ["NestedApp"])],
+    targets: [
+        .target(name: "NestedApp", dependencies: ["LocalHelper"]),
+        .target(name: "LocalHelper"),
+    ]
+)
+''');
+        write(
+          '/project/SubPkg/Sources/NestedApp/App.swift',
+          'import SwiftUI\nimport MissingNestedKit\n',
+        );
+        installSdk();
+
+        final failing = await sectionsFor(files).swiftProject();
+        final importCheck = failing.singleWhere(
+          (c) => c.name == 'Swift imports',
+        );
+        expect(importCheck.status, DoctorStatus.failure);
+        expect(importCheck.message, contains('MissingNestedKit'));
+        expect(
+          importCheck.message,
+          contains('SubPkg/Sources/NestedApp/App.swift'),
+        );
+
+        write(
+          '/project/SubPkg/Sources/NestedApp/App.swift',
+          'import SwiftUI\nimport LocalHelper\n',
+        );
+        final passing = await sectionsFor(files).swiftProject();
+        expect(
+          passing.singleWhere((c) => c.name == 'Swift imports').status,
           DoctorStatus.success,
         );
       },

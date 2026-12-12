@@ -207,6 +207,14 @@ final class SwiftProjectScaffolder {
         '(letters, digits, ".", "-", "_").',
       );
     }
+    if (trimmed.startsWith('.') ||
+        trimmed.endsWith('.') ||
+        trimmed.contains('..')) {
+      throw XcrossError(
+        'Invalid $field "$trimmed": identifier must not start or end with '
+        '"." or contain "..".',
+      );
+    }
     return trimmed;
   }
 
@@ -281,15 +289,24 @@ $targetDecl
   }) {
     final buffer = StringBuffer()..writeln('version: 1');
     if (explicitBundleId != null) {
-      buffer.writeln('bundleID: $explicitBundleId');
+      buffer.writeln('bundleID: ${_yamlString(explicitBundleId)}');
     } else {
-      buffer.writeln('orgID: $orgId');
+      buffer.writeln('orgID: ${_yamlString(orgId)}');
     }
-    buffer.writeln('product: $productName');
+    buffer.writeln('product: ${_yamlString(productName)}');
     if (skipLsp) {
       buffer.writeln('skipLSP: true');
     }
     return buffer.toString();
+  }
+
+  static String _yamlString(String value) {
+    final escaped = value
+        .replaceAll(r'\', r'\\')
+        .replaceAll('"', r'\"')
+        .replaceAll('\n', r'\n')
+        .replaceAll('\r', r'\r');
+    return '"$escaped"';
   }
 
   static String _appSwift(String moduleName) =>

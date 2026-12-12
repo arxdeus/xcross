@@ -15,6 +15,7 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/composition/cli/swift_build_command.dart';
 import 'package:xcross/src/composition/ios_target.dart';
+import 'package:xcross/src/shared/apple/xcodeproj/xcworkspace_reader.dart';
 import 'package:xcross/src/shared/cli/device_selection.dart';
 import 'package:xcross/src/shared/cli/internal/parsed_command.dart';
 import 'package:xcross/src/shared/models/pack_result.dart';
@@ -334,12 +335,14 @@ final class SwiftRunCommand<T extends PlatformHostInterface>
       'Swift/Xcode sources '
           '${log.dim('press r to rebuild and restart, q to quit')}',
     );
+    final watchRoot = paths.normalize(pack.projectRoot ?? projectRoot);
     final session = SwiftWatchSession(
       log: log,
       watcher: SwiftSourceWatcher(
-        pack.projectRoot ?? projectRoot,
+        watchRoot,
         fileSystem: files,
         paths: paths,
+        searchRoots: _watchSearchRoots(watchRoot),
       ),
       rebuild: () =>
           _packOperation(options: buildOptions, targetPlatform: 'iphone'),
@@ -352,5 +355,54 @@ final class SwiftRunCommand<T extends PlatformHostInterface>
       ),
     );
     await session.run(pack);
+  }
+
+  List<String>? _watchSearchRoots(String watchRoot) {
+    final rawProject = options.project?.trim();
+    if (rawProject == null || rawProject.isEmpty) return null;
+
+    final resolved = paths.isAbsolute(rawProject)
+        ? paths.normalize(rawProject)
+        : paths.normalize(paths.join(watchRoot, rawProject));
+    final lowerBase = paths.basename(resolved).toLowerCase();
+    final isBundleOrManifest =
+        lowerBase == 'package.swift' ||
+        (lowerBase.startsWith('package@swift-') &&
+            lowerBase.endsWith('.swift')) ||
+        lowerBase.endsWith('.xcodeproj') ||
+        lowerBase.endsWith('.xcworkspace');
+
+    final containerDir =
+        (isBundleOrManifest || files.file(resolved).existsSync())
+        ? paths.dirname(resolved)
+        : resolved;
+
+    final watchCanonical = paths.canonicalize(watchRoot);
+    final roots = <String>[watchRoot];
+    final seenCanonical = <String>{watchCanonical};
+
+    void addIfOutsideWatchRoot(String candidateDir) {
+      final normalized = paths.normalize(candidateDir);
+      final canonical = paths.canonicalize(normalized);
+      if (canonical == watchCanonical ||
+          paths.isWithin(watchCanonical, canonical)) {
+        return;
+      }
+      if (seenCanonical.add(canonical)) {
+        roots.add(normalized);
+      }
+    }
+
+    addIfOutsideWatchRoot(containerDir);
+    if (lowerBase.endsWith('.xcworkspace')) {
+      final ws = XcworkspaceReader(files, paths).tryRead(resolved);
+      if (ws != null) {
+        for (final projPath in ws.xcodeprojPaths) {
+          addIfOutsideWatchRoot(paths.dirname(projPath));
+        }
+      }
+    }
+
+    return roots.length == 1 ? null : roots;
   }
 }

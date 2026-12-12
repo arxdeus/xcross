@@ -330,6 +330,117 @@ let package = Package(
         throwsA(isA<XcrossError>()),
       );
     });
+
+    test(
+      'parses exact swift package init --type executable output and commented manifests',
+      () {
+        const initExecutableManifest = '''
+// swift-tools-version: 6.3
+// The swift-tools-version declares the minimum version of Swift required to build this package.
+
+import PackageDescription
+
+let package = Package(
+    name: "DemoExec",
+    targets: [
+        // Targets are the basic building blocks of a package, defining a module or a test suite.
+        // Targets can depend on other targets in this package and products from dependencies.
+        .executableTarget(
+            name: "DemoExec"
+        ),
+        .testTarget(
+            name: "DemoExecTests",
+            dependencies: ["DemoExec"]
+        ),
+    ],
+    swiftLanguageModes: [.v6]
+)
+''';
+
+        final execInfo = parseManifestFallback(initExecutableManifest);
+        expect(execInfo.name, 'DemoExec');
+        expect(execInfo.products, isEmpty);
+        expect(execInfo.targets.map((t) => (t.name, t.type)).toList(), [
+          ('DemoExec', SwiftPmTargetType.executable),
+          ('DemoExecTests', SwiftPmTargetType.test),
+        ]);
+        expect(execInfo.executableTargets.single.name, 'DemoExec');
+        expect(
+          execInfo.targetNamed('DemoExecTests')!.dependencies.single.name,
+          'DemoExec',
+        );
+
+        const heavilyCommented = '''
+// swift-tools-version: 6.0
+import PackageDescription
+
+let package = Package(
+    /* leading arg comment */
+    name /* inline */ : /* before value */ "CommentedApp", // trailing )
+    platforms: [
+        // iOS target
+        .iOS(.v17),
+    ],
+    products: [
+        // App product
+        .library(
+            // product name
+            name: "CommentedApp",
+            /* targets list */
+            targets: [
+                // primary target
+                "CommentedApp",
+            ]
+        ),
+        /* executable helper */
+        .executable(name: "Helper", targets: ["Helper"]) // trailing )
+    ],
+    targets: [
+        // main target
+        .target(
+            name: "CommentedApp",
+            dependencies: [
+                // string dep with URL-like text preserved inside literal
+                "CoreKit",
+                /* nested /* block */ comment */
+                .target(name: "LocalMod"),
+                // external product
+                .product(name: "Log", package: "swift-log"),
+            ],
+            resources: [
+                // asset catalog
+                .process("Assets.xcassets"), // trailing )
+                /* raw data */
+                .copy("http://example.com/config.json"),
+            ]
+        ),
+        .executableTarget(name: "Helper"),
+    ]
+)
+''';
+
+        final commentedInfo = parseManifestFallback(heavilyCommented);
+        expect(commentedInfo.name, 'CommentedApp');
+        expect(commentedInfo.iosDeploymentTarget, '17.0');
+        expect(commentedInfo.products.map((p) => (p.name, p.kind)).toList(), [
+          ('CommentedApp', SwiftPmProductKind.library),
+          ('Helper', SwiftPmProductKind.executable),
+        ]);
+        final mainTarget = commentedInfo.targetNamed('CommentedApp')!;
+        expect(
+          mainTarget.dependencies.map((d) => (d.kind, d.name, d.package)),
+          [
+            (SwiftPmTargetDependencyKind.byName, 'CoreKit', null),
+            (SwiftPmTargetDependencyKind.target, 'LocalMod', null),
+            (SwiftPmTargetDependencyKind.product, 'Log', 'swift-log'),
+          ],
+        );
+        expect(mainTarget.resources.map((r) => (r.path, r.rule)), [
+          ('Assets.xcassets', SwiftPmResourceRule.process),
+          ('http://example.com/config.json', SwiftPmResourceRule.copy),
+        ]);
+      },
+    );
   });
 
   group('SwiftPmManifestInspector', () {
