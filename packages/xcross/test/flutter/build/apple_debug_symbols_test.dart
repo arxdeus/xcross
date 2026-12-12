@@ -21,10 +21,12 @@ import '../flutter_test_log.dart';
 import 'support/native_flutter_fixtures.dart';
 
 void main() {
-  for (final (label, diagnostic) in [
-    ('missing', 'dsymutil not found'),
-    ('crashing', 'crashed (0xC000001D STATUS_ILLEGAL_INSTRUCTION)'),
-  ]) {
+  const diagnostics = {
+    'missing': 'dsymutil not found',
+    'crashing': 'crashed (0xC000001D STATUS_ILLEGAL_INSTRUCTION)',
+  };
+  for (final testCase in diagnostics.entries) {
+    final label = testCase.key;
     test('Windows: $label dsymutil warns once and skips dSYMs', () async {
       final temp = Directory.systemTemp.createTempSync('xcross_windows_dsym_');
       addTearDown(() => temp.deleteSync(recursive: true));
@@ -72,7 +74,7 @@ void main() {
       expect(
         output.errors.single,
         allOf(
-          contains(diagnostic),
+          contains(testCase.value),
           contains('App.framework.dSYM'),
           contains('The app build continues without this dSYM'),
           contains('put a working dsymutil on PATH'),
