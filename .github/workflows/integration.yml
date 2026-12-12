@@ -879,6 +879,45 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Build Flutter example on Windows with a space in the cache path
+        if: runner.os == 'Windows' && steps.darwin.outputs.available == 'true'
+        shell: pwsh
+        working-directory: examples/flutter_example
+        env:
+          # Includes the hooks_runner fix for Windows paths with spaces (#261).
+          REGRESSION_FLUTTER_VERSION: 3.50.3
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Keep the shared Flutter SDK pinned for all cross-host AOT comparisons.
+          $env:FLUTTER_ROOT = "$env:RUNNER_TEMP\flutter-spaced-cache-regression"
+          git clone --config core.autocrlf=false --config core.eol=lf --depth 1 `
+            --branch $env:REGRESSION_FLUTTER_VERSION https://github.com/flutter/flutter.git $env:FLUTTER_ROOT
+          if ($LASTEXITCODE -ne 0) { throw 'Cloning the regression Flutter SDK failed' }
+          $env:PATH = "$env:FLUTTER_ROOT\bin;$env:PATH"
+          & "$env:FLUTTER_ROOT\bin\flutter.bat" config --no-analytics
+          if ($LASTEXITCODE -ne 0) { throw 'Configuring the regression Flutter SDK failed' }
+          & "$env:FLUTTER_ROOT\bin\flutter.bat" precache --ios
+          if ($LASTEXITCODE -ne 0) { throw 'Precaching the regression Flutter SDK failed' }
+          # The main artifacts have already been uploaded. Do not reuse their manifest or build state.
+          foreach ($dir in 'build', '.dart_tool') {
+            if (Test-Path -LiteralPath $dir) { Remove-Item -Recurse -Force -LiteralPath $dir }
+          }
+          # Model a Windows profile with a space without changing APPDATA
+          # (which holds the restored Darwin SDK).
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'Example User\AppData\Local'
+          New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
+          & "$env:RUNNER_TEMP\xcross-bundle\bin\xcross.exe" --verbose flutter build
+          if ($LASTEXITCODE -ne 0) { throw 'flutter_example build failed' }
+          $workspaceDart = Join-Path $env:LOCALAPPDATA 'xcross\flutter-engine\workspaces\*\bin\cache\dart-sdk\bin\dart.exe'
+          if (-not (Test-Path $workspaceDart -PathType Leaf)) {
+            throw 'The Flutter workspace did not use the spaced cache path'
+          }
+          $manifestPath = 'build/xcross-native-assets/App.framework/flutter_assets/NativeAssetsManifest.json'
+          $manifest = Get-Content -Raw $manifestPath | ConvertFrom-Json -AsHashtable
+          if (-not $manifest['native-assets'] -or -not $manifest['native-assets']['ios_arm64'].Count) {
+            throw 'Expected the build hooks to produce iOS ARM64 native assets'
+          }
+
   # The Linux and Windows device builds of the AOT fixture run as Mac Catalyst
   # on Apple silicon: their iOS arm64 Mach-Os are retargeted, not rebuilt.
   flutter-aot-run:

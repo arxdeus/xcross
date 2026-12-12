@@ -4,10 +4,12 @@
 
 import 'dart:convert';
 
+import 'package:cli_kit/shared/errors/errors.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:darwin_sdk_kit/target/shared/ios_target.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/host/shared/flutter/native_host_tools.dart';
 import 'package:xcross/src/shared/flutter/build/apple_debug_symbols.dart';
 import 'package:xcross/src/shared/flutter/build/internal/flutter_tool_workspace.dart';
 import 'package:xcross/src/shared/flutter/build/internal/native_asset_frameworks.dart';
@@ -268,25 +270,41 @@ final class IosNativeAssetsBuilder<T extends PlatformHostInterface> {
     String iosSdk,
     FlutterToolWorkspace workspace,
   ) async {
-    await runner.runChecked(
-      workspace.dart,
-      [
-        workspace.flutterToolsSnapshot,
-        ...assembleArguments(output: output, iosSdk: iosSdk),
-      ],
-      workingDirectory: projectRoot,
-      // Flutter's hook runner sanitizes its environment. Tool shims therefore
-      // embed resolved paths rather than reading xcross-specific variables.
-      environment: {
-        'FLUTTER_ROOT': workspace.flutterRoot,
-        'PATH': _prependPath(
-          shimDirectory,
-          runner.environmentValue(runner.effectiveEnvironment, 'PATH'),
-        ),
-      },
-      inheritStdio: runner.log.isVerbose,
-      label: 'Flutter native assets',
-    );
+    final diagnostic = switch (engineCache.hostTools) {
+      final NativeAssetLaunchDiagnostics policy =>
+        policy.nativeAssetLaunchDiagnostic(workspace.flutterRoot),
+      _ => null,
+    };
+    try {
+      await runner.runChecked(
+        workspace.dart,
+        [
+          workspace.flutterToolsSnapshot,
+          ...assembleArguments(output: output, iosSdk: iosSdk),
+        ],
+        workingDirectory: projectRoot,
+        // Flutter's hook runner sanitizes its environment. Tool shims therefore
+        // embed resolved paths rather than reading xcross-specific variables.
+        environment: {
+          'FLUTTER_ROOT': workspace.flutterRoot,
+          'PATH': _prependPath(
+            shimDirectory,
+            runner.environmentValue(runner.effectiveEnvironment, 'PATH'),
+          ),
+        },
+        inheritStdio: runner.log.isVerbose && diagnostic == null,
+        captureAndEcho: runner.log.isVerbose && diagnostic != null,
+        label: 'Flutter native assets',
+      );
+    } on CliError catch (error) {
+      if (diagnostic != null &&
+          error.message.toLowerCase().contains(
+            diagnostic.outputFragment.toLowerCase(),
+          )) {
+        throw FlutterBuildError('${diagnostic.hint}\n\n${error.message}');
+      }
+      rethrow;
+    }
   }
 
   String _prependPath(String directory, String? base) =>

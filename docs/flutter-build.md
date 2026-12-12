@@ -159,6 +159,8 @@ On Linux and Windows, iOS artifacts already in the SDK are reused only when the 
 
 flutter_tools runs inside an xcross-owned workspace that reads the Flutter SDK and engine artifacts without writing to them. A partial, stale or written-through workspace is rebuilt rather than reused. Read-only Flutter SDKs work.
 
+**Windows paths with spaces.** If `Building native assets` fails at `dart compile kernel` with a truncated path such as `'C:\Users\Example' is not recognized`, use Flutter **3.50.0 or later**. Flutter 3.47.x bundles a hook runner that invokes Dart through `cmd.exe`, which can strip the quotes around the cached Dart executable. Flutter 3.50.0 includes the [upstream fix](https://github.com/dart-lang/native/pull/3466). Select the updated SDK in xcross and rerun the build or install. You do not need to move the cache or use an 8.3 profile name.
+
 </details>
 
 <details>

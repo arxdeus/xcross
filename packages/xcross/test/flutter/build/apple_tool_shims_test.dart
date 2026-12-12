@@ -179,6 +179,34 @@ void main() {
     expect(compiler.executable, r'C:\Program Files\LLVM\bin\clang.exe');
     expect(compiler.arguments, isEmpty);
   });
+
+  test('Windows identifies a truncated Dart path in native hook output', () {
+    final host = windowsFixtureHost();
+    final tools = WindowsNativeHostTools(
+      host,
+      ProcessRunner(
+        host,
+        log: nativeTestLog(),
+        stdinStream: const Stream.empty(),
+        stdoutSink: nativeTestSink(),
+        stderrSink: nativeTestSink(),
+      ),
+    );
+    final diagnostic = tools.nativeAssetLaunchDiagnostic(
+      r'C:\Users\Example User\AppData\Local\xcross\flutter-engine\workspaces\a1',
+    )!;
+    expect(
+      "'C:\\Users\\Example' is not recognized as an internal or external command,\r\n"
+      'operable program or batch file.',
+      contains(diagnostic.outputFragment),
+    );
+    expect(diagnostic.hint, contains('Flutter 3.50.0 or later'));
+    expect(diagnostic.hint, contains('You do not need to move the cache'));
+    expect(
+      tools.nativeAssetLaunchDiagnostic(r'C:\cache\workspaces\a1'),
+      isNull,
+    );
+  });
   test('macOS host compiler selects macosx despite SDKROOT', () async {
     final host = MacOSHost(
       architecture: 'arm64',
