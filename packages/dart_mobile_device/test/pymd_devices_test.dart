@@ -14,10 +14,11 @@ import 'package:dart_mobile_device/shared/device/models/device.dart';
 import 'package:dart_mobile_device/shared/errors/errors.dart';
 import 'package:dart_mobile_device/target/iphone/device/pymd/pymd.dart';
 import 'package:dart_mobile_device/target/iphone/device/pymd/pymd_devices.dart';
+import 'package:meta/meta.dart';
 import 'package:test/test.dart';
 
 import 'test_log_output.dart';
-import 'wireless_device_preparation_test.dart' show WirelessChild;
+import 'wireless_device_preparation_test.dart';
 
 void main() {
   for (final bounded in [true, false]) {
@@ -28,7 +29,7 @@ void main() {
         'USBMUXD_SOCKET_ADDRESS': 'fixture-usbmux',
       };
       final runner = ProcessRunner(
-        WindowsHost(environment: env, processes: _WindowsUsbmuxProcesses()),
+        WindowsHost(environment: env, processes: WindowsUsbmuxProcesses()),
         configuration: ProcessConfiguration(
           normalizedTools: const {'pymobiledevice3': r'C:\fixture\pymd.exe'},
           effectiveChildEnvironment: env,
@@ -158,7 +159,8 @@ void main() {
   });
 }
 
-final class _WindowsUsbmuxProcesses implements HostProcessInterface {
+@internal
+final class WindowsUsbmuxProcesses implements HostProcessInterface {
   @override
   Future<Process> start(
     String executable,
@@ -178,7 +180,7 @@ final class _WindowsUsbmuxProcesses implements HostProcessInterface {
     });
     return WirelessChild(
       body:
-          '[{"ConnectionType":"USB","DeviceName":"Ada\u2019s iPhone",'
+          '[{"ConnectionType":"USB","DeviceName":"Ada\u2019s iPhone", '
           '"UniqueDeviceID":"USB"}]',
     )..exited.complete(0);
   }

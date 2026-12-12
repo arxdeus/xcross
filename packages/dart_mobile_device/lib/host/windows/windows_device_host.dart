@@ -8,6 +8,12 @@ import 'package:dart_mobile_device/shared/host/device_host_policy.dart';
 import 'package:dart_mobile_device/src/shared/preparation/tunnel_failure_guidance.dart';
 
 final class WindowsDeviceHost implements DeviceHostPolicy {
+  // Redirected Python output otherwise uses the Windows ANSI code page.
+  @override
+  Map<String, String> get pymdEnvironment => const {
+    'PYTHONIOENCODING': 'utf-8',
+  };
+
   const WindowsDeviceHost(this.runner);
   final ProcessRunner runner;
 

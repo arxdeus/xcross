@@ -484,10 +484,10 @@ final class Pymd {
   /// Device Service). With usbipd that port is closed, so point at the local
   /// unix socket when it exists and the caller hasn't set the env already.
   Map<String, String> usbmuxEnvironment() {
-    final host = runner.host;
-    final env = host.environment.overlay(runner.effectiveEnvironment, {
-      if (host is WindowsHostInterface) 'PYTHONIOENCODING': 'utf-8',
-    });
+    final env = runner.host.environment.overlay(
+      runner.effectiveEnvironment,
+      hostPolicy.pymdEnvironment,
+    );
     final existing = env['USBMUXD_SOCKET_ADDRESS'];
     if (existing != null && existing.isNotEmpty) return env;
     final addr = resolvedUsbmuxAddress();
