@@ -131,7 +131,8 @@ The integrations ship with xcross itself, starting with the release after 2.2.0.
 | `swift-version`                                            | `6.4.0`                   | The Darwin SDK is tied to it                                                                                                      |
 | `xcode-xip`                                                |                           | `.xip` URL or path                                                                                                                |
 | `sdk-cache`                                                | `true`                    | Cache the Darwin SDK with `actions/cache`                                                                                         |
-| `sdk-cache-key`                                            | derived                   | Default: OS, CPU, Swift, xcross and the `.xip` file name (query strings ignored)                                                  |
+| `sdk-revision` | inferred | Public Xcode build identifier, for example `27.0-beta-2`. Change it when the archive changes. |
+| `sdk-cache-key`                                            | derived                   | Public override for the entire key and stamp, including `sdk-revision`                                                  |
 | `verbose`                                                  | `false`                   | `xcross --verbose`                                                                                                                |
 | `extra-args`                                               |                           | Extra build arguments, whitespace-separated                                                                                       |
 | `github-token`                                             | `github.token`            | For `gh attestation verify` and GitHub API lookups                                                                                |
@@ -229,10 +230,12 @@ The plugin source and every option are in [`ci/fastlane`](../ci/fastlane/README.
 
 ```matrix
  | Cache key | Size
-Darwin SDK | OS, CPU, Swift, xcross, `.xip` name | a few GB
+Darwin SDK | OS, CPU, Swift, xcross, Xcode revision | a few GB
 xcross release | version | small
 Swift toolchain (Linux) | Swift version | about 1 GB
 ```
+
+Set `sdk-revision` (GitLab or shell: `XCROSS_SDK_REVISION`) to a public build label, never a secret or URL. Without it, the driver recognizes versioned filenames such as `Xcode_27.0.xip` and ignores URL directories, queries and fragments. For opaque links, `Xcode.xip` or `Xcode.app`, GitHub skips restore and save and the driver reinstalls from the supplied source even after a GitLab cache restore. A custom `sdk-cache-key` (`XCROSS_SDK_CACHE_KEY`) overrides this behavior. Rotate custom keys yourself for every SDK or toolchain change.
 
 The SDK is patched for one Swift toolchain (see [Darwin SDK](darwin-sdk.md#swift-pairing)), so its key includes the Swift and xcross versions. GitLab's cache key is fixed, so the SDK carries a stamp of what it was built for, and a stale one is rebuilt whenever a `.xip` is available. To force a rebuild, change `sdk-cache-key` or delete the cache.
 

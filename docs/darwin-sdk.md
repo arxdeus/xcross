@@ -130,7 +130,7 @@ Either select the toolchain the SDK was installed with, or reinstall the SDK aga
 
 ## CI
 
-The official [CI integrations](ci.md) install the SDK from an Xcode `.xip` URL kept in a secret and cache it per OS, CPU, Swift and xcross version.
+The official [CI integrations](ci.md) install the SDK from an Xcode `.xip` URL kept in a secret and derive the cache identity from OS, CPU, Swift, xcross and Xcode. For opaque URLs, set a public `sdk-revision` (`XCROSS_SDK_REVISION`) to enable reuse. Otherwise the driver reinstalls rather than guessing the version. See [CI caching](ci.md) for custom keys and cache visibility.
 
 This repository accepts public Actions cache reads, including by fork PRs. If `.github/actions/setup-darwin-sdk` cannot restore `xcross-darwin.artifactbundle`, seed the cache:
 

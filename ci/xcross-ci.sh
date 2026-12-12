@@ -49,9 +49,9 @@ Commands and the environment variables they read:
   install-toolchain   XCROSS_TOOLCHAIN (auto | skip), XCROSS_SWIFT_VERSION,
                       XCROSS_SETUP_MANAGER, XCROSS_SWIFT_SHA256,
                       XCROSS_LLVM_VERSION (Windows)
-  sdk-cache-key       XCROSS_XCODE_XIP, XCROSS_SDK_CACHE_KEY
+  sdk-cache-key       XCROSS_XCODE_XIP, XCROSS_SDK_REVISION, XCROSS_SDK_CACHE_KEY
   darwin-sdk          XCROSS_XCODE_XIP (https URL, .xip path or Xcode.app),
-                      XCROSS_FORCE_SDK
+                      XCROSS_SDK_REVISION, XCROSS_SDK_CACHE_KEY, XCROSS_FORCE_SDK
   auth                XCROSS_ASC_KEY_ID, XCROSS_ASC_ISSUER_ID,
                       XCROSS_ASC_PRIVATE_KEY (PEM or base64) or
                       XCROSS_ASC_PRIVATE_KEY_PATH, XCROSS_SIGNING_STATE
@@ -540,13 +540,19 @@ cmd_install_toolchain() {
 # Darwin SDK
 # ---------------------------------------------------------------------------
 
-# The xip identity without query strings, so presigned URLs that change on
-# every run still map to one cache entry.
+# Never hash arbitrary URL segments: even the basename can be a credential.
 xip_identity() {
-	src="${XCROSS_XCODE_XIP:-}"
+	if [ -n "${XCROSS_SDK_REVISION:-}" ]; then
+		printf 'revision:%s\n' "$XCROSS_SDK_REVISION"
+		return
+	fi
+	local src="${XCROSS_XCODE_XIP:-}"
 	src="${src%%\?*}"
 	src="${src%%#*}"
-	printf '%s\n' "${src##*/}"
+	local name="${src##*/}"
+	if [[ "$name" =~ ^Xcode_[0-9]{1,2}(\.[0-9]{1,2}){0,2}(_(beta|RC)(_[0-9]{1,2})?)?\.xip$ ]]; then
+		printf '%s\n' "$name"
+	fi
 }
 
 # sdk_key: what the extracted SDK depends on. The SDK is patched for one
@@ -556,11 +562,16 @@ sdk_key() {
 		printf '%s\n' "$XCROSS_SDK_CACHE_KEY"
 		return
 	fi
+	identity="$(xip_identity)"
+	if [ -z "$identity" ]; then
+		warn 'Skipping Darwin SDK cache: set sdk-revision (XCROSS_SDK_REVISION) to a public Xcode build identifier.' >&2
+		return 0
+	fi
 	swift_id="$(swift --version 2>/dev/null | head -n 1 || true)"
 	[ -n "$swift_id" ] || swift_id="${XCROSS_SWIFT_VERSION:-$XCROSS_DEFAULT_SWIFT_VERSION}"
 	xcross_id=""
 	[ -z "$(xcross_exe)" ] || xcross_id="$("$(xcross_exe)" --version 2>/dev/null || true)"
-	digest="$(sha256_text "$(xip_identity)|$swift_id|$xcross_id")"
+	digest="$(sha256_text "$identity|$swift_id|$xcross_id")"
 	printf 'xcross-darwin-%s-%s-%s\n' "$(host_os)" "$(host_arch)" "$(printf '%s' "$digest" | cut -c1-16)"
 }
 
@@ -598,12 +609,16 @@ cmd_darwin_sdk() {
 	key="$(sdk_key)"
 	# Caches with a fixed key (GitLab) can restore an SDK made for another
 	# Swift or xcross. Rebuild it when there is an Xcode to rebuild from.
-	if sdk_installed && [ -f "$(sdk_stamp)" ] && [ "$(cat "$(sdk_stamp)")" != "$key" ] &&
-		[ -n "${XCROSS_XCODE_XIP:-}" ] && ! truthy "${XCROSS_FORCE_SDK:-false}"; then
-		info 'The cached Darwin SDK was made for another Swift, xcross or Xcode; reinstalling it'
+	if [ -z "$key" ] && [ -n "${XCROSS_XCODE_XIP:-}" ]; then
+		# An opaque source cannot validate even a previously installed SDK.
 		XCROSS_FORCE_SDK=true
 	elif sdk_installed && [ -f "$(sdk_stamp)" ] && [ "$(cat "$(sdk_stamp)")" != "$key" ]; then
-		warn 'The cached Darwin SDK was made for another Swift, xcross or Xcode, and no xcode-xip was given to rebuild it. If the build fails, pass xcode-xip or clear the cache.'
+		if [ -n "${XCROSS_XCODE_XIP:-}" ]; then
+			info 'The cached Darwin SDK was made for another Swift, xcross or Xcode; reinstalling it'
+			XCROSS_FORCE_SDK=true
+		elif [ -n "$key" ]; then
+			warn 'The cached Darwin SDK was made for another Swift, xcross or Xcode, and no xcode-xip was given to rebuild it. If the build fails, pass xcode-xip or clear the cache.'
+		fi
 	fi
 	if sdk_installed && ! truthy "${XCROSS_FORCE_SDK:-false}"; then
 		info "Darwin SDK already installed at $bundle"

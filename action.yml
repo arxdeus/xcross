@@ -194,8 +194,12 @@ inputs:
     description: Cache the extracted Darwin SDK with actions/cache. Fork pull requests can read base branch caches.
     required: false
     default: 'true'
+  sdk-revision:
+    description: Public Xcode build identifier for caching when the source lacks a versioned Xcode filename. Never use a URL or token.
+    required: false
+    default: ''
   sdk-cache-key:
-    description: Custom Darwin SDK cache key. Default derives from the OS, CPU, Swift, xcross and the .xip file name.
+    description: Public custom key overriding all defaults, including sdk-revision.
     required: false
     default: ''
   verbose:
@@ -284,13 +288,14 @@ runs:
       shell: bash
       env:
         XCROSS_XCODE_XIP: ${{ inputs.xcode-xip }}
+        XCROSS_SDK_REVISION: ${{ inputs.sdk-revision }}
         XCROSS_SDK_CACHE_KEY: ${{ inputs.sdk-cache-key }}
         XCROSS_SWIFT_VERSION: ${{ inputs.swift-version }}
       run: bash "$GITHUB_ACTION_PATH/ci/xcross-ci.sh" sdk-cache-key
 
     - name: Restore Darwin SDK
       id: sdk-restore
-      if: inputs.sdk-cache == 'true'
+      if: inputs.sdk-cache == 'true' && steps.sdk-key.outputs.sdk-cache-key != ''
       uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
       with:
         path: ${{ steps.sdk-key.outputs.sdk-path }}
@@ -301,10 +306,13 @@ runs:
       shell: bash
       env:
         XCROSS_XCODE_XIP: ${{ inputs.xcode-xip }}
+        XCROSS_SDK_REVISION: ${{ inputs.sdk-revision }}
+        XCROSS_SDK_CACHE_KEY: ${{ inputs.sdk-cache-key }}
+        XCROSS_SWIFT_VERSION: ${{ inputs.swift-version }}
       run: bash "$GITHUB_ACTION_PATH/ci/xcross-ci.sh" darwin-sdk
 
     - name: Save Darwin SDK
-      if: inputs.sdk-cache == 'true' && steps.sdk-restore.outputs.cache-hit != 'true' && steps.sdk.outputs.sdk-installed == 'true'
+      if: inputs.sdk-cache == 'true' && steps.sdk-key.outputs.sdk-cache-key != '' && steps.sdk-restore.outputs.cache-hit != 'true' && steps.sdk.outputs.sdk-installed == 'true'
       uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
       with:
         path: ${{ steps.sdk-key.outputs.sdk-path }}
