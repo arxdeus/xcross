@@ -12,6 +12,9 @@ abstract base class PosixDeviceHost implements DeviceHostPolicy {
   final ProcessRunner runner;
 
   @override
+  Map<String, String> get pymdEnvironment => const {};
+
+  @override
   String get preparationDeniedMessage =>
       'xcross needs elevated privileges to create the RSD tunnel.\n'
       'Run the displayed preparation steps with an authorized account.';
