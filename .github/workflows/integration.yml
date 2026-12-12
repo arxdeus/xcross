@@ -12,6 +12,11 @@ on:
     types: [created]
   workflow_dispatch:
   workflow_call:
+    inputs:
+      check_compose_rebuild:
+        description: Verify unchanged Compose rebuilds in Full CI
+        type: boolean
+        default: false
     outputs:
       verified:
         description: Both required verdicts covered this approved commit
@@ -1941,6 +1946,7 @@ jobs:
         uses: ./.github/actions/compose-build-case
         with:
           example: compose_app
+          check-rebuild: ${{ inputs.check_compose_rebuild && 'true' || 'false' }}
         env:
           KONAN_DATA_DIR: ${{ runner.temp }}/compose_app/konan
           GRADLE_USER_HOME: ${{ runner.temp }}/compose_app/gradle
@@ -1954,6 +1960,7 @@ jobs:
         uses: ./.github/actions/compose-build-case
         with:
           example: kmp_swiftui_xcodeproj_example
+          check-rebuild: ${{ inputs.check_compose_rebuild && 'true' || 'false' }}
         env:
           KONAN_DATA_DIR: ${{ runner.temp }}/kmp_swiftui_xcodeproj_example/konan
           GRADLE_USER_HOME: ${{ runner.temp }}/kmp_swiftui_xcodeproj_example/gradle

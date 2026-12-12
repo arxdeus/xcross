@@ -15,6 +15,8 @@ jobs:
     name: Integration
     if: github.ref == 'refs/heads/main' && github.ref_protected
     uses: ./.github/workflows/integration.yml
+    with:
+      check_compose_rebuild: true
 
   architecture:
     name: Architecture

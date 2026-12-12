@@ -5,6 +5,8 @@
 """Contracts for the release verifier's Full CI run and job names."""
 
 import re
+import subprocess
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -12,6 +14,7 @@ WORKFLOWS = Path(__file__).resolve().parents[1] / 'workflows'
 HEADER, JOBS = (WORKFLOWS / 'ci-full.yml').read_text().split('\njobs:\n')
 PARTS = re.split(r'^  ([\w-]+):$', JOBS, flags=re.M)
 BLOCKS = dict(zip(PARTS[1::2], PARTS[2::2]))
+COMPOSE = (WORKFLOWS.parent / 'actions/compose-build-case/action.yml').read_text()
 MAIN = "github.ref == 'refs/heads/main' && github.ref_protected"
 SUITES = ['integration', 'architecture', 'unit', 'nix', 'ci-integrations']
 
@@ -34,6 +37,33 @@ class FullWorkflowTest(unittest.TestCase):
                 self.assertIn('\n  workflow_call:\n', (WORKFLOWS / f'{file}.yml').read_text())
         self.assertIn('name: Integration\n', BLOCKS['integration'])
         self.assertIn('with:\n      end_to_end: true\n', BLOCKS['ci-integrations'])
+
+    def test_only_full_requests_a_second_compose_build(self):
+        self.assertIn('with:\n      check_compose_rebuild: true\n', BLOCKS['integration'])
+        integration = (WORKFLOWS / 'integration.yml').read_text()
+        self.assertRegex(integration, r'workflow_call:\n    inputs:\n      check_compose_rebuild:\n'
+                                      r'        description: .*\n        type: boolean\n        default: false\n')
+        for example in ('compose_app', 'kmp_swiftui_xcodeproj_example'):
+            self.assertIn(f'example: {example}\n'
+                          "          check-rebuild: ${{ inputs.check_compose_rebuild && 'true' || 'false' }}",
+                          integration)
+        first, second = COMPOSE.split('    - name: Verify unchanged Compose build skips konanc\n')
+        self.assertIn('    - name: Build Compose example\n      shell: bash', first)
+        self.assertIn('run: xcross compose build --verbose\n', first)
+        self.assertTrue(second.startswith("      if: inputs.check-rebuild == 'true'\n"))
+        self.assertEqual(COMPOSE.count('xcross compose build --verbose'), 2)
+
+    def test_rebuild_requires_both_success_and_a_konanc_skip(self):
+        step = COMPOSE.split('    - name: Verify unchanged Compose build skips konanc\n')[1].split('\n    - name:')[0]
+        self.assertNotIn('continue-on-error', step)
+        script = textwrap.dedent(step.split('      run: |\n')[1])
+        marker = 'framework is up to date; skipping konanc'
+        for message, code, passed in [(marker, 0, True), ('Gradle UP-TO-DATE', 0, False), (marker, 1, False)]:
+            with self.subTest(message=message, code=code):
+                stub = 'xcross() { echo "$message" >&2; return "$code"; }\n'
+                result = subprocess.run(['bash', '-c', 'message=$1; code=$2\n' + stub + script,
+                                         'test', message, str(code)], capture_output=True)
+                self.assertEqual(result.returncode == 0, passed, result.stderr)
 
     def test_verdict_fails_closed(self):
         verdict = BLOCKS['verdict']

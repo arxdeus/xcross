@@ -4,6 +4,10 @@ inputs:
   example:
     description: Example selected by the integration workflow
     required: true
+  check-rebuild:
+    description: Require an unchanged second build to skip konanc
+    required: false
+    default: 'false'
 runs:
   using: composite
   steps:
@@ -59,10 +63,19 @@ runs:
       working-directory: examples/${{ inputs.example }}
       run: xcross compose build --verbose
 
-    - name: Rebuild Compose example (up-to-date check)
+    - name: Verify unchanged Compose build skips konanc
+      if: inputs.check-rebuild == 'true'
       shell: bash
       working-directory: examples/${{ inputs.example }}
-      run: xcross compose build --verbose
+      run: |
+        set -euo pipefail
+        log="$(mktemp)"
+        trap 'rm -f "$log"' EXIT
+        xcross compose build --verbose 2>&1 | tee "$log"
+        if ! grep -Fq 'framework is up to date; skipping konanc' "$log"; then
+          echo '::error::Unchanged Compose build did not report skipping konanc'
+          exit 1
+        fi
 
     - name: Inspect Compose example artifact
       shell: bash
