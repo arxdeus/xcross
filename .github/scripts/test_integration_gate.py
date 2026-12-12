@@ -14,69 +14,98 @@ SPEC.loader.exec_module(gate)
 REPO = "owner/repo"
 
 
-def comment(body="/check", association="OWNER", is_pr="true", number="7"):
-    return {
-        "EVENT_NAME": "issue_comment", "REPOSITORY": REPO, "COMMENT_BODY": body,
-        "COMMENT_ASSOCIATION": association, "ISSUE_IS_PR": is_pr, "ISSUE_NUMBER": number,
-    }
-
-
-def pull(head_repo, sha="headsha"):
-    return lambda repository, number: {"head": {"sha": sha, "repo": {"full_name": head_repo}}}
+SHA = 'ab12' * 10
+MAIN = dict(REPOSITORY=REPO, EVENT_SHA='1' * 40, GITHUB_REF='refs/heads/main',
+            GITHUB_WORKFLOW_REF=f'{REPO}/.github/workflows/integration.yml@refs/heads/main')
+COMMENT = dict(MAIN, EVENT_NAME='issue_comment', EVENT_ACTION='created', COMMENT_AUTHOR='alice',
+               COMMENT_AUTHOR_ID='42', COMMENT_BODY=f'/check {SHA}', ISSUE_IS_PR='true',
+               ISSUE_NUMBER='7', GITHUB_TRIGGERING_ACTOR='bob')
+DENIED = dict(run=False, trusted=False, sha='', pr='')
+APPROVED = dict(run=True, trusted=True, sha=SHA, pr='7')
 
 
 class GateTests(unittest.TestCase):
-    def test_push_and_dispatch_run_the_event_commit_trusted(self):
-        for event in ("push", "workflow_dispatch"):
-            with self.subTest(event=event):
-                decision = gate.resolve({"EVENT_NAME": event, "REPOSITORY": REPO, "EVENT_SHA": "abc"})
-                self.assertEqual(decision, {"run": True, "sha": "abc", "trusted": True, "pr": ""})
+    def setUp(self):
+        self.access = {'permission': 'write', 'user': {'id': 42}}
+        self.pull = {
+            'number': 7, 'state': 'open', 'draft': False,
+            'base': {'repo': {'full_name': REPO}, 'ref': 'main'},
+            'head': {'repo': {'full_name': 'fork/repo'}, 'sha': SHA},
+        }
 
-    def test_pull_request_runs_head_and_trusts_only_same_repository(self):
-        for head_repo, trusted in ((REPO, True), ("fork/repo", False)):
-            with self.subTest(head_repo=head_repo):
-                decision = gate.resolve({
-                    "EVENT_NAME": "pull_request", "REPOSITORY": REPO,
-                    "PR_HEAD_SHA": "prsha", "PR_HEAD_REPO": head_repo, "PR_NUMBER": "12",
-                })
-                self.assertEqual(decision, {"run": True, "sha": "prsha", "trusted": trusted, "pr": "12"})
+    def fetch(self, path):
+        return {
+            f'repos/{REPO}/collaborators/alice/permission': self.access,
+            f'repos/{REPO}/pulls/7': self.pull,
+        }[path]
 
-    def test_maintainer_check_runs_the_pull_request_head(self):
-        for association in ("OWNER", "MEMBER", "COLLABORATOR"):
-            with self.subTest(association=association):
-                decision = gate.resolve(comment(association=association), pull(REPO))
-                self.assertEqual(decision, {"run": True, "sha": "headsha", "trusted": True, "pr": "7"})
+    def test_control_ref(self):
+        for event in ('push', 'schedule', 'workflow_dispatch', 'issue_comment'):
+            env = dict(COMMENT, EVENT_NAME=event)
+            if event != 'issue_comment':
+                self.assertEqual(gate.resolve(env, self.fail), dict(APPROVED, sha=MAIN['EVENT_SHA'], pr=''))
+            for change in ({'GITHUB_REF': 'refs/tags/main'}, {'GITHUB_REF': 'refs/heads/dev'},
+                           {'GITHUB_WORKFLOW_REF': MAIN['GITHUB_WORKFLOW_REF'].replace('main', 'dev')},
+                           {'REPOSITORY': 'other/repo'}):
+                self.assertEqual(gate.resolve({**env, **change}, self.fail), DENIED)
+        self.assertEqual(gate.resolve(dict(MAIN, EVENT_NAME='unknown'), self.fail), DENIED)
 
-    def test_check_on_fork_pull_request_runs_with_the_private_sdk(self):
-        decision = gate.resolve(comment(), pull("fork/repo", sha="forksha"))
-        self.assertEqual(decision, {"run": True, "sha": "forksha", "trusted": True, "pr": "7"})
+    def test_pr_runs_head_and_trusts_only_same_repository(self):
+        for repo, trusted in ((REPO, True), ('fork/repo', False)):
+            env = dict(MAIN, EVENT_NAME='pull_request', GITHUB_REF='refs/pull/7/merge',
+                       PR_HEAD_REPO=repo, PR_HEAD_SHA=SHA, PR_NUMBER='7')
+            self.assertEqual(gate.resolve(env, self.fail), dict(APPROVED, trusted=trusted))
 
-    def test_non_maintainers_other_text_and_issues_do_not_run(self):
-        fetched = []
+    def test_exact_command_on_new_pr_comment_only(self):
+        for body in ('', '/check', '/check abc', '/check ' + 'g' * 40, '/check ' + SHA[:-1],
+                     '/check ' + SHA + '1', '/check ' + SHA + '\nextra', 'please /check ' + SHA):
+            self.assertEqual(gate.resolve(dict(COMMENT, COMMENT_BODY=body), self.fail), DENIED)
+        for change in ({'ISSUE_IS_PR': 'false'}, {'EVENT_ACTION': 'edited'}, {'ISSUE_NUMBER': '7/other'}):
+            self.assertEqual(gate.resolve({**COMMENT, **change}, self.fail), DENIED)
 
-        def fetch(repository, number):
-            fetched.append(number)
-            return {"head": {"sha": "x", "repo": {"full_name": REPO}}}
+    def test_authorized_same_repo_and_fork_head(self):
+        for permission in ('write', 'maintain', 'admin'):
+            self.access['permission'] = permission
+            for repo in (REPO, 'fork/repo'):
+                self.pull['head']['repo']['full_name'] = repo
+                env = dict(COMMENT, COMMENT_BODY='/check ' + SHA.upper())
+                self.assertEqual(gate.resolve(env, self.fetch), APPROVED)
 
-        for env in (
-            comment(association="CONTRIBUTOR"),
-            comment(association="NONE"),
-            comment(association="FIRST_TIME_CONTRIBUTOR"),
-            comment(body="please /check"),
-            comment(body="/checks"),
-            comment(body=""),
-            comment(is_pr="false"),
-        ):
-            with self.subTest(env=env):
-                self.assertFalse(gate.resolve(env, fetch)["run"])
-        self.assertEqual(fetched, [])
+    def test_association_does_not_grant_permission(self):
+        for permission in ('none', 'read', 'triage', None):
+            self.access['permission'] = permission
+            for association in ('OWNER', 'MEMBER', 'COLLABORATOR'):
+                env = dict(COMMENT, COMMENT_ASSOCIATION=association)
+                self.assertEqual(gate.resolve(env, self.fetch), DENIED)
 
-    def test_check_command_may_carry_trailing_text_on_later_lines(self):
-        self.assertTrue(gate.resolve(comment(body="/check\nretry after the flake"), pull(REPO))["run"])
+    def test_rerun_rechecks_original_author_and_live_fork_head(self):
+        self.assertEqual(gate.resolve(COMMENT, self.fetch), APPROVED)
+        rerun = dict(COMMENT, GITHUB_RUN_ATTEMPT='2')
+        self.assertEqual(gate.resolve(rerun, self.fetch), APPROVED)
+        self.access['permission'] = 'read'
+        self.assertEqual(gate.resolve(rerun, self.fetch), DENIED)
+        self.access.update(permission='admin', user={'id': 99})
+        self.assertEqual(gate.resolve(rerun, self.fetch), DENIED)
+        self.access['user']['id'] = 42
+        self.pull['head']['sha'] = 'f' * 40
+        self.assertEqual(gate.resolve(rerun, self.fetch), DENIED)
 
-    def test_unknown_events_do_not_run(self):
-        self.assertFalse(gate.resolve({"EVENT_NAME": "schedule", "REPOSITORY": REPO})["run"])
+    def test_wrong_or_ineligible_pr(self):
+        original = self.pull
+        for change in ({'state': 'closed'}, {'draft': True}, {'draft': None}, {'number': 8},
+                       {'base': dict(original['base'], ref='dev')},
+                       {'base': dict(original['base'], repo={'full_name': 'other/repo'})},
+                       {'head': {'repo': None, 'sha': SHA}}):
+            with self.subTest(change=change):
+                self.pull = {**original, **change}
+                self.assertEqual(gate.resolve(COMMENT, self.fetch), DENIED)
+
+    def test_action_preserves_audit_comment(self):
+        action = Path(gate.__file__).with_name('action.yml').read_text()
+        self.assertNotIn('DELETE', action)
+        self.assertIn('github.event.comment.user.login', action)
+        self.assertIn('github.event.comment.user.id', action)
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     unittest.main()
