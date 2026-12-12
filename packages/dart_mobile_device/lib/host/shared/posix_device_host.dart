@@ -8,11 +8,11 @@ import 'package:dart_mobile_device/shared/host/device_host_policy.dart';
 import 'package:dart_mobile_device/src/shared/preparation/tunnel_failure_guidance.dart';
 
 abstract base class PosixDeviceHost implements DeviceHostPolicy {
-  @override
-  Map<String, String> get pymdEnvironment => const {};
-
   const PosixDeviceHost(this.runner);
   final ProcessRunner runner;
+
+  @override
+  Map<String, String> get pymdEnvironment => const {};
 
   @override
   String get preparationDeniedMessage =>
