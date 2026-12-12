@@ -38,13 +38,9 @@ final class ComposeSetupOptions<T extends PlatformHostInterface> {
   String get hostArchiveUrl => archiveUrl(host.hostArtifact(version));
 
   // Only ios_arm64 target files are copied, never the macOS host binaries.
-  // Prefer the existing overlay where published. Kotlin 2.5 omits Intel Macs.
-  List<String> get overlayArtifacts => host.requiresIosOverlay
-      ? [
-          'kotlin-native-prebuilt-$version-macos-x86_64.tar.gz',
-          'kotlin-native-prebuilt-$version-macos-aarch64.tar.gz',
-        ]
-      : const [];
+  String? get overlayArtifact => host.requiresIosOverlay
+      ? 'kotlin-native-prebuilt-$version-macos-aarch64.tar.gz'
+      : null;
 
   static ComposeSetupOptions<T> resolve<T extends PlatformHostInterface>({
     required Map<String, String> env,

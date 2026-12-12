@@ -284,7 +284,7 @@ Fixed in 2.0.9: release and profile builds strip native asset frameworks with `l
 <details>
 <summary>Compose: "No pinned SHA-256 digest" or "HTTP 404" for Kotlin/Native</summary>
 
-Update xcross if it asks for a pinned digest or rejects Kotlin 2.5.0 because `macos-x86_64` is missing. On Linux and Windows, xcross now tries `macos-aarch64` for the same version if the Intel Mac archive is missing. If neither macOS archive is available or the host archive is missing, check the Kotlin version and the Maven Central URLs in the error.
+Update xcross and run `xcross compose setup` if it asks for a pinned digest or rejects Kotlin 2.5.0 because `macos-x86_64` is missing. Linux and Windows now download the `macos-aarch64` archive directly for the iOS libraries. If setup still fails, check the Kotlin version and the Maven Central URL in the error.
 
 </details>
 

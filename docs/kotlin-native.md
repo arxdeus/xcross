@@ -67,7 +67,7 @@ There are no pinned per-version digests. Any Kotlin release on Maven Central ins
 ## How install works
 
 ```flow vertical
-download | macOS overlay | Linux and Windows try `macos-x86_64` first, then `macos-aarch64` if missing
+download | macOS overlay | `kotlin-native-prebuilt-<version>-macos-aarch64.tar.gz` on Linux and Windows
 download | Host archive | `kotlin-native-prebuilt-<version>-<host>.zip` or `.tar.gz`
 zap | Warm-up | `fun main() { println("hello") }` with `konanc`
 layers | Merge | `konan/targets/ios_arm64` and `klib/platform/ios_arm64` copied in
@@ -75,7 +75,7 @@ wrench | Patch the compiler JAR | `kotlin-native-compiler-embeddable.jar`
 check | Marker | `.xcross-compose-toolchain-complete`
 ```
 
-Linux and Windows use only the `ios_arm64` files from the macOS archive, not its compiler. If Maven Central returns HTTP 404 or 410 for the Intel Mac archive, xcross tries the Apple Silicon archive for the same Kotlin version. This supports releases such as Kotlin 2.5.0 without changing which compiler runs on the host. Native macOS installs use only the matching host archive.
+Linux and Windows use their own Kotlin/Native compiler. They copy only the `ios_arm64` files from the Apple Silicon archive for the same Kotlin version. Native macOS installs use only the matching host archive.
 
 Everything is staged in temporary folders and moved into place at the end, so an interrupted install never leaves a half-ready compiler. The completion marker records the archive actually used.
 
@@ -172,7 +172,7 @@ JetBrains has not published that archive on Maven Central. Check the Kotlin vers
 <details>
 <summary>Kotlin X is not supported by xcross on linux-x86_64 hosts</summary>
 
-Neither macOS archive is available for that Kotlin version. Linux and Windows need one of them for the `ios_arm64` platform libraries. Check the version or use a release that publishes a macOS archive, such as `2.2.20`.
+The Apple Silicon archive is missing for that Kotlin version. Linux and Windows need its `ios_arm64` platform libraries. Check the version or use a release that publishes `macos-aarch64`, such as `2.2.20`.
 
 </details>
 
