@@ -58,6 +58,11 @@ jobs:
       - name: Resolve dependencies
         run: dart pub get
 
+      - name: Test Windows setup linker selection
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: .\setup\tests\ios_linker_test.ps1
+
       - name: Test packages
         shell: bash
         run: |
