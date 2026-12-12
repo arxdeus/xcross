@@ -11,6 +11,8 @@ import 'package:cli_kit/composition/native_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:xcross/src/shared/apple/build_settings/xcconfig.dart';
+import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_build_options.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_project.dart';
@@ -293,6 +295,48 @@ extensions:
   );
 
   test(
+    'preserves project build settings and built-in variables when target attaches xcconfig',
+    () {
+      writeFile('Demo.xcodeproj/project.pbxproj', _xcconfigPbxproj);
+      writeFile('Config.xcconfig', r'''
+MARKETING_VERSION = 1.2.3
+PRODUCT_BUNDLE_IDENTIFIER = $(BUNDLE_ORG).$(TARGET_NAME)
+OTHER_LDFLAGS = $(inherited) -ObjC
+''');
+
+      final discovered = discovery.discover(
+        root.path,
+        options: const SwiftBuildOptions(
+          configuration: SwiftConfiguration.release,
+        ),
+      );
+      expect(discovered.product, 'DemoApp');
+      expect(discovered.bundleId, 'com.example.Demo');
+      expect(discovered.iosDeploymentTarget, '17.0');
+
+      final host = detectPlatformHost();
+      final pbx = PbxProjectReader(
+        host.fileSystem,
+        paths,
+      ).parseFile(p.join(root.path, 'Demo.xcodeproj', 'project.pbxproj'))!;
+      final resolved = SwiftProjectDiscovery.resolveLayeredBuildSettings(
+        pbx,
+        fileSystem: host.fileSystem,
+        paths: paths,
+        xcconfigResolver: XcconfigResolver(host.fileSystem, paths),
+        xcodeprojPath: p.join(root.path, 'Demo.xcodeproj'),
+        target: pbx.applicationTarget!,
+        configuration: 'Release',
+      );
+      expect(resolved['IPHONEOS_DEPLOYMENT_TARGET'], '17.0');
+      expect(resolved['MARKETING_VERSION'], '1.2.3');
+      expect(resolved['OTHER_LDFLAGS'], '-lsqlite3 -ObjC');
+      expect(resolved['CONFIGURATION'], 'Release');
+      expect(resolved['PROJECT_NAME'], 'Demo');
+    },
+  );
+
+  test(
     'errors on missing root, empty dir, or missing explicit projectPath',
     () {
       expect(
@@ -371,12 +415,100 @@ const _samplePbxproj = r'''
         PRODUCT_BUNDLE_IDENTIFIER = "com.example.demo.debug";
       };
     };
-    400000000000000000000004 = {
+      400000000000000000000004 = {
       isa = XCBuildConfiguration;
       name = Release;
       buildSettings = {
         PRODUCT_NAME = DemoApp;
         PRODUCT_BUNDLE_IDENTIFIER = "com.example.demo.release";
+      };
+    };
+  };
+  rootObject = 100000000000000000000001;
+}
+''';
+
+const _xcconfigPbxproj = r'''
+// !$*UTF8*$!
+{
+  archiveVersion = 1;
+  classes = {
+  };
+  objectVersion = 56;
+  objects = {
+    100000000000000000000001 = {
+      isa = PBXProject;
+      mainGroup = 100000000000000000000002;
+      buildConfigurationList = 200000000000000000000001;
+      targets = (
+        300000000000000000000001,
+      );
+    };
+    100000000000000000000002 = {
+      isa = PBXGroup;
+      children = (
+        500000000000000000000001,
+      );
+      sourceTree = "<group>";
+    };
+    500000000000000000000001 = {
+      isa = PBXFileReference;
+      path = Config.xcconfig;
+      sourceTree = "<group>";
+    };
+    200000000000000000000001 = {
+      isa = XCConfigurationList;
+      buildConfigurations = (
+        400000000000000000000001,
+        400000000000000000000002,
+      );
+    };
+    400000000000000000000001 = {
+      isa = XCBuildConfiguration;
+      name = Debug;
+      buildSettings = {
+        IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+        BUNDLE_ORG = com.example;
+        OTHER_LDFLAGS = "-lsqlite3";
+      };
+    };
+    400000000000000000000002 = {
+      isa = XCBuildConfiguration;
+      name = Release;
+      buildSettings = {
+        IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+        BUNDLE_ORG = com.example;
+        OTHER_LDFLAGS = "-lsqlite3";
+      };
+    };
+    300000000000000000000001 = {
+      isa = PBXNativeTarget;
+      name = Demo;
+      productName = DemoApp;
+      productType = "com.apple.product-type.application";
+      buildConfigurationList = 200000000000000000000002;
+    };
+    200000000000000000000002 = {
+      isa = XCConfigurationList;
+      buildConfigurations = (
+        400000000000000000000003,
+        400000000000000000000004,
+      );
+    };
+    400000000000000000000003 = {
+      isa = XCBuildConfiguration;
+      name = Debug;
+      baseConfigurationReference = 500000000000000000000001;
+      buildSettings = {
+        PRODUCT_NAME = DemoApp;
+      };
+    };
+    400000000000000000000004 = {
+      isa = XCBuildConfiguration;
+      name = Release;
+      baseConfigurationReference = 500000000000000000000001;
+      buildSettings = {
+        PRODUCT_NAME = DemoApp;
       };
     };
   };

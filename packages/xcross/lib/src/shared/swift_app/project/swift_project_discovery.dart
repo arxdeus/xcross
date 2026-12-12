@@ -104,6 +104,72 @@ final class SwiftProjectDiscovery {
     };
   }
 
+  /// Resolves layered project and target `.xcconfig` and `.pbxproj` build
+  /// settings for [target] under [configuration] without expanding variables.
+  static Map<String, String> resolveLayeredBuildSettings(
+    PbxProject pbx, {
+    required HostFileSystemInterface fileSystem,
+    required p.Context paths,
+    required XcconfigResolver xcconfigResolver,
+    required String xcodeprojPath,
+    required PbxObject target,
+    required String configuration,
+    void Function(String xcconfigPath, FormatException error)? onXcconfigError,
+  }) {
+    final layers = pbx.configurationLayers(
+      target,
+      preferredConfiguration: configuration,
+    );
+    final resolvedConfig =
+        layers.last.name ?? layers.first.name ?? configuration;
+    final projectDir = pbx.projectDirectory;
+    var values = <String, String>{
+      'CONFIGURATION': resolvedConfig,
+      'SRCROOT': projectDir,
+      'PROJECT_DIR': projectDir,
+      'SOURCE_ROOT': projectDir,
+      'PROJECT_NAME': paths.basenameWithoutExtension(xcodeprojPath),
+      'TARGET_NAME': ?target.string('name'),
+    };
+    for (final layer in layers) {
+      final xcconfig = layer.xcconfig;
+      if (xcconfig != null && fileSystem.file(xcconfig).existsSync()) {
+        try {
+          final xcconfigValues = xcconfigResolver.readFilesSync(
+            [xcconfig],
+            configuration: resolvedConfig,
+            defaults: values,
+          );
+          // XcconfigEvaluation.resolved() only returns keys written inside the
+          // .xcconfig, so merge them onto existing values rather than replacing.
+          values = {
+            ...values,
+            for (final entry in xcconfigValues.entries)
+              entry.key: entry.value
+                  .replaceAll(r'$(inherited)', values[entry.key] ?? '')
+                  .trim(),
+          };
+        } on FormatException catch (error) {
+          onXcconfigError?.call(xcconfig, error);
+        }
+      }
+      for (final MapEntry(:key, :value) in layer.settings.entries) {
+        final raw = switch (value) {
+          final String text => text,
+          final List<Object?> list => list.whereType<String>().join(' '),
+          _ => null,
+        };
+        if (raw != null) {
+          final inherited = values[key] ?? '';
+          values[key] = raw.contains(r'$(inherited)')
+              ? raw.replaceAll(r'$(inherited)', inherited).trim()
+              : raw;
+        }
+      }
+    }
+    return values;
+  }
+
   ({SwiftProjectKind kind, String containerPath}) _resolveContainer({
     required String rootPath,
     required Directory rootDir,
@@ -429,48 +495,15 @@ final class SwiftProjectDiscovery {
       return (productName: null, bundleId: null, iosDeploymentTarget: null);
     }
 
-    final layers = pbx.configurationLayers(
-      target,
-      preferredConfiguration: configuration,
+    final values = resolveLayeredBuildSettings(
+      pbx,
+      fileSystem: fileSystem,
+      paths: paths,
+      xcconfigResolver: _xcconfigResolver,
+      xcodeprojPath: xcodeprojPath,
+      target: target,
+      configuration: configuration,
     );
-    final resolvedConfig =
-        layers.last.name ?? layers.first.name ?? configuration;
-    final projectDir = pbx.projectDirectory;
-    var values = <String, String>{
-      'CONFIGURATION': resolvedConfig,
-      'SRCROOT': projectDir,
-      'PROJECT_DIR': projectDir,
-      'SOURCE_ROOT': projectDir,
-      'PROJECT_NAME': paths.basenameWithoutExtension(xcodeprojPath),
-      'TARGET_NAME': ?target.string('name'),
-    };
-    for (final layer in layers) {
-      final xcconfig = layer.xcconfig;
-      if (xcconfig != null && fileSystem.file(xcconfig).existsSync()) {
-        try {
-          values = _xcconfigResolver.readFilesSync(
-            [xcconfig],
-            configuration: resolvedConfig,
-            defaults: values,
-          );
-        } on FormatException {
-          // Ignore malformed xcconfig during discovery metadata extraction.
-        }
-      }
-      for (final MapEntry(:key, :value) in layer.settings.entries) {
-        final raw = switch (value) {
-          final String text => text,
-          final List<Object?> list => list.whereType<String>().join(' '),
-          _ => null,
-        };
-        if (raw != null) {
-          final inherited = values[key] ?? '';
-          values[key] = raw.contains(r'$(inherited)')
-              ? raw.replaceAll(r'$(inherited)', inherited).trim()
-              : raw;
-        }
-      }
-    }
 
     String? expandedSetting(String key) {
       final raw = values[key];

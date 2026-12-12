@@ -734,49 +734,17 @@ final class SwiftProjectInspector {
     required PbxObject target,
     required String configuration,
   }) {
-    final xcconfigResolver = XcconfigResolver(fileSystem, paths);
-    final layers = pbx.configurationLayers(
-      target,
-      preferredConfiguration: configuration,
+    final values = SwiftProjectDiscovery.resolveLayeredBuildSettings(
+      pbx,
+      fileSystem: fileSystem,
+      paths: paths,
+      xcconfigResolver: XcconfigResolver(fileSystem, paths),
+      xcodeprojPath: xcodeprojPath,
+      target: target,
+      configuration: configuration,
+      onXcconfigError: (xcconfig, error) =>
+          _logVerbose('Could not parse xcconfig ${_rel(xcconfig)}: $error'),
     );
-    final resolvedConfig =
-        layers.last.name ?? layers.first.name ?? configuration;
-    final projectDir = pbx.projectDirectory;
-    var values = <String, String>{
-      'CONFIGURATION': resolvedConfig,
-      'SRCROOT': projectDir,
-      'PROJECT_DIR': projectDir,
-      'SOURCE_ROOT': projectDir,
-      'PROJECT_NAME': paths.basenameWithoutExtension(xcodeprojPath),
-      'TARGET_NAME': ?target.string('name'),
-    };
-    for (final layer in layers) {
-      final xcconfig = layer.xcconfig;
-      if (xcconfig != null && fileSystem.file(xcconfig).existsSync()) {
-        try {
-          values = xcconfigResolver.readFilesSync(
-            [xcconfig],
-            configuration: resolvedConfig,
-            defaults: values,
-          );
-        } on FormatException catch (error) {
-          _logVerbose('Could not parse xcconfig ${_rel(xcconfig)}: $error');
-        }
-      }
-      for (final MapEntry(:key, :value) in layer.settings.entries) {
-        final raw = switch (value) {
-          final String text => text,
-          final List<Object?> list => list.whereType<String>().join(' '),
-          _ => null,
-        };
-        if (raw != null) {
-          final inherited = values[key] ?? '';
-          values[key] = raw.contains(r'$(inherited)')
-              ? raw.replaceAll(r'$(inherited)', inherited).trim()
-              : raw;
-        }
-      }
-    }
 
     final expanded = <String, String>{};
     for (final key in values.keys) {

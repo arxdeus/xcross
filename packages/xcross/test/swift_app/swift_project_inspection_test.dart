@@ -372,6 +372,36 @@ extensions:
     );
 
     test(
+      'preserves project build settings when target uses a baseConfigurationReference xcconfig',
+      () async {
+        write('DemoSwiftApp.xcodeproj/project.pbxproj', _xcconfigPbxproj);
+        write('Config.xcconfig', 'MARKETING_VERSION = 1.2.3\n');
+        write(
+          'DemoSwiftApp/Info.plist',
+          _plist(
+            '\t<key>CFBundleIdentifier</key>\n\t<string>\$(PRODUCT_BUNDLE_IDENTIFIER)</string>\n'
+            '\t<key>CFBundleShortVersionString</key>\n\t<string>\$(MARKETING_VERSION)</string>\n'
+            '\t<key>CFBundleVersion</key>\n\t<string>\$(CURRENT_PROJECT_VERSION)</string>\n',
+          ),
+        );
+        writeBytes(
+          'DemoSwiftApp/DemoSwiftApp.entitlements',
+          _binaryPlist({'aps-environment': 'production'}),
+        );
+
+        final json = await runJson();
+        expect(json['bundleId'], 'com.example.swiftapp');
+        expect(json['teamId'], 'TEAM987654');
+        expect(json['version'], '1.2.3');
+        expect(json['build'], 18);
+        expect(json['errors'], 0);
+        expect(json['warnings'], 0);
+        expect(item('deployment_target').value, '17.0');
+        expect(item('deployment_target').status, InspectStatus.ok);
+      },
+    );
+
+    test(
       'detects differing configs, invalid xtool.yml, and missing app target',
       () {
         write(
@@ -472,3 +502,96 @@ let package = Package(
     );
   });
 }
+
+const _xcconfigPbxproj = r'''
+// !$*UTF8*$!
+{
+  archiveVersion = 1;
+  objectVersion = 56;
+  objects = {
+    P0 = {
+      isa = PBXProject;
+      mainGroup = G0;
+      buildConfigurationList = PL;
+      targets = (
+        T1,
+      );
+    };
+    G0 = {
+      isa = PBXGroup;
+      children = (
+        F_CFG,
+      );
+      sourceTree = "<group>";
+    };
+    F_CFG = {
+      isa = PBXFileReference;
+      path = Config.xcconfig;
+      sourceTree = "<group>";
+    };
+    PL = {
+      isa = XCConfigurationList;
+      buildConfigurations = (
+        PD,
+        PR,
+      );
+    };
+    PD = {
+      isa = XCBuildConfiguration;
+      name = Debug;
+      buildSettings = {
+        IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+        DEVELOPMENT_TEAM = TEAM987654;
+      };
+    };
+    PR = {
+      isa = XCBuildConfiguration;
+      name = Release;
+      buildSettings = {
+        IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+        DEVELOPMENT_TEAM = TEAM987654;
+      };
+    };
+    T1 = {
+      isa = PBXNativeTarget;
+      name = DemoSwiftApp;
+      buildConfigurationList = L1;
+      productType = "com.apple.product-type.application";
+    };
+    L1 = {
+      isa = XCConfigurationList;
+      buildConfigurations = (
+        A1,
+        A2,
+      );
+    };
+    A1 = {
+      isa = XCBuildConfiguration;
+      name = Debug;
+      baseConfigurationReference = F_CFG;
+      buildSettings = {
+        PRODUCT_NAME = DemoSwiftApp;
+        PRODUCT_BUNDLE_IDENTIFIER = com.example.swiftapp;
+        CODE_SIGN_STYLE = Manual;
+        CURRENT_PROJECT_VERSION = 18;
+        INFOPLIST_FILE = DemoSwiftApp/Info.plist;
+        CODE_SIGN_ENTITLEMENTS = DemoSwiftApp/DemoSwiftApp.entitlements;
+      };
+    };
+    A2 = {
+      isa = XCBuildConfiguration;
+      name = Release;
+      baseConfigurationReference = F_CFG;
+      buildSettings = {
+        PRODUCT_NAME = DemoSwiftApp;
+        PRODUCT_BUNDLE_IDENTIFIER = com.example.swiftapp;
+        CODE_SIGN_STYLE = Manual;
+        CURRENT_PROJECT_VERSION = 18;
+        INFOPLIST_FILE = DemoSwiftApp/Info.plist;
+        CODE_SIGN_ENTITLEMENTS = DemoSwiftApp/DemoSwiftApp.entitlements;
+      };
+    };
+  };
+  rootObject = P0;
+}
+''';
