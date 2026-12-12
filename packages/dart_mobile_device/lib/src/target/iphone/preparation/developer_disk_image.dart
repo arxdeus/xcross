@@ -37,9 +37,19 @@ final class DeveloperDiskImage {
       );
       pymd.runner.log.logTrace(result.stdout.trim());
       final stderr = result.stderr.trim();
+      // auto-mount can report a disconnect (even with exit 0) when the
+      // phone is connected but Developer Mode is off.
+      final disconnected = stderr.contains('Device is not connected');
+      if (disconnected && await _developerModeDisabled()) {
+        throw TunnelError(
+          'Developer Mode is disabled. On the iPhone, enable it in '
+          'Settings > Privacy & Security > Developer Mode. '
+          'Restart the iPhone, confirm the prompt, then retry xcross tunnel.',
+        );
+      }
       if (result.exitCode != 0 ||
-          (stderr.contains('Device is not connected') ||
-              stderr.contains('Failed to connect to usbmuxd socket'))) {
+          disconnected ||
+          stderr.contains('Failed to connect to usbmuxd socket')) {
         throw TunnelError(
           'mounter auto-mount failed (exit ${result.exitCode}).\n'
           '${describeFailure(stderr.isEmpty ? const [] : stderr.split('\n'))}'
@@ -48,5 +58,19 @@ final class DeveloperDiskImage {
         );
       }
     });
+  }
+
+  Future<bool> _developerModeDisabled() async {
+    try {
+      final status = await pymd.run([
+        'amfi',
+        'developer-mode-status',
+      ], timeout: const Duration(seconds: 5));
+      return status.stdout.trim() == 'false';
+    } on Exception {
+      // A disconnected device or unsupported command must not hide the
+      // original mount failure.
+      return false;
+    }
   }
 }

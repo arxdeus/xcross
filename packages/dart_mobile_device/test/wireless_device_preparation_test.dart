@@ -297,11 +297,12 @@ final class DeniedPreparationPrivileges implements HostPrivilegesInterface {
 
 @internal
 final class WirelessChild implements Process {
-  WirelessChild({this.body = ''}) {
+  WirelessChild({this.body = '', this.error = ''}) {
     input.stream.listen((_) {});
     addTearDown(close);
   }
   final String body;
+  final String error;
   final exited = Completer<int>();
   final input = StreamController<List<int>>();
   late final IOSink sink = IOSink(input.sink);
@@ -319,7 +320,7 @@ final class WirelessChild implements Process {
   @override
   Stream<List<int>> get stdout => Stream.value(utf8.encode(body));
   @override
-  Stream<List<int>> get stderr => const Stream.empty();
+  Stream<List<int>> get stderr => Stream.value(utf8.encode(error));
   @override
   bool kill([ProcessSignal signal = ProcessSignal.sigterm]) =>
       throw StateError('cleanup must use selected runner');
