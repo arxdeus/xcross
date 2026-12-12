@@ -11,6 +11,12 @@ final class WindowsDeviceHost implements DeviceHostPolicy {
   const WindowsDeviceHost(this.runner);
   final ProcessRunner runner;
 
+  // Redirected Python output otherwise uses the Windows ANSI code page.
+  @override
+  Map<String, String> get pymdEnvironment => const {
+    'PYTHONIOENCODING': 'utf-8',
+  };
+
   @override
   String get preparationDeniedMessage =>
       'xcross needs Administrator rights to create the Windows RSD tunnel.\n'

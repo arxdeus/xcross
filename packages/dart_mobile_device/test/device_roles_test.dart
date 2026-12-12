@@ -322,6 +322,9 @@ final class ForbiddenPrivileges implements HostPrivilegesInterface {
 @internal
 final class DiagnosticsHostPolicy implements DeviceHostPolicy {
   @override
+  Map<String, String> get pymdEnvironment => const {};
+
+  @override
   String get defaultDeviceServiceAddress => '127.0.0.1:27015';
 
   @override

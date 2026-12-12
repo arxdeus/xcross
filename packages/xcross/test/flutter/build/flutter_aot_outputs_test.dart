@@ -162,7 +162,7 @@ kill -SEGV $$
       },
     );
 
-    test('a failing dsymutil does not fail the build', () async {
+    test('warns once and cleans up after a failing dsymutil', () async {
       final crashing = crashingDsymutil();
       final symbols = runtime().debugSymbols;
       final dsym = p.join(tmp.path, 'out', 'App.framework.dSYM');
@@ -177,7 +177,8 @@ kill -SEGV $$
           contains(crashing),
           contains('crashed'),
           contains('UNREACHABLE'),
-          contains('Install an LLVM release'),
+          contains('The app build continues without this dSYM'),
+          contains('put a working dsymutil on PATH'),
         ),
       );
     });
@@ -221,6 +222,26 @@ done
         );
       },
     );
+
+    test('keeps the app binary when dsymutil crashes', () async {
+      crashingDsymutil();
+      final stripTool = strip();
+      final framework = p.join(tmp.path, 'out', 'App.framework');
+      final app = p.join(framework, 'App');
+      await FlutterAotSnapshotter(
+        runtime: runtime(),
+        compiler: genSnapshot(),
+        minimumOsVersion: '16.4',
+      ).compile(
+        appDill: p.join(tmp.path, 'app.dill'),
+        appFramework: framework,
+        objectFile: p.join(tmp.path, 'out', 'app.o'),
+      );
+      expect(File(app).readAsStringSync(), 'aot');
+      expect(Directory('$framework.dSYM').existsSync(), isFalse);
+      expect(recorded().last, '$stripTool -x $app -o $app');
+      expect(output.errors.single, contains('every dsymutil failed'));
+    });
 
     test('defaults to Flutter 15.0 floor', () {
       expect(

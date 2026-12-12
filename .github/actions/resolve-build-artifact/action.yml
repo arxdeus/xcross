@@ -1,0 +1,23 @@
+name: Resolve build artifact
+description: Find the artifact from the latest execution of a producer in this run (requires actions:read).
+inputs:
+  name:
+    description: Artifact base name without the attempt suffix
+    required: true
+  producer:
+    description: Exact producer job display name including the matrix host
+    required: true
+outputs:
+  artifact-id:
+    description: Artifact ID for actions/download-artifact
+    value: ${{ steps.resolve.outputs.artifact-id }}
+runs:
+  using: composite
+  steps:
+    - id: resolve
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ARTIFACT_NAME: ${{ inputs.name }}
+        PRODUCER: ${{ inputs.producer }}
+      run: python3 "$GITHUB_ACTION_PATH/../../scripts/resolve_build_artifact.py"

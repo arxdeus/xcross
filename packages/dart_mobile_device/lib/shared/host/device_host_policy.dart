@@ -3,6 +3,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 abstract interface class DeviceHostPolicy {
+  /// Python stdio overrides for pymobiledevice3 child processes.
+  Map<String, String> get pymdEnvironment;
+
   /// Default usbmux service address used by the host.
   String get defaultDeviceServiceAddress;
   String get preparationDeniedMessage;

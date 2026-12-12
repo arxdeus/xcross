@@ -15,14 +15,15 @@ on:
       - flake.lock
       - setup/nix/**
       - .github/workflows/nix.yml
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: nix-${{ github.ref }}
-  cancel-in-progress: true
+  group: nix-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
@@ -40,7 +41,7 @@ jobs:
     # Recent runs take ~15 minutes; leave room for cold downloads.
     timeout-minutes: 90
     env:
-      # Fork pull requests get no submodules, SDK secret or example build.
+      # Fork pull requests get no submodules, SDK restore or example build.
       TRUSTED: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
 
     steps:
@@ -118,12 +119,14 @@ jobs:
             "$package/.build/debug/probe" | grep -q 'Hello'
           SH
 
-      # The Apple SDK is private and only restored for branches in this
-      # repository, so fork pull requests stop at the checks above.
+      # Fork pull requests stop before SDK restore and example builds.
       - name: Export Nix shell PATH
         if: env.TRUSTED == 'true'
         working-directory: ${{ runner.temp }}/consumer
-        run: nix develop --command bash -c 'printf "PATH=%s\n" "$PATH"' >> "$GITHUB_ENV"
+        run: |
+          # Expand PATH inside the Nix shell, not on the host.
+          # shellcheck disable=SC2016
+          nix develop --command bash -c 'printf "PATH=%s\n" "$PATH"' >> "$GITHUB_ENV"
 
       - name: Restore Darwin SDK
         if: env.TRUSTED == 'true'

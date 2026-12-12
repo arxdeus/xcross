@@ -4,6 +4,7 @@
 
 import pathlib
 import re
+import textwrap
 import unittest
 
 
@@ -55,12 +56,23 @@ def workflow_steps(lines):
     return {step.get('name'): step for step in steps}
 
 
-SMOKE_DIR = '${{ runner.temp }}/ios-simulator-smoke'
-REPORT_PATHS = [SMOKE_DIR + '/*/screenshot.png', SMOKE_DIR + '/*/result.json']
+def simulator_workflow():
+    # Keep the caller and composite independently addressable for mutations.
+    workflow = (ROOT / '.github/workflows/integration.yml').read_text()
+    action = (ROOT / '.github/actions/cross-simulator-case/action.yml').read_text()
+    steps = action.split('  steps:\n', 1)[1]
+    return workflow.rstrip() + '\n\n  cross-simulator-case:\n    steps:\n' + textwrap.indent(steps, '  ')
+
+
+def smoke_dir(job):
+    case = '/case-${{ inputs.host }}' if job == 'cross-simulator-case' else ''
+    return '${{ runner.temp }}' + case + '/ios-simulator-smoke'
+
+
 SIMULATOR_JOBS = (
-    ('integration.yml', 'flutter-simulator', 'flutter-arm64-ios-simulator', 'simulator-report-flutter-native'),
-    ('integration.yml', 'flutter-example-simulator-run', 'flutter-example-simulator-run-${{ matrix.host }}', 'simulator-report-flutter-${{ matrix.host }}'),
-    ('integration.yml', 'compose-simulator', 'compose-arm64-ios-simulator', 'simulator-report-compose-native'),
+    ('flutter-simulator', 'flutter-arm64-ios-simulator', 'simulator-report-flutter-native'),
+    ('cross-simulator-case', 'flutter-example-simulator-run-${{ inputs.host }}', 'simulator-report-flutter-${{ inputs.host }}'),
+    ('compose-simulator', 'compose-arm64-ios-simulator', 'simulator-report-compose-native'),
 )
 STAGE = 'Stage simulator screenshots for the report'
 EVIDENCE = 'Upload simulator evidence'
@@ -86,26 +98,28 @@ class ArchitectureWorkflowTests(unittest.TestCase):
         evidence = step_body(lines, EVIDENCE)
         self.assertEqual(steps[STAGE].get('if'), 'success()')
         self.assertEqual(steps[EVIDENCE].get('if'), 'failure() || cancelled()')
-        self.assertEqual(re.findall(r'(?m)^ {12}(\S.*)$', stage.split('path: |\n', 1)[1].split('\n          if-no', 1)[0]), REPORT_PATHS)
-        self.assertEqual(re.findall(r'(?m)^ +path: (.+)$', evidence), [SMOKE_DIR])
+        self.assertEqual(re.findall(r'(?m)^ {12}(\S.*)$', stage.split('path: |\n', 1)[1].split('\n          if-no', 1)[0]), [smoke_dir(job) + '/*/screenshot.png', smoke_dir(job) + '/*/result.json'])
+        self.assertEqual(re.findall(r'(?m)^ +path: (.+)$', evidence), [smoke_dir(job)])
         self.assertIn(f'          name: {staged}\n', stage + '\n')
         self.assertIn(f'          name: {artifact}-${{{{ github.run_attempt }}}}\n', evidence + '\n')
         self.assertIn('          retention-days: 1', stage)
         self.assertIn('          retention-days: 7', evidence)
         for body in (stage, evidence):
             self.assertIn('          if-no-files-found: warn', body)
-            self.assertNotIn('continue-on-error', body)
+        self.assertEqual(steps[STAGE].get('continue-on-error'), 'true')
+        expected = 'true' if job == 'cross-simulator-case' else None
+        self.assertEqual(steps[EVIDENCE].get('continue-on-error'), expected)
 
     def check_simulator_report(self, workflow, simulator_jobs, title):
         jobs = workflow_jobs(workflow)
         lines = jobs['simulator-report']
         text = '\n'.join(lines)
         self.assertIn(f"    needs: [gate, {', '.join(simulator_jobs)}]", lines)
-        self.assertIn("    if: ${{ !cancelled() && needs.gate.outputs.trusted == 'true' }}", lines)
+        self.assertIn("    if: ${{ !cancelled() && needs.gate.outputs.trusted == 'true' && (needs.gate.outputs.flutter == 'true' || needs.gate.outputs.compose == 'true') }}", lines)
         self.assertIn('      contents: read', lines)
         self.assertNotIn('      contents: write', lines)
         self.assertIn('      actions: read', lines)
-        self.assertIn('      pull-requests: write', lines)
+        self.assertNotIn(': write', text)
         steps = workflow_steps(lines)
         download = step_body(lines, 'Download staged simulator screenshots')
         self.assertIn('uses: actions/download-artifact@', download)
@@ -114,15 +128,16 @@ class ArchitectureWorkflowTests(unittest.TestCase):
         self.assertIn('uses: ./.github/actions/simulator-report', report)
         self.assertIn(f'title: {title}', report)
         self.assertIn('sha: ${{ needs.gate.outputs.sha }}', report)
-        self.assertIn('pr: ${{ needs.gate.outputs.pr }}', report)
+        self.assertIn("          pr: ''", report.splitlines())
         self.assertNotIn('upload-artifact', text)
-        self.assertNotIn('continue-on-error', text)
+        self.assertIn('    continue-on-error: true', lines)
+        self.assertEqual(text.count('continue-on-error'), 1)
         self.assertTrue(steps)
 
     def test_simulator_jobs_stage_screenshots_on_success_and_evidence_on_failure(self):
-        for name, job, artifact, staged in SIMULATOR_JOBS:
+        for job, artifact, staged in SIMULATOR_JOBS:
             with self.subTest(job=job):
-                self.check_simulator_uploads((ROOT / '.github/workflows' / name).read_text(), job, artifact, staged)
+                self.check_simulator_uploads(simulator_workflow(), job, artifact, staged)
 
     def test_one_report_job_shows_every_flutter_and_compose_screenshot(self):
         self.check_simulator_report(
@@ -133,19 +148,44 @@ class ArchitectureWorkflowTests(unittest.TestCase):
         self.assertFalse((ROOT / '.github/workflows/compose-integration.yml').exists())
 
     def test_each_branch_rule_context_gets_its_own_verdict(self):
-        jobs = workflow_jobs((ROOT / '.github/workflows/integration.yml').read_text())
-        for job, context, required in (
-            ('verdict', 'Integration Tests', ['flutter-build', 'flutter-aot-reference', 'flutter-aot-parity', 'flutter-aot-run', 'flutter-simulator', 'flutter-example-simulator-run', 'scene-lifecycle', 'native-host', 'simulator-report']),
-            ('compose-verdict', 'Compose Integration Tests', ['compose-build', 'compose-simulator', 'scene-lifecycle', 'simulator-report']),
+        workflow = (ROOT / '.github/workflows/integration.yml').read_text()
+        jobs = workflow_jobs(workflow)
+        for forbidden in ('statuses: write', 'actions/commit-status', 'state: pending'):
+            self.assertNotIn(forbidden, workflow)
+        for job, title, feature, required in (
+            ('verdict', 'Verdict', 'flutter', ['flutter-build', 'flutter-aot-reference', 'flutter-aot-parity',
+                                              'flutter-aot-run', 'flutter-simulator', 'flutter-example-simulator-run']),
+            ('compose-verdict', 'Compose verdict', 'compose', ['compose-build', 'compose-simulator']),
         ):
             with self.subTest(job=job):
-                text = '\n'.join(jobs[job])
-                self.assertIn(f"    needs: [gate, {', '.join(required)}]", jobs[job])
-                self.assertIn(f'context: {context}', text)
-                self.assertIn('run: exit 1', text)
-        gate = '\n'.join(jobs['gate'])
-        for context in ('Integration Tests', 'Compose Integration Tests'):
-            self.assertIn(f'context: {context}\n          state: pending', gate)
+                lines = jobs[job]
+                self.assertIn(f'    name: {title}', lines)
+                self.assertIn(f"    needs: [gate, {', '.join(required)}, scene-lifecycle, native-host]", lines)
+                self.assertIn("    if: ${{ always() && needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' }}", lines)
+                self.assertIn('    permissions: {}', lines)
+                self.assertNotIn('continue-on-error', '\n'.join(lines))
+                script = self.required_step(workflow_steps(lines), f'Require every selected {feature} result')
+                for variable, source in {
+                    'GATE': 'gate.result', 'PLAN_ID': 'gate.outputs.plan_id',
+                    'FLUTTER': 'gate.outputs.flutter', 'COMPOSE': 'gate.outputs.compose',
+                    'HOST': 'native-host.result', 'SCENE': 'scene-lifecycle.result',
+                    'CASE': f'scene-lifecycle.outputs.{feature}',
+                }.items():
+                    self.assertIn(f'          {variable}: ${{{{ needs.{source} }}}}', lines)
+                for dependency in required:
+                    self.assertIn(f'            {dependency}:${{{{ needs.{dependency}.result }}}}', lines)
+                self.assertIn('set -euo pipefail', script)
+                self.assertIn('[[ "$GATE" == success && -n "$PLAN_ID" && "$FLUTTER" =~ ^(true|false)$ && "$COMPOSE" =~ ^(true|false)$ ]] ||', script)
+                self.assertIn("{ echo '::error::plan_invalid'; exit 1; }", script)
+                self.assertIn('if [[ "$FLUTTER" == true || "$COMPOSE" == true ]]; then', script)
+                self.assertIn('[[ "$HOST" == success && "$CASE" == success &&', script)
+                self.assertIn('( "$SCENE" == success || ( "$SCENE" == failure && "$SIBLING" == failure ) ) ]] ||', script)
+                self.assertIn('{ echo "::error::native-host=$HOST scene-lifecycle=$SCENE case=$CASE"; exit 1; }', script)
+                self.assertIn('[[ "$HOST" == skipped && "$SCENE" == skipped ]]', script)
+                self.assertIn('expected=skipped', script)
+                self.assertIn(f'if [[ "${feature.upper()}" == true ]]; then expected=success; fi', script)
+                self.assertIn('for result in $RESULTS; do', script)
+                self.assertIn('[[ "${result#*:}" == "$expected" ]] || exit 1', script)
 
     def test_report_action_links_artifacts_and_never_writes_to_the_repository(self):
         action = (ROOT / '.github/actions/simulator-report/action.yml').read_text()
@@ -167,22 +207,22 @@ class ArchitectureWorkflowTests(unittest.TestCase):
         self.assertNotIn('push', action)
 
     def test_every_simulator_job_uploads_its_screenshot_under_the_report_slug(self):
-        jobs = workflow_jobs((ROOT / '.github/workflows/integration.yml').read_text())
+        jobs = workflow_jobs(simulator_workflow())
         for job, app, slug in (
             ('flutter-simulator', 'flutter-example', 'flutter-native-flutter-example'),
-            ('flutter-example-simulator-run', 'flutter-example', 'flutter-${{ matrix.host }}-flutter-example'),
+            ('cross-simulator-case', 'flutter-example', 'flutter-${{ inputs.host }}-flutter-example'),
             ('compose-simulator', 'compose', 'compose-native-compose'),
         ):
             with self.subTest(job=job):
                 body = step_body(jobs[job], 'Upload the screenshot for the report link')
                 self.assertIn('        if: success()', body)
                 self.assertIn('uses: ./.github/actions/simulator-screenshot', body)
-                self.assertIn(f'screenshot: ${{{{ runner.temp }}}}/ios-simulator-smoke/{app}/screenshot.png', body)
+                self.assertIn(f'screenshot: {smoke_dir(job)}/{app}/screenshot.png', body)
                 self.assertIn(f'slug: {slug}', body)
 
     def test_broadened_or_unconditional_simulator_uploads_are_rejected(self):
-        for name, job, artifact, staged in SIMULATOR_JOBS:
-            original = (ROOT / '.github/workflows' / name).read_text()
+        for job, artifact, staged in SIMULATOR_JOBS:
+            original = simulator_workflow()
             for old, new in (
                 ('        if: success()\n', '        if: always()\n'),
                 ('        if: failure() || cancelled()\n', '        if: always()\n'),
@@ -196,10 +236,13 @@ class ArchitectureWorkflowTests(unittest.TestCase):
                     with self.assertRaises((AssertionError, KeyError, IndexError)):
                         self.check_simulator_uploads(original.replace(old, new), job, artifact, staged)
 
-    def required_step(self, steps, name):
+    def required_step(self, steps, name, prerequisite=None):
         self.assertIn(name, steps)
         step = steps[name]
-        self.assertNotIn('if', step)
+        if prerequisite:
+            self.assertEqual(step['if'], f"${{{{ !cancelled() && steps.{prerequisite}.outcome == 'success' }}}}")
+        else:
+            self.assertNotIn('if', step)
         self.assertIn(step.get('continue-on-error', 'false'), ('false', False))
         return step['script']
 
@@ -208,7 +251,7 @@ class ArchitectureWorkflowTests(unittest.TestCase):
         self.assertIn(f'{feature}-simulator', jobs)
         lines = jobs[f'{feature}-simulator']
         self.assertIn('    needs: gate', lines)
-        self.assertIn("    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true'", lines)
+        self.assertIn(f"    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' && needs.gate.outputs.{feature} == 'true'", lines)
         self.assertFalse(any(line.startswith('    continue-on-error:') for line in lines))
         steps = workflow_steps(lines)
         bundle = self.required_step(steps, 'Build native production xcross CLI')
@@ -234,7 +277,7 @@ class ArchitectureWorkflowTests(unittest.TestCase):
 
     def check_aot_parity(self, workflow):
         jobs = workflow_jobs(workflow)
-        self.assertIn("    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true'", jobs['flutter-aot-reference'])
+        self.assertIn("    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' && needs.gate.outputs.flutter == 'true'", jobs['flutter-aot-reference'])
         parity = jobs['flutter-aot-parity']
         self.assertIn('    timeout-minutes: 15', parity)
         self.assertNotIn('jq', '\n'.join(parity))
@@ -248,7 +291,7 @@ class ArchitectureWorkflowTests(unittest.TestCase):
         ):
             compare = [name for name in steps if name.startswith(f'Compare {mode} ')]
             self.assertEqual(len(compare), 1)
-            script = self.required_step(steps, compare[0])
+            script = self.required_step(steps, compare[0], 'reference')
             self.assertIn('for app in $AOT_APPS; do', script)
             self.assertIn(f'sections={smoke}', script)
             self.assertIn(f'[ "$app" = plugins ] && sections={plugins}', script)
@@ -257,7 +300,7 @@ class ArchitectureWorkflowTests(unittest.TestCase):
             self.assertIn(f'"--expect=$RUNNER_TEMP/reference/$app-{mode}.json" \\', script)
             self.assertIn('"--sections=$sections" ||', script)
             self.assertIn('exit "$failed"', script)
-        registrant = self.required_step(steps, 'Compare the Dart plugin registrant with flutter build ios')
+        registrant = self.required_step(steps, 'Compare the Dart plugin registrant with flutter build ios', 'reference')
         self.assertIn('diff -u "$RUNNER_TEMP/reference/plugins-registrant.dart" \\', registrant)
         self.assertIn('"$RUNNER_TEMP/cross/flutter-aot-digests-$host/plugins-registrant.dart" ||', registrant)
         self.assertIn('{ echo "::error::$host Dart plugin registrant differs from flutter build ios"; failed=1; }', registrant)
@@ -292,8 +335,15 @@ class ArchitectureWorkflowTests(unittest.TestCase):
         hosts = re.search(r'os: \[(.+)\]', '\n'.join(jobs['flutter-build'])).group(1).split(', ')
         self.assertIn(f"      AOT_RUN_HOSTS: {' '.join(hosts)}", lines)
         steps = workflow_steps(lines)
-        self.assertIn('pattern: flutter-aot-apps-*', step_body(lines, 'Download precompiled apps'))
-        run = self.required_step(steps, 'Run release and profile apps as Mac Catalyst')
+        for host in hosts:
+            name = f'Download precompiled apps {host}'
+            self.required_step(steps, name, 'checkout')
+            self.assertEqual(steps[name]['uses'], './.github/actions/download-build-artifact')
+            body = step_body(lines, name).splitlines()
+            self.assertIn(f'          name: flutter-aot-apps-{host}', body)
+            self.assertIn(f'          producer: Flutter SwiftPM build ({host})', body)
+            self.assertIn(f'          path: ${{{{ runner.temp }}}}/aot-apps/flutter-aot-apps-{host}', body)
+        run = self.required_step(steps, 'Run release and profile apps as Mac Catalyst', 'checkout')
         self.assertIn('for host in $AOT_RUN_HOSTS; do', run)
         self.assertIn('for mode in release profile; do', run)
         self.assertIn('python3 .github/scripts/aot_run_smoke.py \\', run)
@@ -305,7 +355,7 @@ class ArchitectureWorkflowTests(unittest.TestCase):
         self.assertIn('cp -R "$RUNNER_TEMP/aot-plugins/build/xcross-ios/aot_plugins.app" "$RUNNER_TEMP/aot-apps/$mode/"', build['Build precompiled Flutter apps on Linux']['script'])
         self.assertIn('Copy-Item -Recurse "$env:RUNNER_TEMP/aot-plugins/build/xcross-ios/aot_plugins.app" "$env:RUNNER_TEMP/aot-apps/$mode/"', build['Build precompiled Flutter apps on Windows']['script'])
         upload = step_body(jobs['flutter-build'], 'Upload precompiled apps')
-        self.assertIn('          name: flutter-aot-apps-${{ matrix.os }}', upload)
+        self.assertIn('          name: flutter-aot-apps-${{ matrix.os }}-a${{ github.run_attempt }}', upload.splitlines())
         self.assertIn('          if-no-files-found: error', upload)
 
     def test_cross_built_precompiled_apps_run_as_mac_catalyst(self):
@@ -331,7 +381,7 @@ class ArchitectureWorkflowTests(unittest.TestCase):
     def test_weakened_aot_parity_is_rejected(self):
         original = (ROOT / '.github/workflows/integration.yml').read_text()
         for old, new in (
-            ("    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true'\n    permissions:\n      contents: read\n    runs-on: macos-15\n    timeout-minutes: 45\n", "    if: needs.gate.outputs.run == 'true'\n    permissions:\n      contents: read\n    runs-on: macos-15\n    timeout-minutes: 45\n"),
+            ("    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' && needs.gate.outputs.flutter == 'true'\n    permissions:\n      contents: read\n    runs-on: macos-15\n    timeout-minutes: 45\n", "    if: needs.gate.outputs.run == 'true'\n    permissions:\n      contents: read\n    runs-on: macos-15\n    timeout-minutes: 45\n"),
             ('      AOT_HOSTS: ubuntu-24.04 ubuntu-24.04-arm windows-2022 windows-11-arm\n', '      AOT_HOSTS: ubuntu-24.04\n'),
             ('      AOT_APPS: smoke plugins\n', '      AOT_APPS: smoke\n'),
             ('          for app in smoke plugins; do\n            for mode in release profile; do\n              (cd "$RUNNER_TEMP/aot-$app" && flutter build ios', '          for app in smoke; do\n            for mode in release profile; do\n              (cd "$RUNNER_TEMP/aot-$app" && flutter build ios'),
@@ -370,6 +420,35 @@ class ArchitectureWorkflowTests(unittest.TestCase):
             with self.subTest(workflow=name):
                 self.check_simulator_job((ROOT / '.github/workflows' / name).read_text(), feature, marker)
 
+    def check_cases(self, lines, parameter, action, cases):
+        steps = workflow_steps(lines)
+        summary = f'Require each {parameter} case'
+        condition = "steps.darwin.outputs.available == 'true'" if parameter == 'example' else None
+        self.assertEqual(steps[summary].get('if'), condition)
+        self.assertNotIn('continue-on-error', steps[summary])
+        script = steps[summary]['script']
+        self.assertEqual(script[0], 'failed=0')
+        self.assertEqual(script[-1], 'exit "$failed"')
+        for case, identifier in cases.items():
+            name = f'Run {case} case'
+            step = steps[name]
+            self.assertLess(list(steps).index(name), list(steps).index(summary))
+            self.assertEqual(step['id'], identifier)
+            self.assertEqual(step.get('if'), condition)
+            self.assertEqual(step['continue-on-error'], 'true')
+            self.assertEqual(step['uses'], f'./.github/actions/{action}')
+            self.assertIn(f'          {parameter}: {case}', step_body(lines, name).splitlines())
+            var = identifier.upper()
+            self.assertIn(f'          {var}: ${{{{ steps.{identifier}.outcome }}}}', step_body(lines, summary).splitlines())
+            self.assertIn(f'if [[ "${var}" != success ]]; then echo "::error::{case}: ${var}"; failed=1; fi', script)
+
+    def test_grouped_app_and_example_cases_are_required(self):
+        jobs = workflow_jobs((ROOT / '.github/workflows/integration.yml').read_text())
+        self.check_cases(jobs['scene-lifecycle'], 'app', 'scene-lifecycle-case', {'compose': 'compose', 'flutter': 'flutter'})
+        self.check_cases(jobs['compose-build'], 'example', 'compose-build-case', {
+            'compose_app': 'compose', 'kmp_swiftui_xcodeproj_example': 'swiftui',
+        })
+
     def check_cross_host_simulator_run(self, workflow):
         jobs = workflow_jobs(workflow)
         build = workflow_steps(jobs['flutter-build'])
@@ -379,15 +458,21 @@ class ArchitectureWorkflowTests(unittest.TestCase):
             self.assertIn(f'{prefix} --verbose flutter build --target-platform simulator --debug', step['script'])
         upload = build['Upload Flutter example simulator app']
         self.assertNotIn('continue-on-error', upload)
-        self.assertIn('name: flutter-example-simulator-${{ matrix.os }}\n', '\n'.join(jobs['flutter-build']) + '\n')
-        self.assertIn('if-no-files-found: error', '\n'.join(jobs['flutter-build']))
+        body = step_body(jobs['flutter-build'], 'Upload Flutter example simulator app').splitlines()
+        self.assertIn('          name: flutter-example-simulator-${{ matrix.os }}-a${{ github.run_attempt }}', body)
+        self.assertIn('          if-no-files-found: error', body)
         lines = jobs['flutter-example-simulator-run']
-        text = '\n'.join(lines)
         self.assertIn('    needs: [gate, flutter-build]', lines)
+        self.assertIn("      needs.gate.outputs.trusted == 'true' && needs.gate.outputs.flutter == 'true' }}", lines)
         self.assertIn('    runs-on: macos-15', lines)
         self.assertFalse(any(line.startswith('    continue-on-error:') for line in lines))
-        self.assertIn('host: [ubuntu-24.04, ubuntu-24.04-arm, windows-2022, windows-11-arm]', text)
-        self.assertIn('name: flutter-example-simulator-${{ matrix.host }}\n', text + '\n')
+        self.check_cases(lines, 'host', 'cross-simulator-case', {
+            'ubuntu-24.04': 'linux', 'ubuntu-24.04-arm': 'linux_arm',
+            'windows-2022': 'windows', 'windows-11-arm': 'windows_arm',
+        })
+        lines = jobs['cross-simulator-case']
+        self.assertIn('          name: flutter-example-simulator-${{ inputs.host }}', lines)
+        self.assertIn('          producer: Flutter SwiftPM build (${{ inputs.host }})', lines)
         steps = workflow_steps(lines)
         smoke = self.required_step(steps, 'Boot install launch and observe cross-built Flutter example headlessly')
         self.assertIn('test "${#apps[@]}" -eq 1', smoke)
@@ -443,10 +528,10 @@ class ArchitectureWorkflowTests(unittest.TestCase):
         self.check_native_example_simulator_run((ROOT / '.github/workflows/integration.yml').read_text())
 
     def test_every_flutter_example_smoke_requires_ready_marker(self):
-        self.check_flutter_example_smokes_require_marker((ROOT / '.github/workflows/integration.yml').read_text())
+        self.check_flutter_example_smokes_require_marker(simulator_workflow())
 
     def test_missing_flutter_example_ready_marker_is_rejected(self):
-        original = (ROOT / '.github/workflows/integration.yml').read_text()
+        original = simulator_workflow()
         marker = ' \\\n            --ready-marker XCROSS_FLUTTER_EXAMPLE_READY'
         self.assertEqual(original.count(marker), 2)
         first = original.index(marker)
@@ -481,15 +566,18 @@ class ArchitectureWorkflowTests(unittest.TestCase):
                     self.check_native_example_simulator_run(original.replace(old, new))
 
     def test_cross_host_simulator_apps_are_built_uploaded_and_run(self):
-        self.check_cross_host_simulator_run((ROOT / '.github/workflows/integration.yml').read_text())
+        self.check_cross_host_simulator_run(simulator_workflow())
 
     def test_disabled_cross_host_simulator_run_is_rejected(self):
-        original = (ROOT / '.github/workflows/integration.yml').read_text()
+        original = simulator_workflow()
         name = '      - name: Boot install launch and observe cross-built Flutter example headlessly\n'
         for old, new in (
+            ('          host: windows-11-arm\n', '          host: windows-2022\n'),
+            ('steps.linux_arm.outcome', 'steps.linux_arm.conclusion'),
+            ('if [[ "$WINDOWS" != success ]]', 'if [[ "$WINDOWS" == failure ]]'),
             (name, name + '        if: false\n'),
             (name, name + '        continue-on-error: true\n'),
-            ('          python3 .github/scripts/simulator_smoke.py "${apps[0]}" \\\n            --output "$RUNNER_TEMP/ios-simulator-smoke/flutter-example"', '          echo mocked "${apps[0]}" \\\n            --output "$RUNNER_TEMP/ios-simulator-smoke/flutter-example"'),
+            ('          python3 .github/scripts/simulator_smoke.py "${apps[0]}" \\\n            --output "$RUNNER_TEMP/case-$HOST/ios-simulator-smoke/flutter-example"', '          echo mocked "${apps[0]}" \\\n            --output "$RUNNER_TEMP/case-$HOST/ios-simulator-smoke/flutter-example"'),
             ('    needs: [gate, flutter-build]\n    if: >-', '    needs: [gate, flutter-build]\n    continue-on-error: true\n    if: >-'),
             ('"$RUNNER_TEMP/xcross-bundle/bin/xcross" --verbose flutter build --target-platform simulator --debug', 'echo skipped'),
         ):
@@ -563,7 +651,7 @@ class ArchitectureWorkflowTests(unittest.TestCase):
                 self.assertTrue(any('dart run tool/build_xcross.dart' in line and not line.startswith('#') for line in steps[name]['script']))
         names = list(steps)
         self.assertLess(names.index('Build xcross on Windows'), names.index('Install Darwin SDK with xcross'))
-        self.assertNotIn('if', steps['Install Darwin SDK with xcross'])
+        self.assertEqual(steps['Install Darwin SDK with xcross'].get('if'), "steps.existing.outputs.cache-hit != 'true'")
 
     def test_disabled_or_optional_real_smoke_is_rejected(self):
         original = (ROOT / '.github/workflows/integration.yml').read_text()
