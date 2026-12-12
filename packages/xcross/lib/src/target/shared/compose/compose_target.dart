@@ -25,6 +25,7 @@ abstract interface class ComposeTarget<T extends PlatformHostInterface> {
   String get compilerRtName;
   String get targetTriple;
   String get linkerPlatform;
+  bool get embedsEntitlements;
   String? sdkVersion(String sdkPath);
   String runnerDirectory(String projectRoot, String language);
   String generatedRunnerDirectory(String projectRoot);

@@ -6,6 +6,8 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:darwin_sdk_kit/shared/sdk/darwin_sdk.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/apple/build/apple_native_toolchain.dart';
+import 'package:xcross/src/shared/apple/build/native_target_compiler.dart';
 import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
 import 'package:xcross/src/shared/apple/platform/xcode_build_metadata.dart';
 import 'package:xcross/src/shared/flutter/build/ios_app_extensions.dart';
@@ -28,6 +30,15 @@ final class BuiltAppExtension {
   final String bundlePath;
 }
 
+/// Runs a compiler command for [AppExtensionBuilder].
+@internal
+typedef AppExtensionRunChecked =
+    Future<void> Function(
+      String executable,
+      List<String> arguments, {
+      required String label,
+    });
+
 /// Compiles and assembles iOS app extensions (`.appex`) with the same
 /// Xcode-free toolchain the Runner uses: `swiftc` from the Swift SDK plus the
 /// Darwin SDK sysroot, linked by `ld64.lld`.
@@ -41,9 +52,27 @@ final class BuiltAppExtension {
 /// the host app's `Frameworks` directory.
 @internal
 final class AppExtensionBuilder<T extends PlatformHostInterface> {
-  AppExtensionBuilder(this.runtime, this.resources);
+  AppExtensionBuilder(this.runtime, this.resources)
+    : _runChecked = null,
+      _locateSwiftc = null,
+      _resolveLd64Lld = null;
+
+  @visibleForTesting
+  AppExtensionBuilder.withSeams(
+    this.runtime,
+    this.resources, {
+    required AppExtensionRunChecked runChecked,
+    Future<String> Function()? locateSwiftc,
+    Future<String> Function()? resolveLd64Lld,
+  }) : _runChecked = runChecked,
+       _locateSwiftc = locateSwiftc,
+       _resolveLd64Lld = resolveLd64Lld;
+
   final FlutterBuildRuntime<T> runtime;
   final AppExtensionResources resources;
+  final AppExtensionRunChecked? _runChecked;
+  final Future<String> Function()? _locateSwiftc;
+  final Future<String> Function()? _resolveLd64Lld;
 
   /// Extensions xcross cannot build are skipped rather than failing the app
   /// build: an unbuildable extension costs the share-sheet entry, while a
@@ -142,6 +171,8 @@ final class AppExtensionBuilder<T extends PlatformHostInterface> {
 
     await _compile(
       sdk: sdk,
+      extensionName: extension.name,
+      outputDir: outputDir,
       sources: sources,
       outputPath: p.join(bundleDir, extension.executableName),
       deploymentTarget: target,
@@ -169,6 +200,8 @@ final class AppExtensionBuilder<T extends PlatformHostInterface> {
   /// Compile and link the extension executable with `swiftc`.
   Future<void> _compile({
     required DarwinSdk sdk,
+    required String extensionName,
+    required String outputDir,
     required List<String> sources,
     required String outputPath,
     required IosDeploymentTarget deploymentTarget,
@@ -189,36 +222,69 @@ final class AppExtensionBuilder<T extends PlatformHostInterface> {
         .create(recursive: true);
 
     final resourceDir = darwinSwiftResourceDir(sdk.bundle);
-    final arguments = compileArguments(
-      iosSdk: iosSdk,
-      resourceDir: resourceDir,
-      clangBuiltins: darwinClangBuiltinsDir(
+    final ld64Lld =
+        await (_resolveLd64Lld?.call() ?? runtime.toolchain.resolveLd64Lld());
+    final toolchain = AppleNativeToolchain(
+      buildPlatform: deploymentTarget.platform,
+      sdkPath: iosSdk,
+      sdkVersion: darwinSdkVersion(iosSdk) ?? defaultDarwinSdkVersion,
+      ld64Lld: ld64Lld,
+      commandLineSpiller: runtime.commandLineSpiller,
+      sdkBundlePath: sdk.swiftSdkPath,
+      swiftc: swiftc,
+      swiftResourceDir: resourceDir,
+      clangBuiltinsDir: darwinClangBuiltinsDir(
         resourceDir,
         runtime.host.fileSystem,
       ),
-      compilerRtIos: darwinCompilerRtLibrary(
+      compilerRtLibrary: darwinCompilerRtLibrary(
         sdk.bundle,
         files: runtime.host.fileSystem,
         libraryName: runtime.policy.sanitizerRuntimeLibrary,
       ),
-      sources: sources,
-      outputPath: outputPath,
-      deploymentTarget: deploymentTarget,
-      flutterSlice: flutterSlice,
-      moduleCache: moduleCache,
-      moduleName: moduleName,
-      ld64lld: await runtime.toolchain.resolveLd64Lld(),
-      sdkVersion: darwinSdkVersion(iosSdk) ?? defaultDarwinSdkVersion,
-      pluginsLibrary: pluginsLibrary,
-      pluginModulesDir: pluginModulesDir,
+    );
+    final compiler = NativeTargetCompiler<T>(
+      runner: runtime.runner,
+      toolchain: toolchain,
+      runCommand:
+          (
+            executable,
+            arguments, {
+            required toolName,
+            required label,
+            workingDirectory,
+          }) {
+            runtime.runner.log.logTrace(
+              '[swiftc] build app extension → $outputPath',
+            );
+            return _run(executable, arguments, label: label);
+          },
+      createError: FlutterBuildError.new,
     );
 
-    runtime.runner.log.logTrace('[swiftc] build app extension → $outputPath');
-    await runtime.runner.runChecked(
-      swiftc,
-      arguments,
-      inheritStdio: runtime.runner.log.isVerbose,
-      label: 'swiftc',
+    await compiler.compileAndLink(
+      NativeTargetRequest(
+        targetName: extensionName,
+        productName: p.basename(outputPath),
+        moduleName: moduleName,
+        productKind: NativeTargetProductKind.appExtension,
+        minimumOsVersion: deploymentTarget.version,
+        configuration: NativeBuildConfiguration.unspecified,
+        intermediatesDir: outputDir,
+        outputBinaryPath: outputPath,
+        swiftCompilationMode: SwiftCompilationMode.combinedCompileAndLink,
+        swiftFiles: sources,
+        parseAsLibrary: true,
+        frameworkSearchPaths: [flutterSlice],
+        swiftIncludePaths: [?pluginModulesDir],
+        linkedFrameworks: const ['Foundation', 'UIKit'],
+        linkerInputPaths: [?pluginsLibrary],
+        linkObjcFlag: false,
+        deadStrip: false,
+        includeSubframeworksDir: false,
+        moduleCacheDirOverride: moduleCache,
+        spillDirOverride: p.join(outputDir, '.args', moduleName),
+      ),
     );
 
     if (!runtime.host.fileSystem.file(outputPath).existsSync()) {
@@ -228,6 +294,19 @@ final class AppExtensionBuilder<T extends PlatformHostInterface> {
     }
     runtime.runner.makeExecutable(outputPath);
   }
+
+  Future<void> _run(
+    String executable,
+    List<String> arguments, {
+    required String label,
+  }) => _runChecked != null
+      ? _runChecked(executable, arguments, label: label)
+      : runtime.runner.runChecked(
+          executable,
+          arguments,
+          inheritStdio: runtime.runner.log.isVerbose,
+          label: label,
+        );
 
   /// `swiftc` arguments for an app-extension executable.
   ///
@@ -250,82 +329,48 @@ final class AppExtensionBuilder<T extends PlatformHostInterface> {
     String? compilerRtIos,
     String? pluginsLibrary,
     String? pluginModulesDir,
-  }) => [
-    '-sdk',
-    iosSdk,
-    '-target',
-    deploymentTarget.buildTriple,
-    // Without this swiftc infers the module name from the output file, and
-    // falls back to `main` whenever that is not a valid Swift identifier —
-    // which is exactly the case for a target named `Share Extension`. The
-    // principal class would then really be `main.ShareViewController` while
-    // the Info.plist names `Share_Extension.ShareViewController`, so iOS
-    // fails to instantiate it and the extension shows a black screen.
-    '-module-name',
-    moduleName,
-    // Without the Darwin SDK's own Swift resources the host toolchain tries
-    // to rebuild the SDK's `Swift.swiftmodule` from its .swiftinterface and
-    // fails ("no such module 'SwiftShims'" / SDK-compiler version mismatch).
-    '-resource-dir',
-    resourceDir,
-    '-parse-as-library',
-    '-application-extension',
-    '-module-cache-path',
-    moduleCache,
-    '-use-ld=$ld64lld',
-    '-Xfrontend',
-    '-enable-cross-import-overlays',
-    '-Xfrontend',
-    '-disable-modules-validate-system-headers',
-    '-F',
-    flutterSlice,
-    if (pluginModulesDir != null) ...['-I', pluginModulesDir],
-    '-Xcc',
-    '-isysroot',
-    '-Xcc',
-    iosSdk,
-    if (clangBuiltins != null) ...['-Xcc', '-isystem', '-Xcc', clangBuiltins],
-    '-Xcc',
-    '-fapplication-extension',
-    // An app extension has no main(): its entry point is _NSExtensionMain,
-    // provided by the Foundation framework, which loads the principal class
-    // named by NSExtensionPrincipalClass in the extension's Info.plist.
-    '-Xlinker',
-    '-e',
-    '-Xlinker',
-    '_NSExtensionMain',
-    '-framework',
-    'Foundation',
-    '-framework',
-    'UIKit',
-    '-Xlinker',
-    '-arch',
-    '-Xlinker',
-    'arm64',
-    '-Xlinker',
-    '-platform_version',
-    '-Xlinker',
-    deploymentTarget.linkerPlatform,
-    '-Xlinker',
-    deploymentTarget.version,
-    '-Xlinker',
-    sdkVersion,
-    // The extension lives at <App>.app/PlugIns/<Name>.appex/<Name>, so the
-    // host app's Frameworks directory (holding Flutter.framework and the
-    // plugin dylibs it links) is two levels up from the executable.
-    '-Xlinker',
-    '-rpath',
-    '-Xlinker',
-    '@executable_path/../../Frameworks',
-    // A non-Apple clang driving the Darwin link neither auto-links the
-    // platform compiler-rt nor infers -arch/-platform_version; both are
-    // passed explicitly here for the same reasons as in SwiftRunnerBuilder.
-    if (compilerRtIos != null) ...['-Xlinker', compilerRtIos],
-    if (pluginsLibrary != null) ...['-Xlinker', pluginsLibrary],
-    ...sources,
-    '-o',
-    outputPath,
-  ];
+  }) {
+    final toolchain = AppleNativeToolchain(
+      buildPlatform: deploymentTarget.platform,
+      sdkPath: iosSdk,
+      sdkVersion: sdkVersion,
+      ld64Lld: ld64lld,
+      swiftResourceDir: resourceDir,
+      clangBuiltinsDir: clangBuiltins,
+      compilerRtLibrary: compilerRtIos,
+    );
+    final request = NativeTargetRequest(
+      targetName: moduleName,
+      productName: p.basename(outputPath),
+      moduleName: moduleName,
+      productKind: NativeTargetProductKind.appExtension,
+      minimumOsVersion: deploymentTarget.version,
+      configuration: NativeBuildConfiguration.unspecified,
+      intermediatesDir: p.dirname(outputPath),
+      outputBinaryPath: outputPath,
+      swiftCompilationMode: SwiftCompilationMode.combinedCompileAndLink,
+      swiftFiles: sources,
+      parseAsLibrary: true,
+      frameworkSearchPaths: [flutterSlice],
+      swiftIncludePaths: [?pluginModulesDir],
+      linkedFrameworks: const ['Foundation', 'UIKit'],
+      linkerInputPaths: [?pluginsLibrary],
+      linkObjcFlag: false,
+      deadStrip: false,
+      includeSubframeworksDir: false,
+    );
+    return NativeTargetCompiler.buildSwiftCombinedArguments(
+      toolchain: toolchain,
+      request: request,
+      objectFiles: const [],
+      moduleCacheDir: moduleCache,
+      expandedFrameworkDirs: NativeTargetCompiler.allFrameworkSearchDirs(
+        request,
+        paths: p.context,
+      ),
+      paths: p.context,
+    );
+  }
 
   /// Write the extension's `Info.plist`, forcing the identity keys iOS checks
   /// when loading a plugin: identifier, executable name, package type and the
@@ -389,7 +434,10 @@ final class AppExtensionBuilder<T extends PlatformHostInterface> {
   /// target. `CUSTOM_GROUP_ID` is the convention `receive_sharing_intent` and
   /// friends use to inject the shared App Group into the extension plist.
   /// Locate `swiftc`, which the Swift toolchain puts on PATH.
-  Future<String> _resolveSwiftc() async {
+  Future<String> _resolveSwiftc() =>
+      _locateSwiftc != null ? _locateSwiftc() : _locateSwiftcOnPath();
+
+  Future<String> _locateSwiftcOnPath() async {
     try {
       return await runtime.runner.locateTool('swiftc');
     } on Object {

@@ -48,22 +48,32 @@ String? darwinCompilerRtLibrary(
   required HostFileSystemInterface files,
   String libraryName = 'libclang_rt.ios.a',
 }) {
-  final clang = files.directory(
-    p.join(
-      darwinSdkBundle,
-      'Developer',
-      'Toolchains',
-      'XcodeDefault.xctoolchain',
-      'usr',
-      'lib',
-      'clang',
-    ),
+  final clangDir = p.join(
+    darwinSdkBundle,
+    'Developer',
+    'Toolchains',
+    'XcodeDefault.xctoolchain',
+    'usr',
+    'lib',
+    'clang',
   );
+  final clang = files.directory(clangDir);
   if (!clang.existsSync()) return null;
-  final versions = clang.listSync().whereType<Directory>().toList()
-    ..sort((a, b) => b.path.compareTo(a.path));
-  for (final entry in versions) {
-    final candidate = p.join(entry.path, 'lib', 'darwin', libraryName);
+  final versions =
+      clang
+          .listSync()
+          .whereType<Directory>()
+          .map((entry) => p.basename(entry.path))
+          .toList()
+        ..sort((a, b) => b.compareTo(a));
+  for (final versionName in versions) {
+    final candidate = p.join(
+      clangDir,
+      versionName,
+      'lib',
+      'darwin',
+      libraryName,
+    );
     if (files.file(candidate).existsSync()) return candidate;
   }
   return null;

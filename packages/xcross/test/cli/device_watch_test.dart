@@ -59,22 +59,33 @@ void main() {
   Future<void> settle() =>
       Future<void>.delayed(const Duration(milliseconds: 40));
 
+  Future<void> waitUntil(
+    bool Function() predicate, {
+    Duration timeout = const Duration(seconds: 2),
+  }) async {
+    final deadline = DateTime.now().add(timeout);
+    while (!predicate()) {
+      if (DateTime.now().isAfter(deadline)) break;
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+  }
+
   test(
     'takes an initial snapshot and updates after attach and detach',
     () async {
       final running = watch().run(stop.future);
-      await settle();
+      await waitUntil(() => snapshots.isNotEmpty);
       expect(snapshots, [<String>[]]);
 
       connected.add(_phone);
       sessions.single.add(
         UsbmuxAttached(5, udid: _phone.udid, connectionType: 'USB'),
       );
-      await settle();
+      await waitUntil(() => snapshots.last.isNotEmpty);
       expect(snapshots.last, ['Test Phone']);
 
       sessions.single.add(const UsbmuxDetached(5));
-      await Future<void>.delayed(Duration.zero);
+      await waitUntil(() => snapshots.last.isEmpty);
       expect(snapshots.last, isEmpty);
       stop.complete();
       await running;
@@ -84,9 +95,9 @@ void main() {
 
   test('reports a service outage once and reconnects', () async {
     final running = watch().run(stop.future);
-    await settle();
+    await waitUntil(() => snapshots.isNotEmpty);
     sessions.single.addError(const UsbmuxUnavailable('closed'));
-    await settle();
+    await waitUntil(() => notices.isNotEmpty && snapshots.last.isEmpty);
     expect(notices, [DeviceWatch.unreachable]);
     expect(snapshots.last, isEmpty);
     stop.complete();
@@ -100,9 +111,9 @@ void main() {
       final running = watch(
         refreshInterval: const Duration(milliseconds: 10),
       ).run(stop.future);
-      await settle();
+      await waitUntil(() => snapshots.isNotEmpty);
       connected.add(_wifiPhone);
-      await settle();
+      await waitUntil(() => snapshots.last.isNotEmpty);
       expect(snapshots.last, ['Wi-Fi Phone']);
       stop.complete();
       await running;
@@ -123,7 +134,7 @@ void main() {
       'xcross',
       'test',
     )..addCommand(command)).run(['devices', '--watch', '--json']);
-    await settle();
+    await waitUntil(() => output.isNotEmpty);
     stop.complete();
     await running;
 
@@ -154,9 +165,9 @@ void main() {
       'xcross',
       'test',
     )..addCommand(command)).run(['devices', '--watch']);
-    await settle();
+    await waitUntil(() => output.isNotEmpty);
     sessions.single.addError(const UsbmuxUnavailable('closed'));
-    await settle();
+    await waitUntil(() => verbose.isNotEmpty);
     stop.complete();
     await running;
 
@@ -179,7 +190,7 @@ void main() {
       'xcross',
       'test',
     )..addCommand(command)).run(['devices', '--watch', '--json']);
-    await settle();
+    await waitUntil(() => output.isNotEmpty);
     sessions.single.addError(const UsbmuxUnavailable('closed'));
     await settle();
     stop.complete();
@@ -230,9 +241,9 @@ void main() {
         debounce: const Duration(milliseconds: 5),
         retry: const Duration(milliseconds: 10),
       ).run(stop.future);
-      await settle();
+      await waitUntil(() => snapshots.isNotEmpty);
       sessions.single.addError(const UsbmuxUnavailable('dropped'));
-      await Future<void>.delayed(const Duration(milliseconds: 80));
+      await waitUntil(() => attempts >= 3);
       stop.complete();
       await running.timeout(const Duration(seconds: 2));
 
@@ -245,7 +256,7 @@ void main() {
   test('detaching one transport keeps device while another remains', () async {
     connected.add(_phone);
     final running = watch().run(stop.future);
-    await settle();
+    await waitUntil(() => snapshots.isNotEmpty);
     sessions.single.add(
       UsbmuxAttached(5, udid: _phone.udid, connectionType: 'USB'),
     );
@@ -263,7 +274,7 @@ void main() {
     // Detach Network transport too -> device drops immediately.
     connected.clear();
     sessions.single.add(const UsbmuxDetached(6));
-    await Future<void>.delayed(Duration.zero);
+    await waitUntil(() => snapshots.last.isEmpty);
     expect(snapshots.last, isEmpty);
 
     stop.complete();
@@ -274,7 +285,7 @@ void main() {
   test('stale device IDs are cleared across reconnect sessions', () async {
     connected.add(_phone);
     final running = watch().run(stop.future);
-    await settle();
+    await waitUntil(() => snapshots.isNotEmpty);
     sessions.first.add(
       UsbmuxAttached(5, udid: _phone.udid, connectionType: 'USB'),
     );
@@ -283,7 +294,7 @@ void main() {
 
     // Drop session 1 and wait for session 2 to start and list _phone.
     sessions.first.addError(const UsbmuxUnavailable('restart'));
-    await Future<void>.delayed(const Duration(milliseconds: 80));
+    await waitUntil(() => sessions.length >= 2 && snapshots.last.isNotEmpty);
     expect(sessions.length, greaterThanOrEqualTo(2));
     expect(snapshots.last, ['Test Phone']);
 

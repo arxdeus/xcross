@@ -10,6 +10,7 @@ import 'package:darwin_sdk_kit/shared/toolchain/darwin_toolchain_resolver.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/host/shared/flutter/flutter_sdk_host_policy.dart';
 import 'package:xcross/src/host/shared/flutter/native_host_tools.dart';
+import 'package:xcross/src/shared/apple/build/command_line_spiller.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_aot_snapshotter.dart';
 import 'package:xcross/src/shared/flutter/build/ios_plugin_package.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
@@ -32,6 +33,7 @@ final class HostFlutterFeatureServices<T extends PlatformHostInterface>
     required this.sdkPolicy,
     required this.resolution,
     required this.downloader,
+    required this.commandLineSpiller,
     this.aotCompilers,
   });
 
@@ -46,6 +48,7 @@ final class HostFlutterFeatureServices<T extends PlatformHostInterface>
   final AppleToolShimRenderer<T> renderer;
   final FlutterSdkHostPolicy<T> sdkPolicy;
   final FlutterResolutionConfiguration resolution;
+  final CommandLineSpiller commandLineSpiller;
 
   @override
   FlutterBuildRuntime<T> build(FlutterTargetBuildPolicy<T> policy) {
@@ -64,6 +67,7 @@ final class HostFlutterFeatureServices<T extends PlatformHostInterface>
       downloader: downloader,
       plugins: plugins,
       resolution: resolution,
+      commandLineSpiller: commandLineSpiller,
       aotCompilers: aotCompilers,
     );
   }

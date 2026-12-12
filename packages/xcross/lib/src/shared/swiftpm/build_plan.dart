@@ -8,11 +8,13 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
 import 'package:xcross/src/shared/swiftpm/errors.dart';
 import 'package:xcross/src/shared/swiftpm/filesystem.dart';
 import 'package:xcross/src/shared/swiftpm/host_policy.dart';
 import 'package:xcross/src/shared/swiftpm/ios_linker_compatibility.dart';
 import 'package:xcross/src/shared/swiftpm/open_apple_macros.dart';
+import 'package:xcross/src/shared/swiftpm/package_types.dart';
 
 @internal
 final class SwiftPmBuildPlan<T extends PlatformHostInterface> {
@@ -49,13 +51,95 @@ final class SwiftPmBuildPlan<T extends PlatformHostInterface> {
 
   static const String planOnlyTarget = '__xcross_plan_only__';
 
+  /// Adapts [arguments] for a single-target `--target <target>` build,
+  /// stripping `--product` because SwiftPM rejects `--product` and `--target`
+  /// together as mutually exclusive.
+  static List<String> argumentsForTarget(
+    List<String> arguments,
+    String target,
+  ) {
+    final adapted = <String>[];
+    for (var i = 0; i < arguments.length; i++) {
+      final argument = arguments[i];
+      if (argument == '--product' || argument == '--target') {
+        i++;
+        continue;
+      }
+      if (argument.startsWith('--product=') ||
+          argument.startsWith('--target=')) {
+        continue;
+      }
+      adapted.add(argument);
+    }
+    adapted.addAll(['--target', target]);
+    return adapted;
+  }
+
+  /// SwiftPM arguments specific to building an executable product.
+  static List<String> executableBuildArguments({
+    required String productName,
+    String? linkerPlatform,
+    String? minimumOsVersion,
+    String? sdkVersion,
+    String? compilerRtLibrary,
+    List<String> extraLinkerArguments = const [],
+    List<String> extraSwiftBuildArguments = const [],
+  }) {
+    final hasProduct = _hasProductArgument(extraSwiftBuildArguments);
+    final hasCustomRpath =
+        _hasRpathArgument(extraLinkerArguments) ||
+        _hasRpathArgument(extraSwiftBuildArguments);
+    final darwinLinkerArguments = <String>[
+      if (linkerPlatform != null && minimumOsVersion != null) ...[
+        '-arch',
+        'arm64',
+        '-platform_version',
+        linkerPlatform,
+        minimumOsVersion,
+        sdkVersion ?? defaultDarwinSdkVersion,
+      ],
+      if (compilerRtLibrary != null && compilerRtLibrary.isNotEmpty)
+        compilerRtLibrary,
+    ];
+    return [
+      if (!hasProduct) ...['--product', productName],
+      if (!hasCustomRpath) ...[
+        '-Xswiftc',
+        '-Xlinker',
+        '-Xswiftc',
+        '-rpath',
+        '-Xswiftc',
+        '-Xlinker',
+        '-Xswiftc',
+        '@executable_path/Frameworks',
+      ],
+      for (final argument in [
+        ...darwinLinkerArguments,
+        ...extraLinkerArguments,
+      ]) ...['-Xswiftc', '-Xlinker', '-Xswiftc', argument],
+      ...extraSwiftBuildArguments,
+    ];
+  }
+
+  static bool _hasProductArgument(List<String> arguments) => arguments.any(
+    (argument) => argument == '--product' || argument.startsWith('--product='),
+  );
+
+  static bool _hasRpathArgument(List<String> arguments) => arguments.any(
+    (argument) =>
+        argument == '-rpath' ||
+        argument.startsWith('-rpath=') ||
+        argument == '-Wl,-rpath' ||
+        argument.startsWith('-Wl,-rpath,'),
+  );
+
   Future<void> recordPlan(
     String swiftBuild,
     List<String> arguments, {
     required Map<String, String> environment,
     required String label,
   }) async {
-    final command = [...arguments, '--target', planOnlyTarget];
+    final command = argumentsForTarget(arguments, planOnlyTarget);
     runner.log.logTrace(
       '[$label] running: ${ProcessRunner.commandLine(swiftBuild, command)}',
     );
@@ -118,11 +202,13 @@ final class SwiftPmBuildPlan<T extends PlatformHostInterface> {
     required String iosSdk,
     required List<String> frameworkSearchPaths,
     String swiftSdkTriple = 'arm64-apple-ios',
+    SwiftPmBuildConfiguration configuration = SwiftPmBuildConfiguration.debug,
     String? objectiveCCompatibilityHeader,
     String? toolsetPath,
     String? linkerPath,
     List<String> interopSearchPaths = const [],
     List<String> macroServerArguments = const [],
+    List<String> extraSwiftBuildArguments = const [],
   }) => [
     ...hostPolicy.buildPrefix,
     '--package-path',
@@ -136,7 +222,7 @@ final class SwiftPmBuildPlan<T extends PlatformHostInterface> {
     '--build-system',
     'native',
     '--configuration',
-    'debug',
+    configuration.directoryName,
     // A debug build with DWARF makes swift-driver plan a dSYM job for Darwin
     // targets, and that job needs a `dsymutil` no cross host is guaranteed to
     // have ("error: unableToFind(tool: \"dsymutil\")" on Linux). Nothing here
@@ -200,5 +286,6 @@ final class SwiftPmBuildPlan<T extends PlatformHostInterface> {
     // one that refuses iOS (see [resolveLd64Lld]). `--ld-path` overrides that
     // choice with the stock LLVM linker.
     if (linkerPath != null) ...hostPolicy.linkerPathArguments(linkerPath),
+    ...extraSwiftBuildArguments,
   ];
 }

@@ -60,6 +60,8 @@ final class InfoPlistContext {
     this.platformKeys = const {},
     this.scene,
     this.developmentRegion = 'en',
+    this.requireArm64DeviceCapability = true,
+    this.normalizeObjCClassNames = true,
   });
 
   final String bundleId;
@@ -91,6 +93,13 @@ final class InfoPlistContext {
   final ScenePolicy? scene;
 
   final String developmentRegion;
+
+  /// Whether step 7 defaults `UIRequiredDeviceCapabilities` to `['arm64']`.
+  final bool requireArm64DeviceCapability;
+
+  /// Whether step 12 strips module prefixes from `UISceneDelegateClassName`
+  /// and `NSPrincipalClass`.
+  final bool normalizeObjCClassNames;
 
   final InfoPlistExpander expand;
 }

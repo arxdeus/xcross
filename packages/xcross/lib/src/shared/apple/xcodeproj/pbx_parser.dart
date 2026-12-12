@@ -86,6 +86,14 @@ final class PbxParser {
       }
       if (_offset >= _source.length) break;
       final escaped = _source[_offset++];
+      if (escaped == 'U' && _offset + 4 <= _source.length) {
+        final codeUnit = _parseHex4(_source, _offset);
+        if (codeUnit != null) {
+          _offset += 4;
+          buffer.writeCharCode(codeUnit);
+          continue;
+        }
+      }
       buffer.write(switch (escaped) {
         'n' => '\n',
         't' => '\t',
@@ -94,6 +102,22 @@ final class PbxParser {
       });
     }
     throw const FormatException('unterminated string in pbxproj');
+  }
+
+  static int? _parseHex4(String source, int start) {
+    var value = 0;
+    for (var i = 0; i < 4; i++) {
+      final code = source.codeUnitAt(start + i);
+      final digit = switch (code) {
+        >= 0x30 && <= 0x39 => code - 0x30,
+        >= 0x41 && <= 0x46 => code - 0x41 + 10,
+        >= 0x61 && <= 0x66 => code - 0x61 + 10,
+        _ => -1,
+      };
+      if (digit < 0) return null;
+      value = (value << 4) | digit;
+    }
+    return value;
   }
 
   /// A bare token: everything up to whitespace or a structural character.

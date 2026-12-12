@@ -60,6 +60,7 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
       if (!await repair.repairWindowsGeneratedBuildFiles(
         command.scratchPath,
         command.targetBuildDir,
+        configuration: command.configuration,
       )) {
         rethrow;
       }
@@ -68,6 +69,7 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
     await repair.repairWindowsGeneratedBuildFiles(
       command.scratchPath,
       command.targetBuildDir,
+      configuration: command.configuration,
     );
   }
 

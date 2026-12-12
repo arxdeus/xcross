@@ -16,7 +16,7 @@ describe "distribution builds" do
     File.write(ipa, "ipa")
   end
 
-  %w[flutter compose].each do |framework|
+  %w[flutter compose swift].each do |framework|
     %w[app-store ad-hoc].each do |method|
       it "builds #{framework} #{method} as a signed ipa without development flags" do
         args = h.build_args({ export_method: method, sign: true, ipa: false }, framework)
@@ -175,6 +175,17 @@ describe Fastlane::Actions::XcrossUploadAction do
 
     calls = stub_xcross(output: "Upload id UP1\n")
     expect(described_class.run(config(described_class, {}))).to eq("UP1")
+    expect(calls.first[:argv]).to eq(["xcross", "upload", ipa, "--timeout", "30"])
+  end
+
+  it "uploads the IPA published by a Swift app-store build" do
+    swift = Fastlane::Actions::XcrossSwiftBuildAction
+    calls = stub_xcross(output: "Wrote #{ipa}\n")
+    swift.run(config(swift, project_dir: ENV["HOME"], project: "App.xcodeproj", scheme: "App", export_method: "app-store"))
+    expect(calls.first[:argv]).to eq(%w[xcross swift build --configuration release --project App.xcodeproj --scheme App --ipa --export-method app-store])
+
+    calls = stub_xcross(output: "Upload id UP2\n")
+    expect(described_class.run(config(described_class, {}))).to eq("UP2")
     expect(calls.first[:argv]).to eq(["xcross", "upload", ipa, "--timeout", "30"])
   end
 

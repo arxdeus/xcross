@@ -31,6 +31,15 @@ describe Fastlane::Helper::XcrossHelper do
                             --entry swift --ios-app-dir iosApp --ipa --target-platform iphone --export-method development --sign -u 0000-1])
     end
 
+    it "builds a swift command with project, scheme, product, bundle_id and app_name" do
+      args = h.build_args({ configuration: "debug", ipa: false, sign: true, device_id: "iPhone", project: "App.xcodeproj",
+                            scheme: "AppScheme", product: "AppProduct", bundle_id: "com.x.swift", app_name: "SwiftApp",
+                            target_platform: "iphone", verbose: true, extra_args: ["--extra"] }, "swift")
+      expect(args).to eq(%w[xcross --verbose swift build --configuration debug --project App.xcodeproj
+                            --scheme AppScheme --product AppProduct --bundle-id com.x.swift --app-name SwiftApp
+                            --target-platform iphone --export-method development --sign -d iPhone --extra])
+    end
+
     it "uses XCROSS_PATH from env" do
       ENV["XCROSS_PATH"] = "/env/xcross"
       expect(h.build_args({ configuration: "release" }, "compose").first).to eq("/env/xcross")
@@ -38,6 +47,8 @@ describe Fastlane::Helper::XcrossHelper do
 
     it "validates modes, signing and framework-specific values" do
       expect { h.build_args({ configuration: "profile" }, "compose") }.to raise_error(err, /debug, release/)
+      expect { h.build_args({ configuration: "profile" }, "swift") }.to raise_error(err, /debug, release/)
+      expect { h.build_args({}, "unknown") }.to raise_error(err, /Unsupported framework/)
       expect { h.build_args({ configuration: "release", sign: true }, "flutter") }.to raise_error(err, /udid/)
       expect { h.build_args({ configuration: "debug", sign: true, udid: "u", target_platform: "simulator" }, "flutter") }
         .to raise_error(err, /simulator/)

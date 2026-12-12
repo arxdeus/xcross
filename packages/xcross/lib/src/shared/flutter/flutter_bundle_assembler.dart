@@ -7,20 +7,20 @@ import 'dart:io';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
-import 'package:xcross/src/shared/apple/asset_catalog/asset_catalog_reader.dart';
 import 'package:xcross/src/shared/apple/build_settings/build_setting_expander.dart';
+import 'package:xcross/src/shared/apple/bundle/apple_app_bundle_assembler.dart';
+import 'package:xcross/src/shared/apple/bundle/apple_bundle_embedder.dart';
+import 'package:xcross/src/shared/apple/bundle/apple_resource_stager.dart';
 import 'package:xcross/src/shared/apple/info_plist/info_plist_context.dart';
 import 'package:xcross/src/shared/apple/info_plist/info_plist_contributor.dart';
 import 'package:xcross/src/shared/apple/info_plist/info_plist_pipeline.dart';
 import 'package:xcross/src/shared/apple/info_plist/vm_service_discovery.dart';
-import 'package:xcross/src/shared/apple/launch_screen/launch_screen_assets.dart';
 import 'package:xcross/src/shared/apple/platform/sdk_plist_metadata.dart';
 import 'package:xcross/src/shared/apple/platform/xcode_build_metadata.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/ios_bundle_resources.dart';
 import 'package:xcross/src/shared/artifact/embedded_extension.dart';
 import 'package:xcross/src/shared/flutter/build/app_extension_builder.dart';
 import 'package:xcross/src/shared/flutter/build/build_warnings.dart';
-import 'package:xcross/src/shared/flutter/build/internal/staged_directory_swap.dart';
 import 'package:xcross/src/shared/flutter/build/ios_bundle_versions.dart';
 import 'package:xcross/src/shared/flutter/build/xcode_configuration.dart';
 import 'package:xcross/src/shared/flutter/constants.dart';
@@ -78,51 +78,144 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
     required IosDeploymentTarget deploymentTarget,
     required List<BuiltAppExtension> extensions,
   }) async {
-    final dest = runtime.host.paths.context.join(
-      outputDirectory,
-      '$appName.app',
-    );
-    // Stage beside the destination (same volume) and rename into place, so
-    // the destination only changes once everything is in place and the
-    // finished app is never copied a second time.
-    final swap = StagedDirectorySwap(
-      fileSystem: runtime.host.fileSystem,
-      paths: runtime.host.paths.context,
-      copier: runtime.directoryCopier,
-    );
-    final tmp = await swap.createStaging(dest);
+    final paths = runtime.host.paths.context;
+    final fileSystem = runtime.host.fileSystem;
+    final dest = paths.join(outputDirectory, '$appName.app');
     final warnings = context.warnings;
+    final engineSlice = runtime.policy.selectEngineSlice(xcframework);
+    final flutterFramework = paths.join(engineSlice, 'Flutter.framework');
+    final build = sdkPath == null
+        ? null
+        : XcodeBuildMetadata.load(fileSystem, paths, sdkPath);
+    final carCacheDirectory = runtime.policy.buildDirectory(
+      projectRoot,
+      'xcross-asset-catalog',
+    );
+    final device = sdkName.startsWith('iphoneos');
 
-    try {
-      await _stageBundle(
-        bundleDir: tmp.path,
-        appFramework: appFramework,
-        flutterFramework: runtime.host.paths.context.join(
-          runtime.policy.selectEngineSlice(xcframework),
-          'Flutter.framework',
-        ),
-        runnerBinary: runnerBinary,
+    final assembler = AppleAppBundleAssembler(
+      fileSystem: fileSystem,
+      paths: paths,
+      copier: runtime.directoryCopier,
+      log: runtime.runner.log,
+    );
+    await assembler.assemble(
+      AppleBundleSpec(
+        destinationAppPath: dest,
+        executableSourcePath: runnerBinary,
+        executableName: 'Runner',
         sdkName: sdkName,
         sdkPath: sdkPath,
-        sceneDelegateClass: sceneDelegateClass,
-        pluginLibraries: pluginLibraries,
-        pluginProducts: pluginProducts,
-        pluginFrameworks: pluginFrameworks,
-        resourceBundles: resourceBundles,
-        nativeAssetFrameworks: nativeAssetFrameworks,
-        deploymentTarget: deploymentTarget,
-        extensions: extensions,
-        warnings: warnings,
-      );
-
-      await swap.swap(tmp, dest);
-    } catch (_) {
-      await swap.discard(tmp);
-      rethrow;
-    }
+        stageCustomContents: (stagingAppDir) async {
+          final frameworksDir = paths.join(stagingAppDir, 'Frameworks');
+          await fileSystem.directory(frameworksDir).create(recursive: true);
+          await runtime.directoryCopier.copy(
+            flutterFramework,
+            paths.join(frameworksDir, 'Flutter.framework'),
+          );
+          await runtime.directoryCopier.copy(
+            appFramework,
+            paths.join(frameworksDir, 'App.framework'),
+          );
+        },
+        swiftPm: AppleSwiftPmEmbedding(
+          libraryPaths: pluginLibraries,
+          dynamicProducts: pluginProducts,
+          nativeAssetFrameworks: nativeAssetFrameworks,
+          frameworkPaths: pluginFrameworks,
+          resourceBundles: resourceBundles,
+          deploymentTarget: deploymentTarget.version,
+          sdkName: sdkName,
+          sdkVersion: StaticFrameworkStubs.sdkVersionOf(sdkName),
+          device: device,
+          dynamicProductInfoPlist: (product) => runtime.policy.transformPlist(
+            swiftPmDynamicProductInfoPlist(
+              product,
+              deploymentTarget: deploymentTarget.version,
+              device: device,
+            ),
+            sdkName: sdkName,
+            build: build,
+          ),
+          resourceBundleInfoPlist: (bundle, region) =>
+              runtime.policy.transformPlist(
+                swiftPmResourceBundleInfoPlist(
+                  bundle,
+                  developmentRegion: region,
+                  deploymentTarget: deploymentTarget.version,
+                  device: device,
+                  paths: paths,
+                ),
+                sdkName: sdkName,
+                build: build,
+              ),
+          carCacheDirectory: carCacheDirectory,
+          onEmbeddedFrameworks: (embedded) =>
+              runtime.nativeAssetFrameworks.thinEmbedded(
+                embedded,
+                lipo: () => runtime.nativeTools.locateLlvmTool('llvm-lipo'),
+              ),
+        ),
+        extensions: [
+          for (final extension in extensions)
+            AppleEmbeddedBundle(
+              sourcePath: extension.bundlePath,
+              bundleName: extension.extension.bundleName,
+            ),
+        ],
+        alignAllMachOs: false,
+        embedsEntitlements: runtime.policy.embedsEntitlements,
+        skipNonMachOEntitlementTargets: false,
+        refreshAdHocSignatures: true,
+        makeExecutable: runtime.runner.makeExecutable,
+        onWarning: runtime.runner.log.logWarn,
+        onEmbeddedEntitlement: (binary) => runtime.runner.log.logTrace(
+          'signed ad-hoc with entitlements: $binary',
+        ),
+        onRefreshedSignature: (binary) => runtime.runner.log.logTrace(
+          'refreshed ad-hoc signature of $binary',
+        ),
+        stageResourcesAndInfoPlist: (stagingAppDir) async {
+          final staged = await runtime.resources.stage(
+            projectRoot: projectRoot,
+            bundleDir: stagingAppDir,
+            configuration: _xcodeConfiguration,
+            warn: (message) => warnings.warn(
+              'build.resource_missing',
+              subject: message,
+              message: message,
+              hint:
+                  'Restore the file or remove its stale Xcode project reference.',
+            ),
+          );
+          await _writeInfoPlist(
+            stagingAppDir,
+            deploymentTarget: deploymentTarget,
+            sdkName: sdkName,
+            sdkPath: sdkPath,
+            sceneDelegateClass: sceneDelegateClass,
+            resources: staged,
+            warnings: warnings,
+          );
+          if (!runtime.policy.embedsEntitlements) return const {};
+          final entitled = runtime.entitlements.resolve(
+            projectRoot: projectRoot,
+            bundleDir: stagingAppDir,
+            configuration: _xcodeConfiguration,
+          );
+          return {
+            for (final item in entitled)
+              paths.equals(item.bundlePath, stagingAppDir)
+                      ? ''
+                      : paths.relative(item.bundlePath, from: stagingAppDir):
+                  item.entitlements,
+          };
+        },
+      ),
+    );
     await _publishDebugSymbols(
       appFramework: appFramework,
-      engineSlice: runtime.policy.selectEngineSlice(xcframework),
+      engineSlice: engineSlice,
       nativeAssetFrameworks: nativeAssetFrameworks,
     );
     if (warnings.takeSummary() case final summary?) {
@@ -200,162 +293,6 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
     return lines.join('\n');
   }
 
-  /// Lay out the `.app` contents under [bundleDir]: the Runner executable,
-  /// the embedded frameworks and plugin dylibs, storyboards, and `Info.plist`.
-  Future<void> _stageBundle({
-    required String bundleDir,
-    required String appFramework,
-    required String flutterFramework,
-    required String runnerBinary,
-    required String sdkName,
-    required String? sdkPath,
-    required String? sceneDelegateClass,
-    required List<String> pluginLibraries,
-    required List<SwiftPmDynamicProduct> pluginProducts,
-    required List<String> pluginFrameworks,
-    required List<SwiftPmResourceBundle> resourceBundles,
-    required List<String> nativeAssetFrameworks,
-    required IosDeploymentTarget deploymentTarget,
-    required List<BuiltAppExtension> extensions,
-    required BuildWarnings warnings,
-  }) async {
-    final frameworksDir = runtime.host.paths.context.join(
-      bundleDir,
-      'Frameworks',
-    );
-    await runtime.host.fileSystem
-        .directory(frameworksDir)
-        .create(recursive: true);
-
-    final runnerDest = runtime.host.paths.context.join(bundleDir, 'Runner');
-    await runtime.host.fileSystem
-        .file(runnerBinary)
-        .copy(runtime.host.fileSystem.file(runnerDest).path);
-    runtime.runner.makeExecutable(runnerDest);
-
-    await runtime.directoryCopier.copy(
-      flutterFramework,
-      runtime.host.paths.context.join(frameworksDir, 'Flutter.framework'),
-    );
-    await runtime.directoryCopier.copy(
-      appFramework,
-      runtime.host.paths.context.join(frameworksDir, 'App.framework'),
-    );
-    final build = sdkPath == null
-        ? null
-        : XcodeBuildMetadata.load(
-            runtime.host.fileSystem,
-            runtime.host.paths.context,
-            sdkPath,
-          );
-    // Dynamic SwiftPM products ship as frameworks, never loose dylibs.
-    await runtime.frameworks.copyPluginLibraries(
-      pluginProducts,
-      frameworksDir,
-      infoPlist: (product) => runtime.policy.transformPlist(
-        swiftPmDynamicProductInfoPlist(
-          product,
-          deploymentTarget: deploymentTarget.version,
-          device: sdkName.startsWith('iphoneos'),
-        ),
-        sdkName: sdkName,
-        build: build,
-      ),
-    );
-    await runtime.frameworks.copyNativeAssetFrameworks(
-      nativeAssetFrameworks,
-      frameworksDir,
-    );
-    final embedded = await runtime.frameworks.copyMissingFrameworks(
-      pluginFrameworks,
-      frameworksDir,
-    );
-    await runtime.nativeAssetFrameworks.thinEmbedded(
-      embedded,
-      lipo: () => runtime.nativeTools.locateLlvmTool('llvm-lipo'),
-    );
-    // Static SwiftPM binary frameworks: Xcode embeds a stub of each so
-    // their privacy manifests and resource bundles ship.
-    await StaticFrameworkStubs(
-      fileSystem: runtime.host.fileSystem,
-      paths: runtime.host.paths.context,
-      copier: runtime.directoryCopier,
-    ).embedLinked(
-      pluginLibraries,
-      frameworksDir,
-      simulator: !sdkName.startsWith('iphoneos'),
-      sdkVersion: StaticFrameworkStubs.sdkVersionOf(sdkName),
-    );
-    // SwiftPM plugin resource bundles (privacy manifests and other
-    // resources) sit in the app root, as Xcode embeds them.
-    await runtime.frameworks.copyResourceBundles(
-      resourceBundles,
-      bundleDir,
-      warn: runtime.runner.log.logWarn,
-      infoPlist: (bundle, region) => runtime.policy.transformPlist(
-        swiftPmResourceBundleInfoPlist(
-          bundle,
-          developmentRegion: region,
-          deploymentTarget: deploymentTarget.version,
-          device: sdkName.startsWith('iphoneos'),
-          paths: runtime.host.paths.context,
-        ),
-        sdkName: sdkName,
-        build: build,
-      ),
-    );
-
-    // Xcode's "Copy Swift Standard Libraries": back-deployment libraries
-    // the app or its frameworks load through `@rpath`. Nothing changes for
-    // an app without such references.
-    await runtime.frameworks.embedSwiftBackDeployLibraries(
-      bundleDir,
-      sdkName: sdkName,
-      sdkPath: sdkPath,
-      warn: runtime.runner.log.logWarn,
-    );
-
-    await _embedAppExtensions(bundleDir, extensions);
-    final staged = await runtime.resources.stage(
-      projectRoot: projectRoot,
-      bundleDir: bundleDir,
-      configuration: _xcodeConfiguration,
-      warn: (message) => warnings.warn(
-        'build.resource_missing',
-        subject: message,
-        message: message,
-        hint: 'Restore the file or remove its stale Xcode project reference.',
-      ),
-    );
-    await _writeInfoPlist(
-      bundleDir,
-      deploymentTarget: deploymentTarget,
-      sdkName: sdkName,
-      sdkPath: sdkPath,
-      sceneDelegateClass: sceneDelegateClass,
-      resources: staged,
-      warnings: warnings,
-    );
-    // After Info.plist is final: the ad-hoc signature hashes it, and carries
-    // the target's entitlements for re-signers and `xcross flutter run`.
-    if (runtime.policy.embedsEntitlements) {
-      final entitled = runtime.entitlements.resolve(
-        projectRoot: projectRoot,
-        bundleDir: bundleDir,
-        configuration: _xcodeConfiguration,
-      );
-      for (final binary in await runtime.entitlements.embed(entitled)) {
-        runtime.runner.log.logTrace('signed ad-hoc with entitlements: $binary');
-      }
-    }
-    for (final binary in await runtime.signatures.refresh(
-      bundleDir,
-      warn: runtime.runner.log.logWarn,
-    )) {
-      runtime.runner.log.logTrace('refreshed ad-hoc signature of $binary');
-    }
-  }
-
   /// The Xcode build configuration this build corresponds to, as
   /// `flutter build ios` picks it: `Release-<flavor>` when the project
   /// declares one for the flavor, otherwise `Debug`/`Profile`/`Release`.
@@ -376,26 +313,6 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
         ?.byIsa('XCBuildConfiguration')
         .any((configuration) => configuration.string('name') == flavored);
     return declared ?? false ? flavored : base;
-  }
-
-  /// Copy each built `.appex` into the app's `PlugIns` directory, the only
-  /// location iOS looks for embedded app extensions.
-  Future<void> _embedAppExtensions(
-    String bundleDir,
-    List<BuiltAppExtension> extensions,
-  ) async {
-    if (extensions.isEmpty) return;
-    final plugInsDir = runtime.host.paths.context.join(bundleDir, 'PlugIns');
-    await runtime.host.fileSystem.directory(plugInsDir).create(recursive: true);
-    for (final extension in extensions) {
-      await runtime.directoryCopier.copy(
-        extension.bundlePath,
-        runtime.host.paths.context.join(
-          plugInsDir,
-          extension.extension.bundleName,
-        ),
-      );
-    }
   }
 
   /// Generate and write `Info.plist` into [bundleDir] through the shared
@@ -478,10 +395,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
     );
   }
 
-  /// Compiles the target's asset catalogs into `Assets.car` and loose app
-  /// icons, and translates an uncompiled launch storyboard into
-  /// `UILaunchScreen`, returning the Info.plist keys they need.
-  Future<AppResourceResult> _compileAppResources(
+  Future<AppResourceResult?> _compileAppResources(
     InfoPlistDict plist, {
     required String bundleDir,
     required IosDeploymentTarget deploymentTarget,
@@ -489,7 +403,6 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
     required Map<String, String> substitutions,
   }) {
     final paths = runtime.host.paths.context;
-    final launchName = AppResourceCompiler.launchStoryboardNameOfDict(plist);
     final appIconName = resources.appIconName == null
         ? null
         : expandBuildSettings(
@@ -497,32 +410,25 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
             substitutions,
             onUnknown: _warnUnknownSetting,
           );
-    // Only the project's own UILaunchScreen: one translated from the launch
-    // storyboard may name a color the compiler synthesizes into Assets.car.
-    LaunchScreenAssets.warningsForDict(
-      infoPlist: plist,
-      catalogs: resources.assetCatalogs,
-      reader: AssetCatalogReader(runtime.host.fileSystem, paths),
-    ).forEach(runtime.runner.log.logWarn);
-
-    return runtime.resourceCompiler.compileResources(
+    return AppleResourceStager(
+      fileSystem: runtime.host.fileSystem,
+      paths: paths,
+      log: runtime.runner.log,
+    ).compileXcodeResources(
+      staged: resources,
       bundleDir: bundleDir,
-      catalogs: resources.assetCatalogs,
+      infoPlist: plist,
       deploymentTarget: deploymentTarget.version,
+      moduleName: 'Runner',
       appIconName: appIconName,
       alternateAppIconNames: resources.alternateAppIconNames,
       includeAllAppIcons: resources.includeAllAppIcons,
       accentColorName: resources.accentColorName,
-      launchStoryboard: launchName == null
-          ? null
-          : resources.storyboard(launchName, paths),
-      deviceFamilies: AppResourceCompiler.deviceFamiliesOfValue(
-        plist['UIDeviceFamily'],
-      ),
       carCacheDirectory: runtime.policy.buildDirectory(
         projectRoot,
         'xcross-asset-catalog',
       ),
+      compileEmptyResourceResult: true,
     );
   }
 

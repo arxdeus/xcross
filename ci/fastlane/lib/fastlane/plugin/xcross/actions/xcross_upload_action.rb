@@ -23,7 +23,7 @@ module Fastlane
         # Never leave the previous upload id attached to a dry run or failure.
         ctx.delete(SharedValues::XCROSS_UPLOAD_ID)
         ipa = params[:ipa] || ctx[SharedValues::XCROSS_IPA_PATH] || ctx[SharedValues::IPA_OUTPUT_PATH]
-        UI.user_error!("No .ipa to upload: pass ipa or run xcross_flutter_build or xcross_compose_build with export_method app-store first") if h.blank?(ipa)
+        UI.user_error!("No .ipa to upload: pass ipa or run xcross_flutter_build, xcross_compose_build or xcross_swift_build with export_method app-store first") if h.blank?(ipa)
         built_method = ctx[SharedValues::XCROSS_EXPORT_METHOD]
         if params[:ipa].nil? && ipa == ctx[SharedValues::XCROSS_IPA_PATH] && built_method && built_method != "app-store"
           UI.user_error!("The last xcross build used export_method #{built_method}; App Store Connect only accepts app-store builds. Build with export_method: \"app-store\" or pass ipa")

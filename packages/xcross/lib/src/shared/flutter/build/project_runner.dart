@@ -8,8 +8,9 @@ import 'package:darwin_sdk_kit/shared/sdk/darwin_sdk.dart';
 import 'package:darwin_sdk_kit/shared/tbd/tbd_linker_diagnostic.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/apple/build/apple_native_toolchain.dart';
+import 'package:xcross/src/shared/apple/build/native_target_compiler.dart';
 import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
-import 'package:xcross/src/shared/apple/lld_linker_version.dart';
 import 'package:xcross/src/shared/flutter/build/build_warnings.dart';
 import 'package:xcross/src/shared/flutter/build/project_runner_sources.dart';
 import 'package:xcross/src/shared/flutter/constants.dart';
@@ -288,107 +289,127 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
         .file(supportSourcePath)
         .writeAsString(supportSource(hasPlugins: pluginsLibrary != null));
     final includeDirectories = [...sources.headerDirectories, supportDir];
+    final hasSwift = sources.swift.isNotEmpty;
+    if (!hasSwift && !sources.hasObjcMainFile) {
+      throw FlutterBuildError(
+        'error: the Objective-C Runner has no main.m (UIApplicationMain).',
+      );
+    }
 
     final clang =
         await (_resolveClang?.call(iosSdk) ??
             runtime.toolchain.resolveDarwinClang(iosSdk));
-    final objects = <String>[];
-    final objcSources = [...sources.objc, supportSourcePath];
-    for (var i = 0; i < objcSources.length; i++) {
-      final object = p.join(
-        objectDir,
-        '${i}_${p.basenameWithoutExtension(objcSources[i])}.o',
-      );
-      await _run(
-        clang,
-        objcCompileArguments(
-          sourcePath: objcSources[i],
-          objectPath: object,
-          iosSdk: iosSdk,
-          subframeworks: subframeworks,
-          flutterSlice: flutterSlice,
-          deploymentTarget: deploymentTarget,
-          includeDirectories: includeDirectories,
-          isDebug: isDebug,
-          pluginFrameworkSearchPaths: pluginFrameworkSearchPaths,
-          pluginModuleMapFiles: pluginModuleMapFiles,
-        ),
-        label: 'clang',
-      );
-      objects.add(object);
+    final ld64lld =
+        await (_resolveLd64Lld?.call() ?? runtime.toolchain.resolveLd64Lld());
+    final resourceDir = hasSwift ? darwinSwiftResourceDir(sdk.bundle) : null;
+    final clangBuiltins = resourceDir == null
+        ? null
+        : darwinClangBuiltinsDir(resourceDir, files);
+    final swiftc = hasSwift ? await _swiftc() : null;
+
+    final cFiles = <String>[];
+    final objcFiles = <String>[];
+    final cxxFiles = <String>[];
+    final objcxxFiles = <String>[];
+    for (final source in [...sources.objc, supportSourcePath]) {
+      switch (p.extension(source).toLowerCase()) {
+        case '.c':
+          cFiles.add(source);
+        case '.cc' || '.cpp' || '.cxx':
+          cxxFiles.add(source);
+        case '.mm':
+          objcxxFiles.add(source);
+        default:
+          objcFiles.add(source);
+      }
     }
 
     final outputPath = p.join(outputDir, 'Runner');
-    final ld64lld =
-        await (_resolveLd64Lld?.call() ?? runtime.toolchain.resolveLd64Lld());
-    if (sources.swift.isNotEmpty) {
-      final resourceDir = darwinSwiftResourceDir(sdk.bundle);
-      final moduleCache = p.join(outputDir, 'module-cache');
-      await files.directory(moduleCache).create(recursive: true);
-      final swiftc = await _swiftc();
-      await TbdLinkerDiagnostic.explainFailures(
-        bundle: sdk.swiftSdkPath,
-        wrap: FlutterBuildError.new,
-        () => _run(
-          swiftc,
-          swiftArguments(
-            iosSdk: iosSdk,
-            subframeworks: subframeworks,
-            resourceDir: resourceDir,
-            clangBuiltins: darwinClangBuiltinsDir(resourceDir, files),
-            compilerRtIos: compilerRtIos,
-            sources: sources.swift,
-            objects: objects,
-            outputPath: outputPath,
-            deploymentTarget: deploymentTarget,
-            flutterSlice: flutterSlice,
-            moduleCache: moduleCache,
-            moduleName: sources.moduleName,
-            ld64lld: ld64lld,
-            sdkVersion: sdkVersion,
-            includeDirectories: includeDirectories,
-            bridgingHeader: sources.bridgingHeader,
-            parseAsLibrary: !sources.hasSwiftMainFile,
-            isDebug: isDebug,
-            linkCpp: sources.usesCpp,
-            pluginsLibrary: pluginsLibrary,
-            pluginModulesDir: pluginModulesDir,
-            pluginFrameworkSearchPaths: pluginFrameworkSearchPaths,
-            pluginModuleMapFiles: pluginModuleMapFiles,
-            nativeAssetFrameworks: nativeAssetFrameworks,
-          ),
-          label: 'swiftc',
-        ),
-      );
-    } else {
-      if (!sources.hasObjcMainFile) {
-        throw FlutterBuildError(
-          'error: the Objective-C Runner has no main.m (UIApplicationMain).',
-        );
-      }
-      await TbdLinkerDiagnostic.explainFailures(
-        bundle: sdk.swiftSdkPath,
-        wrap: FlutterBuildError.new,
-        () => _run(
-          ld64lld,
-          objcLinkArguments(
-            objects: objects,
-            outputPath: outputPath,
-            iosSdk: iosSdk,
-            flutterSlice: flutterSlice,
-            subframeworks: subframeworks,
-            sdkVersion: sdkVersion,
-            deploymentTarget: deploymentTarget,
-            compilerRtIos: compilerRtIos,
-            linkCpp: sources.usesCpp,
-            pluginsLibrary: pluginsLibrary,
-            pluginFrameworkSearchPaths: pluginFrameworkSearchPaths,
-            nativeAssetFrameworks: nativeAssetFrameworks,
-          ),
-          label: 'ld64.lld',
-        ),
-      );
-    }
+    final nativeToolchain = AppleNativeToolchain(
+      buildPlatform: deploymentTarget.platform,
+      sdkPath: iosSdk,
+      sdkVersion: sdkVersion,
+      ld64Lld: ld64lld,
+      commandLineSpiller: runtime.commandLineSpiller,
+      sdkBundlePath: sdk.swiftSdkPath,
+      swiftc: swiftc,
+      clang: clang,
+      swiftResourceDir: resourceDir,
+      clangBuiltinsDir: clangBuiltins,
+      compilerRtLibrary: compilerRtIos,
+      subframeworksDir: subframeworks,
+    );
+    final compiler = NativeTargetCompiler<T>(
+      runner: runtime.runner,
+      toolchain: nativeToolchain,
+      runCommand:
+          (
+            executable,
+            arguments, {
+            required toolName,
+            required label,
+            workingDirectory,
+          }) => _run(executable, arguments, label: label),
+      createError: FlutterBuildError.new,
+    );
+
+    final moduleCache = p.join(outputDir, 'module-cache');
+    await files.directory(moduleCache).create(recursive: true);
+
+    await compiler.compileAndLink(
+      NativeTargetRequest(
+        targetName: sources.moduleName,
+        productName: 'Runner',
+        moduleName: sources.moduleName,
+        productKind: NativeTargetProductKind.application,
+        minimumOsVersion: deploymentTarget.version,
+        configuration: NativeBuildConfiguration.unspecified,
+        intermediatesDir: outputDir,
+        outputBinaryPath: outputPath,
+        swiftCompilationMode: SwiftCompilationMode.combinedCompileAndLink,
+        linkerMode: hasSwift
+            ? NativeLinkerMode.driver
+            : NativeLinkerMode.directLd64Lld,
+        swiftFiles: sources.swift,
+        objcFiles: objcFiles,
+        objcxxFiles: objcxxFiles,
+        cFiles: cFiles,
+        cxxFiles: cxxFiles,
+        bridgingHeader: sources.bridgingHeader,
+        parseAsLibrary: !sources.hasSwiftMainFile,
+        modulesEnabled: false,
+        headerSearchPaths: [
+          p.join(flutterSlice, 'Flutter.framework', 'Headers'),
+          ...includeDirectories,
+        ],
+        frameworkSearchPaths: [
+          subframeworks,
+          flutterSlice,
+          ...pluginFrameworkSearchPaths,
+        ],
+        swiftIncludePaths: [?pluginModulesDir],
+        moduleMapFiles: pluginModuleMapFiles,
+        preprocessorDefinitions: [if (isDebug) 'DEBUG=1'],
+        swiftConditions: [if (isDebug) 'DEBUG'],
+        linkedFrameworks: const ['Flutter', 'Foundation', 'UIKit'],
+        linkedLibraries: hasSwift ? const [] : const ['objc', 'c'],
+        neededFrameworks: nativeAssetFrameworks,
+        linkerInputPaths: [?pluginsLibrary],
+        linkObjcFlag: false,
+        forceLinkCpp: sources.usesCpp,
+        deadStrip: false,
+        emitMinimumVersionFlagToClang: true,
+        emitExplicitClangLanguage: false,
+        emitArchArm64ToClang: false,
+        emitFnoObjcArc: false,
+        passClangLinkerSysroot: true,
+        includeSdkFrameworksDirInSearchPaths: !hasSwift,
+        includeSubframeworksDir: false,
+        objectsDirOverride: objectDir,
+        moduleCacheDirOverride: moduleCache,
+        spillDirOverride: p.join(outputDir, 'args'),
+      ),
+    );
 
     if (!files.file(outputPath).existsSync()) {
       throw FlutterBuildError('error: the linker did not produce $outputPath');
@@ -437,29 +458,60 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
   }) {
     final extension = p.extension(sourcePath).toLowerCase();
     final isObjc = extension == '.m' || extension == '.mm';
-    return [
-      '-target',
-      deploymentTarget.buildTriple,
-      '-isysroot',
-      iosSdk,
-      '-F',
-      subframeworks,
-      '-F',
-      flutterSlice,
-      for (final directory in pluginFrameworkSearchPaths) ...['-F', directory],
-      '-I',
-      p.join(flutterSlice, 'Flutter.framework', 'Headers'),
-      for (final directory in includeDirectories) ...['-I', directory],
-      for (final map in pluginModuleMapFiles) '-fmodule-map-file=$map',
-      if (isDebug) '-DDEBUG=1',
-      if (isObjc) '-fobjc-arc',
-      lldCompatibleLinkerVersionFlag,
-      deploymentTarget.minimumVersionFlag,
-      '-c',
-      sourcePath,
-      '-o',
-      objectPath,
-    ];
+    final isCxx =
+        extension == '.mm' ||
+        extension == '.cc' ||
+        extension == '.cpp' ||
+        extension == '.cxx';
+    final toolchain = AppleNativeToolchain(
+      buildPlatform: deploymentTarget.platform,
+      sdkPath: iosSdk,
+      sdkVersion: defaultDarwinSdkVersion,
+      ld64Lld: '',
+    );
+    final request = NativeTargetRequest(
+      targetName: 'Runner',
+      productName: 'Runner',
+      productKind: NativeTargetProductKind.application,
+      minimumOsVersion: deploymentTarget.version,
+      configuration: NativeBuildConfiguration.unspecified,
+      intermediatesDir: p.dirname(objectPath),
+      outputBinaryPath: objectPath,
+      modulesEnabled: false,
+      objcArcEnabled: isObjc,
+      headerSearchPaths: [
+        p.join(flutterSlice, 'Flutter.framework', 'Headers'),
+        ...includeDirectories,
+      ],
+      frameworkSearchPaths: [
+        subframeworks,
+        flutterSlice,
+        ...pluginFrameworkSearchPaths,
+      ],
+      moduleMapFiles: pluginModuleMapFiles,
+      preprocessorDefinitions: [if (isDebug) 'DEBUG=1'],
+      emitMinimumVersionFlagToClang: true,
+      emitExplicitClangLanguage: false,
+      emitArchArm64ToClang: false,
+      emitFnoObjcArc: false,
+      includeSubframeworksDir: false,
+    );
+    return NativeTargetCompiler.buildCUnitCompileArguments(
+      toolchain: toolchain,
+      request: request,
+      sourcePath: sourcePath,
+      outputObjPath: objectPath,
+      language: isObjc
+          ? (isCxx ? 'objective-c++' : 'objective-c')
+          : (isCxx ? 'c++' : 'c'),
+      useCxx: isCxx,
+      objcArc: isObjc,
+      moduleCacheDir: '',
+      expandedFrameworkDirs: NativeTargetCompiler.allFrameworkSearchDirs(
+        request,
+        paths: p.context,
+      ),
+    );
   }
 
   /// swiftc arguments that compile the Swift sources and link the Runner
@@ -490,88 +542,60 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
     List<String> pluginFrameworkSearchPaths = const [],
     List<String> pluginModuleMapFiles = const [],
     List<String> nativeAssetFrameworks = const [],
-  }) => [
-    '-sdk',
-    iosSdk,
-    '-target',
-    deploymentTarget.buildTriple,
-    // Classes are `Runner.AppDelegate` at runtime, as Xcode builds them.
-    '-module-name',
-    moduleName,
-    // The Darwin SDK's own Swift resources (see AppExtensionBuilder).
-    '-resource-dir',
-    resourceDir,
-    // `@main` / `@UIApplicationMain` provide the entry point; a main.swift
-    // is top-level code instead.
-    if (parseAsLibrary) '-parse-as-library',
-    if (isDebug) ...['-D', 'DEBUG', '-Xcc', '-DDEBUG=1'],
-    '-module-cache-path',
-    moduleCache,
-    '-use-ld=$ld64lld',
-    '-Xfrontend',
-    '-enable-cross-import-overlays',
-    '-Xfrontend',
-    '-disable-modules-validate-system-headers',
-    if (subframeworks != null) ...['-F', subframeworks],
-    '-F',
-    flutterSlice,
-    for (final directory in pluginFrameworkSearchPaths) ...['-F', directory],
-    if (pluginModulesDir != null) ...['-I', pluginModulesDir],
-    for (final map in pluginModuleMapFiles) ...[
-      '-Xcc',
-      '-fmodule-map-file=$map',
-    ],
-    if (bridgingHeader != null) ...['-import-objc-header', bridgingHeader],
-    '-Xcc',
-    '-isysroot',
-    '-Xcc',
-    iosSdk,
-    '-Xclang-linker',
-    '-isysroot',
-    '-Xclang-linker',
-    iosSdk,
-    if (clangBuiltins != null) ...['-Xcc', '-isystem', '-Xcc', clangBuiltins],
-    for (final directory in includeDirectories) ...['-Xcc', '-I$directory'],
-    '-framework',
-    'Flutter',
-    '-framework',
-    'Foundation',
-    '-framework',
-    'UIKit',
-    '-Xlinker',
-    '-arch',
-    '-Xlinker',
-    'arm64',
-    '-Xlinker',
-    '-platform_version',
-    '-Xlinker',
-    deploymentTarget.linkerPlatform,
-    '-Xlinker',
-    deploymentTarget.version,
-    '-Xlinker',
-    sdkVersion,
-    '-Xlinker',
-    '-rpath',
-    '-Xlinker',
-    '@executable_path/Frameworks',
-    for (final framework in nativeAssetFrameworks) ...[
-      '-Xlinker',
-      '-F',
-      '-Xlinker',
-      p.dirname(framework),
-      '-Xlinker',
-      '-needed_framework',
-      '-Xlinker',
-      p.basenameWithoutExtension(framework),
-    ],
-    if (linkCpp) ...['-Xlinker', '-lc++'],
-    if (compilerRtIos != null) ...['-Xlinker', compilerRtIos],
-    if (pluginsLibrary != null) ...['-Xlinker', pluginsLibrary],
-    ...objects,
-    ...sources,
-    '-o',
-    outputPath,
-  ];
+  }) {
+    final toolchain = AppleNativeToolchain(
+      buildPlatform: deploymentTarget.platform,
+      sdkPath: iosSdk,
+      sdkVersion: sdkVersion,
+      ld64Lld: ld64lld,
+      swiftResourceDir: resourceDir,
+      clangBuiltinsDir: clangBuiltins,
+      compilerRtLibrary: compilerRtIos,
+    );
+    final request = NativeTargetRequest(
+      targetName: moduleName,
+      productName: 'Runner',
+      moduleName: moduleName,
+      productKind: NativeTargetProductKind.application,
+      minimumOsVersion: deploymentTarget.version,
+      configuration: NativeBuildConfiguration.unspecified,
+      intermediatesDir: p.dirname(outputPath),
+      outputBinaryPath: outputPath,
+      swiftCompilationMode: SwiftCompilationMode.combinedCompileAndLink,
+      swiftFiles: sources,
+      bridgingHeader: bridgingHeader,
+      parseAsLibrary: parseAsLibrary,
+      headerSearchPaths: includeDirectories,
+      frameworkSearchPaths: [
+        ?subframeworks,
+        flutterSlice,
+        ...pluginFrameworkSearchPaths,
+      ],
+      swiftIncludePaths: [?pluginModulesDir],
+      moduleMapFiles: pluginModuleMapFiles,
+      preprocessorDefinitions: [if (isDebug) 'DEBUG=1'],
+      swiftConditions: [if (isDebug) 'DEBUG'],
+      linkedFrameworks: const ['Flutter', 'Foundation', 'UIKit'],
+      neededFrameworks: nativeAssetFrameworks,
+      linkerInputPaths: [?pluginsLibrary],
+      linkObjcFlag: false,
+      forceLinkCpp: linkCpp,
+      deadStrip: false,
+      passClangLinkerSysroot: true,
+      includeSubframeworksDir: false,
+    );
+    return NativeTargetCompiler.buildSwiftCombinedArguments(
+      toolchain: toolchain,
+      request: request,
+      objectFiles: objects,
+      moduleCacheDir: moduleCache,
+      expandedFrameworkDirs: NativeTargetCompiler.allFrameworkSearchDirs(
+        request,
+        paths: p.context,
+      ),
+      paths: p.context,
+    );
+  }
 
   /// ld64.lld arguments for an Objective-C/C/C++-only Runner (as the shim
   /// links).
@@ -589,45 +613,50 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
     String? pluginsLibrary,
     List<String> pluginFrameworkSearchPaths = const [],
     List<String> nativeAssetFrameworks = const [],
-  }) => [
-    '-arch',
-    'arm64',
-    '-platform_version',
-    deploymentTarget.linkerPlatform,
-    deploymentTarget.version,
-    sdkVersion,
-    '-syslibroot',
-    iosSdk,
-    '-o',
-    outputPath,
-    ...objects,
-    ?pluginsLibrary,
-    '-F',
-    flutterSlice,
-    for (final directory in pluginFrameworkSearchPaths) ...['-F', directory],
-    '-F',
-    p.join(iosSdk, 'System', 'Library', 'Frameworks'),
-    '-F',
-    subframeworks,
-    '-framework',
-    'Flutter',
-    for (final framework in nativeAssetFrameworks) ...[
-      '-F',
-      p.dirname(framework),
-      '-needed_framework',
-      p.basenameWithoutExtension(framework),
-    ],
-    '-framework',
-    'UIKit',
-    '-framework',
-    'Foundation',
-    '-lobjc',
-    '-lc',
-    if (linkCpp) '-lc++',
-    ?compilerRtIos,
-    '-rpath',
-    '@executable_path/Frameworks',
-  ];
+  }) {
+    final toolchain = AppleNativeToolchain(
+      buildPlatform: deploymentTarget.platform,
+      sdkPath: iosSdk,
+      sdkVersion: sdkVersion,
+      ld64Lld: '',
+      compilerRtLibrary: compilerRtIos,
+    );
+    final request = NativeTargetRequest(
+      targetName: 'Runner',
+      productName: 'Runner',
+      productKind: NativeTargetProductKind.application,
+      minimumOsVersion: deploymentTarget.version,
+      configuration: NativeBuildConfiguration.unspecified,
+      intermediatesDir: p.dirname(outputPath),
+      outputBinaryPath: outputPath,
+      linkerMode: NativeLinkerMode.directLd64Lld,
+      frameworkSearchPaths: [
+        flutterSlice,
+        ...pluginFrameworkSearchPaths,
+        p.join(iosSdk, 'System', 'Library', 'Frameworks'),
+        subframeworks,
+      ],
+      linkedFrameworks: const ['Flutter', 'UIKit', 'Foundation'],
+      linkedLibraries: const ['objc', 'c'],
+      neededFrameworks: nativeAssetFrameworks,
+      linkerInputPaths: [?pluginsLibrary],
+      linkObjcFlag: false,
+      forceLinkCpp: linkCpp,
+      deadStrip: false,
+      includeSdkFrameworksDirInSearchPaths: true,
+      includeSubframeworksDir: false,
+    );
+    return NativeTargetCompiler.buildDirectLldLinkArguments(
+      toolchain: toolchain,
+      request: request,
+      objectFiles: objects,
+      expandedFrameworkDirs: NativeTargetCompiler.allFrameworkSearchDirs(
+        request,
+        paths: p.context,
+      ),
+      paths: p.context,
+    );
+  }
 
   /// Same interface as Flutter's generated header, for projects whose
   /// `ios/Runner/GeneratedPluginRegistrant.h` is missing.

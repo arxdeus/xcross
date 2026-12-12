@@ -13,6 +13,7 @@ import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
 import 'package:xcross/src/shared/cli/internal/parsed_command.dart';
 import 'package:xcross/src/shared/flutter/project/project_inspection.dart';
 import 'package:xcross/src/shared/inspect/report_json.dart';
+import 'package:xcross/src/shared/swift_app/project/swift_project_inspection.dart';
 
 part 'inspect_project_command.g.dart';
 
@@ -77,15 +78,29 @@ final class InspectProjectCommand
     }
     final args = options;
     final root = _projectRoot();
-    final report = ProjectInspector(
-      fileSystem: _fileSystem,
-      paths: _paths,
-      projectRoot: root,
-      pbxReader: _pbxReader,
-      // Suppress trace logging in --json mode because logTrace writes to stdout
-      // and would corrupt the single JSON document.
-      logVerbose: args.json ? null : _logVerbose,
-    ).inspect();
+    final hasPubspec = _fileSystem
+        .file(_paths.join(root, 'pubspec.yaml'))
+        .existsSync();
+    // Suppress trace logging in --json mode because logTrace writes to stdout
+    // and would corrupt the single JSON document.
+    final traceLog = args.json ? null : _logVerbose;
+    final report =
+        !hasPubspec &&
+            SwiftProjectInspector.hasSwiftProject(_fileSystem, _paths, root)
+        ? SwiftProjectInspector(
+            fileSystem: _fileSystem,
+            paths: _paths,
+            projectRoot: root,
+            pbxReader: _pbxReader,
+            logVerbose: traceLog,
+          ).inspect()
+        : ProjectInspector(
+            fileSystem: _fileSystem,
+            paths: _paths,
+            projectRoot: root,
+            pbxReader: _pbxReader,
+            logVerbose: traceLog,
+          ).inspect();
 
     if (args.json) {
       _write(encodeReportJson(report.toJson()));

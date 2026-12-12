@@ -35,7 +35,6 @@ import 'package:xcross/src/host/linux/swiftpm/swiftpm_host_policy.dart';
 import 'package:xcross/src/host/shared/config/posix_config_host.dart';
 import 'package:xcross/src/host/shared/flutter/apple_tool_shim_renderer_posix.dart';
 import 'package:xcross/src/host/shared/flutter/posix_flutter_sdk_policy.dart';
-import 'package:xcross/src/host/shared/runtime/unsupported_compose_simulator_capability.dart';
 import 'package:xcross/src/host/shared/sdk/preserved_sdk_archive_links.dart';
 import 'package:xcross/src/host/shared/swiftpm/artifact_publication_lock.dart';
 import 'package:xcross/src/host/shared/swiftpm/posix_artifact_copy_policy.dart';
@@ -202,6 +201,7 @@ final class LinuxXcrossHostContext
       toolchain: toolchain,
       localHttp: localHttp,
       installer: installer,
+      operations: operations,
       resolution: resolution,
       config: config,
     );
@@ -295,6 +295,7 @@ final class LinuxXcrossHostContext
     required DarwinToolchainResolver<LinuxHostInterface> toolchain,
     required LocalHttp<LinuxHostInterface> localHttp,
     required SdkInstall<LinuxHostInterface> installer,
+    required HostOperations operations,
     required FlutterResolutionConfiguration resolution,
     required XcrossRuntimeConfig config,
   }) {
@@ -357,6 +358,7 @@ final class LinuxXcrossHostContext
       renderer: PosixAppleToolShimRenderer(host),
       sdkPolicy: PosixFlutterSdkPolicy(),
       resolution: resolution,
+      commandLineSpiller: operations.commandLineSpiller,
       aotCompilers: composeIosAotCompilerLocator(
         runner: runner,
         downloader: downloader,
@@ -413,7 +415,6 @@ final class LinuxXcrossHostContext
       flutter: flutter,
       swiftPm: flutter.swiftPm,
       composeHostProvider: LinuxComposeHostProvider(host),
-      composeSimulatorCapability: UnsupportedComposeSimulatorCapability(host),
       executable: resolvedExecutable,
       operations: operations,
       appleHostServices: createLinuxAppleHostServices(

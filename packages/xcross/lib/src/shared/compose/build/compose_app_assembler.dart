@@ -11,11 +11,13 @@ import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
-import 'package:xcross/src/shared/apple/asset_catalog/asset_catalog_reader.dart';
 import 'package:xcross/src/shared/apple/build_settings/build_setting_expander.dart';
+import 'package:xcross/src/shared/apple/bundle/apple_app_bundle_assembler.dart';
+import 'package:xcross/src/shared/apple/bundle/apple_bundle_embedder.dart';
+import 'package:xcross/src/shared/apple/bundle/apple_resource_stager.dart';
+import 'package:xcross/src/shared/apple/bundle/staged_directory_swap.dart';
 import 'package:xcross/src/shared/apple/info_plist/info_plist_context.dart';
 import 'package:xcross/src/shared/apple/info_plist/info_plist_pipeline.dart';
-import 'package:xcross/src/shared/apple/launch_screen/launch_screen_assets.dart';
 import 'package:xcross/src/shared/apple/platform/sdk_plist_metadata.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/ios_bundle_resources.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
@@ -29,10 +31,8 @@ import 'package:xcross/src/shared/compose/project/kmp_project.dart';
 import 'package:xcross/src/shared/compose/swiftpm/host_package_link.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/swiftpm/dynamic_product.dart';
-import 'package:xcross/src/shared/swiftpm/product_embedder.dart';
 import 'package:xcross/src/shared/swiftpm/recursive_directory_copy.dart';
 import 'package:xcross/src/shared/swiftpm/resource_manifest.dart';
-import 'package:xcross/src/shared/swiftpm/static_framework_stubs.dart';
 import 'package:xcross/src/target/shared/compose/compose_target.dart';
 
 @internal
@@ -82,6 +82,7 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
        _makeExecutable = runner.makeExecutable,
        _renameDirectory = ((source, newPath) =>
            source.rename(target.host.fileSystem.directory(newPath).path)),
+       _hasCustomRename = false,
        _finishBundle = ((path) => target.finishBundle(path, runner));
   ComposeAppAssembler.withSeams(
     this.target,
@@ -104,6 +105,7 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
            renameDirectory ??
            ((source, newPath) =>
                source.rename(target.host.fileSystem.directory(newPath).path)),
+       _hasCustomRename = renameDirectory != null,
        _finishBundle =
            finishBundle ?? ((path) => target.finishBundle(path, runner));
 
@@ -128,6 +130,7 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
   final ComposeCopyDirectory _copyDirectory;
   final ComposeMakeExecutable _makeExecutable;
   final ComposeRenameDirectory _renameDirectory;
+  final bool _hasCustomRename;
   final ComposeSignSimulator _finishBundle;
 
   Future<String> assemble({
@@ -136,17 +139,16 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
     required String frameworkPath,
     HostPackageLink? packages,
   }) async {
-    final runner = target.host.fileSystem.file(runnerPath);
-    if (!runner.existsSync()) {
+    final files = target.host.fileSystem;
+    final runnerFile = files.file(runnerPath);
+    if (!runnerFile.existsSync()) {
       throw XcrossError('Runner binary not found: $runnerPath');
     }
-    final framework = target.host.fileSystem.directory(frameworkPath);
+    final framework = files.directory(frameworkPath);
     if (!framework.existsSync()) {
       throw XcrossError('Compose framework not found: $frameworkPath');
     }
-    final frameworkBinary = target.host.fileSystem.file(
-      p.join(frameworkPath, project.baseName),
-    );
+    final frameworkBinary = files.file(p.join(frameworkPath, project.baseName));
     if (!frameworkBinary.existsSync()) {
       throw XcrossError(
         'Compose framework binary not found: ${frameworkBinary.path}',
@@ -154,284 +156,179 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
     }
 
     final outputDir = p.join(project.root, 'build', target.outputDirectory);
-    final outputDirectory = target.host.fileSystem.directory(outputDir);
     final appPath = p.join(outputDir, '${project.appName}.app');
-    await outputDirectory.create(recursive: true);
-
-    final stagingContainer = await outputDirectory.createTemp(
-      '.${project.appName}.staging.',
-    );
-    Directory? backupContainer;
-    var preserveBackup = false;
-
-    final stagingApp = p.join(stagingContainer.path, '${project.appName}.app');
-    String? backupApp;
-
-    try {
-      await _buildStagedApp(
-        project: project,
-        runner: runner,
-        framework: framework,
-        stagingPath: stagingApp,
-        packages: packages,
-      );
-      _validateStagedApp(
-        project: project,
-        appPath: stagingApp,
-        packages: packages,
-      );
-      await _finishBundle(stagingApp);
-
-      final finalDir = target.host.fileSystem.directory(appPath);
-      if (finalDir.existsSync()) {
-        backupContainer = await outputDirectory.createTemp(
-          '.${project.appName}.backup.',
-        );
-        backupApp = p.join(backupContainer.path, '${project.appName}.app');
-        await _renameDirectory(finalDir, backupApp);
-        preserveBackup = true;
-      }
-
-      try {
-        await _renameDirectory(
-          target.host.fileSystem.directory(stagingApp),
-          appPath,
-        );
-      } on Object catch (installError) {
-        if (backupApp != null &&
-            target.host.fileSystem.directory(backupApp).existsSync()) {
-          try {
-            await _renameDirectory(
-              target.host.fileSystem.directory(backupApp),
-              appPath,
-            );
-            preserveBackup = false;
-            if (backupContainer!.existsSync()) {
-              await backupContainer.delete(recursive: true);
-            }
-          } on Object catch (restoreError) {
-            throw XcrossError(
-              'Failed to install staged Compose app at $appPath and failed to restore previous app. '
-              'Previous app backup preserved at ${backupContainer!.path}. '
-              'Install error: $installError. Restore error: $restoreError',
-            );
-          }
-        }
-        rethrow;
-      }
-
-      preserveBackup = false;
-      if (backupContainer != null && backupContainer.existsSync()) {
-        await backupContainer.delete(recursive: true);
-      }
-      return appPath;
-    } finally {
-      if (stagingContainer.existsSync()) {
-        await stagingContainer.delete(recursive: true);
-      }
-      if (!preserveBackup &&
-          backupContainer != null &&
-          backupContainer.existsSync()) {
-        await backupContainer.delete(recursive: true);
-      }
-    }
-  }
-
-  Future<void> _buildStagedApp({
-    required KmpProject project,
-    required File runner,
-    required Directory framework,
-    required String stagingPath,
-    HostPackageLink? packages,
-  }) async {
-    await target.host.fileSystem.directory(stagingPath).create(recursive: true);
-    // What the app declares it needs. A profile only grants what the App ID has
-    // switched on, so provisioning enables these before the profile is issued.
-    final iosApp = project.iosAppDir;
-    final xcodeProject = iosApp == null
-        ? null
-        : PbxProjectReader(
-            target.host.fileSystem,
-            p.context,
-          ).findParsedPbxprojIn(iosApp)?.project;
-    final entitlementSettings = <String, String>{
-      ...?project.iosConfig?.buildSettings,
-      'PRODUCT_BUNDLE_IDENTIFIER': project.bundleId,
-      'PRODUCT_NAME': project.appName,
-    };
-    final declared =
-        ComposeEntitlements(target.host.fileSystem, warn: log.logWarn).read(
-          project.root,
-          project.appName,
-          appDir: project.swiftAppDir,
-          iosAppDir: iosApp,
-          project: xcodeProject,
-          configuration: project.iosConfig?.configuration ?? 'Debug',
-          expand: (value) => expandBuildSettings(
-            value,
-            entitlementSettings,
-            preserveUnknown: true,
-          ),
-        );
-    final capabilities = AscCapabilities.forEntitlements(declared ?? const {});
-    final runnerDest = p.join(stagingPath, 'Runner');
-    await runner.copy(target.host.fileSystem.file(runnerDest).path);
-    final minimumOsVersion =
-        packages?.deploymentTarget ?? composeMinimumIosVersion;
-    final plists = ComposeInfoPlist(target.host.fileSystem, log);
-    final context = plists.context(
-      minimumOsVersion: minimumOsVersion,
-      sdk: _sdkMetadata,
-      project: project,
-      target: target.buildPlatform,
-    );
-    final infoPlist = plists.resolve(
-      project: project,
-      context: context,
-      extras: {
-        // Read back at signing time, when the project may be long gone.
-        if (capabilities.isNotEmpty) AppCapabilities.infoPlistKey: capabilities,
-        // The profile grants some keys generically (`associated-domains: *`),
-        // and the app's own values are what the runtime checks against.
-        if (declared != null && declared.isNotEmpty)
-          AppEntitlements.infoPlistKey: declared,
-      },
-    );
-    final pipeline = InfoPlistPipeline(
-      fileSystem: target.host.fileSystem,
-      paths: p.context,
-    );
-    final resources = await _compileAppResources(
-      project: project,
-      stagingPath: stagingPath,
-      infoPlist: infoPlist,
-      deploymentTarget: minimumOsVersion,
-    );
-    await pipeline.write(
-      pipeline.finish(
-        infoPlist,
-        context: context,
-        resources: resources,
-        // A launch storyboard neither compiled nor translated (unreadable)
-        // is dropped for an empty UILaunchScreen unless the plist declares
-        // one.
-        bundleDir: stagingPath,
-      ),
-      stagingPath,
-    );
-
-    // A static framework is linked into Runner, so there is nothing to embed;
-    // copying it would ship a ~400 MB archive inside the .app for no reason.
-    if (!project.isStaticFramework) {
-      await target.host.fileSystem
-          .directory(p.join(stagingPath, 'Frameworks'))
-          .create(recursive: true);
-      final frameworkDest = p.join(
-        stagingPath,
-        'Frameworks',
-        '${project.baseName}.framework',
-      );
-      await _copyDirectory(
-        framework,
-        target.host.fileSystem.directory(frameworkDest),
-      );
-      _makeExecutable(p.join(frameworkDest, project.baseName));
-    }
-
-    await _copyComposeResources(
-      project: project,
-      frameworkPath: framework.path,
-      stagingPath: stagingPath,
-    );
-    if (packages != null) {
-      await _embedPackages(packages, stagingPath);
-    }
-    // After every binary is in place, as Xcode's "Copy Swift Standard
-    // Libraries" step runs after "Embed Frameworks".
-    await SwiftPmProductEmbedder(
-      target.host.fileSystem,
-      p.context,
-      copier: RecursiveDirectoryCopier(
-        fileSystem: target.host.fileSystem,
-        paths: p.context,
-      ),
-    ).embedSwiftBackDeployLibraries(
-      stagingPath,
-      sdkName: target.buildPlatform.sdkName,
-      sdkPath: sdkPath,
-      warn: log.logWarn,
-    );
-
-    _makeExecutable(runnerDest);
-  }
-
-  /// Embeds the products of the host's Swift packages as Xcode does: each
-  /// dynamic product as `Frameworks/<Product>.framework`, binary-target
-  /// frameworks without headers and modules, stubs of statically linked
-  /// binary frameworks, and resource bundles in the app root.
-  Future<void> _embedPackages(
-    HostPackageLink packages,
-    String stagingPath,
-  ) async {
-    final files = target.host.fileSystem;
-    final frameworksDir = p.join(stagingPath, 'Frameworks');
-    await files.directory(frameworksDir).create(recursive: true);
-    final copier = RecursiveDirectoryCopier(
-      fileSystem: files,
-      paths: p.context,
-    );
-    final embedder = SwiftPmProductEmbedder(files, p.context, copier: copier);
     final platform = target.buildPlatform;
     final sdkName = platform.sdkName;
-    final build = packages.build;
-    await embedder.copyPluginLibraries(
-      build.dynamicProducts,
-      frameworksDir,
-      infoPlist: (product) => composePlatformPlist(
-        swiftPmDynamicProductInfoPlist(
-          product,
-          deploymentTarget: packages.deploymentTarget,
-          device: sdkName.startsWith('iphoneos'),
-        ),
-        platform,
-        _sdkMetadata,
-      ),
-    );
-    await embedder.copyMissingFrameworks(build.frameworkPaths, frameworksDir);
-    await StaticFrameworkStubs(
+    final minimumOsVersion =
+        packages?.deploymentTarget ?? composeMinimumIosVersion;
+
+    final assembler = AppleAppBundleAssembler(
       fileSystem: files,
       paths: p.context,
-      copier: copier,
-    ).embedLinked(
-      build.dylibPaths,
-      frameworksDir,
-      simulator: !sdkName.startsWith('iphoneos'),
-      sdkVersion: _sdkMetadata.sdkVersion(platform),
+      copier: RecursiveDirectoryCopier(fileSystem: files, paths: p.context),
+      log: log,
+      rename: _hasCustomRename
+          ? (source, destination) async {
+              await _renameDirectory(source, destination);
+            }
+          : null,
+      failurePolicy: SwapFailurePolicy.restoreBackup,
+      retryDelays: _hasCustomRename ? const [] : null,
     );
-    await embedder.copyResourceBundles(
-      build.resourceBundles,
-      stagingPath,
-      warn: log.logWarn,
-      infoPlist: (bundle, region) => composePlatformPlist(
-        swiftPmResourceBundleInfoPlist(
-          bundle,
-          developmentRegion: region,
-          deploymentTarget: packages.deploymentTarget,
-          device: sdkName.startsWith('iphoneos'),
-          paths: p.context,
+
+    final assembled = await assembler.assemble(
+      AppleBundleSpec(
+        destinationAppPath: appPath,
+        executableSourcePath: runnerPath,
+        executableName: 'Runner',
+        sdkName: sdkName,
+        sdkPath: sdkPath,
+        makeExecutable: _makeExecutable,
+        onWarning: log.logWarn,
+        embedsEntitlements: target.embedsEntitlements,
+        stageCustomContents: (stagingPath) async {
+          if (!project.isStaticFramework) {
+            await files
+                .directory(p.join(stagingPath, 'Frameworks'))
+                .create(recursive: true);
+            final frameworkDest = p.join(
+              stagingPath,
+              'Frameworks',
+              '${project.baseName}.framework',
+            );
+            await _copyDirectory(framework, files.directory(frameworkDest));
+            _makeExecutable(p.join(frameworkDest, project.baseName));
+          }
+          await _copyComposeResources(
+            project: project,
+            frameworkPath: framework.path,
+            stagingPath: stagingPath,
+          );
+        },
+        swiftPm: packages == null
+            ? null
+            : AppleSwiftPmEmbedding(
+                libraryPaths: packages.build.dylibPaths,
+                dynamicProducts: packages.build.dynamicProducts,
+                frameworkPaths: packages.build.frameworkPaths,
+                resourceBundles: packages.build.resourceBundles,
+                deploymentTarget: packages.deploymentTarget,
+                sdkName: sdkName,
+                sdkVersion: _sdkMetadata.sdkVersion(platform),
+                device: sdkName.startsWith('iphoneos'),
+                dynamicProductInfoPlist: (product) => composePlatformPlist(
+                  swiftPmDynamicProductInfoPlist(
+                    product,
+                    deploymentTarget: packages.deploymentTarget,
+                    device: sdkName.startsWith('iphoneos'),
+                  ),
+                  platform,
+                  _sdkMetadata,
+                ),
+                resourceBundleInfoPlist: (bundle, region) =>
+                    composePlatformPlist(
+                      swiftPmResourceBundleInfoPlist(
+                        bundle,
+                        developmentRegion: region,
+                        deploymentTarget: packages.deploymentTarget,
+                        device: sdkName.startsWith('iphoneos'),
+                        paths: p.context,
+                      ),
+                      platform,
+                      _sdkMetadata,
+                    ),
+              ),
+        stageResourcesAndInfoPlist: (stagingPath) async {
+          Map<String, Object?>? declared;
+          var capabilities = const <String>[];
+          if (target.embedsEntitlements) {
+            final iosApp = project.iosAppDir;
+            final xcodeProject = iosApp == null
+                ? null
+                : PbxProjectReader(
+                    files,
+                    p.context,
+                  ).findParsedPbxprojIn(iosApp)?.project;
+            final entitlementSettings = <String, String>{
+              ...?project.iosConfig?.buildSettings,
+              'PRODUCT_BUNDLE_IDENTIFIER': project.bundleId,
+              'PRODUCT_NAME': project.appName,
+            };
+            declared = ComposeEntitlements(files, warn: log.logWarn).read(
+              project.root,
+              project.appName,
+              appDir: project.swiftAppDir,
+              iosAppDir: iosApp,
+              project: xcodeProject,
+              configuration: project.iosConfig?.configuration ?? 'Debug',
+              expand: (value) => expandBuildSettings(
+                value,
+                entitlementSettings,
+                preserveUnknown: true,
+              ),
+            );
+            capabilities = AscCapabilities.forEntitlements(
+              declared ?? const {},
+            );
+          }
+
+          final plists = ComposeInfoPlist(files, log);
+          final context = plists.context(
+            minimumOsVersion: minimumOsVersion,
+            sdk: _sdkMetadata,
+            project: project,
+            target: platform,
+          );
+          final infoPlist = plists.resolve(
+            project: project,
+            context: context,
+            extras: {
+              if (target.embedsEntitlements && capabilities.isNotEmpty)
+                AppCapabilities.infoPlistKey: capabilities,
+              if (target.embedsEntitlements &&
+                  declared != null &&
+                  declared.isNotEmpty)
+                AppEntitlements.infoPlistKey: declared,
+            },
+          );
+          final pipeline = InfoPlistPipeline(
+            fileSystem: files,
+            paths: p.context,
+          );
+          final resources = await _compileAppResources(
+            project: project,
+            stagingPath: stagingPath,
+            infoPlist: infoPlist,
+            deploymentTarget: minimumOsVersion,
+          );
+          await pipeline.write(
+            pipeline.finish(
+              infoPlist,
+              context: context,
+              resources: resources,
+              bundleDir: stagingPath,
+            ),
+            stagingPath,
+          );
+
+          if (target.embedsEntitlements &&
+              declared != null &&
+              declared.isNotEmpty) {
+            return {'': declared};
+          }
+          return const {};
+        },
+        validateStagedBundle: (stagingPath) => _validateStagedApp(
+          project: project,
+          appPath: stagingPath,
+          packages: packages,
         ),
-        platform,
-        _sdkMetadata,
+        postAssemble: _finishBundle,
       ),
     );
+    return assembled;
   }
 
-  /// Compiles the iOS app's `Assets.xcassets` into `Assets.car` and loose app
-  /// icons, as Xcode's `actool` step would, and its launch storyboard the
-  /// way `ibtool` would, returning [infoPlist] with the icon and launch
-  /// screen keys. A launch storyboard xcross cannot compile becomes a
-  /// `UILaunchScreen` translated from it; one it cannot read at all is
-  /// dropped for the `UILaunchScreen` the plist declares (empty by default).
   Future<AppResourceResult?> _compileAppResources({
     required KmpProject project,
     required String stagingPath,
@@ -439,58 +336,34 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
     required String deploymentTarget,
   }) async {
     final staged = await _stageXcodeResources(project, stagingPath);
-    final launchName = staged == null
-        ? null
-        : AppResourceCompiler.launchStoryboardNameOfDict(infoPlist);
-    final launchStoryboard = launchName == null
-        ? null
-        : staged!.storyboard(launchName, p.context);
-    for (final storyboard in staged?.storyboards ?? const <String>[]) {
-      if (storyboard == launchStoryboard) continue;
-      log.logWarn('Skipping uncompiled storyboard: $storyboard');
-    }
     final fallback = _assetCatalog(project);
-    final catalogs = staged != null && staged.assetCatalogs.isNotEmpty
-        ? staged.assetCatalogs
-        : [?fallback];
-    // Only the project's own UILaunchScreen: one translated from the
-    // storyboard below may name a color the compiler synthesizes.
-    LaunchScreenAssets.warningsForDict(
-      infoPlist: infoPlist,
-      catalogs: catalogs,
-      reader: AssetCatalogReader(target.host.fileSystem, p.context),
-    ).forEach(log.logWarn);
-    AppResourceResult? resources;
-    if (catalogs.isNotEmpty || launchStoryboard != null) {
-      final settings = project.iosConfig?.buildSettings ?? const {};
-      resources =
-          await AppResourceCompiler(
-            fileSystem: target.host.fileSystem,
-            paths: p.context,
-            log: log,
-          ).compileResources(
-            bundleDir: stagingPath,
-            catalogs: catalogs,
-            deploymentTarget: deploymentTarget,
-            appIconName: settings['ASSETCATALOG_COMPILER_APPICON_NAME'],
-            alternateAppIconNames:
-                (settings['ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES'] ??
-                        '')
-                    .split(RegExp(r'\s+'))
-                    .where((n) => n.isNotEmpty)
-                    .toList(),
-            includeAllAppIcons:
-                settings['ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS'] ==
-                'YES',
-            accentColorName:
-                settings['ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME'],
-            launchStoryboard: launchStoryboard,
-            deviceFamilies: AppResourceCompiler.deviceFamiliesOfValue(
-              infoPlist['UIDeviceFamily'],
-            ),
-          );
-    }
-    return resources;
+    final settings = project.iosConfig?.buildSettings ?? const {};
+    final compiled =
+        await AppleResourceStager(
+          fileSystem: target.host.fileSystem,
+          paths: p.context,
+          log: log,
+        ).compileXcodeResources(
+          staged: staged ?? const StagedIosResources(),
+          bundleDir: stagingPath,
+          infoPlist: infoPlist,
+          deploymentTarget: deploymentTarget,
+          moduleName: 'Runner',
+          appIconName: settings['ASSETCATALOG_COMPILER_APPICON_NAME'],
+          alternateAppIconNames:
+              (settings['ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES'] ?? '')
+                  .split(RegExp(r'\s+'))
+                  .where((n) => n.isNotEmpty)
+                  .toList(),
+          includeAllAppIcons:
+              settings['ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS'] ==
+              'YES',
+          accentColorName:
+              settings['ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME'],
+          fallbackCatalogs: [?fallback],
+          warnUncompiledStoryboards: true,
+        );
+    return compiled;
   }
 
   Future<StagedIosResources?> _stageXcodeResources(
@@ -524,6 +397,8 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
           if (p.basename(catalog) != 'Preview Assets.xcassets') catalog,
       ],
       storyboards: staged.storyboards,
+      xcstringsFiles: staged.xcstringsFiles,
+      xibFiles: staged.xibFiles,
     );
   }
 

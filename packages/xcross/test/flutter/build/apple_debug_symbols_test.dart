@@ -15,7 +15,7 @@ import 'package:meta/meta.dart';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
-import 'package:xcross/src/shared/flutter/build/apple_debug_symbols.dart';
+import 'package:xcross/src/shared/apple/build/apple_debug_symbols.dart';
 
 import '../flutter_test_log.dart';
 import 'support/native_flutter_fixtures.dart';

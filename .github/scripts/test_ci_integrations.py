@@ -89,6 +89,22 @@ class ActionTest(unittest.TestCase):
             with self.subTest(uses=ref):
                 self.assertRegex(ref, r"@[0-9a-f]{40}$")
 
+    def test_swift_inputs_and_framework_lockstep(self):
+        inputs = block(ACTION, "inputs")
+        for name in ("project", "scheme", "product"):
+            with self.subTest(input=name):
+                self.assertRegex(inputs, rf"(?m)^  {name}:\n")
+        runs = ACTION.split("\nruns:", 1)[1]
+        for input_name, env_name in (
+            ("project", "XCROSS_SWIFT_PROJECT"),
+            ("scheme", "XCROSS_SCHEME"),
+            ("product", "XCROSS_PRODUCT"),
+        ):
+            self.assertRegex(runs, rf"{env_name}:\s+\$\{{\{{\s*inputs\.{input_name}\s*\}}\}}")
+            self.assertTrue(driver_reads(env_name))
+        self.assertIn("swift", re.search(r"^  framework:\n(?:    .*\n)+", inputs, re.M).group(0))
+        self.assertIn("swift", block(ACTION, "outputs"))
+
 
 class ComponentTest(unittest.TestCase):
     def test_spec_header_and_job(self):
@@ -118,6 +134,18 @@ class ComponentTest(unittest.TestCase):
                 self.assertNotIn("secrets", path)
                 self.assertFalse(path.rstrip("/").endswith("config/xcross"))
         self.assertIn("cleanup", body.split("after_script:", 1)[1])
+
+    def test_swift_inputs_and_framework_lockstep(self):
+        header, body = COMPONENT.split("\n---\n", 1)
+        self.assertRegex(header, r"options:\s*\[auto,\s*flutter,\s*compose,\s*swift\]")
+        for input_name, env_name in (
+            ("project", "XCROSS_SWIFT_PROJECT"),
+            ("scheme", "XCROSS_SCHEME"),
+            ("product", "XCROSS_PRODUCT"),
+        ):
+            self.assertRegex(header, rf"(?m)^    {input_name}:\n")
+            self.assertRegex(body, rf"{env_name}:\s+\$\[\[\s*inputs\.{input_name}\s*\]\]")
+            self.assertTrue(driver_reads(env_name))
 
 
 if __name__ == "__main__":

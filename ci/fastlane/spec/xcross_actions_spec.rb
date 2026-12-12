@@ -5,21 +5,29 @@
 describe "Fastlane build actions" do
   let(:flutter) { Fastlane::Actions::XcrossFlutterBuildAction }
   let(:compose) { Fastlane::Actions::XcrossComposeBuildAction }
+  let(:swift) { Fastlane::Actions::XcrossSwiftBuildAction }
 
   it "exposes only the selected framework's options and no framework selector" do
     flutter_keys = flutter.available_options.map(&:key)
     compose_keys = compose.available_options.map(&:key)
+    swift_keys = swift.available_options.map(&:key)
     expect(flutter_keys - compose_keys).to contain_exactly(:target, :flavor, :build_name, :build_number,
                                                           :dart_defines, :dart_define_from_file, :split_debug_info,
                                                           :obfuscate, :tree_shake_icons, :pub)
     expect(compose_keys - flutter_keys).to contain_exactly(:bundle_id, :app_name, :entry, :ios_app_dir)
-    expect(flutter_keys | compose_keys).not_to include(:framework)
+    expect(swift_keys - flutter_keys).to contain_exactly(:project, :scheme, :product, :bundle_id, :app_name)
+    expect(swift_keys - compose_keys).to contain_exactly(:project, :scheme, :product)
+    expect(compose_keys - swift_keys).to contain_exactly(:entry, :ios_app_dir)
+    expect(flutter_keys | compose_keys | swift_keys).not_to include(:framework)
   end
 
   it "rejects options from the other framework before running xcross" do
     err = FastlaneCore::Interface::FastlaneError
     expect { config(flutter, bundle_id: "com.example.app") }.to raise_error(err, /option 'bundle_id'/)
     expect { config(compose, build_number: 1) }.to raise_error(err, /option 'build_number'/)
+    expect { config(compose, scheme: "App") }.to raise_error(err, /option 'scheme'/)
+    expect { config(swift, build_number: 1) }.to raise_error(err, /option 'build_number'/)
+    expect { config(swift, entry: "swift") }.to raise_error(err, /option 'entry'/)
   end
 end
 
@@ -94,6 +102,49 @@ describe Fastlane::Actions::XcrossComposeBuildAction do
     expect(calls.first[:opts][:chdir]).to eq(project)
     expect(result).to eq(app)
     expect(Fastlane::Actions.lane_context[Fastlane::Actions::SharedValues::XCROSS_APP_PATH]).to eq(app)
+  end
+end
+
+describe Fastlane::Actions::XcrossSwiftBuildAction do
+  let(:ctx) { Fastlane::Actions.lane_context }
+  let(:sv) { Fastlane::Actions::SharedValues }
+
+  it "runs swift build in the project dir with Xcode options and simulator fallback" do
+    project = File.join(ENV["HOME"], "swift-app")
+    app = File.join(project, "build", "xcross-ios", "simulator", "MyApp.app")
+    FileUtils.mkdir_p(app)
+    File.write(File.join(project, "Package.swift"), "")
+    calls = stub_xcross(output: "done\n")
+    result = described_class.run(config(described_class, project_dir: project, configuration: "debug",
+                                       ipa: false, target_platform: "simulator", project: "App.xcworkspace",
+                                       scheme: "App", product: "AppProduct", bundle_id: "com.example.swift",
+                                       app_name: "MyApp"))
+
+    expect(calls.first[:argv]).to eq(%w[xcross swift build --configuration debug --project App.xcworkspace
+                                       --scheme App --product AppProduct --bundle-id com.example.swift
+                                       --app-name MyApp --target-platform simulator --export-method development])
+    expect(calls.first[:opts][:chdir]).to eq(project)
+    expect(result).to eq(app)
+    expect(ctx[sv::XCROSS_APP_PATH]).to eq(app)
+  end
+
+  it "builds a signed swift ipa and records lane context" do
+    project = File.join(ENV["HOME"], "swift-device")
+    out_dir = File.join(project, "build", "xcross-ios")
+    ipa = File.join(out_dir, "MyApp.ipa")
+    FileUtils.mkdir_p(File.join(out_dir, "MyApp.app.dSYM"))
+    File.write(ipa, "x")
+    calls = stub_xcross(output: "Wrote build/xcross-ios/MyApp.ipa (signed as com.example.swift)\n")
+    result = described_class.run(config(described_class, project_dir: project, sign: true, udid: "U1",
+                                       project: "App.xcodeproj", scheme: "App"))
+
+    expect(result).to eq(ipa)
+    expect(calls.first[:argv]).to eq(%w[xcross swift build --configuration release --project App.xcodeproj
+                                       --scheme App --ipa --export-method development --sign -u U1])
+    expect(ctx[sv::IPA_OUTPUT_PATH]).to eq(ipa)
+    expect(ctx[sv::XCROSS_IPA_PATH]).to eq(ipa)
+    expect(ctx[sv::XCROSS_SIGNED_BUNDLE_ID]).to eq("com.example.swift")
+    expect(ctx[sv::DSYM_OUTPUT_PATH]).to end_with("MyApp.app.dSYM")
   end
 end
 

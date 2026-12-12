@@ -4,11 +4,13 @@
 
 import 'dart:io';
 
+import 'package:darwin_sdk_kit/shared/tbd/tbd_bundle_patch.dart';
 import 'package:darwin_sdk_kit/target/iphone/iphone_build_platform.dart';
 import 'package:darwin_sdk_kit/target/simulator/simulator_build_platform.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:xcross/src/host/windows/apple/windows_command_line_spiller.dart';
 import 'package:xcross/src/shared/artifact/embedded_extension.dart';
 import 'package:xcross/src/shared/flutter/build/app_extension_builder.dart';
 import 'package:xcross/src/shared/flutter/build/ios_app_extensions.dart';
@@ -296,6 +298,139 @@ void main() {
         isEmpty,
       );
     });
+
+    test(
+      testOn: '!windows',
+      'spills oversized swiftc arguments via CommandLineSpiller',
+      () async {
+        final temp = Directory.systemTemp.createTempSync('xcross_appex_spill_');
+        addTearDown(() => temp.deleteSync(recursive: true));
+
+        final configRoot = Directory(p.join(temp.path, 'config'))..createSync();
+        final sdkBundle = Directory(
+          p.join(
+            configRoot.path,
+            'xcross',
+            'swift-sdks',
+            'xcross-darwin.artifactbundle',
+          ),
+        )..createSync(recursive: true);
+        for (final name in ['info.json', 'swift-sdk.json', 'toolset.json']) {
+          File(p.join(sdkBundle.path, name)).writeAsStringSync('{}');
+        }
+        File(
+          p.join(sdkBundle.path, TbdBundlePatch.stampName),
+        ).writeAsStringSync('ok');
+        Directory(
+          p.join(
+            sdkBundle.path,
+            'Developer',
+            'Platforms',
+            'iPhoneOS.platform',
+            'Developer',
+            'SDKs',
+            'iPhoneOS18.5.sdk',
+            'System',
+            'Library',
+            'Frameworks',
+          ),
+        ).createSync(recursive: true);
+        for (final root in ['Toolchains', 'Runtimes']) {
+          File(
+              p.joinAll([
+                sdkBundle.path,
+                'Developer',
+                root,
+                'XcodeDefault.xctoolchain',
+                'usr',
+                if (root == 'Toolchains') ...[
+                  'lib',
+                  'swift',
+                  'iphoneos',
+                ] else
+                  'bin',
+                'layouts-arm64.yaml',
+              ]),
+            )
+            ..parent.createSync(recursive: true)
+            ..writeAsStringSync('layout: ok\n');
+        }
+
+        final projectRoot = Directory(p.join(temp.path, 'project'))
+          ..createSync();
+        final extSource =
+            File(
+                p.join(
+                  projectRoot.path,
+                  'ios',
+                  'Share Extension',
+                  'ShareViewController.swift',
+                ),
+              )
+              ..createSync(recursive: true)
+              ..writeAsStringSync(
+                'import UIKit\nclass ShareViewController: UIViewController {}\n',
+              );
+        final xcframework = Directory(p.join(temp.path, 'Flutter.xcframework'));
+        Directory(
+          p.join(xcframework.path, 'ios-arm64', 'Flutter.framework'),
+        ).createSync(recursive: true);
+        final outDir = p.join(temp.path, 'out');
+
+        final probeRuntime = testIPhoneRuntime(
+          environment: {'XDG_CONFIG_HOME': configRoot.path},
+        );
+        final spiller = WindowsCommandLineSpiller.forFileSystem(
+          fileSystem: probeRuntime.host.fileSystem,
+          paths: probeRuntime.host.paths.context,
+          threshold: 64,
+        );
+        final runtime = testIPhoneRuntime(
+          environment: {'XDG_CONFIG_HOME': configRoot.path},
+          commandLineSpiller: spiller,
+        );
+        final resources = AppExtensionResources(
+          fileSystem: runtime.host.fileSystem,
+          log: runtime.runner.log,
+        );
+        final recorded = <List<String>>[];
+        final builder = AppExtensionBuilder.withSeams(
+          runtime,
+          resources,
+          locateSwiftc: () async => '/bin/swiftc',
+          resolveLd64Lld: () async => '/bin/ld64.lld',
+          runChecked: (executable, arguments, {required label}) async {
+            recorded.add(arguments);
+            File(p.join(outDir, 'Share Extension.appex', 'Share Extension'))
+              ..createSync(recursive: true)
+              ..writeAsStringSync('binary');
+          },
+        );
+
+        final built = await builder.buildAll(
+          projectRoot: projectRoot.path,
+          extensions: [
+            _extension(sources: [extSource.path]),
+          ],
+          deploymentTarget: const IosDeploymentTarget(
+            '15.0',
+            platform: IPhoneBuildPlatform(),
+          ),
+          outputDir: outDir,
+          flutterXcframework: xcframework.path,
+          versions: IosBundleVersions.fallback,
+        );
+
+        expect(built, hasLength(1));
+        expect(recorded, hasLength(1));
+        final rspArg = recorded.single.singleWhere(
+          (arg) => arg.startsWith('@'),
+        );
+        final rspFile = File(rspArg.substring(1));
+        expect(rspFile.existsSync(), isTrue);
+        expect(rspFile.readAsStringSync(), contains('-application-extension'));
+      },
+    );
   });
 
   group('AppExtensionPlist.setAppGroups', () {

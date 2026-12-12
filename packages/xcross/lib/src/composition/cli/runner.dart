@@ -26,6 +26,7 @@ import 'package:xcross/src/composition/cli/compose_command.dart';
 import 'package:xcross/src/composition/cli/doctor_sections.dart';
 import 'package:xcross/src/composition/cli/flutter_command.dart';
 import 'package:xcross/src/composition/cli/install_command.dart';
+import 'package:xcross/src/composition/cli/swift_command.dart';
 import 'package:xcross/src/composition/cli/upload_command.dart';
 import 'package:xcross/src/composition/ios_target.dart';
 import 'package:xcross/src/composition/xcross_application.dart';
@@ -167,7 +168,7 @@ abstract final class XcrossCli {
     final runner = XcrossRunner(
       runtime.log,
       'xcross',
-      'Build and run Flutter and Compose Multiplatform iOS apps without Xcode.',
+      'Build and run Flutter, Compose Multiplatform, and Swift iOS apps without Xcode.',
       ownsMachineStdout: _ownsMachineStdout,
     );
     final physical = composePhysicalFeatures(runtime);
@@ -245,6 +246,16 @@ abstract final class XcrossCli {
         doctorCommand: DoctorCommand(
           framework: 'Compose',
           sections: doctor.compose,
+          log: runtime.log,
+        ),
+      ),
+      SwiftCommand(
+        runtime,
+        pymd,
+        application.sockets,
+        doctorCommand: DoctorCommand(
+          framework: 'Swift',
+          sections: doctor.swift,
           log: runtime.log,
         ),
       ),

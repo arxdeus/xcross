@@ -4,13 +4,12 @@
 
 import 'dart:typed_data';
 
-import 'package:apple_developer_kit/shared/errors/errors.dart';
-import 'package:apple_developer_kit/shared/signing/adhoc_signer.dart';
 import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/build_settings/build_setting_expander.dart';
+import 'package:xcross/src/shared/apple/bundle/bundle_entitlements_embedder.dart';
 import 'package:xcross/src/shared/apple/entitlements/entitlements_resolver.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
@@ -198,40 +197,20 @@ final class BundleEntitlements {
   /// A Mach-O the signer cannot lay out is reported and left with its linker
   /// signature: the build is still installable, only without the entitlements
   /// in the binary, which is the pre-#149 behaviour.
-  Future<List<String>> embed(List<EntitledExecutable> executables) async {
-    final signed = <String>[];
-    for (final executable in executables) {
-      final path = paths.join(executable.bundlePath, executable.executableName);
-      final file = fileSystem.file(path);
-      if (!file.existsSync()) continue;
-      try {
-        final bytes = await file.readAsBytes();
-        final info = await fileSystem
-            .file(paths.join(executable.bundlePath, 'Info.plist'))
-            .readAsBytes();
-        final output = AdHocSigner.sign(
-          bytes,
-          path: path,
-          identifier: executable.identifier,
-          entitlements: executable.entitlements,
-          infoPlist: info,
-        );
-        await file.writeAsBytes(output, flush: true);
-      } on AppleError catch (error) {
-        log.logWarn(
-          'Could not embed entitlements in $path: ${error.message}. '
-          'Re-signers will not see them.',
-        );
-        continue;
-      }
-      log.logTrace(
-        'embedded entitlements in ${paths.basename(executable.bundlePath)}: '
-        '${executable.entitlements.keys.join(', ')}',
-      );
-      signed.add(path);
-    }
-    return signed;
-  }
+  Future<List<String>> embed(List<EntitledExecutable> executables) =>
+      BundleEntitlementsEmbedder(
+        fileSystem: fileSystem,
+        paths: paths,
+        log: log,
+      ).embedTargets([
+        for (final executable in executables)
+          EntitledBundleTarget(
+            bundlePath: executable.bundlePath,
+            executableName: executable.executableName,
+            identifier: executable.identifier,
+            entitlements: executable.entitlements,
+          ),
+      ]);
 
   Map<Object?, Object?>? _infoPlist(String bundlePath) {
     final file = fileSystem.file(paths.join(bundlePath, 'Info.plist'));
@@ -261,26 +240,6 @@ final class BundleEntitlements {
   static Object? expandValue(Object? value, Map<String, String> variables) =>
       _expandValue(value, variables);
 
-  static Object? _expandValue(Object? value, Map<String, String> variables) {
-    if (value is String) {
-      final expanded = _expand(value, variables);
-      return expanded.contains(r'$(') ? null : expanded;
-    }
-    if (value is List) {
-      final kept = [
-        for (final element in value)
-          if (_expandValue(element, variables) case final Object kept) kept,
-      ];
-      return kept.isEmpty && value.isNotEmpty ? null : kept;
-    }
-    if (value is Map) {
-      return <String, Object?>{
-        for (final entry in value.entries)
-          if (_expandValue(entry.value, variables) case final Object kept)
-            entry.key as String: kept,
-      };
-    }
-    if (value is ByteData) return Uint8List.sublistView(value);
-    return value;
-  }
+  static Object? _expandValue(Object? value, Map<String, String> variables) =>
+      BundleEntitlementsEmbedder.expandEntitlementValue(value, variables);
 }

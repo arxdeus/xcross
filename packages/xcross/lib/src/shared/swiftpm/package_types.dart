@@ -59,6 +59,18 @@ final class SwiftPmBinaryAttemptState {
   final Set<String> copied = {};
 }
 
+/// Build configuration for a SwiftPM cross-compilation invocation.
+@internal
+enum SwiftPmBuildConfiguration {
+  debug('debug', 'debug.yaml'),
+  release('release', 'release.yaml');
+
+  const SwiftPmBuildConfiguration(this.directoryName, this.manifestName);
+
+  final String directoryName;
+  final String manifestName;
+}
+
 /// The products of one SwiftPM build of an aggregate dynamic product.
 @internal
 final class SwiftPmBuildResult {
@@ -92,6 +104,41 @@ final class SwiftPmBuildResult {
   /// copies into each, so they can be copied from their sources as Xcode does.
   final List<SwiftPmResourceBundle> resourceBundles;
   final String? modulesDir;
+}
+
+/// The products of one SwiftPM build of an executable product.
+@internal
+final class SwiftPmExecutableResult {
+  const SwiftPmExecutableResult({
+    required this.executablePath,
+    required this.dylibPaths,
+    required this.modulesPath,
+    this.dynamicProducts = const [],
+    this.frameworkPaths = const [],
+    this.moduleMapFiles = const [],
+    this.resourceBundlePaths = const [],
+    this.resourceBundles = const [],
+  });
+
+  /// The compiled Mach-O executable in the target output directory.
+  final String executablePath;
+  final List<String> dylibPaths;
+
+  /// [dylibPaths] as the frameworks the app embeds them as.
+  final List<SwiftPmDynamicProduct> dynamicProducts;
+  final List<String> frameworkPaths;
+
+  /// Module maps SwiftPM passed as `-fmodule-map-file=` for C/binary targets.
+  final List<String> moduleMapFiles;
+
+  /// SwiftPM resource bundles (`<Package>_<Target>.bundle`) produced for the
+  /// executable and its dependencies.
+  final List<String> resourceBundlePaths;
+
+  /// [resourceBundlePaths] with the resources SwiftPM's build manifest
+  /// copies into each, so they can be copied from their sources as Xcode does.
+  final List<SwiftPmResourceBundle> resourceBundles;
+  final String? modulesPath;
 }
 
 @internal

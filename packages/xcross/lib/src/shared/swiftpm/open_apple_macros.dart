@@ -269,9 +269,10 @@ final class OpenAppleMacrosServer<T extends PlatformHostInterface> {
       'open-apple-macros',
       identity.substring(0, 16),
     );
-    final published = host.fileSystem.file(_paths.join(root, _name));
+    final publishedPath = _paths.join(root, _name);
+    final published = host.fileSystem.file(publishedPath);
     final stamp = host.fileSystem.file(_paths.join(root, 'identity.json'));
-    if (await _matches(published, stamp, identity)) return published.path;
+    if (await _matches(published, stamp, identity)) return publishedPath;
 
     runner.log.logInfo(
       'Building $openAppleMacrosProduct from source (one time); release '
@@ -306,12 +307,13 @@ final class OpenAppleMacrosServer<T extends PlatformHostInterface> {
         '${binPath.stderr.trim()}',
       );
     }
-    final built = host.fileSystem.file(_paths.join(lines.last.trim(), _name));
+    final builtPath = _paths.join(lines.last.trim(), _name);
+    final built = host.fileSystem.file(builtPath);
     if (!built.existsSync() || await built.length() == 0) {
-      throw SwiftPmError('Swift build did not produce ${built.path}');
+      throw SwiftPmError('Swift build did not produce $builtPath');
     }
     await _publish(built, published, stamp, identity);
-    return published.path;
+    return publishedPath;
   }
 
   /// A shallow checkout of [openAppleMacrosRevision] under [root].

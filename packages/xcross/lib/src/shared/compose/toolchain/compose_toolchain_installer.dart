@@ -56,8 +56,11 @@ final class ComposeToolchainInstaller<T extends PlatformHostInterface> {
   Future<String> install({
     required ComposeSetupOptions<T> options,
     bool force = false,
+    String? konanTarget,
   }) async {
-    if (!force && _isComplete(options)) return options.kotlinHome;
+    if (!force && _isComplete(options, konanTarget: konanTarget)) {
+      return options.kotlinHome;
+    }
     final extractArchive =
         _extractArchive ?? ArchiveExtractor(runner.host).extractArchive;
     final installRoot = _installRoot;
@@ -168,22 +171,37 @@ final class ComposeToolchainInstaller<T extends PlatformHostInterface> {
       'gradle/libs.versions.toml or gradle.properties (or KN_VERSION), or use '
       'a released Kotlin version.';
 
-  static bool isComplete(ComposeSetupOptions options) {
-    if (!options.host.host.fileSystem
+  static bool isComplete(ComposeSetupOptions options, {String? konanTarget}) {
+    final files = options.host.host.fileSystem;
+    if (!files
         .file(options.host.konancExecutable(options.kotlinHome))
         .existsSync()) {
       return false;
     }
-    final marker = options.host.host.fileSystem.file(
-      completionMarkerPath(options.kotlinHome),
-    );
+    final marker = files.file(completionMarkerPath(options.kotlinHome));
     if (!marker.existsSync()) return false;
     final actual = _parseMarker(marker.readAsStringSync());
     final expected = _parseMarker(completionMarkerContent(options));
-    return expected.entries.every((e) => actual[e.key] == e.value);
+    if (!expected.entries.every((e) => actual[e.key] == e.value)) {
+      return false;
+    }
+    if (konanTarget != null &&
+        konanTarget != 'ios_arm64' &&
+        options.host.requiresIosOverlay) {
+      final paths = options.host.host.paths.context;
+      if (!files
+          .directory(
+            paths.join(options.kotlinHome, 'klib', 'platform', konanTarget),
+          )
+          .existsSync()) {
+        return false;
+      }
+    }
+    return true;
   }
 
-  bool _isComplete(ComposeSetupOptions options) => isComplete(options);
+  bool _isComplete(ComposeSetupOptions options, {String? konanTarget}) =>
+      isComplete(options, konanTarget: konanTarget);
 
   Future<void> _patch(File jar) =>
       (_patchCompilerJar ?? _defaultPatchCompilerJar)(jar);
@@ -239,6 +257,28 @@ final class ComposeToolchainInstaller<T extends PlatformHostInterface> {
         p.join(staging.path, 'klib', 'platform', 'ios_arm64'),
       ),
     );
+    final simTarget = runner.host.fileSystem.directory(
+      p.join(overlay.path, 'konan', 'targets', 'ios_simulator_arm64'),
+    );
+    if (simTarget.existsSync()) {
+      await _copyDirectory(
+        simTarget,
+        runner.host.fileSystem.directory(
+          p.join(staging.path, 'konan', 'targets', 'ios_simulator_arm64'),
+        ),
+      );
+    }
+    final simPlatform = runner.host.fileSystem.directory(
+      p.join(overlay.path, 'klib', 'platform', 'ios_simulator_arm64'),
+    );
+    if (simPlatform.existsSync()) {
+      await _copyDirectory(
+        simPlatform,
+        runner.host.fileSystem.directory(
+          p.join(staging.path, 'klib', 'platform', 'ios_simulator_arm64'),
+        ),
+      );
+    }
   }
 
   Directory _archiveRoot(Directory extracted) {

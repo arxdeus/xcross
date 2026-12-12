@@ -219,12 +219,12 @@ Map<String, List<SwiftPmBundleResource>> parseSwiftPmResourceCopies(
 }
 
 /// The targets whose objects SwiftPM's build manifest links into each
-/// dynamic library or framework binary, keyed by that binary's path: the
-/// `<Target>.build` directory of every `.o` input of a `shell` command whose
-/// single output is a `.dylib` or a binary directly inside a `.framework`.
-/// Xcode embeds the resource bundles of exactly the targets linked into what
-/// the app embeds; targets that were only compiled (plan builds, sibling
-/// products such as `SDWebImageMapKit`) do not count.
+/// dynamic library, framework binary, or executable, keyed by that binary's
+/// path: the `<Target>.build` directory of every `.o` input of a `shell` command
+/// whose single output is a `.dylib`, a binary directly inside a `.framework`,
+/// or a linked executable. Xcode embeds the resource bundles of exactly the
+/// targets linked into what the app embeds; targets that were only compiled
+/// (plan builds, sibling products such as `SDWebImageMapKit`) do not count.
 @internal
 Map<String, Set<String>> parseSwiftPmLinkedTargets(
   String manifest,
@@ -240,8 +240,7 @@ Map<String, Set<String>> parseSwiftPmLinkedTargets(
     if (tool == 'shell' &&
         inputs != null &&
         output != null &&
-        (paths.extension(output) == '.dylib' ||
-            paths.extension(paths.dirname(output)) == '.framework')) {
+        _isLinkedProductBinary(output, inputs!, paths)) {
       final targets = result.putIfAbsent(output, () => <String>{});
       for (final input in inputs!) {
         if (paths.extension(input) != '.o') continue;
@@ -275,6 +274,60 @@ Map<String, Set<String>> parseSwiftPmLinkedTargets(
   }
   flush();
   return result;
+}
+
+bool _isLinkedProductBinary(
+  String output,
+  List<String> inputs,
+  p.Context paths,
+) {
+  final extension = paths.extension(output);
+  if (extension == '.dylib' ||
+      paths.extension(paths.dirname(output)) == '.framework') {
+    return true;
+  }
+  return extension.isEmpty &&
+      paths.extension(paths.dirname(output)).isEmpty &&
+      inputs.any((input) => paths.extension(input) == '.o');
+}
+
+/// Path to the root package's `Package.swift` from the build manifest's
+/// `PackageStructure` command, or null when absent.
+@internal
+String? parseSwiftPmRootPackageManifest(String manifest, p.Context paths) {
+  String? tool;
+  List<String>? inputs;
+
+  String? match() {
+    final currentInputs = inputs;
+    if (tool != 'package-structure-tool' || currentInputs == null) return null;
+    for (final raw in currentInputs) {
+      final path = _trimSeparator(raw, paths);
+      if (paths.basename(path) == 'Package.swift' &&
+          !paths.split(path).contains('checkouts')) {
+        return path;
+      }
+    }
+    return null;
+  }
+
+  for (final line in const LineSplitter().convert(manifest)) {
+    final trimmed = line.trimLeft();
+    final indent = line.length - trimmed.length;
+    if (trimmed.isEmpty) continue;
+    if (indent <= 2) {
+      if (match() case final found?) return found;
+      tool = null;
+      inputs = null;
+      continue;
+    }
+    if (trimmed.startsWith('tool:')) {
+      tool = trimmed.substring('tool:'.length).trim();
+    } else if (trimmed.startsWith('inputs:')) {
+      inputs = _jsonList(trimmed.substring('inputs:'.length));
+    }
+  }
+  return match();
 }
 
 List<String>? _jsonList(String text) {
