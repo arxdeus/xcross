@@ -534,7 +534,7 @@ class ArchitectureWorkflowTests(unittest.TestCase):
 
     def test_open_apple_macros_server_is_cached_around_every_build(self):
         workflow = (ROOT / '.github/workflows/integration.yml').read_text()
-        key = self.check_open_apple_macros_cache(workflow, 'flutter-build', 'Build Flutter example on Linux', 'Build Flutter example on Windows with a space in the cache path')
+        key = self.check_open_apple_macros_cache(workflow, 'flutter-build', 'Build Flutter example on Linux', 'Build Flutter example on Windows')
         self.assertIn('${{ env.SWIFT_VERSION }}', key)
         key = self.check_open_apple_macros_cache(workflow, 'flutter-simulator', 'Build Flutter example for ARM64 simulator through production xcross', 'Build Flutter example for ARM64 simulator through production xcross')
         self.assertIn('${{ steps.xcode.outputs.app }}', key)
@@ -550,7 +550,7 @@ class ArchitectureWorkflowTests(unittest.TestCase):
                 self.assertIn(old, original)
                 with self.assertRaises(AssertionError):
                     workflow = original.replace(old, new, 1)
-                    key = self.check_open_apple_macros_cache(workflow, 'flutter-build', 'Build Flutter example on Linux', 'Build Flutter example on Windows with a space in the cache path')
+                    key = self.check_open_apple_macros_cache(workflow, 'flutter-build', 'Build Flutter example on Linux', 'Build Flutter example on Windows')
                     self.assertIn('${{ env.SWIFT_VERSION }}', key)
 
     def test_warm_cache_builds_xcross_from_checkout_on_every_host(self):
