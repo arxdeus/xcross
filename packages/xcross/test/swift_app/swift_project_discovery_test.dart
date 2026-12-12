@@ -42,8 +42,10 @@ void main() {
     Directory(p.join(root.path, rel)).createSync(recursive: true);
   }
 
-  test('CLI --project overrides xtool.yml project and other containers', () {
-    writeFile('Package.swift', '''
+  test(
+    'CLI --project overrides xcross_project.yaml swift.project and other containers',
+    () {
+      writeFile('Package.swift', '''
 // swift-tools-version: 6.0
 import PackageDescription
 let package = Package(
@@ -53,27 +55,28 @@ let package = Package(
     targets: [.target(name: "PkgApp")]
 )
 ''');
-    makeDir('First.xcodeproj');
-    makeDir('App.xcworkspace');
-    makeDir('Custom/Other.xcodeproj');
-    writeFile('xtool.yml', '''
-version: 1
-orgID: com.example
-product: PkgApp
-project: Custom/Other.xcodeproj
+      makeDir('First.xcodeproj');
+      makeDir('App.xcworkspace');
+      makeDir('Custom/Other.xcodeproj');
+      writeFile('xcross_project.yaml', '''
+swift:
+  org_id: com.example
+  product: PkgApp
+  project: Custom/Other.xcodeproj
 ''');
 
-    final cliProject = discovery.discover(
-      root.path,
-      options: const SwiftBuildOptions(projectPath: 'Package.swift'),
-    );
-    expect(cliProject.kind, SwiftProjectKind.swiftPackage);
-    expect(cliProject.containerPath, p.join(root.path, 'Package.swift'));
-    expect(cliProject.bundleId, 'com.example.PkgApp');
-  });
+      final cliProject = discovery.discover(
+        root.path,
+        options: const SwiftBuildOptions(projectPath: 'Package.swift'),
+      );
+      expect(cliProject.kind, SwiftProjectKind.swiftPackage);
+      expect(cliProject.containerPath, p.join(root.path, 'Package.swift'));
+      expect(cliProject.bundleId, 'com.example.PkgApp');
+    },
+  );
 
   test(
-    'precedence order: CLI > xtool.yml > xcworkspace > xcodeproj > Package.swift',
+    'precedence order: CLI > xcross_project.yaml > xcworkspace > xcodeproj > Package.swift',
     () {
       writeFile('Package.swift', '''
 // swift-tools-version: 6.0
@@ -105,12 +108,12 @@ let package = Package(
       expect(project.kind, SwiftProjectKind.xcodeWorkspace);
       expect(project.containerPath, p.join(root.path, 'Main.xcworkspace'));
 
-      // Level 2: xtool.yml `project:` beats single .xcworkspace.
+      // Level 2: xcross_project.yaml `swift.project` beats single .xcworkspace.
       makeDir('Nested/Target.xcodeproj');
-      writeFile('xtool.yml', '''
-version: 1
-project: Nested/Target.xcodeproj
-scheme: NestedScheme
+      writeFile('xcross_project.yaml', '''
+swift:
+  project: Nested/Target.xcodeproj
+  scheme: NestedScheme
 ''');
       project = discovery.discover(root.path);
       expect(project.kind, SwiftProjectKind.xcodeProject);
@@ -120,7 +123,7 @@ scheme: NestedScheme
       );
       expect(project.scheme, 'NestedScheme');
 
-      // Level 1: CLI --project beats xtool.yml `project:`.
+      // Level 1: CLI --project beats xcross_project.yaml `swift.project`.
       project = discovery.discover(
         root.path,
         options: const SwiftBuildOptions(projectPath: 'Main.xcworkspace'),
@@ -167,7 +170,7 @@ let package = Package(name: "NewPkg", platforms: [.iOS(.v17)])
           allOf(
             contains('Multiple .xcworkspace'),
             contains('--project'),
-            contains('xtool.yml'),
+            contains('xcross_project.yaml'),
           ),
         ),
       ),
@@ -189,42 +192,45 @@ let package = Package(name: "NewPkg", platforms: [.iOS(.v17)])
     );
   });
 
-  test('rejects scheme for SwiftPM projects from CLI or xtool.yml', () {
-    writeFile('Package.swift', '''
+  test(
+    'rejects scheme for SwiftPM projects from CLI or xcross_project.yaml',
+    () {
+      writeFile('Package.swift', '''
 // swift-tools-version: 6.0
 import PackageDescription
 let package = Package(name: "App")
 ''');
 
-    expect(
-      () => discovery.discover(
-        root.path,
-        options: const SwiftBuildOptions(scheme: 'App'),
-      ),
-      throwsA(
-        isA<XcrossError>().having(
-          (e) => e.message,
-          'message',
-          contains('Schemes are not supported for SwiftPM'),
+      expect(
+        () => discovery.discover(
+          root.path,
+          options: const SwiftBuildOptions(scheme: 'App'),
         ),
-      ),
-    );
+        throwsA(
+          isA<XcrossError>().having(
+            (e) => e.message,
+            'message',
+            contains('Schemes are not supported for SwiftPM'),
+          ),
+        ),
+      );
 
-    writeFile('xtool.yml', 'version: 1\nscheme: App\n');
-    expect(
-      () => discovery.discover(root.path),
-      throwsA(
-        isA<XcrossError>().having(
-          (e) => e.message,
-          'message',
-          contains('Schemes are not supported for SwiftPM'),
+      writeFile('xcross_project.yaml', 'swift:\n  scheme: App\n');
+      expect(
+        () => discovery.discover(root.path),
+        throwsA(
+          isA<XcrossError>().having(
+            (e) => e.message,
+            'message',
+            contains('Schemes are not supported for SwiftPM'),
+          ),
         ),
-      ),
-    );
-  });
+      );
+    },
+  );
 
   test(
-    'resolves SwiftPM metadata with xtool.yml extensions and CLI overrides',
+    'resolves SwiftPM metadata with xcross_project.yaml extensions and CLI overrides',
     () {
       writeFile('Package.swift', '''
 // swift-tools-version: 6.0
@@ -242,19 +248,22 @@ let package = Package(
     ]
 )
 ''');
-      writeFile('xtool.yml', '''
-version: 1
-orgID: com.example
-extensions:
-  - product: MyWidget
-    infoPath: Support/Widget-Info.plist
+      writeFile('xcross_project.yaml', '''
+swift:
+  org_id: com.example
+  extensions:
+    - product: MyWidget
+      info_path: Support/Widget-Info.plist
 ''');
 
       final discovered = discovery.discover(root.path);
       expect(discovered.product, 'MainApp');
       expect(discovered.bundleId, 'com.example.MainApp');
       expect(discovered.appName, 'MainApp');
-      expect(discovered.xtoolConfigPath, p.join(root.path, 'xtool.yml'));
+      expect(
+        discovered.projectConfigPath,
+        p.join(root.path, 'xcross_project.yaml'),
+      );
       expect(discovered.manifestInfo?.name, 'MainApp');
 
       final overridden = discovery.discover(

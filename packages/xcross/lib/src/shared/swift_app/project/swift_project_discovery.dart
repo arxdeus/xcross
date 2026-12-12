@@ -19,27 +19,27 @@ import 'package:xcross/src/shared/apple/xcodeproj/xcworkspace_reader.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_build_options.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_project.dart';
+import 'package:xcross/src/shared/swift_app/project/swift_project_config.dart';
 import 'package:xcross/src/shared/swift_app/project/swiftpm_manifest_info.dart';
-import 'package:xcross/src/shared/swift_app/project/xtool_config.dart';
 
-/// Discovers a regular Swift / Xcode iOS project following `xtool 2.0.0`
-/// container precedence:
+/// Discovers a regular Swift / Xcode iOS project using standard container
+/// precedence:
 ///
 /// 1. Explicit [SwiftBuildOptions.projectPath] CLI override
-/// 2. `xtool.yml` `project:` field (resolved relative to [root])
+/// 2. `xcross_project.yaml` `swift.project` field (resolved relative to [root])
 /// 3. Single `*.xcworkspace` in [root] (error if more than one)
 /// 4. Single `*.xcodeproj` in [root] (error if more than one)
 /// 5. `Package.swift` (or versioned `Package@swift-*.swift`)
 @internal
 final class SwiftProjectDiscovery {
   SwiftProjectDiscovery(this.fileSystem, this.paths)
-    : _xtoolReader = XtoolConfigReader(fileSystem, paths),
+    : _configReader = SwiftProjectConfigReader(fileSystem, paths),
       _pbxReader = PbxProjectReader(fileSystem, paths),
       _xcconfigResolver = XcconfigResolver(fileSystem, paths);
 
   final HostFileSystemInterface fileSystem;
   final p.Context paths;
-  final XtoolConfigReader _xtoolReader;
+  final SwiftProjectConfigReader _configReader;
   final PbxProjectReader _pbxReader;
   final XcconfigResolver _xcconfigResolver;
 
@@ -65,23 +65,23 @@ final class SwiftProjectDiscovery {
       throw XcrossError('Project directory does not exist: $rootPath');
     }
 
-    final xtoolPath = _xtoolReader.configPath(rootPath);
-    final xtoolConfig = _xtoolReader.loadIfExists(rootPath);
-    final resolvedXtoolPath = xtoolConfig == null ? null : xtoolPath;
+    final configPath = _configReader.configPath(rootPath);
+    final projectConfig = _configReader.loadIfExists(rootPath);
+    final resolvedConfigPath = projectConfig == null ? null : configPath;
 
     final (:kind, :containerPath) = _resolveContainer(
       rootPath: rootPath,
       rootDir: rootDir,
       options: options,
-      xtoolConfig: xtoolConfig,
+      projectConfig: projectConfig,
     );
 
-    final resolvedScheme = _nonEmpty(options.scheme) ?? xtoolConfig?.scheme;
+    final resolvedScheme = _nonEmpty(options.scheme) ?? projectConfig?.scheme;
     if (kind == SwiftProjectKind.swiftPackage && resolvedScheme != null) {
       throw XcrossError(
         'Schemes are not supported for SwiftPM projects '
-        '(got scheme "$resolvedScheme"). Remove --scheme or "scheme:" in '
-        '${XtoolConfig.fileName}, or select an Xcode project with --project.',
+        '(got scheme "$resolvedScheme"). Remove --scheme or "swift.scheme" in '
+        '${SwiftProjectConfig.fileName}, or select an Xcode project with --project.',
       );
     }
 
@@ -89,23 +89,23 @@ final class SwiftProjectDiscovery {
       SwiftProjectKind.swiftPackage => _describeSwiftPackage(
         rootPath: rootPath,
         manifestPath: containerPath,
-        xtoolConfigPath: resolvedXtoolPath,
-        xtoolConfig: xtoolConfig,
+        projectConfigPath: resolvedConfigPath,
+        projectConfig: projectConfig,
         options: options,
       ),
       SwiftProjectKind.xcodeProject => _describeXcodeProject(
         rootPath: rootPath,
         xcodeprojPath: containerPath,
-        xtoolConfigPath: resolvedXtoolPath,
-        xtoolConfig: xtoolConfig,
+        projectConfigPath: resolvedConfigPath,
+        projectConfig: projectConfig,
         scheme: resolvedScheme,
         options: options,
       ),
       SwiftProjectKind.xcodeWorkspace => _describeXcodeWorkspace(
         rootPath: rootPath,
         workspacePath: containerPath,
-        xtoolConfigPath: resolvedXtoolPath,
-        xtoolConfig: xtoolConfig,
+        projectConfigPath: resolvedConfigPath,
+        projectConfig: projectConfig,
         scheme: resolvedScheme,
         options: options,
       ),
@@ -271,7 +271,7 @@ final class SwiftProjectDiscovery {
     required String rootPath,
     required Directory rootDir,
     required SwiftBuildOptions options,
-    required XtoolConfig? xtoolConfig,
+    required SwiftProjectConfig? projectConfig,
   }) {
     final cliProject = options.projectPath;
     if (cliProject != null) {
@@ -286,12 +286,12 @@ final class SwiftProjectDiscovery {
       );
     }
 
-    final configProject = xtoolConfig?.project;
+    final configProject = projectConfig?.project;
     if (configProject != null) {
       return _resolveExplicitContainer(
         configProject,
         rootPath: rootPath,
-        source: '${XtoolConfig.fileName} "project"',
+        source: '${SwiftProjectConfig.fileName} "swift.project"',
       );
     }
 
@@ -302,7 +302,7 @@ final class SwiftProjectDiscovery {
       final names = workspaces.map(paths.basename).join(', ');
       throw XcrossError(
         'Multiple .xcworkspace directories found in $rootPath ($names). '
-        'Pass --project or set "project:" in ${XtoolConfig.fileName}.',
+        'Pass --project or set "swift.project" in ${SwiftProjectConfig.fileName}.',
       );
     }
     if (workspaces.length == 1) {
@@ -317,7 +317,7 @@ final class SwiftProjectDiscovery {
       final names = xcodeProjects.map(paths.basename).join(', ');
       throw XcrossError(
         'Multiple .xcodeproj directories found in $rootPath ($names). '
-        'Pass --project or set "project:" in ${XtoolConfig.fileName}.',
+        'Pass --project or set "swift.project" in ${SwiftProjectConfig.fileName}.',
       );
     }
     if (xcodeProjects.length == 1) {
@@ -442,15 +442,15 @@ final class SwiftProjectDiscovery {
   SwiftProject _describeSwiftPackage({
     required String rootPath,
     required String manifestPath,
-    required String? xtoolConfigPath,
-    required XtoolConfig? xtoolConfig,
+    required String? projectConfigPath,
+    required SwiftProjectConfig? projectConfig,
     required SwiftBuildOptions options,
   }) {
     final manifestText = fileSystem.file(manifestPath).readAsStringSync();
     final manifest = SwiftPmManifestInfo.tryParseManifestFallback(manifestText);
     final extensionProducts = {
       for (final ext
-          in xtoolConfig?.extensions ?? const <XtoolExtensionConfig>[])
+          in projectConfig?.extensions ?? const <SwiftExtensionConfig>[])
         ext.product,
     };
     final candidateProducts = <String>[
@@ -464,12 +464,12 @@ final class SwiftProjectDiscovery {
               : null);
 
     final product =
-        _nonEmpty(options.product) ?? xtoolConfig?.product ?? inferredProduct;
+        _nonEmpty(options.product) ?? projectConfig?.product ?? inferredProduct;
     final bundleId =
         _nonEmpty(options.bundleId) ??
         (product != null
-            ? xtoolConfig?.tryResolveBundleId(product)
-            : xtoolConfig?.bundleID);
+            ? projectConfig?.tryResolveBundleId(product)
+            : projectConfig?.bundleId);
     final appName =
         _nonEmpty(options.appName) ??
         product ??
@@ -480,8 +480,8 @@ final class SwiftProjectDiscovery {
       root: rootPath,
       kind: SwiftProjectKind.swiftPackage,
       containerPath: manifestPath,
-      xtoolConfigPath: xtoolConfigPath,
-      xtoolConfig: xtoolConfig,
+      projectConfigPath: projectConfigPath,
+      projectConfig: projectConfig,
       product: product,
       bundleId: bundleId,
       appName: appName,
@@ -493,12 +493,13 @@ final class SwiftProjectDiscovery {
   SwiftProject _describeXcodeProject({
     required String rootPath,
     required String xcodeprojPath,
-    required String? xtoolConfigPath,
-    required XtoolConfig? xtoolConfig,
+    required String? projectConfigPath,
+    required SwiftProjectConfig? projectConfig,
     required String? scheme,
     required SwiftBuildOptions options,
   }) {
-    final preferredProduct = _nonEmpty(options.product) ?? xtoolConfig?.product;
+    final preferredProduct =
+        _nonEmpty(options.product) ?? projectConfig?.product;
     final selection = resolveWorkspaceSelection(
       xcodeprojPath,
       kind: SwiftProjectKind.xcodeProject,
@@ -520,7 +521,7 @@ final class SwiftProjectDiscovery {
         preferredProduct ?? metadata.productName ?? scheme ?? containerName;
     final bundleId =
         _nonEmpty(options.bundleId) ??
-        xtoolConfig?.tryResolveBundleId(product) ??
+        projectConfig?.tryResolveBundleId(product) ??
         metadata.bundleId;
     final appName =
         _nonEmpty(options.appName) ?? metadata.productName ?? product;
@@ -529,8 +530,8 @@ final class SwiftProjectDiscovery {
       root: rootPath,
       kind: SwiftProjectKind.xcodeProject,
       containerPath: xcodeprojPath,
-      xtoolConfigPath: xtoolConfigPath,
-      xtoolConfig: xtoolConfig,
+      projectConfigPath: projectConfigPath,
+      projectConfig: projectConfig,
       scheme: scheme,
       product: product,
       bundleId: bundleId,
@@ -542,12 +543,13 @@ final class SwiftProjectDiscovery {
   SwiftProject _describeXcodeWorkspace({
     required String rootPath,
     required String workspacePath,
-    required String? xtoolConfigPath,
-    required XtoolConfig? xtoolConfig,
+    required String? projectConfigPath,
+    required SwiftProjectConfig? projectConfig,
     required String? scheme,
     required SwiftBuildOptions options,
   }) {
-    final preferredProduct = _nonEmpty(options.product) ?? xtoolConfig?.product;
+    final preferredProduct =
+        _nonEmpty(options.product) ?? projectConfig?.product;
     final selection = resolveWorkspaceSelection(
       workspacePath,
       kind: SwiftProjectKind.xcodeWorkspace,
@@ -572,7 +574,7 @@ final class SwiftProjectDiscovery {
         preferredProduct ?? metadata.productName ?? scheme ?? containerName;
     final bundleId =
         _nonEmpty(options.bundleId) ??
-        xtoolConfig?.tryResolveBundleId(product) ??
+        projectConfig?.tryResolveBundleId(product) ??
         metadata.bundleId;
     final appName =
         _nonEmpty(options.appName) ?? metadata.productName ?? product;
@@ -581,8 +583,8 @@ final class SwiftProjectDiscovery {
       root: rootPath,
       kind: SwiftProjectKind.xcodeWorkspace,
       containerPath: workspacePath,
-      xtoolConfigPath: xtoolConfigPath,
-      xtoolConfig: xtoolConfig,
+      projectConfigPath: projectConfigPath,
+      projectConfig: projectConfig,
       scheme: scheme,
       product: product,
       bundleId: bundleId,

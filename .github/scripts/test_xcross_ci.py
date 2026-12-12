@@ -308,7 +308,7 @@ class BuildTest(DriverTest):
         result = self.run_driver("build", check=False, XCROSS_FRAMEWORK="compose", XCROSS_MODE="profile")
         self.assertNotEqual(result.returncode, 0)
 
-    def test_swift_detected_from_package_swift_and_xtool_yml(self):
+    def test_swift_detected_from_package_swift_and_xcross_project_yaml(self):
         (self.project / "pubspec.yaml").unlink()
         (self.project / "Package.swift").write_text("// swift-tools-version: 6.0\n")
         self.run_driver(
@@ -334,7 +334,14 @@ class BuildTest(DriverTest):
         self.assertTrue(outputs["app-path"].endswith("My App.app"))
 
         (self.project / "Package.swift").unlink()
-        (self.project / "xtool.yml").write_text("version: 1\nbundleID: com.example.xtool\n")
+        # Non-swift xcross_project.yaml must not detect swift.
+        (self.project / "xcross_project.yaml").write_text("bundle_id: original\n")
+        res = self.run_driver("build", check=False)
+        self.assertNotEqual(res.returncode, 0)
+
+        (self.project / "xcross_project.yaml").write_text(
+            "swift:\n  bundle_id: com.example.swiftapp\n"
+        )
         self.github_output.write_text("")
         self.run_driver("build")
         self.assertEqual(

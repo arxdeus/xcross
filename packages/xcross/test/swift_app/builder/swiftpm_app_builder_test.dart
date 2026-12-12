@@ -22,14 +22,14 @@ import 'package:xcross/src/shared/swift_app/builder/swift_info_plist.dart';
 import 'package:xcross/src/shared/swift_app/builder/swiftpm_app_builder.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_build_options.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_project.dart';
+import 'package:xcross/src/shared/swift_app/project/swift_project_config.dart';
 import 'package:xcross/src/shared/swift_app/project/swiftpm_manifest_info.dart';
-import 'package:xcross/src/shared/swift_app/project/xtool_config.dart';
 
 import 'support/swift_builder_fixtures.dart';
 
 void main() {
   test(
-    'builds xtool 2.0.0 library SwiftPM app via wrapper in workspace.packages without mutating source dir, compiling nested bundle resources, dylibs, icon, extensions, and simulator signing',
+    'builds library SwiftPM app via wrapper in workspace.packages without mutating source dir, compiling nested bundle resources, dylibs, icon, extensions, and simulator signing',
     () async {
       late SwiftBuilderFixtureHarness harness;
       harness = SwiftBuilderFixtureHarness.create(
@@ -149,13 +149,12 @@ void main() {
           ],
         );
 
-        const xtool = XtoolConfig(
-          version: 1,
-          bundleID: 'com.acme.demoapp',
+        const projectConfig = SwiftProjectConfig(
+          bundleId: 'com.acme.demoapp',
           iconPath: 'Icon.png',
           resources: ['extra.txt'],
           extensions: [
-            XtoolExtensionConfig(
+            SwiftExtensionConfig(
               product: 'DemoWidget',
               infoPath: 'Widget-Info.plist',
             ),
@@ -200,7 +199,7 @@ void main() {
             root: pkgRoot,
             kind: SwiftProjectKind.swiftPackage,
             containerPath: ctx.join(pkgRoot, 'Package.swift'),
-            xtoolConfig: xtool,
+            projectConfig: projectConfig,
             bundleId: 'com.acme.demoapp',
             appName: 'DemoApp',
             iosDeploymentTarget: '17.0',
@@ -408,8 +407,7 @@ void main() {
             root: pkgRoot,
             kind: SwiftProjectKind.swiftPackage,
             containerPath: ctx.join(pkgRoot, 'Package.swift'),
-            xtoolConfig: const XtoolConfig(
-              version: 1,
+            projectConfig: const SwiftProjectConfig(
               entitlementsPath: 'CliApp.entitlements',
             ),
             bundleId: 'com.acme.cliapp',
@@ -458,7 +456,7 @@ void main() {
   );
 
   test(
-    'builds xtool library extensions via wrapper package in workspace.packages, respects @main vs _NSExtensionMain, copies Package.resolved, embeds Bundle.module and frameworks, and wires ext entitlements',
+    'builds library extensions via wrapper package in workspace.packages, respects @main vs _NSExtensionMain, copies Package.resolved, embeds Bundle.module and frameworks, and wires ext entitlements',
     () async {
       late final SwiftBuilderFixtureHarness harness;
       harness = SwiftBuilderFixtureHarness.create(
@@ -574,17 +572,16 @@ let package = Package(name: "ExtWrapperPkg")
             ),
           ],
         );
-        const xtool = XtoolConfig(
-          version: 1,
-          bundleID: 'com.acme.extwrapper',
+        const projectConfig = SwiftProjectConfig(
+          bundleId: 'com.acme.extwrapper',
           entitlementsPath: 'App.entitlements',
           extensions: [
-            XtoolExtensionConfig(
+            SwiftExtensionConfig(
               product: 'MainWidget',
               infoPath: 'Widget-Info.plist',
               entitlementsPath: 'Widget.entitlements',
             ),
-            XtoolExtensionConfig(
+            SwiftExtensionConfig(
               product: 'LegacyWidget',
               infoPath: 'Widget-Info.plist',
             ),
@@ -627,7 +624,7 @@ let package = Package(name: "ExtWrapperPkg")
             root: pkgRoot,
             kind: SwiftProjectKind.swiftPackage,
             containerPath: ctx.join(pkgRoot, 'Package.swift'),
-            xtoolConfig: xtool,
+            projectConfig: projectConfig,
             bundleId: 'com.acme.extwrapper',
             appName: 'HostApp',
             iosDeploymentTarget: '17.0',
@@ -738,7 +735,7 @@ let package = Package(name: "ExtWrapperPkg")
   );
 
   test(
-    'uses packageRoot = dirname(containerPath) for --project SubPkg while keeping build/ and xtool.yml anchored to project.root and copying Package.resolved',
+    'uses packageRoot = dirname(containerPath) for --project SubPkg while keeping build/ and xcross_project.yaml anchored to project.root and copying Package.resolved',
     () async {
       final harness = SwiftBuilderFixtureHarness.create();
       try {
@@ -762,7 +759,7 @@ let package = Package(name: "SubPkg")
           ctx.join(subPkgRoot, 'Sources', 'SubApp', 'App.swift'),
         ).writeAsStringSync('@main struct SubApp {}');
 
-        // Icon, xtool resources, and storyboard live relative to workspaceRoot (project.root).
+        // Icon, project resources, and storyboard live relative to workspaceRoot (project.root).
         final icon = img.Image(width: 64, height: 64);
         File(
           ctx.join(workspaceRoot, 'AppIcon.png'),
@@ -845,9 +842,8 @@ let package = Package(name: "SubPkg")
             root: workspaceRoot,
             kind: SwiftProjectKind.swiftPackage,
             containerPath: ctx.join(subPkgRoot, 'Package.swift'),
-            xtoolConfig: const XtoolConfig(
-              version: 1,
-              bundleID: 'com.acme.subapp',
+            projectConfig: const SwiftProjectConfig(
+              bundleId: 'com.acme.subapp',
               iconPath: 'AppIcon.png',
               infoPath: 'Info.plist',
               resources: ['ExtraAsset.txt', 'PhoneLaunch.storyboardc'],

@@ -23,8 +23,8 @@ import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_build_helpers.dart';
 import 'package:xcross/src/target/shared/swift_app/swift_app_target.dart';
 
-/// [InfoPlistContributor] supplying `xtool 2.0.0` and native Swift iOS app
-/// defaults without hardcoding platform identities.
+/// [InfoPlistContributor] supplying native Swift iOS app defaults without
+/// hardcoding platform identities.
 @internal
 final class SwiftInfoPlistContributor extends InfoPlistContributor {
   const SwiftInfoPlistContributor({
@@ -157,7 +157,7 @@ final class SwiftInfoPlist<T extends PlatformHostInterface> {
       final iconFile = fileSystem.file(iconPath);
       if (!iconFile.existsSync()) {
         throw XcrossError(
-          'Icon path declared in xtool.yml does not exist: $iconPath',
+          'Icon path declared in xcross_project.yaml does not exist: $iconPath',
         );
       }
       copiedIconName = paths.basename(iconPath);

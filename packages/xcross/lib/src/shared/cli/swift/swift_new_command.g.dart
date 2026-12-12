@@ -24,7 +24,7 @@ ArgParser _$populateSwiftNewArgsParser(ArgParser parser) => parser
   ..addOption(
     'bundle-id',
     help:
-        'Explicit CFBundleIdentifier (stored as bundleID in xtool.yml instead of orgID).',
+        'Explicit CFBundleIdentifier (stored as swift.bundle_id in xcross_project.yaml instead of swift.org_id).',
   )
   ..addFlag(
     'executable',
@@ -35,7 +35,7 @@ ArgParser _$populateSwiftNewArgsParser(ArgParser parser) => parser
   ..addFlag(
     'skip-lsp',
     help:
-        'Skip generating .sourcekit-lsp/config.json and set skipLSP: true in xtool.yml.',
+        'Skip generating .sourcekit-lsp/config.json and set swift.skip_lsp: true in xcross_project.yaml.',
     negatable: false,
   )
   ..addFlag(

@@ -766,6 +766,10 @@ has_xcode_container() {
 	return 1
 }
 
+has_swift_project_config() {
+	[ -f xcross_project.yaml ] && grep -qE '^swift[[:space:]]*:' xcross_project.yaml
+}
+
 detect_framework() {
 	case "${XCROSS_FRAMEWORK:-auto}" in
 	flutter | compose | swift) printf '%s\n' "$XCROSS_FRAMEWORK" ;;
@@ -774,10 +778,10 @@ detect_framework() {
 			echo flutter
 		elif [ -f settings.gradle.kts ] || [ -f settings.gradle ] || [ -f build.gradle.kts ] || [ -f build.gradle ]; then
 			echo compose
-		elif [ -f xtool.yml ] || [ -f Package.swift ] || has_xcode_container; then
+		elif [ -f Package.swift ] || has_xcode_container || has_swift_project_config; then
 			echo swift
 		else
-			die "cannot tell the framework of $(pwd): no pubspec.yaml, Gradle build, Xcode project/workspace, xtool.yml or Package.swift; set framework"
+			die "cannot tell the framework of $(pwd): no pubspec.yaml, Gradle build, Xcode project/workspace, Package.swift or swift section in xcross_project.yaml; set framework"
 		fi
 		;;
 	*) die "framework must be auto, flutter, compose or swift (got $XCROSS_FRAMEWORK)" ;;

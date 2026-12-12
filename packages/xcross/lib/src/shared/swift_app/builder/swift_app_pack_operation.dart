@@ -45,8 +45,8 @@ typedef SwiftPackProject =
     });
 
 /// Unified entry point for discovering and building native Xcode
-/// (`.xcodeproj`/`.xcworkspace`) and SwiftPM (`Package.swift` / `xtool.yml`)
-/// iOS applications into a ready-to-run `.app` bundle.
+/// (`.xcodeproj`/`.xcworkspace`) and SwiftPM (`Package.swift` + optional
+/// `xcross_project.yaml`) iOS applications into a ready-to-run `.app` bundle.
 @internal
 final class SwiftAppPackOperation<T extends PlatformHostInterface> {
   SwiftAppPackOperation(

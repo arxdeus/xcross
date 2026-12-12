@@ -1,10 +1,10 @@
 ---
 title: Swift and Xcode apps
-description: Build, sign, install and run native Xcode (.xcodeproj / .xcworkspace) and SwiftPM (Package.swift + xtool.yml) iOS apps from Windows, Linux or macOS.
+description: Build, sign, install and run native Xcode (.xcodeproj / .xcworkspace) and SwiftPM (Package.swift) iOS apps from Windows, Linux or macOS.
 label: Swift & Xcode
 ---
 
-`xcross swift` builds, signs, installs and runs native iOS apps written in Swift, Objective-C, C and C++ from **Windows**, **Linux** or **macOS** — no Mac and no Xcode needed. It handles both native Xcode projects (`.xcodeproj` and `.xcworkspace` + `.xcscheme`, without needing `xtool.yml`) and SwiftPM projects (`Package.swift`, with or without `xtool.yml`).
+`xcross swift` builds, signs, installs and runs native iOS apps written in Swift, Objective-C, C and C++ from **Windows**, **Linux** or **macOS** — no Mac and no Xcode needed. It handles both native Xcode projects (`.xcodeproj` and `.xcworkspace` + `.xcscheme`, without needing extra YAML) and SwiftPM projects (`Package.swift`, with optional configuration in `xcross_project.yaml`).
 
 ```flow
 code | Xcode or SwiftPM | `.xcodeproj`, `.xcworkspace`, `Package.swift`
@@ -15,8 +15,8 @@ smartphone | Launch + watch | CoreDevice on iOS 17+, `r` to rebuild
 ```
 
 ```cards
-archive | No `xtool.yml` required | Existing `.xcodeproj` and `.xcworkspace` apps build directly from `project.pbxproj`, `.xcscheme` and `.xcconfig`. | #native-xcode-projects
-package | SwiftPM + `xtool.yml` | Create new apps with `xcross swift new` or build `xtool 2.0.0` library and executable packages. | #swiftpm-and-xtoolyml-apps
+archive | Zero config for Xcode | Existing `.xcodeproj` and `.xcworkspace` apps build directly from `project.pbxproj`, `.xcscheme` and `.xcconfig`. | #native-xcode-projects
+package | SwiftPM apps | Create new apps with `xcross swift new` or build library and executable SwiftPM packages. | #swiftpm-apps
 layers | Simulator anywhere | Build `arm64` iOS Simulator `.app` bundles natively on Windows, Linux and macOS. | #simulator-builds
 refresh | Fast restart loop | `xcross swift run --watch` hashes sources and rebuilds, reinstalls and relaunches on `r`. | #watch-mode
 ```
@@ -49,13 +49,13 @@ Run `xcross swift doctor` from your project root before a build:
 
 | Section           | Checks                                                                                                                      |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `Swift project`   | Discovers `.xcworkspace`, `.xcodeproj` or `Package.swift`, reports scheme/product, deployment target, `xtool.yml`, unsupported Xcode resources/scripts, and checks Swift imports against the Darwin SDK |
+| `Swift project`   | Discovers `.xcworkspace`, `.xcodeproj` or `Package.swift`, reports scheme/product, deployment target, `xcross_project.yaml` `swift:` settings, unsupported Xcode resources/scripts, and checks Swift imports against the Darwin SDK |
 | `Swift toolchain` | Host OS support, `swift`, `clang++`, `llvm-ar`, Swift minimum version, `iOS clang`, `ld64.lld`, PATH shadows, and Darwin SDK |
 | `Deployment`      | `pymobiledevice3`, Apple ID or App Store Connect credentials, and connected devices (iOS 17+)                                 |
 
 ## Create a project with `swift new`
 
-`xcross swift new <name>` scaffolds a ready-to-build SwiftUI iOS project in `xtool 2.0.0` layout:
+`xcross swift new <name>` scaffolds a ready-to-build SwiftUI iOS project:
 
 ```sh tab="Library app (default)"
 xcross swift new MyApp --org-id com.example
@@ -71,8 +71,8 @@ xcross swift new MyApp --bundle-id com.acme.myapp --executable
 ```text
 MyApp/
   Package.swift                  # swift-tools-version: 6.0, .iOS(.v17), .library or .executable
-  xtool.yml                      # version: 1, orgID/bundleID, product: MyApp
-  .gitignore                     # .build/, build/, .xcross/, xtool/, .DS_Store
+  xcross_project.yaml            # swift: section with org_id/bundle_id, product: MyApp
+  .gitignore                     # .build/, build/, .xcross/, .DS_Store
   .sourcekit-lsp/config.json     # {"swiftPM": {"swiftSDK": "arm64-apple-ios"}}
   Sources/
     MyApp/
@@ -80,14 +80,14 @@ MyApp/
       ContentView.swift
 ```
 
-| Flag                | Default       |                                                                                             |
-| ------------------- | ------------- | ------------------------------------------------------------------------------------------- |
-| `--org-id <id>`     | `com.example` | Reverse-DNS organization prefix (`bundleID` becomes `<orgID>.<module>`)                     |
-| `--bundle-id <id>`  |               | Explicit `bundleID` written to `xtool.yml` instead of `orgID`                               |
-| `--executable`      | off           | Declare an `.executable` product and `.executableTarget` instead of `.library` + `.target`  |
-| `--skip-lsp`        | off           | Omit `.sourcekit-lsp/config.json` and write `skipLSP: true` in `xtool.yml`                  |
-| `--force`           | off           | Overwrite existing files in a non-empty target directory                                    |
-| `--directory <dir>` | current dir   | Parent directory where `<name>` is created                                                  |
+| Flag                | Default       |                                                                                                      |
+| ------------------- | ------------- | ---------------------------------------------------------------------------------------------------- |
+| `--org-id <id>`     | `com.example` | Reverse-DNS organization prefix (`bundle_id` becomes `<org_id>.<module>`)                            |
+| `--bundle-id <id>`  |               | Explicit `swift.bundle_id` written to `xcross_project.yaml` instead of `swift.org_id`                |
+| `--executable`      | off           | Declare an `.executable` product and `.executableTarget` instead of `.library` + `.target`           |
+| `--skip-lsp`        | off           | Omit `.sourcekit-lsp/config.json` and write `swift.skip_lsp: true` in `xcross_project.yaml`          |
+| `--force`           | off           | Overwrite existing files in a non-empty target directory                                             |
+| `--directory <dir>` | current dir   | Parent directory where `<name>` is created                                                           |
 
 Project names must match `^[a-zA-Z_][a-zA-Z0-9_-]*$`. Hyphens are converted to underscores for the Swift module identifier (`my-app` becomes module `my_app`).
 
@@ -96,22 +96,22 @@ Project names must match `^[a-zA-Z_][a-zA-Z0-9_-]*$`. Hyphens are converted to u
 
 ## Project detection
 
-`xcross swift` resolves the project container in the same precedence order as `xtool 2.0.0`:
+`xcross swift` resolves the project container in the following precedence order:
 
 ```steps
 `--project <path>` | CLI override | Accepts `.xcworkspace`, `.xcodeproj`, `Package.swift`, `Package@swift-*.swift`, or a folder containing `Package.swift`.
-`project:` in `xtool.yml` | Project config | Relative to the project root (or absolute).
+`swift.project` in `xcross_project.yaml` | Project config | Relative to the project root (or absolute).
 Single `*.xcworkspace` | Auto-discovered | Errors if multiple `.xcworkspace` directories exist in the root.
 Single `*.xcodeproj` | Auto-discovered | Errors if multiple `.xcodeproj` directories exist in the root.
 `Package.swift` | Auto-discovered | Falls back to the highest-versioned `Package@swift-*.swift` when `Package.swift` is absent.
 ```
 
-- **Schemes (`--scheme` or `xtool.yml` `scheme:`)**: selects a matching `.xcscheme` across `xcshareddata/xcschemes/` (shared schemes win) and `xcuserdata/*.xcuserdatad/xcschemes/`. Passing `--scheme` or setting `scheme:` on a SwiftPM project fails fast because SwiftPM packages do not have schemes.
-- **Products / targets (`--product` or `xtool.yml` `product:`)**: selects a specific SwiftPM product (or Xcode target by `productName` or `name`).
+- **Schemes (`--scheme` or `swift.scheme` in `xcross_project.yaml`)**: selects a matching `.xcscheme` across `xcshareddata/xcschemes/` (shared schemes win) and `xcuserdata/*.xcuserdatad/xcschemes/`. Passing `--scheme` or setting `swift.scheme` on a SwiftPM project fails fast because SwiftPM packages do not have schemes.
+- **Products / targets (`--product` or `swift.product` in `xcross_project.yaml`)**: selects a specific SwiftPM product (or Xcode target by `productName` or `name`).
 
 ## Native Xcode projects
 
-Existing Xcode apps and workspaces build directly without writing `xtool.yml`. `xcross` parses `contents.xcworkspacedata`, `project.pbxproj`, `.xcscheme`, `.xcconfig` and `Info.plist` in pure Dart.
+Existing Xcode apps and workspaces build directly without needing `xcross_project.yaml`. `xcross` parses `contents.xcworkspacedata`, `project.pbxproj`, `.xcscheme`, `.xcconfig` and `Info.plist` in pure Dart.
 
 ```sh tab="Single project"
 xcross swift build
@@ -147,7 +147,7 @@ smartphone | Root `.app` | Main executable, `Frameworks/`, `PlugIns/`, `Assets.c
 | Layered `.xcconfig` & build settings       | Evaluates project `.xcconfig` → project settings → target `.xcconfig` → target settings → CLI overrides (`--bundle-id`, `--app-name`) |
 | Conditional build settings                 | Evaluates `[sdk=...]`, `[config=...]`, `[arch=...]`, `$(inherited)`, recursive `$(VAR)` / `${VAR}`, and modifiers (`:rfc1034identifier`, `:c99extidentifier`, `:lower`, `:upper`, etc.) |
 
-If `xtool.yml` is present alongside an `.xcodeproj` or `.xcworkspace`, its `product`, `scheme`, `bundleID`/`orgID`, `infoPath`, `entitlementsPath`, `iconPath` and `resources` act as overrides over the Xcode project's defaults.
+If a `swift:` section is present in `xcross_project.yaml` alongside an `.xcodeproj` or `.xcworkspace`, its `product`, `scheme`, `bundle_id`/`org_id`, `info_path`, `entitlements_path`, `icon_path` and `resources` act as overrides over the Xcode project's defaults.
 
 ## Mixed Swift, Objective-C, and C++
 
@@ -160,45 +160,45 @@ Targets can freely mix `.swift`, `.m`, `.mm`, `.c`, `.cpp`, `.cc` and `.cxx` fil
 - **Swift macros**: Compiles with the [Open Apple Macros](swift-macros.md) server (`SwiftUIMacros`, `PreviewsMacros`, `FoundationModelsMacros`) on Linux and Windows, plus Apple SDK plugins when running on macOS.
 - **Windows long command lines**: On Windows, `WindowsCommandLineSpiller` automatically spills tool invocations reaching 28,000+ UTF-16 code units into content-addressed `@file` response files (with GNU quoting for `clang`/`clang++`/`ld64.lld` and Windows quoting for `swiftc`) so large projects never hit the 32,767-character `CreateProcessW` limit.
 
-## SwiftPM and `xtool.yml` apps
+## SwiftPM apps
 
-`xcross swift` builds both standalone `Package.swift` packages and `xtool.yml`-configured SwiftPM apps:
+`xcross swift` builds both standalone `Package.swift` packages and SwiftPM apps configured via the `swift:` section in `xcross_project.yaml`:
 
 ```matrix
 Package product | How xcross builds it | Mutates source dir
-`.library` (`xtool 2.0.0` default) | Generates an executable wrapper in the SwiftPM cache workspace (`workspace.packages`) and builds with `swift build` | never
+`.library` (default) | Generates an executable wrapper in the SwiftPM cache workspace (`workspace.packages`) and builds with `swift build` | never
 `.executable` (`--executable`) | Builds the `.executable` product directly with `swift build` in `debug` or `release` | never
 ```
 
-### `xtool.yml` fields
+### `xcross_project.yaml` (`swift:` section)
 
-`xtool.yml` (schema `version: 1`) is optional for SwiftPM and Xcode projects. When present, unknown keys are rejected so typos fail fast:
+The `swift:` section inside `xcross_project.yaml` is optional for SwiftPM and Xcode projects. When present, unknown keys under `swift:` are rejected so typos fail fast:
 
 ```yaml
-version: 1
-orgID: com.acme                 # or bundleID: com.acme.MyApp
-product: MyApp                  # SwiftPM product or Xcode target/product name
-# project: App.xcworkspace      # optional explicit container path
-# scheme: MyApp                 # Xcode projects/workspaces only
-# infoPath: App/Info.plist
-# entitlementsPath: App/App.entitlements
-# iconPath: Assets/Icon.png     # must end in .png
-# resources:
-#   - Assets/ExtraData
-# skipLSP: false
-# extensions:
-#   - product: MyWidget
-#     infoPath: Sources/MyWidget/Info.plist
-#     entitlementsPath: Sources/MyWidget/MyWidget.entitlements
-#     resources:
-#       - Assets/WidgetData
+swift:
+  org_id: com.acme                 # or bundle_id: com.acme.MyApp
+  product: MyApp                   # SwiftPM product or Xcode target/product name
+  # project: App.xcworkspace       # optional explicit container path
+  # scheme: MyApp                  # Xcode projects/workspaces only
+  # info_path: App/Info.plist
+  # entitlements_path: App/App.entitlements
+  # icon_path: Assets/Icon.png     # must end in .png
+  # resources:
+  #   - Assets/ExtraData
+  # skip_lsp: false
+  # extensions:
+  #   - product: MyWidget
+  #     info_path: Sources/MyWidget/Info.plist
+  #     entitlements_path: Sources/MyWidget/MyWidget.entitlements
+  #     resources:
+  #       - Assets/WidgetData
 ```
 
-- **App extensions in SwiftPM**: Entries under `extensions:` compile from `Sources/<target>` (or the target's `path` in `Package.swift`), link against the main executable's Swift modules/dylibs/frameworks, compile any declared target resources, embed as `PlugIns/<product>.appex`, and default their bundle ID to `<appBundleId>.<product>` unless `bundleID:` is set.
-- **Bundle ID fallback**: `--bundle-id` → `xtool.yml` (`bundleID` or `<orgID>.<product>`) → `project.pbxproj` (Xcode projects) → `com.example.<sanitized>`.
+- **App extensions in SwiftPM**: Entries under `swift.extensions:` compile from `Sources/<target>` (or the target's `path` in `Package.swift`), link against the main executable's Swift modules/dylibs/frameworks, compile any declared target resources, embed as `PlugIns/<product>.appex`, and default their bundle ID to `<appBundleId>.<product>` unless `bundle_id:` is set.
+- **Bundle ID fallback**: `--bundle-id` → `xcross_project.yaml` (`swift.bundle_id` or `<swift.org_id>.<product>`) → `project.pbxproj` (Xcode projects) → `com.example.<sanitized>`.
 
 > [!NOTE]
-> `xtool.yml` stays strictly separate from `xcross_project.yaml` (`bundle_id: original|prefixed`). See [Configuration](configuration.md#xtoolyml-vs-xcross_projectyaml).
+> `swift:` settings live under `swift:` inside `xcross_project.yaml`, separate from the top-level `bundle_id: original|prefixed` registration choice. See [Configuration](configuration.md#swift-projects).
 
 ## Pure-Dart resources and `Info.plist`
 
@@ -259,7 +259,7 @@ q | Quit the watch session
 
 - **Content-hash detection**: `SwiftSourceWatcher` hashes watched files (FNV-1a), so editor saves without content changes or mtime jitter on Windows/WSL/shared mounts do not trigger unnecessary rebuilds.
 - **Safe failure recovery**: If a rebuild fails, xcross prints `Rebuild failed: ...`, keeps the previous build running on the phone, and marks the changed files dirty so the next `r` rebuilds once you fix the error.
-- **Watched files**: `Package.swift`, `Package.resolved`, `xtool.yml`, `project.pbxproj`, `contents.xcworkspacedata`, plus `.swift`, `.m`, `.mm`, `.c`, `.cpp`/`.cc`/`.cxx`, `.h`/`.hh`/`.hpp`/`.hxx`, `.pch`, `.modulemap`, `.xcconfig`, `.xcscheme`, `.plist`, `.entitlements`, `.storyboard`, `.xib`, `.xcstrings`, `.strings`, `.stringsdict`, `.json`, `.png`, `.ttf` and `.otf`.
+- **Watched files**: `Package.swift`, `Package.resolved`, `xcross_project.yaml`, `project.pbxproj`, `contents.xcworkspacedata`, plus `.swift`, `.m`, `.mm`, `.c`, `.cpp`/`.cc`/`.cxx`, `.h`/`.hh`/`.hpp`/`.hxx`, `.pch`, `.modulemap`, `.xcconfig`, `.xcscheme`, `.plist`, `.entitlements`, `.storyboard`, `.xib`, `.xcstrings`, `.strings`, `.stringsdict`, `.json`, `.png`, `.ttf` and `.otf`.
 - **Skipped directories**: `.build`, `.dart_tool`, `.git`, `.swiftpm`, `DerivedData`, `build`, `xcuserdata`.
 
 ## Simulator builds
@@ -298,16 +298,16 @@ xcross swift build --target-platform simulator --configuration release
 <details>
 <summary>Multiple .xcworkspace or .xcodeproj directories found</summary>
 
-Pass the container explicitly or pin it in `xtool.yml`:
+Pass the container explicitly or pin it in `xcross_project.yaml`:
 
 ```sh
 xcross swift build --project MyApp.xcworkspace
 ```
 
 ```yaml
-# xtool.yml
-version: 1
-project: MyApp.xcworkspace
+# xcross_project.yaml
+swift:
+  project: MyApp.xcworkspace
 ```
 
 </details>
@@ -315,14 +315,14 @@ project: MyApp.xcworkspace
 <details>
 <summary>Schemes are not supported for SwiftPM projects</summary>
 
-`Package.swift` projects use products (`--product`), not Xcode schemes (`--scheme`). Remove `--scheme` (or `scheme:` from `xtool.yml`), or pass `--project path/to/App.xcodeproj`.
+`Package.swift` projects use products (`--product`), not Xcode schemes (`--scheme`). Remove `--scheme` (or `swift.scheme` from `xcross_project.yaml`), or pass `--project path/to/App.xcodeproj`.
 
 </details>
 
 <details>
 <summary>Signing fails or registers an XCR- prefixed App ID unexpectedly</summary>
 
-`xcross` saves the first-run App ID decision (`original` or `prefixed`) in `xcross_project.yaml`, never `xtool.yml`. Set `bundle_id: original` in `xcross_project.yaml` or run once with `XCROSS_BUNDLE_ID=original` when using Sign in with Apple, push notifications or App Groups. See [Bundle identity](bundle-identity.md).
+`xcross` saves the first-run App ID decision (`original` or `prefixed`) under top-level `bundle_id` in `xcross_project.yaml`, separate from `swift.bundle_id`. Set `bundle_id: original` in `xcross_project.yaml` or run once with `XCROSS_BUNDLE_ID=original` when using Sign in with Apple, push notifications or App Groups. See [Bundle identity](bundle-identity.md).
 
 </details>
 
@@ -337,7 +337,7 @@ Those build steps rely on Xcode-only macOS tools (`metal`, `momc`, `coremlc`, `i
 
 ```cards
 code | CLI reference | Every `xcross swift` subcommand and flag. | cli.md#swift
-settings | Configuration | `xtool.yml` vs `xcross_project.yaml`. | configuration.md
+settings | Configuration | `xcross_project.yaml` and `swift:` settings. | configuration.md#swift-projects
 package | SwiftPM | How xcross resolves and builds Swift packages. | swiftpm.md
 layers | App resources | Pure-Dart `Assets.car`, launch screens and `.xib` compilation. | app-resources.md
 code | Swift macros | `SwiftUIMacros`, `#Preview` and `FoundationModelsMacros`. | swift-macros.md

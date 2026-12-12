@@ -21,8 +21,8 @@ import 'package:xcross/src/shared/inspect/plist_reader.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_build_helpers.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_build_options.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_project.dart';
+import 'package:xcross/src/shared/swift_app/project/swift_project_config.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_project_discovery.dart';
-import 'package:xcross/src/shared/swift_app/project/xtool_config.dart';
 
 /// Reads a regular SwiftPM or Xcode iOS project's setup for `xcross inspect
 /// project`. Never writes.
@@ -56,8 +56,8 @@ final class SwiftProjectInspector {
   );
 
   /// Whether [projectRoot] appears to hold a SwiftPM or Xcode project
-  /// (`Package.swift`, `Package@swift-*.swift`, `xtool.yml`, `*.xcworkspace`,
-  /// or `*.xcodeproj`).
+  /// (`Package.swift`, `Package@swift-*.swift`, a `swift:` section in
+  /// `xcross_project.yaml`, `*.xcworkspace`, or `*.xcodeproj`).
   static bool hasSwiftProject(
     HostFileSystemInterface fileSystem,
     p.Context paths,
@@ -67,9 +67,10 @@ final class SwiftProjectInspector {
     final dir = fileSystem.directory(normalized);
     if (!dir.existsSync()) return false;
     if (fileSystem.file(paths.join(normalized, 'Package.swift')).existsSync() ||
-        fileSystem
-            .file(paths.join(normalized, XtoolConfig.fileName))
-            .existsSync()) {
+        SwiftProjectConfigReader(
+          fileSystem,
+          paths,
+        ).hasSwiftSection(normalized)) {
       return true;
     }
     final List<FileSystemEntity> entries;
@@ -140,9 +141,9 @@ final class SwiftProjectInspector {
 
   ProjectInspection _inspectSwiftPackage(SwiftProject project) {
     final containerRel = _rel(project.containerPath);
-    final xtoolRel = project.xtoolConfigPath == null
+    final configRel = project.projectConfigPath == null
         ? null
-        : _rel(project.xtoolConfigPath!);
+        : _rel(project.projectConfigPath!);
     final manifest = project.manifestInfo;
     final appGroup = <InspectItem>[
       InspectItem(
@@ -160,7 +161,9 @@ final class SwiftProjectInspector {
           id: 'product',
           label: 'Product',
           value: product,
-          path: project.xtoolConfig?.product != null ? xtoolRel : containerRel,
+          path: project.projectConfig?.product != null
+              ? configRel
+              : containerRel,
         ),
       );
     } else if (manifest == null ||
@@ -187,8 +190,8 @@ final class SwiftProjectInspector {
           status: InspectStatus.warning,
           code: 'product.ambiguous',
           message:
-              'Multiple products declared; set "product:" in xtool.yml or '
-              'pass --product.',
+              'Multiple products declared; set "swift.product" in '
+              'xcross_project.yaml or pass --product.',
         ),
       );
     }
@@ -200,7 +203,7 @@ final class SwiftProjectInspector {
           id: 'bundle_id',
           label: 'Bundle ID',
           value: bundleId,
-          path: xtoolRel ?? containerRel,
+          path: configRel ?? containerRel,
         ),
       );
     } else {
@@ -209,20 +212,21 @@ final class SwiftProjectInspector {
           id: 'bundle_id',
           label: 'Bundle ID',
           value: null,
-          path: xtoolRel ?? containerRel,
+          path: configRel ?? containerRel,
           status: InspectStatus.warning,
           code: 'bundle_id.missing',
           message:
-              'No bundleID or orgID in xtool.yml; builds fall back to '
-              'com.example.<product>.',
+              'No swift.bundle_id or swift.org_id in xcross_project.yaml; '
+              'builds fall back to com.example.<product>.',
         ),
       );
     }
 
     for (final ext
-        in project.xtoolConfig?.extensions ?? const <XtoolExtensionConfig>[]) {
+        in project.projectConfig?.extensions ??
+            const <SwiftExtensionConfig>[]) {
       final extBundleId =
-          ext.bundleID ??
+          ext.bundleId ??
           (bundleId == null ? null : '$bundleId.${ext.product}');
       final hasPrefix =
           bundleId != null &&
@@ -250,7 +254,7 @@ final class SwiftProjectInspector {
           id: 'target_${_slug(ext.product)}',
           label: '${ext.product} bundle ID',
           value: extBundleId,
-          path: xtoolRel,
+          path: configRel,
           status: status,
           code: code,
           message: message,
@@ -267,7 +271,8 @@ final class SwiftProjectInspector {
             status: InspectStatus.error,
             code: 'info_plist.missing',
             message:
-                'Declared in xtool.yml but ${_rel(extInfoPath)} is missing.',
+                'Declared in xcross_project.yaml but ${_rel(extInfoPath)} is '
+                'missing.',
           ),
         );
       }
@@ -300,7 +305,7 @@ final class SwiftProjectInspector {
 
     Map<String, Object?>? info;
     String? infoRel;
-    if (project.xtoolConfig?.infoPath case final rawInfoPath?) {
+    if (project.projectConfig?.infoPath case final rawInfoPath?) {
       final infoPath = _resolveProjectRelative(rawInfoPath);
       infoRel = _rel(infoPath);
       final infoResult = _readPlistFile(infoPath);
@@ -315,7 +320,8 @@ final class SwiftProjectInspector {
             status: InspectStatus.error,
             code: 'info_plist.missing',
             message:
-                'Declared in xtool.yml (infoPath) but file does not exist.',
+                'Declared in xcross_project.yaml (swift.info_path) but file '
+                'does not exist.',
           ),
         );
       } else if (info == null) {
@@ -335,7 +341,7 @@ final class SwiftProjectInspector {
           info: info,
           infoRel: infoRel,
           bundleId: bundleId,
-          overriddenByXtool: project.xtoolConfig?.bundleID != null,
+          overriddenByConfig: project.projectConfig?.bundleId != null,
         );
         if (infoBundleItem != null) appGroup.add(infoBundleItem);
       }
@@ -364,11 +370,11 @@ final class SwiftProjectInspector {
       buildVariables: const {},
       info: info,
       infoRel: infoRel,
-      explicitEntitlementsPath: project.xtoolConfig?.entitlementsPath == null
+      explicitEntitlementsPath: project.projectConfig?.entitlementsPath == null
           ? null
-          : _resolveProjectRelative(project.xtoolConfig!.entitlementsPath!),
+          : _resolveProjectRelative(project.projectConfig!.entitlementsPath!),
       appName: project.appName ?? product ?? paths.basename(project.root),
-      entitlementsRequired: project.xtoolConfig?.entitlementsPath != null,
+      entitlementsRequired: project.projectConfig?.entitlementsPath != null,
     );
     if (pushResult.corruptEntitlementsItem case final corrupt?) {
       appGroup.add(corrupt);
@@ -409,7 +415,7 @@ final class SwiftProjectInspector {
           project.containerPath,
           kind: project.kind,
           requestedScheme: project.scheme,
-          preferredProduct: project.xtoolConfig?.product,
+          preferredProduct: project.projectConfig?.product,
         );
     final xcodeprojPath = selection.xcodeprojPath;
     final pbxPath = xcodeprojPath == null
@@ -471,22 +477,22 @@ final class SwiftProjectInspector {
         project.product ??
         _string(app.string('productName')) ??
         _string(app.string('name'));
-    final xtoolBundleId = project.xtoolConfig?.tryResolveBundleId(
+    final configBundleId = project.projectConfig?.tryResolveBundleId(
       productName ?? '',
     );
 
     final String? bundleId;
-    if (xtoolBundleId != null) {
-      bundleId = xtoolBundleId;
+    if (configBundleId != null) {
+      bundleId = configBundleId;
       appGroup.add(
         InspectItem(
           id: 'bundle_id',
           label: 'Bundle ID',
           value: bundleId,
-          path: project.xtoolConfigPath == null
+          path: project.projectConfigPath == null
               ? pbxRel
-              : _rel(project.xtoolConfigPath!),
-          message: 'Set in xtool.yml.',
+              : _rel(project.projectConfigPath!),
+          message: 'Set in xcross_project.yaml.',
         ),
       );
     } else {
@@ -528,7 +534,7 @@ final class SwiftProjectInspector {
 
     if (infoPath != null &&
         !infoExists &&
-        project.xtoolConfig?.infoPath != null) {
+        project.projectConfig?.infoPath != null) {
       appGroup.add(
         InspectItem(
           id: 'info_plist',
@@ -537,7 +543,9 @@ final class SwiftProjectInspector {
           path: infoRel,
           status: InspectStatus.error,
           code: 'info_plist.missing',
-          message: 'Declared in xtool.yml (infoPath) but file does not exist.',
+          message:
+              'Declared in xcross_project.yaml (swift.info_path) but file '
+              'does not exist.',
         ),
       );
     } else if (infoPath != null && !infoExists && !generatesPlist) {
@@ -571,7 +579,7 @@ final class SwiftProjectInspector {
         info: info,
         infoRel: infoRel,
         bundleId: bundleId,
-        overriddenByXtool: project.xtoolConfig?.bundleID != null,
+        overriddenByConfig: project.projectConfig?.bundleId != null,
       );
       if (infoBundleItem != null) appGroup.add(infoBundleItem);
     }
@@ -620,11 +628,11 @@ final class SwiftProjectInspector {
       buildVariables: storeSettings,
       info: info,
       infoRel: infoRel,
-      explicitEntitlementsPath: project.xtoolConfig?.entitlementsPath == null
+      explicitEntitlementsPath: project.projectConfig?.entitlementsPath == null
           ? null
-          : _resolveProjectRelative(project.xtoolConfig!.entitlementsPath!),
+          : _resolveProjectRelative(project.projectConfig!.entitlementsPath!),
       appName: productName ?? project.appName ?? 'App',
-      entitlementsRequired: project.xtoolConfig?.entitlementsPath != null,
+      entitlementsRequired: project.projectConfig?.entitlementsPath != null,
     );
     if (pushResult.corruptEntitlementsItem case final corrupt?) {
       appGroup.add(corrupt);
@@ -850,9 +858,9 @@ final class SwiftProjectInspector {
     required Map<String, Object?>? info,
     required String infoRel,
     required String? bundleId,
-    required bool overriddenByXtool,
+    required bool overriddenByConfig,
   }) {
-    if (overriddenByXtool) return null;
+    if (overriddenByConfig) return null;
     final infoId = _string(info?['CFBundleIdentifier']);
     final isHardCoded = infoId != null && !_hasBuildVariable(infoId);
     final differsFromProject =
@@ -1040,8 +1048,8 @@ final class SwiftProjectInspector {
             status: InspectStatus.error,
             code: 'entitlements.missing',
             message:
-                'Declared in xtool.yml (entitlementsPath) but $entitlementsRel '
-                'does not exist.',
+                'Declared in xcross_project.yaml (swift.entitlements_path) but '
+                '$entitlementsRel does not exist.',
           ),
         );
       }
@@ -1176,8 +1184,8 @@ final class SwiftProjectInspector {
     required PbxProject pbx,
     required Map<String, String> storeSettings,
   }) {
-    if (project.xtoolConfig?.infoPath case final xtoolInfo?) {
-      return _resolveProjectRelative(xtoolInfo);
+    if (project.projectConfig?.infoPath case final configInfo?) {
+      return _resolveProjectRelative(configInfo);
     }
     final configured = _string(storeSettings['INFOPLIST_FILE']);
     if (configured == null || _hasBuildVariable(configured)) return null;

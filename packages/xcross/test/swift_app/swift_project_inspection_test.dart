@@ -189,47 +189,59 @@ void main() {
   }
 
   group('SwiftProjectInspector.hasSwiftProject', () {
-    test('detects SwiftPM, xtool.yml, xcodeproj, and xcworkspace only', () {
-      final host = detectPlatformHost();
-      final fs = host.fileSystem;
-      final paths = host.paths.context;
-      expect(
-        SwiftProjectInspector.hasSwiftProject(fs, paths, root.path),
-        isFalse,
-      );
+    test(
+      'detects SwiftPM, xcross_project.yaml swift:, xcodeproj, and xcworkspace only',
+      () {
+        final host = detectPlatformHost();
+        final fs = host.fileSystem;
+        final paths = host.paths.context;
+        expect(
+          SwiftProjectInspector.hasSwiftProject(fs, paths, root.path),
+          isFalse,
+        );
 
-      write('Package@swift-6.0.swift', '// swift-tools-version: 6.0\n');
-      expect(
-        SwiftProjectInspector.hasSwiftProject(fs, paths, root.path),
-        isTrue,
-      );
-      File(p.join(root.path, 'Package@swift-6.0.swift')).deleteSync();
+        write('Package@swift-6.0.swift', '// swift-tools-version: 6.0\n');
+        expect(
+          SwiftProjectInspector.hasSwiftProject(fs, paths, root.path),
+          isTrue,
+        );
+        File(p.join(root.path, 'Package@swift-6.0.swift')).deleteSync();
 
-      write('xtool.yml', 'version: 1\n');
-      expect(
-        SwiftProjectInspector.hasSwiftProject(fs, paths, root.path),
-        isTrue,
-      );
-      File(p.join(root.path, 'xtool.yml')).deleteSync();
+        // Non-swift xcross_project.yaml is ignored.
+        write('xcross_project.yaml', 'bundle_id: original\n');
+        expect(
+          SwiftProjectInspector.hasSwiftProject(fs, paths, root.path),
+          isFalse,
+        );
 
-      Directory(p.join(root.path, 'Demo.xcodeproj')).createSync();
-      expect(
-        SwiftProjectInspector.hasSwiftProject(fs, paths, root.path),
-        isTrue,
-      );
-      Directory(p.join(root.path, 'Demo.xcodeproj')).deleteSync();
+        write('xcross_project.yaml', 'swift:\n  org_id: com.example\n');
+        expect(
+          SwiftProjectInspector.hasSwiftProject(fs, paths, root.path),
+          isTrue,
+        );
+        File(p.join(root.path, 'xcross_project.yaml')).deleteSync();
 
-      Directory(p.join(root.path, 'Demo.xcworkspace')).createSync();
-      expect(
-        SwiftProjectInspector.hasSwiftProject(fs, paths, root.path),
-        isTrue,
-      );
-    });
+        Directory(p.join(root.path, 'Demo.xcodeproj')).createSync();
+        expect(
+          SwiftProjectInspector.hasSwiftProject(fs, paths, root.path),
+          isTrue,
+        );
+        Directory(p.join(root.path, 'Demo.xcodeproj')).deleteSync();
+
+        Directory(p.join(root.path, 'Demo.xcworkspace')).createSync();
+        expect(
+          SwiftProjectInspector.hasSwiftProject(fs, paths, root.path),
+          isTrue,
+        );
+      },
+    );
   });
 
   group('SwiftPM inspection', () {
-    test('reads healthy SwiftPM + xtool.yml + Info.plist + entitlements', () async {
-      write('Package.swift', '''
+    test(
+      'reads healthy SwiftPM + xcross_project.yaml + Info.plist + entitlements',
+      () async {
+        write('Package.swift', '''
 // swift-tools-version: 6.0
 import PackageDescription
 let package = Package(
@@ -239,54 +251,55 @@ let package = Package(
     targets: [.target(name: "MySwiftApp")]
 )
 ''');
-      write('xtool.yml', '''
-version: 1
-orgID: com.example
-product: MySwiftApp
-infoPath: Support/Info.plist
-entitlementsPath: Support/App.entitlements
+        write('xcross_project.yaml', '''
+swift:
+  org_id: com.example
+  product: MySwiftApp
+  info_path: Support/Info.plist
+  entitlements_path: Support/App.entitlements
 ''');
-      write(
-        'Support/Info.plist',
-        _plist(
-          '\t<key>CFBundleIdentifier</key>\n\t<string>\$(PRODUCT_BUNDLE_IDENTIFIER)</string>\n'
-          '\t<key>CFBundleShortVersionString</key>\n\t<string>1.4.2</string>\n'
-          '\t<key>CFBundleVersion</key>\n\t<string>9</string>\n'
-          '\t<key>UIBackgroundModes</key>\n\t<array><string>remote-notification</string></array>\n'
-          '\t<key>ServiceAPIKey</key>\n\t<string>AIzaSWIFTSECRET99</string>\n',
-        ),
-      );
-      write(
-        'Support/App.entitlements',
-        _plist(
-          '\t<key>aps-environment</key>\n\t<string>development</string>\n',
-        ),
-      );
+        write(
+          'Support/Info.plist',
+          _plist(
+            '\t<key>CFBundleIdentifier</key>\n\t<string>\$(PRODUCT_BUNDLE_IDENTIFIER)</string>\n'
+            '\t<key>CFBundleShortVersionString</key>\n\t<string>1.4.2</string>\n'
+            '\t<key>CFBundleVersion</key>\n\t<string>9</string>\n'
+            '\t<key>UIBackgroundModes</key>\n\t<array><string>remote-notification</string></array>\n'
+            '\t<key>ServiceAPIKey</key>\n\t<string>AIzaSWIFTSECRET99</string>\n',
+          ),
+        );
+        write(
+          'Support/App.entitlements',
+          _plist(
+            '\t<key>aps-environment</key>\n\t<string>development</string>\n',
+          ),
+        );
 
-      final json = await runJson();
-      expect(json['v'], 1);
-      expect(json['type'], 'project_inspect');
-      expect(json['bundleId'], 'com.example.MySwiftApp');
-      expect(json['teamId'], isNull);
-      expect(json['version'], '1.4.2');
-      expect(json['build'], 9);
-      expect(json['errors'], 0);
-      expect(json['warnings'], 0);
-      expect(item('swift_project').value, 'SwiftPM (MySwiftApp)');
-      expect(item('product').value, 'MySwiftApp');
-      expect(item('deployment_target').value, '17.0');
-      expect(item('aps_environment').value, 'development');
-      expect(item('background_mode').value, 'remote-notification');
+        final json = await runJson();
+        expect(json['v'], 1);
+        expect(json['type'], 'project_inspect');
+        expect(json['bundleId'], 'com.example.MySwiftApp');
+        expect(json['teamId'], isNull);
+        expect(json['version'], '1.4.2');
+        expect(json['build'], 9);
+        expect(json['errors'], 0);
+        expect(json['warnings'], 0);
+        expect(item('swift_project').value, 'SwiftPM (MySwiftApp)');
+        expect(item('product').value, 'MySwiftApp');
+        expect(item('deployment_target').value, '17.0');
+        expect(item('aps_environment').value, 'development');
+        expect(item('background_mode').value, 'remote-notification');
 
-      final secret = item('info_serviceapikey');
-      expect(secret.secret, isTrue);
-      expect(secret.displayValue, 'AIz…T99');
+        final secret = item('info_serviceapikey');
+        expect(secret.secret, isTrue);
+        expect(secret.displayValue, 'AIz…T99');
 
-      final text = await runText();
-      expect(text, contains('com.example.MySwiftApp'));
-      expect(text, isNot(contains('AIzaSWIFTSECRET99')));
-      expect(text, endsWith('Ready.\n'));
-    });
+        final text = await runText();
+        expect(text, contains('com.example.MySwiftApp'));
+        expect(text, isNot(contains('AIzaSWIFTSECRET99')));
+        expect(text, endsWith('Ready.\n'));
+      },
+    );
 
     test('flags missing bundleId, ambiguous products, and bad extensions', () {
       write('Package.swift', '''
@@ -304,13 +317,13 @@ let package = Package(
     ]
 )
 ''');
-      write('xtool.yml', '''
-version: 1
-bundleID: com.example.multi
-extensions:
-  - product: WidgetExt
-    bundleID: com.other.widget
-    infoPath: Support/MissingWidget-Info.plist
+      write('xcross_project.yaml', '''
+swift:
+  bundle_id: com.example.multi
+  extensions:
+    - product: WidgetExt
+      bundle_id: com.other.widget
+      info_path: Support/MissingWidget-Info.plist
 ''');
 
       final report = inspectSwift();
@@ -402,7 +415,7 @@ extensions:
     );
 
     test(
-      'detects differing configs, invalid xtool.yml, and missing app target',
+      'detects differing configs, invalid xcross_project.yaml swift:, and missing app target',
       () {
         write(
           'DemoSwiftApp.xcodeproj/project.pbxproj',
@@ -447,11 +460,11 @@ extensions:
           'entitlements.unreadable',
         );
 
-        write('xtool.yml', 'version: 999\n');
-        final brokenXtool = inspectSwift();
-        expect(brokenXtool.items.single.code, 'project.invalid_swift_project');
+        write('xcross_project.yaml', 'swift:\n  unknown_key: bad\n');
+        final brokenConfig = inspectSwift();
+        expect(brokenConfig.items.single.code, 'project.invalid_swift_project');
 
-        File(p.join(root.path, 'xtool.yml')).deleteSync();
+        File(p.join(root.path, 'xcross_project.yaml')).deleteSync();
         write('DemoSwiftApp.xcodeproj/project.pbxproj', '{ objects = {}; }');
         final noApp = inspectSwift();
         expect(

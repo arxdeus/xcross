@@ -5,24 +5,25 @@
 @internal
 library;
 
+import 'dart:io';
+
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/config/project_settings.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:yaml/yaml.dart';
 
-/// Parsed and validated `xtool.yml` configuration (schema v1).
+/// Parsed and validated `swift:` section inside `xcross_project.yaml`.
 ///
-/// Kept strictly separate from `xcross_project.yaml` (`ProjectSettings`) so
-/// xcross's own per-project state (such as `bundle_id: original|prefixed`)
-/// never collides with `xtool.yml`'s `bundleID` schema.
+/// Coexists with top-level [ProjectSettings] keys (such as
+/// `bundle_id: original|prefixed`, `ios_app_dir`, and `roots:`).
 @internal
 @immutable
-final class XtoolConfig {
-  const XtoolConfig({
-    required this.version,
-    this.orgID,
-    this.bundleID,
+final class SwiftProjectConfig {
+  const SwiftProjectConfig({
+    this.orgId,
+    this.bundleId,
     this.product,
     this.project,
     this.scheme,
@@ -30,16 +31,66 @@ final class XtoolConfig {
     this.entitlementsPath,
     this.iconPath,
     this.resources = const [],
-    this.skipLSP = false,
+    this.skipLsp = false,
     this.extensions = const [],
   });
 
-  /// Parses and validates `xtool.yml` from [content].
+  /// Parses and validates the `swift:` section in [content], throwing
+  /// [XcrossError] when the section is missing or invalid.
+  factory SwiftProjectConfig.parse(
+    String content, {
+    String sourcePath = fileName,
+    bool strictUnknownKeys = true,
+    void Function(String message)? warn,
+  }) {
+    final parsed = tryParse(
+      content,
+      sourcePath: sourcePath,
+      strictUnknownKeys: strictUnknownKeys,
+      warn: warn,
+    );
+    if (parsed == null) {
+      throw XcrossError('$sourcePath: missing "$sectionName" section.');
+    }
+    return parsed;
+  }
+
+  /// Canonical file name for xcross project configuration.
+  static const String fileName = ProjectSettings.projectFileName;
+
+  /// Top-level YAML section name storing Swift/Xcode app configuration.
+  static const String sectionName = 'swift';
+
+  static const Set<String> _swiftKeys = {
+    'org_id',
+    'bundle_id',
+    'product',
+    'project',
+    'scheme',
+    'info_path',
+    'entitlements_path',
+    'icon_path',
+    'resources',
+    'skip_lsp',
+    'extensions',
+  };
+
+  static const Set<String> _extensionKeys = {
+    'product',
+    'bundle_id',
+    'info_path',
+    'resources',
+    'entitlements_path',
+  };
+
+  /// Parses the optional `swift:` section of `xcross_project.yaml` from
+  /// [content].
   ///
-  /// Throws [XcrossError] on invalid YAML, unsupported schema version,
-  /// unexpected types, unknown keys (unless [strictUnknownKeys] is `false`, in
+  /// Returns `null` when [content] is empty or omits the `swift:` section.
+  /// Throws [XcrossError] on invalid YAML, non-mapping root or `swift:` value,
+  /// unknown keys under `swift:` (unless [strictUnknownKeys] is `false`, in
   /// which case [warn] receives a message), or invalid field values.
-  factory XtoolConfig.parse(
+  static SwiftProjectConfig? tryParse(
     String content, {
     String sourcePath = fileName,
     bool strictUnknownKeys = true,
@@ -51,59 +102,53 @@ final class XtoolConfig {
     } on YamlException catch (error) {
       throw XcrossError('$sourcePath: invalid YAML: ${error.message}');
     }
+    if (document == null) return null;
     if (document is! YamlMap) {
       throw XcrossError('$sourcePath: root must be a YAML mapping.');
     }
 
-    final root = _stringKeyedMap(document, sourcePath: sourcePath, path: r'$');
+    final rawSwift = document[sectionName];
+    if (rawSwift == null) return null;
+    if (rawSwift is! YamlMap) {
+      throw XcrossError('$sourcePath: "$sectionName" must be a YAML mapping.');
+    }
+
+    final root = _stringKeyedMap(
+      rawSwift,
+      sourcePath: sourcePath,
+      path: r'$.swift',
+    );
     _checkKeys(
       root,
-      _rootKeys,
+      _swiftKeys,
       sourcePath: sourcePath,
-      location: 'root',
+      location: sectionName,
       strict: strictUnknownKeys,
       warn: warn,
     );
 
-    final rawVersion = root['version'];
-    if (rawVersion == null) {
-      throw XcrossError(
-        '$sourcePath: missing required "version" field (expected '
-        '$supportedVersion).',
-      );
-    }
-    if (rawVersion is! int) {
-      throw XcrossError(
-        '$sourcePath: "version" must be an integer (expected '
-        '$supportedVersion, got ${rawVersion.runtimeType}).',
-      );
-    }
-    if (rawVersion != supportedVersion) {
-      throw XcrossError(
-        '$sourcePath: unsupported version $rawVersion (only version: '
-        '$supportedVersion is supported).',
-      );
-    }
-
     final iconPath = _optionalRelativePath(
-      root['iconPath'],
+      root['icon_path'],
       sourcePath: sourcePath,
-      field: 'iconPath',
+      field: '$sectionName.icon_path',
     );
     if (iconPath != null && !iconPath.toLowerCase().endsWith('.png')) {
       throw XcrossError(
-        '$sourcePath: "iconPath" must end in .png (got "$iconPath").',
+        '$sourcePath: "$sectionName.icon_path" must end in .png '
+        '(got "$iconPath").',
       );
     }
 
-    final skipLspRaw = root['skipLSP'];
-    final bool skipLSP;
+    final skipLspRaw = root['skip_lsp'];
+    final bool skipLsp;
     if (skipLspRaw == null) {
-      skipLSP = false;
+      skipLsp = false;
     } else if (skipLspRaw is bool) {
-      skipLSP = skipLspRaw;
+      skipLsp = skipLspRaw;
     } else {
-      throw XcrossError('$sourcePath: "skipLSP" must be a boolean.');
+      throw XcrossError(
+        '$sourcePath: "$sectionName.skip_lsp" must be a boolean.',
+      );
     }
 
     final extensions = _parseExtensions(
@@ -113,87 +158,56 @@ final class XtoolConfig {
       warn: warn,
     );
 
-    return XtoolConfig(
-      version: rawVersion,
-      orgID: _optionalString(
-        root['orgID'],
+    return SwiftProjectConfig(
+      orgId: _optionalString(
+        root['org_id'],
         sourcePath: sourcePath,
-        field: 'orgID',
+        field: '$sectionName.org_id',
       ),
-      bundleID: _optionalString(
-        root['bundleID'],
+      bundleId: _optionalString(
+        root['bundle_id'],
         sourcePath: sourcePath,
-        field: 'bundleID',
+        field: '$sectionName.bundle_id',
       ),
       product: _optionalProductName(
         root['product'],
         sourcePath: sourcePath,
-        field: 'product',
+        field: '$sectionName.product',
       ),
       project: _optionalRelativePath(
         root['project'],
         sourcePath: sourcePath,
-        field: 'project',
+        field: '$sectionName.project',
         allowRootDot: true,
       ),
       scheme: _optionalString(
         root['scheme'],
         sourcePath: sourcePath,
-        field: 'scheme',
+        field: '$sectionName.scheme',
       ),
       infoPath: _optionalRelativePath(
-        root['infoPath'],
+        root['info_path'],
         sourcePath: sourcePath,
-        field: 'infoPath',
+        field: '$sectionName.info_path',
       ),
       entitlementsPath: _optionalRelativePath(
-        root['entitlementsPath'],
+        root['entitlements_path'],
         sourcePath: sourcePath,
-        field: 'entitlementsPath',
+        field: '$sectionName.entitlements_path',
       ),
       iconPath: iconPath,
       resources: _optionalRelativePathList(
         root['resources'],
         sourcePath: sourcePath,
-        field: 'resources',
+        field: '$sectionName.resources',
       ),
-      skipLSP: skipLSP,
+      skipLsp: skipLsp,
       extensions: extensions,
     );
   }
 
-  /// Canonical file name for xtool project configuration.
-  static const String fileName = 'xtool.yml';
-
-  /// Only v1 of the `xtool.yml` schema is supported.
-  static const int supportedVersion = 1;
-
-  static const Set<String> _rootKeys = {
-    'version',
-    'orgID',
-    'bundleID',
-    'product',
-    'project',
-    'scheme',
-    'infoPath',
-    'entitlementsPath',
-    'iconPath',
-    'resources',
-    'skipLSP',
-    'extensions',
-  };
-
-  static const Set<String> _extensionKeys = {
-    'product',
-    'bundleID',
-    'infoPath',
-    'resources',
-    'entitlementsPath',
-  };
-
-  final int version;
-  final String? orgID;
-  final String? bundleID;
+  final String? orgId;
+  final String? bundleId;
   final String? product;
   final String? project;
   final String? scheme;
@@ -201,35 +215,35 @@ final class XtoolConfig {
   final String? entitlementsPath;
   final String? iconPath;
   final List<String> resources;
-  final bool skipLSP;
-  final List<XtoolExtensionConfig> extensions;
+  final bool skipLsp;
+  final List<SwiftExtensionConfig> extensions;
 
   /// Resolves the app bundle identifier for [productName].
   ///
-  /// Uses [bundleID] if set, otherwise `<orgID>.<productName>`. Throws
-  /// [XcrossError] when neither [bundleID] nor [orgID] is configured.
+  /// Uses [bundleId] if set, otherwise `<orgId>.<productName>`. Throws
+  /// [XcrossError] when neither [bundleId] nor [orgId] is configured.
   String resolveBundleId(String productName) {
     final resolved = tryResolveBundleId(productName);
     if (resolved != null) return resolved;
     throw XcrossError(
-      'Cannot resolve bundle identifier for "$productName": set "bundleID" or '
-      '"orgID" in $fileName.',
+      'Cannot resolve bundle identifier for "$productName": set '
+      '"$sectionName.bundle_id" or "$sectionName.org_id" in $fileName.',
     );
   }
 
-  /// Resolves the app bundle identifier if [bundleID] or [orgID] is set, or
+  /// Resolves the app bundle identifier if [bundleId] or [orgId] is set, or
   /// returns `null` when neither is configured (for example on an Xcode
   /// project whose `PRODUCT_BUNDLE_IDENTIFIER` comes from `project.pbxproj`).
   String? tryResolveBundleId(String productName) {
-    if (bundleID != null) return bundleID;
-    if (orgID != null) {
+    if (bundleId != null) return bundleId;
+    if (orgId != null) {
       if (productName.trim().isEmpty) return null;
-      return '$orgID.$productName';
+      return '$orgId.$productName';
     }
     return null;
   }
 
-  static List<XtoolExtensionConfig> _parseExtensions(
+  static List<SwiftExtensionConfig> _parseExtensions(
     Object? raw, {
     required String sourcePath,
     required bool strictUnknownKeys,
@@ -237,13 +251,15 @@ final class XtoolConfig {
   }) {
     if (raw == null) return const [];
     if (raw is! YamlList) {
-      throw XcrossError('$sourcePath: "extensions" must be a list.');
+      throw XcrossError(
+        '$sourcePath: "$sectionName.extensions" must be a list.',
+      );
     }
     final seenProducts = <String>{};
-    final result = <XtoolExtensionConfig>[];
+    final result = <SwiftExtensionConfig>[];
     for (var i = 0; i < raw.length; i++) {
       final entry = raw[i];
-      final fieldPrefix = 'extensions[$i]';
+      final fieldPrefix = '$sectionName.extensions[$i]';
       if (entry is! YamlMap) {
         throw XcrossError(
           '$sourcePath: "$fieldPrefix" must be a YAML mapping.',
@@ -274,28 +290,28 @@ final class XtoolConfig {
         );
       }
       final infoPath = _requiredRelativePath(
-        map['infoPath'],
+        map['info_path'],
         sourcePath: sourcePath,
-        field: '$fieldPrefix.infoPath',
+        field: '$fieldPrefix.info_path',
       );
       result.add(
-        XtoolExtensionConfig(
+        SwiftExtensionConfig(
           product: product,
-          bundleID: _optionalString(
-            map['bundleID'],
-            sourcePath: sourcePath,
-            field: '$fieldPrefix.bundleID',
-          ),
           infoPath: infoPath,
+          bundleId: _optionalString(
+            map['bundle_id'],
+            sourcePath: sourcePath,
+            field: '$fieldPrefix.bundle_id',
+          ),
           resources: _optionalRelativePathList(
             map['resources'],
             sourcePath: sourcePath,
             field: '$fieldPrefix.resources',
           ),
           entitlementsPath: _optionalRelativePath(
-            map['entitlementsPath'],
+            map['entitlements_path'],
             sourcePath: sourcePath,
-            field: '$fieldPrefix.entitlementsPath',
+            field: '$fieldPrefix.entitlements_path',
           ),
         ),
       );
@@ -332,7 +348,7 @@ final class XtoolConfig {
   }) {
     for (final key in map.keys) {
       if (allowed.contains(key)) continue;
-      final suggestion = _caseInsensitiveMatch(key, allowed);
+      final suggestion = _suggestKey(key, allowed);
       final hint = suggestion == null ? '' : ' (did you mean "$suggestion"?)';
       final message =
           '$sourcePath: unknown key "$key" in $location$hint. '
@@ -344,13 +360,16 @@ final class XtoolConfig {
     }
   }
 
-  static String? _caseInsensitiveMatch(String key, Set<String> allowed) {
-    final lower = key.toLowerCase();
+  static String? _suggestKey(String key, Set<String> allowed) {
+    final normalized = _normalizeKeyForHint(key);
     for (final candidate in allowed) {
-      if (candidate.toLowerCase() == lower) return candidate;
+      if (_normalizeKeyForHint(candidate) == normalized) return candidate;
     }
     return null;
   }
+
+  static String _normalizeKeyForHint(String key) =>
+      key.toLowerCase().replaceAll(RegExp('[_-]'), '');
 
   static String _requiredString(
     Object? raw, {
@@ -525,28 +544,28 @@ final class XtoolConfig {
   }
 }
 
-/// One app extension entry in `xtool.yml` `extensions:`.
+/// One app extension entry in `xcross_project.yaml` `swift.extensions:`.
 @internal
 @immutable
-final class XtoolExtensionConfig {
-  const XtoolExtensionConfig({
+final class SwiftExtensionConfig {
+  const SwiftExtensionConfig({
     required this.product,
     required this.infoPath,
-    this.bundleID,
+    this.bundleId,
     this.resources = const [],
     this.entitlementsPath,
   });
 
   final String product;
-  final String? bundleID;
   final String infoPath;
+  final String? bundleId;
   final List<String> resources;
   final String? entitlementsPath;
 
-  /// Resolves the extension's bundle identifier from [bundleID] or
+  /// Resolves the extension's bundle identifier from [bundleId] or
   /// `<appBundleId>.<product>`.
   String resolveBundleId(String appBundleId) {
-    if (bundleID != null) return bundleID!;
+    if (bundleId != null) return bundleId!;
     final trimmedApp = appBundleId.trim();
     if (trimmedApp.isEmpty) {
       throw XcrossError(
@@ -558,10 +577,11 @@ final class XtoolExtensionConfig {
   }
 }
 
-/// Reads and validates `xtool.yml` from an injected [HostFileSystemInterface].
+/// Reads and validates the `swift:` section of `xcross_project.yaml` from an
+/// injected [HostFileSystemInterface].
 @internal
-final class XtoolConfigReader {
-  const XtoolConfigReader(
+final class SwiftProjectConfigReader {
+  const SwiftProjectConfigReader(
     this.fileSystem,
     this.paths, {
     this.strictUnknownKeys = true,
@@ -573,20 +593,35 @@ final class XtoolConfigReader {
   final bool strictUnknownKeys;
   final void Function(String message)? warn;
 
-  /// Path to `xtool.yml` under [projectRoot].
+  /// Path to `xcross_project.yaml` under [projectRoot].
   String configPath(String projectRoot) =>
-      paths.join(projectRoot, XtoolConfig.fileName);
+      paths.join(projectRoot, SwiftProjectConfig.fileName);
 
-  /// Whether `xtool.yml` exists in [projectRoot].
-  bool exists(String projectRoot) =>
-      fileSystem.file(configPath(projectRoot)).existsSync();
+  /// Whether `xcross_project.yaml` in [projectRoot] defines a non-null
+  /// `swift:` section.
+  bool hasSwiftSection(String projectRoot) {
+    final file = fileSystem.file(configPath(projectRoot));
+    if (!file.existsSync()) return false;
+    final Object? document;
+    try {
+      document = loadYaml(file.readAsStringSync());
+    } on FileSystemException {
+      return false;
+    } on YamlException {
+      return false;
+    }
+    return document is YamlMap &&
+        document.containsKey(SwiftProjectConfig.sectionName) &&
+        document[SwiftProjectConfig.sectionName] != null;
+  }
 
-  /// Loads `xtool.yml` from [projectRoot], or returns `null` when absent.
-  XtoolConfig? loadIfExists(String projectRoot) {
+  /// Loads `swift:` from `xcross_project.yaml` in [projectRoot], or returns
+  /// `null` when the file or `swift:` section is absent.
+  SwiftProjectConfig? loadIfExists(String projectRoot) {
     final path = configPath(projectRoot);
     final file = fileSystem.file(path);
     if (!file.existsSync()) return null;
-    return XtoolConfig.parse(
+    return SwiftProjectConfig.tryParse(
       file.readAsStringSync(),
       sourcePath: path,
       strictUnknownKeys: strictUnknownKeys,
@@ -594,16 +629,18 @@ final class XtoolConfigReader {
     );
   }
 
-  /// Loads `xtool.yml` from [projectRoot], throwing [XcrossError] if missing.
-  XtoolConfig load(String projectRoot) => loadFile(configPath(projectRoot));
+  /// Loads `swift:` from `xcross_project.yaml` in [projectRoot], throwing
+  /// [XcrossError] if the file or section is missing.
+  SwiftProjectConfig load(String projectRoot) =>
+      loadFile(configPath(projectRoot));
 
-  /// Loads and validates `xtool.yml` from [path].
-  XtoolConfig loadFile(String path) {
+  /// Loads and validates `swift:` from [path].
+  SwiftProjectConfig loadFile(String path) {
     final file = fileSystem.file(path);
     if (!file.existsSync()) {
       throw XcrossError('Configuration file not found: $path');
     }
-    return XtoolConfig.parse(
+    return SwiftProjectConfig.parse(
       file.readAsStringSync(),
       sourcePath: path,
       strictUnknownKeys: strictUnknownKeys,

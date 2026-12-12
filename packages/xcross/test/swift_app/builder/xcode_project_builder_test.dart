@@ -72,7 +72,7 @@ void main() {
   }
 
   test(
-    'builds standalone .xcodeproj without xtool.yml: multi-target topological deps, xcconfig [sdk=], synchronized folder, xcframework, appex, and simulator AdHocSigner',
+    'builds standalone .xcodeproj without config file: multi-target topological deps, xcconfig [sdk=], synchronized folder, xcframework, appex, and simulator AdHocSigner',
     () async {
       final ctx = harness.paths;
       final root = ctx.join(harness.rootDir.path, 'NativeApp');

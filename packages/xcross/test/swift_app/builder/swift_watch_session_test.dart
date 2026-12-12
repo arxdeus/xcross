@@ -46,7 +46,9 @@ void main() {
       final pbxFile = File(ctx.join(root, 'App.xcodeproj', 'project.pbxproj'))
         ..parent.createSync(recursive: true)
         ..writeAsStringSync('v1');
-      File(ctx.join(root, 'xtool.yml')).writeAsStringSync('version: 1\n');
+      File(
+        ctx.join(root, 'xcross_project.yaml'),
+      ).writeAsStringSync('swift:\n  product: Demo\n');
       File(
         ctx.join(root, '.build', 'ignored.swift'),
       ).writeAsStringSync('ignored');

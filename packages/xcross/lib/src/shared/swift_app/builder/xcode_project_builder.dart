@@ -116,8 +116,7 @@ final class XcodeBuiltTarget {
 }
 
 /// First-class builder for native `.xcodeproj` and `.xcworkspace` + `.xcscheme`
-/// iOS projects (without requiring `xtool.yml`, while honoring optional
-/// `xtool.yml` overrides).
+/// iOS projects (honoring optional `xcross_project.yaml` `swift:` overrides).
 @internal
 final class XcodeProjectBuilder<T extends PlatformHostInterface> {
   const XcodeProjectBuilder({
@@ -154,7 +153,7 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
     final selectedScheme = _selectScheme(
       schemes,
       requestedName:
-          options.scheme ?? project.xtoolConfig?.scheme ?? project.scheme,
+          options.scheme ?? project.projectConfig?.scheme ?? project.scheme,
     );
     final configName = _resolveConfigurationName(
       selectedScheme,
@@ -199,8 +198,8 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
           'PRODUCT_BUNDLE_IDENTIFIER': options.bundleId!,
         if (isRoot &&
             options.bundleId == null &&
-            project.xtoolConfig?.bundleID != null)
-          'PRODUCT_BUNDLE_IDENTIFIER': project.xtoolConfig!.bundleID!,
+            project.projectConfig?.bundleId != null)
+          'PRODUCT_BUNDLE_IDENTIFIER': project.projectConfig!.bundleId!,
         if (isRoot && options.appName != null) 'PRODUCT_NAME': options.appName!,
       };
       targetSettings[node.key] = await settingsEvaluator.evaluate(
@@ -231,7 +230,7 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
         rootSettings.string('EXECUTABLE_NAME') ?? rootProductName;
     final rootBundleId =
         options.bundleId ??
-        project.xtoolConfig?.tryResolveBundleId(rootProductName) ??
+        project.projectConfig?.tryResolveBundleId(rootProductName) ??
         rootSettings.string('PRODUCT_BUNDLE_IDENTIFIER') ??
         project.bundleId ??
         _fallbackBundleId(rootProductName);
@@ -531,7 +530,7 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
   }) {
     final paths = runner.host.paths.context;
     final explicitProduct =
-        options.product ?? project.xtoolConfig?.product ?? project.product;
+        options.product ?? project.projectConfig?.product ?? project.product;
 
     if (explicitProduct != null && explicitProduct.trim().isNotEmpty) {
       final needle = explicitProduct.trim();
@@ -1923,11 +1922,12 @@ $depLines
       project,
       targetObj,
       settings,
-      xtoolInfoOverridePath: isRoot && rootProject.xtoolConfig?.infoPath != null
+      configInfoOverridePath:
+          isRoot && rootProject.projectConfig?.infoPath != null
           ? paths.joinAll([
               rootProject.root,
               ...SwiftBuildHelpers.splitMixedPath(
-                rootProject.xtoolConfig!.infoPath!,
+                rootProject.projectConfig!.infoPath!,
               ),
             ])
           : null,
@@ -1941,7 +1941,7 @@ $depLines
         ? null
         : settings.expand(rawLaunchStoryboard);
     final verbatimResources = isRoot
-        ? (rootProject.xtoolConfig?.resources ?? const <String>[])
+        ? (rootProject.projectConfig?.resources ?? const <String>[])
         : const <String>[];
 
     final compiledResources = await resources.compileAndStage(
@@ -1981,12 +1981,12 @@ $depLines
     };
     if (productType == PbxProductType.application) {
       final explicitEntitlementsPath =
-          rootProject.xtoolConfig?.entitlementsPath == null
+          rootProject.projectConfig?.entitlementsPath == null
           ? null
           : paths.joinAll([
               rootProject.root,
               ...SwiftBuildHelpers.splitMixedPath(
-                rootProject.xtoolConfig!.entitlementsPath!,
+                rootProject.projectConfig!.entitlementsPath!,
               ),
             ]);
       final resolvedEntitlements = assembler.resolveEntitlements(
@@ -2009,12 +2009,12 @@ $depLines
               ...settings.values,
             };
 
-      final iconPath = rootProject.xtoolConfig?.iconPath == null
+      final iconPath = rootProject.projectConfig?.iconPath == null
           ? null
           : paths.joinAll([
               rootProject.root,
               ...SwiftBuildHelpers.splitMixedPath(
-                rootProject.xtoolConfig!.iconPath!,
+                rootProject.projectConfig!.iconPath!,
               ),
             ]);
 
@@ -2136,11 +2136,11 @@ $depLines
     PbxProject project,
     PbxObject targetObj,
     ResolvedTargetSettings settings, {
-    String? xtoolInfoOverridePath,
+    String? configInfoOverridePath,
   }) {
     final paths = runner.host.paths.context;
     final infoPath =
-        xtoolInfoOverridePath ??
+        configInfoOverridePath ??
         _resolvePathSetting(
           settings.string('INFOPLIST_FILE'),
           baseDir: project.projectDirectory,

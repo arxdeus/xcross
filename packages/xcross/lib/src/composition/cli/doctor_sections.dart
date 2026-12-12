@@ -416,7 +416,7 @@ final class DoctorSections<T extends PlatformHostInterface> {
           DoctorCheck.warning(
             'Product',
             'Multiple products declared ($names); pass --product or set '
-                'product in xtool.yml.',
+                'swift.product in xcross_project.yaml.',
           ),
         );
       } else {
@@ -451,19 +451,22 @@ final class DoctorSections<T extends PlatformHostInterface> {
       ),
     );
 
-    if (project.xtoolConfigPath case final xtoolPath?) {
+    if (project.projectConfigPath case final configPath?) {
       checks.add(
         DoctorCheck.success(
-          'xtool.yml',
+          'xcross_project.yaml',
           project.bundleId == null
-              ? 'Configured'
+              ? 'Configured (swift:)'
               : 'Configured (${project.bundleId})',
-          path: xtoolPath,
+          path: configPath,
         ),
       );
     } else {
       checks.add(
-        const DoctorCheck.success('xtool.yml', 'Not present (optional)'),
+        const DoctorCheck.success(
+          'xcross_project.yaml',
+          'No swift section (optional)',
+        ),
       );
     }
 

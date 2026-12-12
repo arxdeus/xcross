@@ -325,8 +325,8 @@ let package = Package(
 )
 ''');
       files
-          .file('/project/xtool.yml')
-          .writeAsStringSync('version: 1\norgID: com.example\n');
+          .file('/project/xcross_project.yaml')
+          .writeAsStringSync('swift:\n  org_id: com.example\n');
 
       const environment = {'XCROSS_NO_UPDATE_CHECK': '1', 'HOME': '/project'};
       final host = LinuxHost(

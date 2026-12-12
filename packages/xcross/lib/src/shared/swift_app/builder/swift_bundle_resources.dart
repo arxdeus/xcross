@@ -40,7 +40,7 @@ final class SwiftBundleResources {
       AppleResourceStager(fileSystem: fileSystem, paths: paths, log: log);
 
   /// Compiles and stages all [resourcePaths] (and optional [verbatimResources]
-  /// from `xtool.yml`) into [bundleDir].
+  /// from `xcross_project.yaml`) into [bundleDir].
   Future<SwiftCompiledResources> compileAndStage({
     required List<String> resourcePaths,
     required String bundleDir,

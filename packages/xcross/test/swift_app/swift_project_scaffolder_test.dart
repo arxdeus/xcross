@@ -14,9 +14,9 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_project.dart';
+import 'package:xcross/src/shared/swift_app/project/swift_project_config.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_project_discovery.dart';
 import 'package:xcross/src/shared/swift_app/project/swiftpm_manifest_info.dart';
-import 'package:xcross/src/shared/swift_app/project/xtool_config.dart';
 import 'package:xcross/src/shared/swift_app/scaffold/swift_project_scaffolder.dart';
 
 void main() {
@@ -68,7 +68,7 @@ void main() {
         result.createdFiles,
         containsAll([
           'Package.swift',
-          'xtool.yml',
+          'xcross_project.yaml',
           'Sources/my_swift_app/my_swift_appApp.swift',
           'Sources/my_swift_app/ContentView.swift',
           '.gitignore',
@@ -90,14 +90,13 @@ void main() {
       expect(manifest.iosDeploymentTarget, '17.0');
       expect(manifest.libraryProducts.single.name, 'my_swift_app');
 
-      final xtoolText = File(
-        p.join(projectDir, 'xtool.yml'),
+      final projectYamlText = File(
+        p.join(projectDir, 'xcross_project.yaml'),
       ).readAsStringSync();
-      final xtool = XtoolConfig.parse(xtoolText);
-      expect(xtool.version, 1);
-      expect(xtool.orgID, 'com.example');
-      expect(xtool.product, 'my_swift_app');
-      expect(xtool.skipLSP, isFalse);
+      final projectConfig = SwiftProjectConfig.parse(projectYamlText);
+      expect(projectConfig.orgId, 'com.example');
+      expect(projectConfig.product, 'my_swift_app');
+      expect(projectConfig.skipLsp, isFalse);
 
       final appSwift = File(
         p.join(projectDir, 'Sources', 'my_swift_app', 'my_swift_appApp.swift'),
@@ -115,11 +114,12 @@ void main() {
       final gitignore = File(
         p.join(projectDir, '.gitignore'),
       ).readAsStringSync();
-      expect(gitignore, contains('.build/'));
-      expect(gitignore, contains('build/'));
-      expect(gitignore, contains('.xcross/'));
-      expect(gitignore, contains('xtool/'));
-      expect(gitignore, contains('.DS_Store'));
+      expect(gitignore.trim().split('\n'), [
+        '.build/',
+        'build/',
+        '.xcross/',
+        '.DS_Store',
+      ]);
 
       final lspJson =
           jsonDecode(
@@ -163,13 +163,13 @@ void main() {
       expect(manifest.executableProducts.single.name, 'ExecApp');
       expect(manifest.executableTargets.single.name, 'ExecApp');
 
-      final xtool = XtoolConfig.parse(
-        File(p.join(projectDir, 'xtool.yml')).readAsStringSync(),
+      final projectConfig = SwiftProjectConfig.parse(
+        File(p.join(projectDir, 'xcross_project.yaml')).readAsStringSync(),
       );
-      expect(xtool.orgID, isNull);
-      expect(xtool.bundleID, 'dev.xcross.ExecApp');
-      expect(xtool.product, 'ExecApp');
-      expect(xtool.skipLSP, isTrue);
+      expect(projectConfig.orgId, isNull);
+      expect(projectConfig.bundleId, 'dev.xcross.ExecApp');
+      expect(projectConfig.product, 'ExecApp');
+      expect(projectConfig.skipLsp, isTrue);
 
       expect(
         File(p.join(projectDir, '.sourcekit-lsp', 'config.json')).existsSync(),
@@ -241,7 +241,7 @@ void main() {
   });
 
   test(
-    'quotes YAML string scalars in xtool.yml and rejects invalid identifier dots',
+    'quotes YAML string scalars in xcross_project.yaml and rejects invalid identifier dots',
     () async {
       for (final badId in ['.com.example', 'com.example.', 'com..example']) {
         await expectLater(
@@ -276,13 +276,13 @@ void main() {
           orgId: 'null',
         ),
       );
-      final xtoolText = File(
-        p.join(projectDir, 'xtool.yml'),
+      final projectYamlText = File(
+        p.join(projectDir, 'xcross_project.yaml'),
       ).readAsStringSync();
-      expect(xtoolText, contains('orgID: "null"'));
-      expect(xtoolText, contains('product: "true"'));
-      final parsed = XtoolConfig.parse(xtoolText);
-      expect(parsed.orgID, 'null');
+      expect(projectYamlText, contains('org_id: "null"'));
+      expect(projectYamlText, contains('product: "true"'));
+      final parsed = SwiftProjectConfig.parse(projectYamlText);
+      expect(parsed.orgId, 'null');
       expect(parsed.product, 'true');
 
       final yesBundleDir = p.join(root.path, 'yes');
@@ -293,11 +293,11 @@ void main() {
           bundleId: 'yes',
         ),
       );
-      final yesXtool = XtoolConfig.parse(
-        File(p.join(yesBundleDir, 'xtool.yml')).readAsStringSync(),
+      final yesConfig = SwiftProjectConfig.parse(
+        File(p.join(yesBundleDir, 'xcross_project.yaml')).readAsStringSync(),
       );
-      expect(yesXtool.bundleID, 'yes');
-      expect(yesXtool.product, 'yes');
+      expect(yesConfig.bundleId, 'yes');
+      expect(yesConfig.product, 'yes');
     },
   );
 }

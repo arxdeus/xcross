@@ -31,7 +31,7 @@ typedef SwiftRunSession =
 
 /// Host-neutral content-hash source watcher for Swift, ObjC, C/C++, Xcode
 /// project/config/scheme/storyboard/xib/xcassets/xcstrings, SwiftPM manifest,
-/// plist, and `xtool.yml` files across Windows, Linux, and macOS.
+/// plist, and `xcross_project.yaml` files across Windows, Linux, and macOS.
 @internal
 final class SwiftSourceWatcher {
   SwiftSourceWatcher(
@@ -72,7 +72,7 @@ final class SwiftSourceWatcher {
     'Package.swift',
     'contents.xcworkspacedata',
     'project.pbxproj',
-    'xtool.yml',
+    'xcross_project.yaml',
   };
 
   static final Set<String> _watchedFilenamesLower = {

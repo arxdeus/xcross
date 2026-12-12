@@ -115,6 +115,6 @@ package | flutter build | `.app`, `.ipa`, install, precache, clean. | flutter-bu
 code | IDE debugging | F5, breakpoints, DevTools. | ide-integration.md
 wifi | Go wireless | Pair once, drop the cable. | wireless.md
 kotlin | Compose guide | Watch mode, caching, limits. | compose.md
-code | Swift & Xcode | Native Xcode projects, SwiftPM + `xtool.yml`, simulator builds. | swift.md
+code | Swift & Xcode | Native Xcode projects, SwiftPM apps, simulator builds. | swift.md
 wrench | Troubleshooting | When a step fails. | troubleshooting.md
 ```

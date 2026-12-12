@@ -6,8 +6,8 @@
 library;
 
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/swift_app/project/swift_project_config.dart';
 import 'package:xcross/src/shared/swift_app/project/swiftpm_manifest_info.dart';
-import 'package:xcross/src/shared/swift_app/project/xtool_config.dart';
 
 /// Container format discovered for a regular Swift iOS project.
 @internal
@@ -21,8 +21,8 @@ final class SwiftProject {
     required this.root,
     required this.kind,
     required this.containerPath,
-    this.xtoolConfigPath,
-    this.xtoolConfig,
+    this.projectConfigPath,
+    this.projectConfig,
     this.scheme,
     this.product,
     this.bundleId,
@@ -41,11 +41,13 @@ final class SwiftProject {
   /// `*.xcworkspace`.
   final String containerPath;
 
-  /// Path to `xtool.yml` in [root] when present, otherwise `null`.
-  final String? xtoolConfigPath;
+  /// Path to `xcross_project.yaml` in [root] when its `swift:` section is
+  /// present, otherwise `null`.
+  final String? projectConfigPath;
 
-  /// Parsed `xtool.yml` configuration when present, otherwise `null`.
-  final XtoolConfig? xtoolConfig;
+  /// Parsed `swift:` section from `xcross_project.yaml` when present, otherwise
+  /// `null`.
+  final SwiftProjectConfig? projectConfig;
 
   /// Selected Xcode scheme name (always `null` for [SwiftProjectKind.swiftPackage]).
   final String? scheme;

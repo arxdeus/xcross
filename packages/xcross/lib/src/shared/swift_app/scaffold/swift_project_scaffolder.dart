@@ -11,7 +11,7 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/errors/errors.dart';
-import 'package:xcross/src/shared/swift_app/project/xtool_config.dart';
+import 'package:xcross/src/shared/swift_app/project/swift_project_config.dart';
 
 /// Options for scaffolding a new SwiftUI iOS project (`xcross swift new`).
 @internal
@@ -67,9 +67,9 @@ final class SwiftScaffoldResult {
   final List<String> createdFiles;
 }
 
-/// Generates a ready-to-compile SwiftUI iOS SwiftPM project compatible with
-/// `xtool 2.0.0` (`Package.swift`, `xtool.yml`, SwiftUI sources, `.gitignore`,
-/// and `.sourcekit-lsp/config.json`).
+/// Generates a ready-to-compile SwiftUI iOS SwiftPM project (`Package.swift`,
+/// `xcross_project.yaml`, SwiftUI sources, `.gitignore`, and
+/// `.sourcekit-lsp/config.json`).
 @internal
 final class SwiftProjectScaffolder {
   const SwiftProjectScaffolder(this.fileSystem, this.paths);
@@ -109,14 +109,14 @@ final class SwiftProjectScaffolder {
 
     final orgId = _validatedIdentifier(
       options.orgId,
-      field: 'orgID',
+      field: 'org_id',
       allowDotPrefix: true,
     );
     final explicitBundleId = options.bundleId == null
         ? null
         : _validatedIdentifier(
             options.bundleId!,
-            field: 'bundleID',
+            field: 'bundle_id',
             allowDotPrefix: true,
           );
     final resolvedBundleId = explicitBundleId ?? '$orgId.$moduleName';
@@ -153,7 +153,7 @@ final class SwiftProjectScaffolder {
         platformExpr: platformExpr,
         executableProduct: options.executableProduct,
       ),
-      XtoolConfig.fileName: _xtoolYml(
+      SwiftProjectConfig.fileName: _xcrossProjectYaml(
         orgId: orgId,
         explicitBundleId: explicitBundleId,
         productName: moduleName,
@@ -281,21 +281,22 @@ $targetDecl
 ''';
   }
 
-  static String _xtoolYml({
+  static String _xcrossProjectYaml({
     required String orgId,
     required String? explicitBundleId,
     required String productName,
     required bool skipLsp,
   }) {
-    final buffer = StringBuffer()..writeln('version: 1');
+    final buffer = StringBuffer()
+      ..writeln('${SwiftProjectConfig.sectionName}:');
     if (explicitBundleId != null) {
-      buffer.writeln('bundleID: ${_yamlString(explicitBundleId)}');
+      buffer.writeln('  bundle_id: ${_yamlString(explicitBundleId)}');
     } else {
-      buffer.writeln('orgID: ${_yamlString(orgId)}');
+      buffer.writeln('  org_id: ${_yamlString(orgId)}');
     }
-    buffer.writeln('product: ${_yamlString(productName)}');
+    buffer.writeln('  product: ${_yamlString(productName)}');
     if (skipLsp) {
-      buffer.writeln('skipLSP: true');
+      buffer.writeln('  skip_lsp: true');
     }
     return buffer.toString();
   }
@@ -343,7 +344,6 @@ struct ContentView: View {
 .build/
 build/
 .xcross/
-xtool/
 .DS_Store
 ''';
 

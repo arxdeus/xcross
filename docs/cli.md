@@ -153,7 +153,7 @@ xcross swift doctor     # in a SwiftPM or Xcode project
 
 Read-only, no flags. Each checks only what its own framework needs: the project, its toolchain, the Darwin SDK, then the shared deployment checks (device tools, auth, connected iOS versions). Output is grouped into project, toolchain and deployment sections, each headed by its worst status. Missing project or device context is a warning. A failed requirement exits non-zero.
 
-`flutter doctor` also reports, for profile and release, whether an AOT compiler is shipped, cached, pinned, published or missing. `compose doctor` lists every Compose requirement on its own row (Kotlin/Native, JDK 21+, Gradle, `swiftc`, `clang`, `ld64.lld`, Swift imports). A missing Kotlin/Native download is only a warning, since the first build fetches it. `swift doctor` discovers `Package.swift`, `*.xcworkspace`, or `*.xcodeproj`, reports scheme/product, deployment target, `xtool.yml`, unsupported Xcode resources/script phases, and checks Swift imports against the installed Darwin SDK.
+`flutter doctor` also reports, for profile and release, whether an AOT compiler is shipped, cached, pinned, published or missing. `compose doctor` lists every Compose requirement on its own row (Kotlin/Native, JDK 21+, Gradle, `swiftc`, `clang`, `ld64.lld`, Swift imports). A missing Kotlin/Native download is only a warning, since the first build fetches it. `swift doctor` discovers `Package.swift`, `*.xcworkspace`, or `*.xcodeproj`, reports scheme/product, deployment target, `xcross_project.yaml` (`swift:` section), unsupported Xcode resources/script phases, and checks Swift imports against the installed Darwin SDK.
 
 ## tunnel
 
@@ -194,7 +194,7 @@ xcross inspect crash pull --latest --app com.example.app --out crash-reports
 
 ### inspect project
 
-`xcross inspect project [--json]` checks the current project's iOS settings, push notification setup, Firebase configuration, and app version. When `pubspec.yaml` is absent and a SwiftPM or Xcode project (`Package.swift`, `xtool.yml`, `*.xcworkspace`, or `*.xcodeproj`) is present, it inspects that Swift/Xcode project using the same v1 JSON report schema.
+`xcross inspect project [--json]` checks the current project's iOS settings, push notification setup, Firebase configuration, and app version. When `pubspec.yaml` is absent and a SwiftPM or Xcode project (`Package.swift`, a `swift:` section in `xcross_project.yaml`, `*.xcworkspace`, or `*.xcodeproj`) is present, it inspects that Swift/Xcode project using the same v1 JSON report schema.
 
 | Flag     |                                      |
 | -------- | ------------------------------------ |
@@ -393,7 +393,7 @@ xcross compose run --watch
 
 ## swift
 
-Build, install, run and scaffold native Xcode (`.xcodeproj` / `.xcworkspace` + `.xcscheme`) and SwiftPM (`Package.swift` / `xtool.yml`) iOS apps without Xcode. See [Swift and Xcode apps](swift.md).
+Build, install, run and scaffold native Xcode (`.xcodeproj` / `.xcworkspace` + `.xcscheme`) and SwiftPM (`Package.swift` + optional `xcross_project.yaml`) iOS apps without Xcode. See [Swift and Xcode apps](swift.md).
 
 ```sh
 xcross swift new MyApp --org-id com.acme
@@ -404,14 +404,14 @@ xcross swift run --watch
 
 ### swift new
 
-`xcross swift new <name>` generates a SwiftUI SwiftPM project (`Package.swift`, `xtool.yml`, `Sources/`, `.gitignore`, `.sourcekit-lsp/config.json`).
+`xcross swift new <name>` generates a SwiftUI SwiftPM project (`Package.swift`, `xcross_project.yaml`, `Sources/`, `.gitignore`, `.sourcekit-lsp/config.json`).
 
-| Flag                | Default       |                                                                                              |
-| ------------------- | ------------- | -------------------------------------------------------------------------------------------- |
-| `--org-id <id>`     | `com.example` | Organization prefix used for `orgID` in `xtool.yml` (`<orgID>.<module>`)                    |
-| `--bundle-id <id>`  |               | Explicit `bundleID` in `xtool.yml` instead of `orgID`                                        |
-| `--executable`      | off           | Generate an `.executable` product and `.executableTarget` instead of `.library` + `.target`  |
-| `--skip-lsp`        | off           | Skip `.sourcekit-lsp/config.json` and write `skipLSP: true` in `xtool.yml`                   |
+| Flag                | Default       |                                                                                                      |
+| ------------------- | ------------- | ---------------------------------------------------------------------------------------------------- |
+| `--org-id <id>`     | `com.example` | Organization prefix used for `swift.org_id` in `xcross_project.yaml` (`<org_id>.<module>`)           |
+| `--bundle-id <id>`  |               | Explicit `swift.bundle_id` in `xcross_project.yaml` instead of `swift.org_id`                        |
+| `--executable`      | off           | Generate an `.executable` product and `.executableTarget` instead of `.library` + `.target`          |
+| `--skip-lsp`        | off           | Skip `.sourcekit-lsp/config.json` and write `swift.skip_lsp: true` in `xcross_project.yaml`          |
 | `--force`           | off           | Overwrite files in a non-empty target directory                                              |
 | `--directory <dir>` | current dir   | Parent directory where `<name>` is created                                                   |
 

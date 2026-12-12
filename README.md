@@ -16,7 +16,7 @@
 
 </div>
 
-xcross builds your iOS app with the official Swift and LLVM toolchains, signs it with your Apple ID or an App Store Connect API key, installs it on a real iPhone, launches it, and gives you hot reload, all from a Windows or Linux machine (macOS works too). It supports **Flutter**, **Compose Multiplatform**, and **Swift / Xcode** projects (`.xcodeproj`, `.xcworkspace`, and `Package.swift` + `xtool.yml`), and is not a wrapper around `flutter build ios` or `xcodebuild`. See [How it works](docs/how-it-works.md).
+xcross builds your iOS app with the official Swift and LLVM toolchains, signs it with your Apple ID or an App Store Connect API key, installs it on a real iPhone, launches it, and gives you hot reload, all from a Windows or Linux machine (macOS works too). It supports **Flutter**, **Compose Multiplatform**, and **Swift / Xcode** projects (`.xcodeproj`, `.xcworkspace`, and `Package.swift`), and is not a wrapper around `flutter build ios` or `xcodebuild`. See [How it works](docs/how-it-works.md).
 
 | Feature | Details |
 |---|---|
@@ -26,7 +26,7 @@ xcross builds your iOS app with the official Swift and LLVM toolchains, signs it
 | **Signing & install** | Apple ID (a free account works) or App Store Connect API key |
 | **TestFlight & App Store** | Distribution signing and `xcross upload` to App Store Connect |
 | **USB and Wi-Fi** | Run over a cable or wirelessly after a one-time pairing |
-| **Flutter, Compose & Swift** | Flutter apps with SwiftPM plugins, Kotlin Multiplatform apps with Compose or SwiftUI hosts, and native Xcode (`.xcodeproj`/`.xcworkspace`) or SwiftPM (`Package.swift` + `xtool.yml`) apps |
+| **Flutter, Compose & Swift** | Flutter apps with SwiftPM plugins, Kotlin Multiplatform apps with Compose or SwiftUI hosts, and native Xcode (`.xcodeproj`/`.xcworkspace`) or SwiftPM (`Package.swift`) apps |
 | **IDE debugging** | VS Code (F5, breakpoints, DevTools) and JetBrains IDEs via DAP |
 | **CI/CD** | GitHub Action, GitLab component, and fastlane plugin for Linux and Windows runners |
 
@@ -139,7 +139,7 @@ xcross flutter doctor      # or: xcross compose doctor, xcross swift doctor
 
 Read-only. It checks the project, toolchain, SDK, sign-in, and connected devices. Fix anything red, then re-run. See [flutter doctor](docs/flutter-doctor.md).
 
-For a new SwiftPM iOS app, scaffold one first with `xcross swift new MyApp`. Existing `.xcodeproj` and `.xcworkspace` projects build directly without an `xtool.yml`. See [Swift and Xcode apps](docs/swift.md).
+For a new SwiftPM iOS app, scaffold one first with `xcross swift new MyApp`. Existing `.xcodeproj` and `.xcworkspace` projects build directly with zero configuration. See [Swift and Xcode apps](docs/swift.md).
 
 ### 4. Connect the iPhone
 
@@ -273,7 +273,7 @@ Every flag of every command: [CLI reference](docs/cli.md), or `xcross <command> 
 | Getting started | [Introduction](docs/introduction.md) • [Requirements](docs/requirements.md) • [Installation](docs/installation.md) • [Host setup](docs/setup.md) • [Darwin SDK](docs/darwin-sdk.md) • [Quick start](docs/quick-start.md) • [NixOS](docs/nixos.md) |
 | Flutter | [flutter run](docs/flutter-run.md) • [Hot reload](docs/hot-reload.md) • [flutter build](docs/flutter-build.md) • [Plugins](docs/flutter-plugins.md) • [flutter doctor](docs/flutter-doctor.md) |
 | Compose Multiplatform | [Overview](docs/compose.md) • [Project detection](docs/compose-project.md) • [Build and run](docs/compose-run.md) • [SwiftUI hosts](docs/compose-swiftui.md) • [Kotlin/Native](docs/kotlin-native.md) |
-| Swift & Xcode | [Swift and Xcode apps](docs/swift.md) • [Native Xcode projects](docs/swift.md#native-xcode-projects) • [SwiftPM & xtool.yml](docs/swift.md#swiftpm-and-xtoolyml-apps) • [Simulator builds](docs/swift.md#simulator-builds) |
+| Swift & Xcode | [Swift and Xcode apps](docs/swift.md) • [Native Xcode projects](docs/swift.md#native-xcode-projects) • [SwiftPM apps](docs/swift.md#swiftpm-apps) • [Simulator builds](docs/swift.md#simulator-builds) |
 | Devices | [Devices](docs/devices.md) • [Tunnel](docs/tunnel.md) • [Wi-Fi](docs/wireless.md) • [Debugging](docs/debugging.md) • [IDE integration](docs/ide-integration.md) |
 | Signing and bundle | [Authentication](docs/authentication.md) • [Code signing](docs/code-signing.md) • [Distribution](docs/distribution.md) • [Bundle identity](docs/bundle-identity.md) • [Entitlements](docs/entitlements.md) • [App resources](docs/app-resources.md) • [App extensions](docs/app-extensions.md) |
 | Toolchain | [Native toolchain](docs/native-toolchain.md) • [SwiftPM](docs/swiftpm.md) • [Swift macros](docs/swift-macros.md) |

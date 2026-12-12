@@ -39,7 +39,7 @@ lane :ios_build do
 end
 ```
 
-For Compose Multiplatform, call `xcross_compose_build(project_dir: "path/to/gradle-root", configuration: "release")` instead. For Swift/Xcode iOS apps (`Package.swift`, `xtool.yml`, `.xcodeproj`, or `.xcworkspace`), call `xcross_swift_build(configuration: "release")`.
+For Compose Multiplatform, call `xcross_compose_build(project_dir: "path/to/gradle-root", configuration: "release")` instead. For Swift/Xcode iOS apps (`Package.swift`, `.xcodeproj`, or `.xcworkspace`), call `xcross_swift_build(configuration: "release")`.
 
 Signed development build for one registered device:
 
@@ -105,7 +105,7 @@ error { |_lane, _exception| xcross_cleanup }
 - The app record must already exist in App Store Connect with the same bundle id. The API cannot create it.
 - Creating the Apple Distribution certificate needs an API key with the **Admin** role. Once the identity is exported with `xcross_export_signing_state` and restored through `signing_state`, **App Manager** is enough, also for the upload.
 - Apple allows only a few distribution certificates per team and xcross never revokes them. The build actions warn when no distribution identity is present and a new certificate will be issued: export it once and keep it in `XCROSS_SIGNING_STATE`.
-- Every upload needs a build number higher than the previous upload of the same version. Set it with `build_number` for Flutter or in your iOS project's build settings / `xtool.yml` for Compose and Swift.
+- Every upload needs a build number higher than the previous upload of the same version. Set it with `build_number` for Flutter or in your iOS project's build settings / `Info.plist` for Compose and Swift.
 - `export_method: "ad-hoc"` signs for the devices registered to the team instead.
 
 Development-signed builds (`sign: true`) install only on devices registered to the team and are rejected by TestFlight.

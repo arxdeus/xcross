@@ -518,7 +518,8 @@ final class AppleResourceStager {
     final type = fileSystem.typeSync(sourcePath);
     if (type == FileSystemEntityType.notFound) {
       throw XcrossError(
-        'Resource path declared in xtool.yml does not exist: $sourcePath',
+        'Resource path declared in xcross_project.yaml does not exist: '
+        '$sourcePath',
       );
     }
     final destPath = paths.join(bundleDir, paths.basename(sourcePath));

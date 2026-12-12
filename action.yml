@@ -21,8 +21,8 @@ inputs:
   framework:
     description: >-
       auto, flutter, compose or swift. auto picks flutter for pubspec.yaml,
-      compose for a Gradle build, swift for xtool.yml, Package.swift,
-      .xcworkspace or .xcodeproj.
+      compose for a Gradle build, swift for Package.swift, .xcworkspace,
+      .xcodeproj or a swift section in xcross_project.yaml.
     required: false
     default: auto
   mode:

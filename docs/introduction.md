@@ -73,9 +73,9 @@ cpu | Kotlin/Native | `konanc` toolchain, caching and fingerprints. | kotlin-nat
 ## Swift and Xcode
 
 ```cards
-code | Swift overview | Native `.xcodeproj`/`.xcworkspace` and SwiftPM + `xtool.yml` apps. | swift.md
+code | Swift overview | Native `.xcodeproj`/`.xcworkspace` and SwiftPM (`Package.swift` + `xcross_project.yaml`) apps. | swift.md
 archive | Native Xcode projects | Multi-target graphs, `.xcscheme`, `.xcconfig`, ObjC bridging. | swift.md#native-xcode-projects
-package | SwiftPM apps | `xcross swift new`, `.library` and `.executable` products, `xtool.yml`. | swift.md#swiftpm-and-xtoolyml-apps
+package | SwiftPM apps | `xcross swift new`, `.library` and `.executable` products, `swift:` settings. | swift.md#swiftpm-apps
 play | Build, run and watch | `--watch` content-hash rebuilds and simulator builds on any host. | swift.md#watch-mode
 ```
 

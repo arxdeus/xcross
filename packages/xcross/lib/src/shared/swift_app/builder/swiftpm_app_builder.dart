@@ -24,8 +24,8 @@ import 'package:xcross/src/shared/swift_app/builder/swift_info_plist.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_toolchain.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_build_options.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_project.dart';
+import 'package:xcross/src/shared/swift_app/project/swift_project_config.dart';
 import 'package:xcross/src/shared/swift_app/project/swiftpm_manifest_info.dart';
-import 'package:xcross/src/shared/swift_app/project/xtool_config.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/shared/swiftpm/package_builder.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
@@ -33,9 +33,9 @@ import 'package:xcross/src/shared/swiftpm/recursive_directory_copy.dart';
 import 'package:xcross/src/shared/swiftpm/swiftpm_workspace.dart';
 import 'package:xcross/src/target/shared/swift_app/swift_app_target.dart';
 
-/// Builds SwiftPM and `xtool.yml` iOS apps (both `.library` apps wrapped
-/// without mutating the user's package directory and direct `.executable`
-/// apps) in debug and release configurations.
+/// Builds SwiftPM and `xcross_project.yaml` (`swift:`) iOS apps (both
+/// `.library` apps wrapped without mutating the user's package directory and
+/// direct `.executable` apps) in debug and release configurations.
 @internal
 final class SwiftPmAppBuilder<T extends PlatformHostInterface> {
   const SwiftPmAppBuilder({
@@ -78,7 +78,7 @@ final class SwiftPmAppBuilder<T extends PlatformHostInterface> {
     final selectedProduct = _selectProduct(
       manifest,
       requestedName:
-          options.product ?? project.xtoolConfig?.product ?? project.product,
+          options.product ?? project.projectConfig?.product ?? project.product,
     );
 
     final minimumOsVersion =
@@ -88,7 +88,7 @@ final class SwiftPmAppBuilder<T extends PlatformHostInterface> {
     final executableName = appName;
     final bundleId =
         options.bundleId ??
-        project.xtoolConfig?.tryResolveBundleId(productName) ??
+        project.projectConfig?.tryResolveBundleId(productName) ??
         project.bundleId ??
         _fallbackBundleId(productName);
 
@@ -132,13 +132,13 @@ final class SwiftPmAppBuilder<T extends PlatformHostInterface> {
     }
 
     final appPath = paths.join(outputDir, '$appName.app');
-    final xtoolConfig = project.xtoolConfig;
-    final verbatimResources = xtoolConfig?.resources ?? const <String>[];
-    final sourcePlistPath = xtoolConfig?.infoPath == null
+    final projectConfig = project.projectConfig;
+    final verbatimResources = projectConfig?.resources ?? const <String>[];
+    final sourcePlistPath = projectConfig?.infoPath == null
         ? null
         : paths.joinAll([
             project.root,
-            ...SwiftBuildHelpers.splitMixedPath(xtoolConfig!.infoPath!),
+            ...SwiftBuildHelpers.splitMixedPath(projectConfig!.infoPath!),
           ]);
     final sourcePlist = infoPlist.readPlistIfExists(sourcePlistPath);
     final sanitizedModule = SwiftBuildHelpers.sanitizeModuleName(productName);
@@ -169,7 +169,7 @@ final class SwiftPmAppBuilder<T extends PlatformHostInterface> {
             sdkVersion: toolchain.sdkVersion,
             carCacheDirectory: carCacheDir,
           );
-          final extensions = project.xtoolConfig?.extensions ?? const [];
+          final extensions = project.projectConfig?.extensions ?? const [];
           if (extensions.isNotEmpty) {
             await _buildExtensions(
               extensions,
@@ -202,12 +202,12 @@ final class SwiftPmAppBuilder<T extends PlatformHostInterface> {
           };
 
           final explicitAppEntitlementsPath =
-              xtoolConfig?.entitlementsPath == null
+              projectConfig?.entitlementsPath == null
               ? null
               : paths.joinAll([
                   project.root,
                   ...SwiftBuildHelpers.splitMixedPath(
-                    xtoolConfig!.entitlementsPath!,
+                    projectConfig!.entitlementsPath!,
                   ),
                 ]);
           final resolvedEntitlements = assembler.resolveEntitlements(
@@ -247,11 +247,11 @@ final class SwiftPmAppBuilder<T extends PlatformHostInterface> {
                   verbatimResources: verbatimResources,
                 );
 
-          final iconPath = xtoolConfig?.iconPath == null
+          final iconPath = projectConfig?.iconPath == null
               ? null
               : paths.joinAll([
                   project.root,
-                  ...SwiftBuildHelpers.splitMixedPath(xtoolConfig!.iconPath!),
+                  ...SwiftBuildHelpers.splitMixedPath(projectConfig!.iconPath!),
                 ]);
 
           final hasCustomLaunch =
@@ -438,7 +438,7 @@ let package = Package(
   }
 
   Future<void> _buildExtensions(
-    List<XtoolExtensionConfig> extensions, {
+    List<SwiftExtensionConfig> extensions, {
     required SwiftProject project,
     required String packageRoot,
     required SwiftPmManifestInfo manifest,

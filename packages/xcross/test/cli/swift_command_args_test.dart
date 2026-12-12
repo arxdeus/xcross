@@ -202,7 +202,10 @@ void main() {
 
         final projectDir = p.join(root.path, 'SampleApp');
         expect(File(p.join(projectDir, 'Package.swift')).existsSync(), isTrue);
-        expect(File(p.join(projectDir, 'xtool.yml')).existsSync(), isTrue);
+        expect(
+          File(p.join(projectDir, 'xcross_project.yaml')).existsSync(),
+          isTrue,
+        );
         expect(
           File(
             p.join(projectDir, '.sourcekit-lsp', 'config.json'),
@@ -214,7 +217,7 @@ void main() {
           '\n',
         );
         expect(output, contains('Package.swift'));
-        expect(output, contains('xtool.yml'));
+        expect(output, contains('xcross_project.yaml'));
         expect(output, contains('xcross swift doctor'));
         expect(output, contains('xcross swift build'));
         expect(output, contains('xcross swift run'));
@@ -248,9 +251,11 @@ void main() {
           p.join(projectDir, 'Package.swift'),
         ).readAsStringSync();
         expect(pkg, contains('.executable('));
-        final xtool = File(p.join(projectDir, 'xtool.yml')).readAsStringSync();
-        expect(xtool, contains('bundleID: "dev.acme.custom"'));
-        expect(xtool, contains('skipLSP: true'));
+        final projectYaml = File(
+          p.join(projectDir, 'xcross_project.yaml'),
+        ).readAsStringSync();
+        expect(projectYaml, contains('bundle_id: "dev.acme.custom"'));
+        expect(projectYaml, contains('skip_lsp: true'));
         expect(
           File(
             p.join(projectDir, '.sourcekit-lsp', 'config.json'),
@@ -1115,8 +1120,10 @@ let package = Package(
       expect(checks.single.message, contains('Package.swift'));
     });
 
-    test('inspects SwiftPM project, xtool.yml, and Swift imports', () async {
-      write('/project/Package.swift', '''
+    test(
+      'inspects SwiftPM project, xcross_project.yaml, and Swift imports',
+      () async {
+        write('/project/Package.swift', '''
 // swift-tools-version: 6.0
 import PackageDescription
 let package = Package(
@@ -1126,38 +1133,47 @@ let package = Package(
     targets: [.target(name: "PkgApp")]
 )
 ''');
-      write('/project/xtool.yml', 'version: 1\norgID: com.example\n');
-      write('/project/Sources/PkgApp/App.swift', 'import SwiftUI\n');
-      installSdk();
+        write(
+          '/project/xcross_project.yaml',
+          'swift:\n  org_id: com.example\n',
+        );
+        write('/project/Sources/PkgApp/App.swift', 'import SwiftUI\n');
+        installSdk();
 
-      final checks = await sectionsFor(files).swiftProject();
-      expect(
-        checks.singleWhere((c) => c.name == 'Project').message,
-        contains('SwiftPM package'),
-      );
-      expect(checks.singleWhere((c) => c.name == 'Product').message, 'PkgApp');
-      expect(
-        checks.singleWhere((c) => c.name == 'Deployment target').message,
-        'iOS 17.0',
-      );
-      expect(
-        checks.singleWhere((c) => c.name == 'xtool.yml').status,
-        DoctorStatus.success,
-      );
-      expect(
-        checks.singleWhere((c) => c.name == 'Swift imports').status,
-        DoctorStatus.success,
-      );
+        final checks = await sectionsFor(files).swiftProject();
+        expect(
+          checks.singleWhere((c) => c.name == 'Project').message,
+          contains('SwiftPM package'),
+        );
+        expect(
+          checks.singleWhere((c) => c.name == 'Product').message,
+          'PkgApp',
+        );
+        expect(
+          checks.singleWhere((c) => c.name == 'Deployment target').message,
+          'iOS 17.0',
+        );
+        expect(
+          checks.singleWhere((c) => c.name == 'xcross_project.yaml').status,
+          DoctorStatus.success,
+        );
+        expect(
+          checks.singleWhere((c) => c.name == 'Swift imports').status,
+          DoctorStatus.success,
+        );
 
-      write(
-        '/project/Sources/PkgApp/App.swift',
-        'import SwiftUI\nimport MissingKit\n',
-      );
-      final failing = await sectionsFor(files).swiftProject();
-      final importCheck = failing.singleWhere((c) => c.name == 'Swift imports');
-      expect(importCheck.status, DoctorStatus.failure);
-      expect(importCheck.message, contains('MissingKit'));
-    });
+        write(
+          '/project/Sources/PkgApp/App.swift',
+          'import SwiftUI\nimport MissingKit\n',
+        );
+        final failing = await sectionsFor(files).swiftProject();
+        final importCheck = failing.singleWhere(
+          (c) => c.name == 'Swift imports',
+        );
+        expect(importCheck.status, DoctorStatus.failure);
+        expect(importCheck.message, contains('MissingKit'));
+      },
+    );
 
     test(
       'warns on .metal, .xcdatamodeld, and script phases in Xcode projects',
@@ -1241,12 +1257,12 @@ let package = Package(
     );
 
     test(
-      'scans nested SwiftPM package sources from containerPath when xtool.yml sets project:',
+      'scans nested SwiftPM package sources from containerPath when xcross_project.yaml sets swift.project',
       () async {
-        write('/project/xtool.yml', '''
-version: 1
-orgID: com.example
-project: SubPkg/Package.swift
+        write('/project/xcross_project.yaml', '''
+swift:
+  org_id: com.example
+  project: SubPkg/Package.swift
 ''');
         write('/project/SubPkg/Package.swift', '''
 // swift-tools-version: 6.0
