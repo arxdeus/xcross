@@ -50,15 +50,14 @@ final class AppleDebugSymbols<T extends PlatformHostInterface> {
       failures.add('  $candidate $failure');
     }
     await _delete(dsym);
+    final diagnostic = candidates.isEmpty
+        ? 'dsymutil not found; no $name is produced.'
+        : 'No $name is produced; every dsymutil failed:\n'
+              '${failures.join('\n')}';
     _warn(
-      candidates.isEmpty
-          ? 'dsymutil not found; no $name is produced. Install LLVM '
-                '(`xcross setup`) to get dSYMs.'
-          : 'No $name is produced; every dsymutil failed:\n'
-                '${failures.join('\n')}\n'
-                'Assertion-enabled dsymutil builds, such as the one in some '
-                'Swift toolchains, crash on Dart debug info. Install an LLVM '
-                'release (`xcross setup`) to get dSYMs.',
+      '$diagnostic\n'
+      'The app build continues without this dSYM. '
+      'If you need dSYMs, put a working dsymutil on PATH.',
     );
     return false;
   }
