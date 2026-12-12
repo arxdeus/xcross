@@ -3,12 +3,12 @@ title: CI/CD
 description: Build and sign iOS apps on Linux and Windows CI runners with the official xcross GitHub Action, GitLab CI/CD component and fastlane plugin.
 ---
 
-xcross ships three official CI integrations. Each one installs a verified xcross release and the toolchain, extracts the Darwin SDK once and caches it, signs in, and runs `xcross flutter build` or `xcross compose build`. The output is a `.ipa` or `.app`, unsigned, development-signed or distribution-signed. An App Store IPA can also be uploaded to TestFlight.
+xcross ships three official CI integrations. Each one installs a verified xcross release and the toolchain, extracts the Darwin SDK once and caches it, signs in, and runs `xcross flutter build`, `xcross compose build`, or `xcross swift build`. The output is a `.ipa` or `.app`, unsigned, development-signed or distribution-signed. An App Store IPA can also be uploaded to TestFlight.
 
 ```cards
 code | GitHub Action | `uses: arxdeus/xcross@v2`, Linux and Windows runners. | #github-actions
 layers | GitLab component | `include: component:` or `include: remote:`, Linux runners. | #gitlab-ci
-zap | fastlane plugin | `fastlane-plugin-xcross`: `xcross_setup`, `xcross_auth`, `xcross_flutter_build`, `xcross_compose_build`. | #fastlane
+zap | fastlane plugin | `fastlane-plugin-xcross`: `xcross_setup`, `xcross_auth`, `xcross_flutter_build`, `xcross_compose_build`, `xcross_swift_build`. | #fastlane
 ```
 
 ```flow
@@ -94,7 +94,7 @@ jobs:
           path: ${{ steps.xcross.outputs.ipa-path }}
 ```
 
-Runs on `ubuntu-*` (x64 and arm64) and `windows-*` (x64 and ARM64) runners. Install Flutter before the action, or JDK 21 for Compose (`actions/setup-java`). xcross publishes no macOS binary, and macOS runners have Xcode anyway.
+Runs on `ubuntu-*` (x64 and arm64) and `windows-*` (x64 and ARM64) runners. Install Flutter before the action for Flutter, or JDK 21 for Compose (`actions/setup-java`). SwiftPM and native Xcode projects need only Swift and LLVM, which `toolchain: auto` installs for you. xcross publishes no macOS binary, and macOS runners have Xcode anyway.
 
 The integrations ship with xcross itself, starting with the release after 2.2.0. The action installs the xcross release matching its own tag: `arxdeus/xcross@v2.3.0` runs xcross v2.3.0. The moving major tag `@v2` and a commit SHA install the latest release unless you set `xcross-version`.
 
@@ -104,8 +104,8 @@ The integrations ship with xcross itself, starting with the release after 2.2.0.
 | Input                                                      | Default                   |                                                                                                                                   |
 | ---------------------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | `working-directory`                                        | `.`                       | Project directory                                                                                                                 |
-| `framework`                                                | `auto`                    | `auto`, `flutter` or `compose`                                                                                                    |
-| `mode`                                                     | `release`                 | Flutter `debug`, `profile`, `release`. Compose `debug`, `release`                                                                 |
+| `framework`                                                | `auto`                    | `auto`, `flutter`, `compose` or `swift` (`auto` detects `pubspec.yaml`, Gradle files, or `xtool.yml` / `Package.swift` / `*.xcworkspace` / `*.xcodeproj`) |
+| `mode`                                                     | `release`                 | Flutter `debug`, `profile`, `release`. Compose and Swift `debug`, `release`                                                       |
 | `ipa`                                                      | `true`                    | `.ipa` instead of `.app`                                                                                                          |
 | `target-platform`                                          | `iphone`                  | `iphone` or `simulator`                                                                                                           |
 | `sign`                                                     | `false`                   | Sign with a development profile                                                                                                   |
@@ -124,7 +124,8 @@ The integrations ship with xcross itself, starting with the release after 2.2.0.
 | `target`, `flavor`, `build-name`, `build-number`           |                           | Flutter options                                                                                                                   |
 | `dart-defines`, `dart-define-from-file`                    |                           | One per line                                                                                                                      |
 | `split-debug-info`, `obfuscate`, `tree-shake-icons`, `pub` |                           | Flutter options                                                                                                                   |
-| `bundle-id`, `app-name`, `entry`, `ios-app-dir`            |                           | Compose options                                                                                                                   |
+| `bundle-id`, `app-name`, `entry`, `ios-app-dir`            |                           | Compose options (`bundle-id` and `app-name` also apply to Swift)                                                                  |
+| `project`, `scheme`, `product`                             |                           | Swift / Xcode options (`--project`, `--scheme`, `--product`)                                                                      |
 | `xcross-version`                                           | action tag, else `latest` | Release tag, `latest` or `preinstalled`                                                                                           |
 | `verify-attestation`                                       | `true`                    | Also check the release's build provenance with `gh`                                                                               |
 | `toolchain`                                                | `auto`                    | `skip` uses the runner's Swift and LLVM                                                                                           |
@@ -136,7 +137,7 @@ The integrations ship with xcross itself, starting with the release after 2.2.0.
 | `extra-args`                                               |                           | Extra build arguments, whitespace-separated                                                                                       |
 | `github-token`                                             | `github.token`            | For `gh attestation verify` and GitHub API lookups                                                                                |
 
-Outputs: `path`, `ipa-path`, `app-path`, `dsym-path`, `signed`, `bundle-id`, `export-method`, `upload-id`, `framework`, `xcross-version`, `sdk-cache-hit`. The build also writes a job summary.
+Outputs: `path`, `ipa-path`, `app-path`, `dsym-path`, `signed`, `bundle-id`, `export-method`, `upload-id`, `framework` (`flutter`, `compose` or `swift`), `xcross-version`, `sdk-cache-hit`. The build also writes a job summary.
 
 </details>
 
@@ -161,7 +162,7 @@ include:
   - remote: https://raw.githubusercontent.com/arxdeus/xcross/v2.3.0/ci/gitlab/templates/build.yml
 ```
 
-The component adds one job, `xcross-ios`, on a Linux runner. The default image is `ghcr.io/cirruslabs/flutter:stable`. For Compose, pass an image with JDK 21, such as `eclipse-temurin:21-jdk-noble`. Its defaults read these CI/CD variables: `XCODE_XIP_URL`, `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID`, `APP_STORE_CONNECT_PRIVATE_KEY` (base64, or a File variable) and `XCROSS_CI_SIGNING_STATE` (base64, or a File variable).
+The component adds one job, `xcross-ios`, on a Linux runner. The default image is `ghcr.io/cirruslabs/flutter:stable`. For Compose, pass an image with JDK 21, such as `eclipse-temurin:21-jdk-noble`. For Swift / Xcode builds (`framework: swift` or `auto`), any supported Ubuntu/Debian base image works (`toolchain: auto` installs Swift and LLVM). Its defaults read these CI/CD variables: `XCODE_XIP_URL`, `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID`, `APP_STORE_CONNECT_PRIVATE_KEY` (base64, or a File variable) and `XCROSS_CI_SIGNING_STATE` (base64, or a File variable). It also forwards `project`, `scheme`, `product`, `bundle-id` and `app-name` for Swift/Xcode builds.
 
 The Darwin SDK is cached under the project, at `.xcross-ci/config/xcross/swift-sdks/`. Credentials never go into a cache or artifact: `after_script` deletes them. The `.ipa` or `.app` is uploaded as an artifact, and later jobs get `XCROSS_OUTPUT_PATH`, `XCROSS_OUTPUT_IPA_PATH`, `XCROSS_OUTPUT_BUNDLE_ID` and `XCROSS_OUTPUT_SIGNED` through a dotenv report. Every input is listed in [`ci/gitlab/README.md`](../ci/gitlab/README.md).
 
@@ -198,11 +199,12 @@ end
 | `xcross_auth`                 | `xcross auth` with an API key: the `app_store_connect_api_key` lane value, a key JSON file, or explicit options. Restores a `signing_state`                 |
 | `xcross_flutter_build`        | Runs `xcross flutter build` with Flutter options                                                                                                             |
 | `xcross_compose_build`        | Runs `xcross compose build` with Compose options                                                                                                             |
+| `xcross_swift_build`          | Runs `xcross swift build` with Swift / Xcode options (`project`, `scheme`, `product`, `bundle_id`, `app_name`, `configuration`, etc.)                        |
 | `xcross_export_signing_state` | Packs the identity for a CI secret, run locally                                                                                                             |
 | `xcross_cleanup`              | `xcross auth clean` and deletes the key files, for `after_all` and `error`                                                                                  |
 | `xcross_upload`               | Uploads `IPA_OUTPUT_PATH` to App Store Connect and waits for processing                                                                                     |
 
-Both build actions expose the same lane outputs, including `XCROSS_OUTPUT_PATH`, `IPA_OUTPUT_PATH` and `DSYM_OUTPUT_PATH`.
+All three build actions expose the same lane outputs, including `XCROSS_OUTPUT_PATH`, `IPA_OUTPUT_PATH` and `DSYM_OUTPUT_PATH`.
 
 For TestFlight, sign and upload without a Mac:
 
@@ -253,4 +255,5 @@ key | Authentication | API keys and saved sessions. | authentication.md
 shield | Code signing | Development profiles and the certificate cache. | code-signing.md
 archive | Darwin SDK | What the `.xip` becomes and why it is tied to Swift. | darwin-sdk.md
 package | flutter build | Every build flag the integrations pass through. | flutter-build.md
+code | Swift & Xcode | Native Xcode and SwiftPM CI options (`project`, `scheme`, `product`). | swift.md
 ```

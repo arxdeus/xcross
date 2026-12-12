@@ -1,6 +1,6 @@
 ---
 title: Quick start
-description: From an installed xcross to a running Flutter or Compose Multiplatform app on a real iPhone.
+description: From an installed xcross to a running Flutter, Compose Multiplatform, or Swift / Xcode app on a real iPhone.
 ---
 
 Assumes xcross is [installed](installation.md). Pick your framework once, and every tab on the site follows.
@@ -20,6 +20,13 @@ Extract the iOS SDK | xcross sdk install ~/Downloads/Xcode.xip | Takes a while. 
 Sign in | xcross auth --apple-id you@example.com | A free Apple ID works. See [Authentication](authentication.md).
 ```
 
+```steps tab="Swift"
+Install host tools | xcross setup
+Extract the iOS SDK | xcross sdk install ~/Downloads/Xcode.xip | Takes a while. See [Darwin SDK](darwin-sdk.md).
+Sign in | xcross auth --apple-id you@example.com | A free Apple ID works. See [Authentication](authentication.md).
+Create an app (optional) | xcross swift new MyApp | Or run inside an existing `.xcodeproj`, `.xcworkspace` or `Package.swift` folder.
+```
+
 ## 2. Check everything
 
 ```sh tab="Flutter"
@@ -28,6 +35,10 @@ xcross flutter doctor
 
 ```sh tab="Compose"
 xcross compose doctor
+```
+
+```sh tab="Swift"
+xcross swift doctor
 ```
 
 Read-only, from your project root. Checks the project, toolchain, SDK, auth and devices, grouped by section. Fix anything red. Every check is explained in [flutter doctor](flutter-doctor.md).
@@ -44,6 +55,11 @@ Start the tunnel (once per reconnect) | xcross tunnel | Admin PowerShell on Wind
 Run with the restart loop | xcross compose run --watch
 ```
 
+```steps tab="Swift"
+Start the tunnel (once per reconnect) | xcross tunnel | Admin PowerShell on Windows, `sudo` on Linux. Add `--wifi` for [wireless](wireless.md).
+Run with the restart loop | xcross swift run --watch
+```
+
 The first build downloads the engine artifacts for your Flutter version and compiles any [SwiftPM plugins](flutter-plugins.md), so it takes longer than the ones after it. Plugins that only ship a CocoaPods podspec are skipped with a warning.
 
 ## While it runs
@@ -56,6 +72,11 @@ q / Ctrl-C | Quit
 
 ```keys tab="Compose"
 r | Rebuild, reinstall, relaunch
+q | Quit
+```
+
+```keys tab="Swift"
+r | Rebuild if watched files changed, reinstall, relaunch
 q | Quit
 ```
 
@@ -79,6 +100,11 @@ xcross flutter build --release --ipa      # unsigned .ipa in build/xcross-ios/
 xcross compose build
 ```
 
+```sh tab="Swift"
+xcross swift install                             # release build, stays on the phone
+xcross swift build --configuration release --ipa # unsigned .ipa in build/xcross-ios/
+```
+
 Profile and release builds need the iOS AOT compiler. `xcross flutter precache` fetches it ahead of time. See [flutter build](flutter-build.md).
 
 ## Next
@@ -89,5 +115,6 @@ package | flutter build | `.app`, `.ipa`, install, precache, clean. | flutter-bu
 code | IDE debugging | F5, breakpoints, DevTools. | ide-integration.md
 wifi | Go wireless | Pair once, drop the cable. | wireless.md
 kotlin | Compose guide | Watch mode, caching, limits. | compose.md
+code | Swift & Xcode | Native Xcode projects, SwiftPM + `xtool.yml`, simulator builds. | swift.md
 wrench | Troubleshooting | When a step fails. | troubleshooting.md
 ```

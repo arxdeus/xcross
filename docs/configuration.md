@@ -163,6 +163,19 @@ ios_app_dir: app/iosApp        # Compose
 | `roots.flutterSdk` | Per-project Flutter SDK. Relative paths resolve against the project and symlinks are followed. Use it for FVM (`.fvm/flutter_sdk`) or puro (an absolute env path), which xcross does not detect in the next release (after 2.1.3) (2.1.3 still detects `.fvm/flutter_sdk`) |
 | `ios_app_dir`      | Compose, in the next release (after 2.1.3): the iOS app folder, relative to the project root. Same as `--ios-app-dir`. A configured folder that does not exist fails the build                                                                                             |
 
+### `xtool.yml` vs `xcross_project.yaml`
+
+For SwiftPM and Xcode projects (`xcross swift`), xcross keeps `xtool.yml` and `xcross_project.yaml` **strictly separate**:
+
+| File                  | Owner                      | Purpose                                                                                      | Keys                                                                                             |
+| --------------------- | -------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `xtool.yml`           | Your project (`xtool` v1)  | Optional SwiftPM / Xcode app manifest read by `xcross swift` (never modified by xcross)      | `version: 1`, `orgID`, `bundleID`, `product`, `project`, `scheme`, `infoPath`, `entitlementsPath`, `iconPath`, `resources`, `skipLSP`, `extensions` |
+| `xcross_project.yaml` | `xcross` project settings  | Stores xcross-specific state such as the first-run App ID registration choice (`bundle_id`)  | `bundle_id: original\|prefixed`, `roots.flutterSdk`, `ios_app_dir`                               |
+
+- `xtool.yml` requires `version: 1` and rejects unknown keys so typos fail fast (and `bundleID` in `xtool.yml` is an app identifier string like `com.acme.MyApp`, not `original`/`prefixed`).
+- `xcross` never reads `bundle_id` from `xtool.yml` and never writes `bundle_id` into `xtool.yml` — saving your first-run choice always goes to `xcross_project.yaml` so `xtool.yml` stays untouched and compatible with upstream `xtool`.
+- `xtool.yml` is optional for SwiftPM packages and not needed at all for standalone `.xcodeproj` / `.xcworkspace` projects. See [Swift and Xcode apps](swift.md#swiftpm-and-xtoolyml-apps).
+
 ## Variables
 
 `$VAR`, `${VAR}` and `~` on POSIX, `%VAR%` on Windows. Recursive, cycle-checked, and undefined variables are errors.
