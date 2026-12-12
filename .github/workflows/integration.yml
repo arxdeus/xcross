@@ -1,18 +1,26 @@
 name: Integration Tests
 run-name: >-
-  ${{ github.event_name == 'issue_comment' && startsWith(github.event.comment.body, '/check') &&
-  format('/check #{0}: {1}', github.event.issue.number, github.event.issue.title) ||
-  github.event.pull_request.title || github.event.issue.title || github.event.head_commit.message || github.workflow }}
+  ${{ github.event_name == 'issue_comment' && startsWith(github.event.comment.body, '/check ') &&
+  format('Approved integration #{0} {1}', github.event.issue.number, github.event.comment.body) ||
+  github.event_name == 'pull_request' && format('PR #{0} integration', github.event.pull_request.number) || github.workflow }}
 
 on:
-  push:
-    branches:
-      - main
   pull_request:
-    types: [opened, reopened, ready_for_review]
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   issue_comment:
     types: [created]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      check_compose_rebuild:
+        description: Verify unchanged Compose rebuilds in Full CI
+        type: boolean
+        default: false
+    outputs:
+      verified:
+        description: Both required verdicts covered this approved commit
+        value: ${{ jobs.gate.outputs.trusted == 'true' && jobs.verdict.outputs.passed == 'true' && jobs.compose-verdict.outputs.passed == 'true' && 'true' || 'false' }}
 
 permissions:
   contents: read
@@ -31,10 +39,8 @@ env:
     76F44EF1BA6EEB5A65904E9500F042F588FADE49952778CE48F0374DAA934396
 
 concurrency:
-  # Keyed by event and commit so a new push queues alongside in-flight runs
-  # instead of cancelling them; /check comments are keyed by comment.
-  group: integration-${{ github.event_name }}-${{ github.event.comment.id || github.sha }}
-  cancel-in-progress: false
+  group: integration-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   gate:
@@ -47,47 +53,58 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-      issues: write
-      pull-requests: write
-      statuses: write
+      pull-requests: read
     outputs:
       run: ${{ steps.gate.outputs.run }}
       sha: ${{ steps.gate.outputs.sha }}
       trusted: ${{ steps.gate.outputs.trusted }}
-      pr: ${{ steps.gate.outputs.pr }}
+      flutter: ${{ steps.plan.outputs.flutter }}
+      compose: ${{ steps.plan.outputs.compose }}
+      plan_id: ${{ steps.plan.outputs.plan_id }}
     steps:
       - name: Checkout gate action
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           sparse-checkout: |
             .github/actions/integration-gate
-            .github/actions/commit-status
+            .github/scripts
+            .github/ci
+          fetch-depth: 2
           persist-credentials: false
 
       - name: Resolve gate
         id: gate
         uses: ./.github/actions/integration-gate
 
-      - name: Mark the commit status pending
-        if: steps.gate.outputs.run == 'true' && steps.gate.outputs.trusted == 'true'
-        uses: ./.github/actions/commit-status
-        with:
-          sha: ${{ steps.gate.outputs.sha }}
-          context: Integration Tests
-          state: pending
-
-      - name: Mark the Compose commit status pending
-        if: steps.gate.outputs.run == 'true' && steps.gate.outputs.trusted == 'true'
-        uses: ./.github/actions/commit-status
-        with:
-          sha: ${{ steps.gate.outputs.sha }}
-          context: Compose Integration Tests
-          state: pending
+      - name: Select affected cases from the base policy
+        id: plan
+        if: steps.gate.outputs.run == 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          TESTED_SHA: ${{ steps.gate.outputs.sha }}
+        run: |
+          set -euo pipefail
+          policy="$RUNNER_TEMP/ci-policy"
+          mkdir -p "$policy"
+          control="${BASE_SHA:-$GITHUB_SHA}"
+          # Bootstrap the first deployment conservatively. Never narrow a PR
+          # using its own version of the routing policy.
+          if ! git cat-file -e "$control:.github/scripts/ci_plan.py"; then
+            echo '::notice::No base policy yet, requiring all integration cases'
+            printf 'flutter=true\ncompose=true\nplan_id=bootstrap-full\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git show "$control:.github/scripts/ci_plan.py" > "$policy/ci_plan.py"
+          git show "$control:.github/ci/cases.json" > "$policy/cases.json"
+          python3 -I "$policy/ci_plan.py" "$policy/cases.json"
 
   flutter-build:
     name: Flutter SwiftPM build (${{ matrix.os }})
+    timeout-minutes: 120
     needs: gate
-    if: needs.gate.outputs.run == 'true'
+    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.flutter == 'true'
     permissions:
       contents: read
     strategy:
@@ -97,8 +114,7 @@ jobs:
     runs-on: ${{ matrix.os }}
 
     steps:
-      # Fork PR code must never receive the private Apple SDK or its URL, so those
-      # runs stop after the toolchain checks instead of being skipped outright.
+      # The cache is public. Only approved runs execute the SDK-backed tests.
       - name: Resolve Darwin SDK availability
         id: darwin
         shell: bash
@@ -109,8 +125,8 @@ jobs:
           if [[ "$IS_FORK_PR" == "true" ]]; then
             echo "available=false" >> "$GITHUB_OUTPUT"
             notice='Fork pull request: building the xcross CLI and toolchain'
-            notice="$notice only. The private Apple SDK download and the iOS"
-            notice="$notice build steps run when a maintainer comments /check on the"
+            notice="$notice only. Darwin SDK restore and the iOS"
+            notice="$notice build steps run when a maintainer comments /check <head-sha> on the"
             notice="$notice pull request."
             echo "::notice::$notice"
           else
@@ -762,7 +778,7 @@ jobs:
         if: steps.darwin.outputs.available == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: flutter-example-ipa-${{ matrix.os }}
+          name: flutter-example-ipa-${{ matrix.os }}-a${{ github.run_attempt }}
           path: examples/flutter_example/build/xcross-ios/*.ipa
           if-no-files-found: error
           retention-days: 7
@@ -771,7 +787,7 @@ jobs:
         if: steps.darwin.outputs.available == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: flutter-example-simulator-${{ matrix.os }}
+          name: flutter-example-simulator-${{ matrix.os }}-a${{ github.run_attempt }}
           path: examples/flutter_example/build/xcross-ios-simulator/*.app
           if-no-files-found: error
           retention-days: 7
@@ -865,7 +881,7 @@ jobs:
         if: steps.darwin.outputs.available == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: flutter-aot-digests-${{ matrix.os }}
+          name: flutter-aot-digests-${{ matrix.os }}-a${{ github.run_attempt }}
           path: ${{ runner.temp }}/aot-digests
           if-no-files-found: error
           retention-days: 7
@@ -874,49 +890,16 @@ jobs:
         if: steps.darwin.outputs.available == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: flutter-aot-apps-${{ matrix.os }}
+          name: flutter-aot-apps-${{ matrix.os }}-a${{ github.run_attempt }}
           path: ${{ runner.temp }}/aot-apps
           if-no-files-found: error
           retention-days: 7
 
-      - name: Build Flutter example on Windows with a space in the cache path
+      - name: Verify Windows native hook with a space in the cache path
         if: runner.os == 'Windows' && steps.darwin.outputs.available == 'true'
+        timeout-minutes: 10
         shell: pwsh
-        working-directory: examples/flutter_example
-        env:
-          # Includes the hooks_runner fix for Windows paths with spaces (#261).
-          REGRESSION_FLUTTER_VERSION: 3.50.3
-        run: |
-          $ErrorActionPreference = 'Stop'
-          # Keep the shared Flutter SDK pinned for all cross-host AOT comparisons.
-          $env:FLUTTER_ROOT = "$env:RUNNER_TEMP\flutter-spaced-cache-regression"
-          git clone --config core.autocrlf=false --config core.eol=lf --depth 1 `
-            --branch $env:REGRESSION_FLUTTER_VERSION https://github.com/flutter/flutter.git $env:FLUTTER_ROOT
-          if ($LASTEXITCODE -ne 0) { throw 'Cloning the regression Flutter SDK failed' }
-          $env:PATH = "$env:FLUTTER_ROOT\bin;$env:PATH"
-          & "$env:FLUTTER_ROOT\bin\flutter.bat" config --no-analytics
-          if ($LASTEXITCODE -ne 0) { throw 'Configuring the regression Flutter SDK failed' }
-          & "$env:FLUTTER_ROOT\bin\flutter.bat" precache --ios
-          if ($LASTEXITCODE -ne 0) { throw 'Precaching the regression Flutter SDK failed' }
-          # The main artifacts have already been uploaded. Do not reuse their manifest or build state.
-          foreach ($dir in 'build', '.dart_tool') {
-            if (Test-Path -LiteralPath $dir) { Remove-Item -Recurse -Force -LiteralPath $dir }
-          }
-          # Model a Windows profile with a space without changing APPDATA
-          # (which holds the restored Darwin SDK).
-          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'Example User\AppData\Local'
-          New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
-          & "$env:RUNNER_TEMP\xcross-bundle\bin\xcross.exe" --verbose flutter build
-          if ($LASTEXITCODE -ne 0) { throw 'flutter_example build failed' }
-          $workspaceDart = Join-Path $env:LOCALAPPDATA 'xcross\flutter-engine\workspaces\*\bin\cache\dart-sdk\bin\dart.exe'
-          if (-not (Test-Path $workspaceDart -PathType Leaf)) {
-            throw 'The Flutter workspace did not use the spaced cache path'
-          }
-          $manifestPath = 'build/xcross-native-assets/App.framework/flutter_assets/NativeAssetsManifest.json'
-          $manifest = Get-Content -Raw $manifestPath | ConvertFrom-Json -AsHashtable
-          if (-not $manifest['native-assets'] -or -not $manifest['native-assets']['ios_arm64'].Count) {
-            throw 'Expected the build hooks to produce iOS ARM64 native assets'
-          }
+        run: ./.github/scripts/smoke_windows_native_hook.ps1
 
   # The Linux and Windows device builds of the AOT fixture run as Mac Catalyst
   # on Apple silicon: their iOS arm64 Mach-Os are retargeted, not rebuilt.
@@ -925,7 +908,7 @@ jobs:
     needs: [gate, flutter-build]
     if: >-
       ${{ !cancelled() && needs.gate.outputs.run == 'true' &&
-      needs.gate.outputs.trusted == 'true' }}
+      needs.gate.outputs.trusted == 'true' && needs.gate.outputs.flutter == 'true' }}
     permissions:
       contents: read
       actions: read
@@ -935,23 +918,54 @@ jobs:
       AOT_RUN_HOSTS: ubuntu-24.04 ubuntu-24.04-arm windows-2022 windows-11-arm
     steps:
       - name: Checkout
+        id: checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: ${{ needs.gate.outputs.sha }}
           persist-credentials: false
 
-      - name: Download precompiled apps
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+      - name: Download precompiled apps ubuntu-24.04
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        uses: ./.github/actions/download-build-artifact
         with:
-          pattern: flutter-aot-apps-*
-          path: ${{ runner.temp }}/aot-apps
+          name: flutter-aot-apps-ubuntu-24.04
+          producer: Flutter SwiftPM build (ubuntu-24.04)
+          path: ${{ runner.temp }}/aot-apps/flutter-aot-apps-ubuntu-24.04
+
+      - name: Download precompiled apps ubuntu-24.04-arm
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        uses: ./.github/actions/download-build-artifact
+        with:
+          name: flutter-aot-apps-ubuntu-24.04-arm
+          producer: Flutter SwiftPM build (ubuntu-24.04-arm)
+          path: ${{ runner.temp }}/aot-apps/flutter-aot-apps-ubuntu-24.04-arm
+
+      - name: Download precompiled apps windows-2022
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        uses: ./.github/actions/download-build-artifact
+        with:
+          name: flutter-aot-apps-windows-2022
+          producer: Flutter SwiftPM build (windows-2022)
+          path: ${{ runner.temp }}/aot-apps/flutter-aot-apps-windows-2022
+
+      - name: Download precompiled apps windows-11-arm
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        uses: ./.github/actions/download-build-artifact
+        with:
+          name: flutter-aot-apps-windows-11-arm
+          producer: Flutter SwiftPM build (windows-11-arm)
+          path: ${{ runner.temp }}/aot-apps/flutter-aot-apps-windows-11-arm
 
       - name: Run release and profile apps as Mac Catalyst
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         shell: bash
         run: |
           set -uo pipefail
           failed=0
           for host in $AOT_RUN_HOSTS; do
+            if [[ ! -d "$RUNNER_TEMP/aot-apps/flutter-aot-apps-$host" ]]; then
+              echo "::error::blocked_by: $host apps"; failed=1; continue
+            fi
             for mode in release profile; do
               echo "::group::$host $mode"
               python3 .github/scripts/aot_run_smoke.py \
@@ -978,7 +992,7 @@ jobs:
     needs: [gate, flutter-build, flutter-aot-reference]
     if: >-
       ${{ !cancelled() && needs.gate.outputs.run == 'true' &&
-      needs.gate.outputs.trusted == 'true' }}
+      needs.gate.outputs.trusted == 'true' && needs.gate.outputs.flutter == 'true' }}
     permissions:
       contents: read
       actions: read
@@ -1002,24 +1016,56 @@ jobs:
       - name: Resolve dependencies
         run: dart pub get
 
-      - name: Download flutter build ios digests
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+      - name: Download flutter build ios digests reference
+        id: reference
+        uses: ./.github/actions/download-build-artifact
         with:
           name: flutter-aot-reference
+          producer: Flutter AOT reference (macOS)
           path: ${{ runner.temp }}/reference
 
-      - name: Download cross-built digests
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+      - name: Download cross-built digests ubuntu-24.04
+        if: ${{ !cancelled() && steps.reference.outcome == 'success' }}
+        uses: ./.github/actions/download-build-artifact
         with:
-          pattern: flutter-aot-digests-*
-          path: ${{ runner.temp }}/cross
+          name: flutter-aot-digests-ubuntu-24.04
+          producer: Flutter SwiftPM build (ubuntu-24.04)
+          path: ${{ runner.temp }}/cross/flutter-aot-digests-ubuntu-24.04
+
+      - name: Download cross-built digests ubuntu-24.04-arm
+        if: ${{ !cancelled() && steps.reference.outcome == 'success' }}
+        uses: ./.github/actions/download-build-artifact
+        with:
+          name: flutter-aot-digests-ubuntu-24.04-arm
+          producer: Flutter SwiftPM build (ubuntu-24.04-arm)
+          path: ${{ runner.temp }}/cross/flutter-aot-digests-ubuntu-24.04-arm
+
+      - name: Download cross-built digests windows-2022
+        if: ${{ !cancelled() && steps.reference.outcome == 'success' }}
+        uses: ./.github/actions/download-build-artifact
+        with:
+          name: flutter-aot-digests-windows-2022
+          producer: Flutter SwiftPM build (windows-2022)
+          path: ${{ runner.temp }}/cross/flutter-aot-digests-windows-2022
+
+      - name: Download cross-built digests windows-11-arm
+        if: ${{ !cancelled() && steps.reference.outcome == 'success' }}
+        uses: ./.github/actions/download-build-artifact
+        with:
+          name: flutter-aot-digests-windows-11-arm
+          producer: Flutter SwiftPM build (windows-11-arm)
+          path: ${{ runner.temp }}/cross/flutter-aot-digests-windows-11-arm
 
       - name: Compare release digests with flutter build ios (App __const of aot_plugins embeds its absolute path)
+        if: ${{ !cancelled() && steps.reference.outcome == 'success' }}
         shell: bash
         run: |
           set -uo pipefail
           failed=0
           for host in $AOT_HOSTS; do
+            if [[ ! -d "$RUNNER_TEMP/cross/flutter-aot-digests-$host" ]]; then
+              echo "::error::blocked_by: $host digests"; failed=1; continue
+            fi
             for app in $AOT_APPS; do
               sections=__text,__const,Flutter.__text
               [ "$app" = plugins ] && sections=__text,Flutter.__text
@@ -1035,11 +1081,15 @@ jobs:
           exit "$failed"
 
       - name: Compare profile digests with flutter build ios (profile App embeds absolute file URIs)
+        if: ${{ !cancelled() && steps.reference.outcome == 'success' }}
         shell: bash
         run: |
           set -uo pipefail
           failed=0
           for host in $AOT_HOSTS; do
+            if [[ ! -d "$RUNNER_TEMP/cross/flutter-aot-digests-$host" ]]; then
+              echo "::error::blocked_by: $host digests"; failed=1; continue
+            fi
             for app in $AOT_APPS; do
               sections=__text,Flutter.__text
               [ "$app" = plugins ] && sections=Flutter.__text
@@ -1055,11 +1105,15 @@ jobs:
           exit "$failed"
 
       - name: Compare the Dart plugin registrant with flutter build ios
+        if: ${{ !cancelled() && steps.reference.outcome == 'success' }}
         shell: bash
         run: |
           set -uo pipefail
           failed=0
           for host in $AOT_HOSTS; do
+            if [[ ! -d "$RUNNER_TEMP/cross/flutter-aot-digests-$host" ]]; then
+              echo "::error::blocked_by: $host digests"; failed=1; continue
+            fi
             diff -u "$RUNNER_TEMP/reference/plugins-registrant.dart" \
               "$RUNNER_TEMP/cross/flutter-aot-digests-$host/plugins-registrant.dart" ||
               { echo "::error::$host Dart plugin registrant differs from flutter build ios"; failed=1; }
@@ -1069,7 +1123,7 @@ jobs:
   flutter-aot-reference:
     name: Flutter AOT reference (macOS)
     needs: gate
-    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true'
+    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' && needs.gate.outputs.flutter == 'true'
     permissions:
       contents: read
     runs-on: macos-15
@@ -1117,7 +1171,7 @@ jobs:
       - name: Upload digests
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: flutter-aot-reference
+          name: flutter-aot-reference-a${{ github.run_attempt }}
           path: ${{ runner.temp }}/aot-reference
           if-no-files-found: error
           retention-days: 7
@@ -1125,7 +1179,7 @@ jobs:
   flutter-simulator:
     name: Flutter ARM64 iOS Simulator
     needs: gate
-    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true'
+    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' && needs.gate.outputs.flutter == 'true'
     runs-on: macos-15
     timeout-minutes: 90
     steps:
@@ -1250,6 +1304,7 @@ jobs:
 
       - name: Stage simulator screenshots for the report
         if: success()
+        continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: simulator-report-flutter-native
@@ -1261,6 +1316,7 @@ jobs:
 
       - name: Upload the screenshot for the report link
         if: success()
+        continue-on-error: true
         uses: ./.github/actions/simulator-screenshot
         with:
           screenshot: ${{ runner.temp }}/ios-simulator-smoke/flutter-example/screenshot.png
@@ -1276,20 +1332,16 @@ jobs:
           retention-days: 7
 
   flutter-example-simulator-run:
-    name: Run cross-built Flutter example on simulator (${{ matrix.host }})
+    name: Run cross-built Flutter examples on simulator
     needs: [gate, flutter-build]
     if: >-
       ${{ !cancelled() && needs.gate.outputs.run == 'true' &&
-      needs.gate.outputs.trusted == 'true' }}
+      needs.gate.outputs.trusted == 'true' && needs.gate.outputs.flutter == 'true' }}
     permissions:
       contents: read
       actions: read
-    strategy:
-      fail-fast: false
-      matrix:
-        host: [ubuntu-24.04, ubuntu-24.04-arm, windows-2022, windows-11-arm]
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -1300,141 +1352,61 @@ jobs:
       - name: Select compatible native Xcode
         uses: ./.github/actions/configure-xcode
 
-      - name: Download cross-built simulator app
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+      - name: Run ubuntu-24.04 case
+        id: linux
+        continue-on-error: true
+        timeout-minutes: 20
+        uses: ./.github/actions/cross-simulator-case
         with:
-          name: flutter-example-simulator-${{ matrix.host }}
-          path: ${{ runner.temp }}/cross-built
+          host: ubuntu-24.04
 
-      - name: Verify cross-built simulator bundle resources
-        shell: bash
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          apps=("$RUNNER_TEMP/cross-built/"*.app)
-          test "${#apps[@]}" -eq 1
-          python3 .github/scripts/ios_bundle_check.py "${apps[0]}" \
-            --expect-icon AppIcon --expect-launch-image LaunchImage \
-            --no-ib-sources --expect-scene-delegate SceneDelegate \
-            --expect-bundle-file SDWebImage_SDWebImage.bundle/PrivacyInfo.xcprivacy \
-            google_mobile_ads_google_mobile_ads.bundle/GADTSmallTemplateView.nib \
-            google_mobile_ads_google_mobile_ads.bundle/GADTMediumTemplateView.nib \
-            google_mobile_ads_google_mobile_ads.bundle/GADTFullScreenTemplateView.nib \
-            --no-loose-dylibs --expect-device-family 1,2 \
-            --expect-framework-file \
-            Frameworks/absl.framework/xcprivacy.bundle/PrivacyInfo.xcprivacy \
-            Frameworks/FirebaseFirestoreInternal.framework/FirebaseFirestoreInternal_Privacy.bundle/PrivacyInfo.xcprivacy \
-            Frameworks/GoogleCast.framework/PrivacyInfo.xcprivacy \
-            Frameworks/GoogleMobileAds.framework/PrivacyInfo.xcprivacy \
-            Frameworks/grpc.framework/grpc.bundle/PrivacyInfo.xcprivacy \
-            Frameworks/grpcpp.framework/grpcpp.bundle/PrivacyInfo.xcprivacy \
-            Frameworks/openssl_grpc.framework/openssl_grpc.bundle/PrivacyInfo.xcprivacy \
-            Frameworks/RecaptchaEnterpriseSDK.framework/PrivacyInfo.xcprivacy \
-            Frameworks/Sentry.framework/PrivacyInfo.xcprivacy \
-            Frameworks/UserMessagingPlatform.framework/PrivacyInfo.xcprivacy
-          xcrun assetutil --info "${apps[0]}/Assets.car" > "$RUNNER_TEMP/assets.json"
-          python3 - "$RUNNER_TEMP/assets.json" <<'PY'
-          import json, sys
-          items = json.load(open(sys.argv[1]))
-          names = {i.get("Name") for i in items}
-          kinds = {(i.get("AssetType"), i.get("Idiom")) for i in items}
-          assert "LaunchImage" in names, names
-          # The app icon renditions actool writes for a per-size icon set.
-          for kind in [("Icon Image", "phone"), ("Icon Image", "pad"),
-                       ("Icon Image", "marketing"), ("MultiSized Image", "phone"),
-                       ("MultiSized Image", "pad")]:
-              assert kind in kinds, (kind, sorted(map(str, kinds)))
-          print("assetutil ok:", sorted(n for n in names if n))
-          PY
+      - name: Run ubuntu-24.04-arm case
+        id: linux_arm
+        continue-on-error: true
+        timeout-minutes: 20
+        uses: ./.github/actions/cross-simulator-case
+        with:
+          host: ubuntu-24.04-arm
 
-      - name: Compare cross-built nibs with ibtool output
+      - name: Run windows-2022 case
+        id: windows
+        continue-on-error: true
+        timeout-minutes: 20
+        uses: ./.github/actions/cross-simulator-case
+        with:
+          host: windows-2022
+
+      - name: Run windows-11-arm case
+        id: windows_arm
+        continue-on-error: true
+        timeout-minutes: 20
+        uses: ./.github/actions/cross-simulator-case
+        with:
+          host: windows-11-arm
+
+      - name: Require each host case
         shell: bash
+        env:
+          LINUX: ${{ steps.linux.outcome }}
+          LINUX_ARM: ${{ steps.linux_arm.outcome }}
+          WINDOWS: ${{ steps.windows.outcome }}
+          WINDOWS_ARM: ${{ steps.windows_arm.outcome }}
         run: |
-          set -euo pipefail
-          shopt -s nullglob
-          apps=("$RUNNER_TEMP/cross-built/"*.app)
-          test "${#apps[@]}" -eq 1
-          # The pub cache and the examples submodule are absent on this
-          # runner; the bundle identifier carries the plugin version Xcode
-          # would have used (google-mobile-ads-<version>.google-mobile-ads.resources).
-          bundle="${apps[0]}/google_mobile_ads_google_mobile_ads.bundle"
-          identifier="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$bundle/Info.plist")"
-          version="$(sed -nE 's/^google-mobile-ads-([0-9][^.]*\.[0-9]+\.[0-9]+[^.]*)\.google-mobile-ads\.resources$/\1/p' <<<"$identifier")"
-          test -n "$version" || { echo "::error::no google_mobile_ads version in $identifier"; exit 1; }
-          src="$RUNNER_TEMP/gma-src"
-          mkdir -p "$src"
-          curl -fsSL --retry 3 "https://pub.dev/api/archives/google_mobile_ads-${version}.tar.gz" \
-            | tar -xz -C "$src"
-          out="$RUNNER_TEMP/ibtool-out"
-          mkdir -p "$out"
-          bundle="${apps[0]}/google_mobile_ads_google_mobile_ads.bundle"
           failed=0
-          for name in GADTSmallTemplateView GADTMediumTemplateView GADTFullScreenTemplateView; do
-            xib="$(find "$src" -name "$name.xib" | head -n 1)"
-            test -n "$xib" || { echo "::error::$name.xib not found in google_mobile_ads $version"; exit 1; }
-            xcrun ibtool --errors --warnings --module google_mobile_ads \
-              --target-device iphone --target-device ipad \
-              --minimum-deployment-target 13.0 --compile "$out/$name.nib" "$xib"
-            if ! cmp "$out/$name.nib" "$bundle/$name.nib"; then
-              echo "::error::NIB PARITY MISMATCH for $name.nib: cross-built output differs from ibtool ($(xcodebuild -version | tr '\n' ' '))"
-              echo "--- ibtool nib ---"; xxd "$out/$name.nib" | head -n 80
-              echo "--- cross-built nib ---"; xxd "$bundle/$name.nib" | head -n 80
-              failed=1
-            else
-              echo "nib parity ok: $name.nib"
-            fi
-          done
+          echo "- ubuntu-24.04: $LINUX" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$LINUX" != success ]]; then echo "::error::ubuntu-24.04: $LINUX"; failed=1; fi
+          echo "- ubuntu-24.04-arm: $LINUX_ARM" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$LINUX_ARM" != success ]]; then echo "::error::ubuntu-24.04-arm: $LINUX_ARM"; failed=1; fi
+          echo "- windows-2022: $WINDOWS" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$WINDOWS" != success ]]; then echo "::error::windows-2022: $WINDOWS"; failed=1; fi
+          echo "- windows-11-arm: $WINDOWS_ARM" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$WINDOWS_ARM" != success ]]; then echo "::error::windows-11-arm: $WINDOWS_ARM"; failed=1; fi
           exit "$failed"
-
-      - name: Boot install launch and observe cross-built Flutter example headlessly
-        shell: bash
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          apps=("$RUNNER_TEMP/cross-built/"*.app)
-          test "${#apps[@]}" -eq 1
-          executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "${apps[0]}/Info.plist")"
-          chmod +x "${apps[0]}/$executable"
-          for framework in "${apps[0]}/Frameworks/"*.framework; do
-            chmod +x "$framework/$(basename "$framework" .framework)"
-          done
-          python3 .github/scripts/simulator_smoke.py "${apps[0]}" \
-            --output "$RUNNER_TEMP/ios-simulator-smoke/flutter-example" \
-            --observe-seconds 30 --grace-seconds 10 \
-            --require-scene-lifecycle \
-            --ready-marker XCROSS_FLUTTER_EXAMPLE_READY
-
-      - name: Stage simulator screenshots for the report
-        if: success()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: simulator-report-flutter-${{ matrix.host }}
-          path: |
-            ${{ runner.temp }}/ios-simulator-smoke/*/screenshot.png
-            ${{ runner.temp }}/ios-simulator-smoke/*/result.json
-          if-no-files-found: warn
-          retention-days: 1
-
-      - name: Upload the screenshot for the report link
-        if: success()
-        uses: ./.github/actions/simulator-screenshot
-        with:
-          screenshot: ${{ runner.temp }}/ios-simulator-smoke/flutter-example/screenshot.png
-          slug: flutter-${{ matrix.host }}-flutter-example
-
-      - name: Upload simulator evidence
-        if: failure() || cancelled()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: flutter-example-simulator-run-${{ matrix.host }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/ios-simulator-smoke
-          if-no-files-found: warn
-          retention-days: 7
 
   compose-simulator:
     name: Compose ARM64 iOS Simulator
     needs: gate
-    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true'
+    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' && needs.gate.outputs.compose == 'true'
     runs-on: macos-15
     timeout-minutes: 90
     steps:
@@ -1566,6 +1538,7 @@ jobs:
 
       - name: Stage simulator screenshots for the report
         if: success()
+        continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: simulator-report-compose-native
@@ -1577,6 +1550,7 @@ jobs:
 
       - name: Upload the screenshot for the report link
         if: success()
+        continue-on-error: true
         uses: ./.github/actions/simulator-screenshot
         with:
           screenshot: ${{ runner.temp }}/ios-simulator-smoke/compose/screenshot.png
@@ -1592,18 +1566,17 @@ jobs:
           retention-days: 7
 
   scene-lifecycle:
-    name: iOS 27 scene lifecycle (${{ matrix.app }})
+    name: iOS 27 scene lifecycle
     needs: gate
-    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true'
+    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' && (needs.gate.outputs.flutter == 'true' || needs.gate.outputs.compose == 'true')
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        app: [compose, flutter]
+    outputs:
+      compose: ${{ steps.compose.outcome }}
+      flutter: ${{ steps.flutter.outcome }}
     # iOS 27 traps apps that never adopt the UIKit scene lifecycle (#184).
     runs-on: xcode-27
-    timeout-minutes: 90
+    timeout-minutes: 150
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -1620,188 +1593,50 @@ jobs:
         with:
           minimum-sdk: '27.0'
 
-      - name: Install native Dart
-        if: matrix.app == 'compose'
-        uses: dart-lang/setup-dart@65eb853c7ba17dde3be364c3d2858773e7144260
+      - name: Run compose case
+        id: compose
+        continue-on-error: true
+        timeout-minutes: 72
+        uses: ./.github/actions/scene-lifecycle-case
         with:
-          sdk: stable
-          architecture: arm64
+          app: compose
 
-      - name: Select native JDK 21 and LLVM
-        if: matrix.app == 'compose'
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(/usr/bin/uname -m)" = arm64
-          jdk="$(/usr/libexec/java_home -v 21 -a arm64)"
-          "$jdk/bin/java" -version
-          echo "JAVA_HOME=$jdk" >> "$GITHUB_ENV"
-          {
-            echo "$jdk/bin"
-            echo "$DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/bin"
-          } >> "$GITHUB_PATH"
+      - name: Run flutter case
+        id: flutter
+        continue-on-error: true
+        timeout-minutes: 72
+        uses: ./.github/actions/scene-lifecycle-case
+        with:
+          app: flutter
 
-      - name: Install native Flutter and LLVM toolchains
-        if: matrix.app == 'flutter'
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(/usr/bin/uname -m)" = arm64
-          git clone --depth 1 --branch "$FLUTTER_VERSION" \
-            https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
-          {
-            echo "$DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/bin"
-            echo "$RUNNER_TEMP/flutter/bin"
-          } >> "$GITHUB_PATH"
-
-      - name: Build native production xcross CLI
+      - name: Require each app case
         shell: bash
         env:
-          APP: ${{ matrix.app }}
+          COMPOSE: ${{ steps.compose.outcome }}
+          FLUTTER: ${{ steps.flutter.outcome }}
         run: |
-          set -euo pipefail
-          if [[ "$APP" == flutter ]]; then
-            flutter config --no-analytics
-            flutter precache --ios
-          fi
-          dart pub get
-          (cd packages/xcross && dart run tool/build_xcross.dart)
-          shopt -s nullglob
-          bundles=(packages/xcross/build/cli/*/bundle)
-          test "${#bundles[@]}" -eq 1
-          cp -R "${bundles[0]}" "$RUNNER_TEMP/xcross-bundle"
-          /usr/bin/xcrun lipo "$RUNNER_TEMP/xcross-bundle/bin/xcross" -verify_arch arm64
-          echo "$RUNNER_TEMP/xcross-bundle/bin" >> "$GITHUB_PATH"
-          swift --version
-          setup_config="$RUNNER_TEMP/xcross-setup-config.yaml"
-          printf "setup_managers: '%s'\n" "$GITHUB_WORKSPACE/setup/managers.yaml" > "$setup_config"
-          XCROSS_CONFIG="$setup_config" \
-            "$RUNNER_TEMP/xcross-bundle/bin/xcross" setup --yes --manager brew
-          cat "$setup_config"
-          python3 .github/scripts/setup_llvm_dirs.py "$setup_config" >> "$GITHUB_PATH"
-
-      - name: Install selected Xcode 27 SDK through xcross
-        shell: bash
-        run: |
-          set -euo pipefail
-          xcross sdk install "$XCODE_APP" 2>&1 | \
-            tee "$RUNNER_TEMP/ios-simulator-smoke/sdk-install.log"
-
-      - name: Install Flutter example Rust toolchain
-        if: matrix.app == 'flutter'
-        shell: bash
-        working-directory: examples/flutter_example/rust
-        run: |
-          set -euo pipefail
-          channel="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
-          test -n "$channel"
-          rustup toolchain install "$channel" --profile minimal \
-            --target aarch64-apple-ios-sim --target aarch64-apple-ios
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-
-      - name: Build Flutter example for the iOS 27 simulator
-        if: matrix.app == 'flutter'
-        shell: bash
-        working-directory: examples/flutter_example
-        run: |
-          set -euo pipefail
-          xcross --verbose flutter build --target-platform simulator --debug 2>&1 | \
-            tee "$RUNNER_TEMP/ios-simulator-smoke/flutter-example-build.log"
-
-      - name: Prepare scratch Compose simulator fixture
-        if: matrix.app == 'compose'
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 .github/scripts/prepare_simulator_fixture.py compose \
-            "$RUNNER_TEMP/compose-simulator" --source examples/compose_app
-
-      - name: Cache Gradle distribution and dependencies
-        if: matrix.app == 'compose'
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-        with:
-          path: |
-            ${{ runner.temp }}/gradle/wrapper/dists
-            ${{ runner.temp }}/gradle/caches/modules-2
-          key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('examples/compose_app/gradle/wrapper/gradle-wrapper.properties', 'examples/compose_app/**/*.gradle.kts', 'examples/compose_app/gradle.properties') }}
-          restore-keys: |
-            gradle-${{ runner.os }}-${{ runner.arch }}-
-
-      - name: Build Compose app for the iOS 27 simulator
-        if: matrix.app == 'compose'
-        shell: bash
-        env:
-          GRADLE_USER_HOME: ${{ runner.temp }}/gradle
-        working-directory: ${{ runner.temp }}/compose-simulator
-        run: |
-          set -euo pipefail
-          bash "$GITHUB_WORKSPACE/.github/scripts/prefetch_gradle_wrapper.sh"
-          xcross --verbose compose setup 2>&1 | \
-            tee "$RUNNER_TEMP/ios-simulator-smoke/compose-setup.log"
-          xcross --verbose compose build --target-platform simulator 2>&1 | \
-            tee "$RUNNER_TEMP/ios-simulator-smoke/build.log"
-
-      - name: Check scene lifecycle and launch on iOS 27
-        shell: bash
-        env:
-          APP: ${{ matrix.app }}
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          if [[ "$APP" == compose ]]; then
-            apps=("$RUNNER_TEMP/compose-simulator/build/xcross-ios-simulator/"*.app)
-            static=(--expect-scene-delegate XcrossSceneDelegate --no-main-storyboard --allow-missing-assets-car)
-            smoke=(--ready-marker XCROSS_COMPOSE_READY)
-          else
-            apps=(examples/flutter_example/build/xcross-ios-simulator/*.app)
-            static=(--expect-scene-delegate SceneDelegate)
-            smoke=(--observe-seconds 30 --grace-seconds 10
-              --ready-marker XCROSS_FLUTTER_EXAMPLE_READY)
-          fi
-          test "${#apps[@]}" -eq 1
-          python3 .github/scripts/ios_bundle_check.py "${apps[0]}" "${static[@]}"
-          python3 .github/scripts/simulator_smoke.py "${apps[0]}" \
-            --output "$RUNNER_TEMP/ios-simulator-smoke/$APP-ios27" \
-            "${smoke[@]}" --require-scene-lifecycle --minimum-runtime 27.0 \
-            --boot-timeout 600
-
-      - name: Stage simulator screenshots for the report
-        if: success()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: simulator-report-ios27-${{ matrix.app }}
-          path: |
-            ${{ runner.temp }}/ios-simulator-smoke/*/screenshot.png
-            ${{ runner.temp }}/ios-simulator-smoke/*/result.json
-          if-no-files-found: warn
-          retention-days: 1
-
-      - name: Upload simulator evidence
-        if: failure() || cancelled()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: scene-lifecycle-${{ matrix.app }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/ios-simulator-smoke
-          if-no-files-found: warn
-          retention-days: 7
+          failed=0
+          echo "- compose: $COMPOSE" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$COMPOSE" != success ]]; then echo "::error::compose: $COMPOSE"; failed=1; fi
+          echo "- flutter: $FLUTTER" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$FLUTTER" != success ]]; then echo "::error::flutter: $FLUTTER"; failed=1; fi
+          exit "$failed"
 
   compose-build:
-    name: Compose build (${{ matrix.os }}, ${{ matrix.example }})
+    name: Compose build (${{ matrix.os }})
     needs: gate
-    if: needs.gate.outputs.run == 'true'
+    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.compose == 'true'
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, windows-2022]
-        example: [compose_app, kmp_swiftui_xcodeproj_example]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 150
 
     steps:
-      # Fork PR code must never receive the private Apple SDK or its URL, so those
-      # runs stop after the toolchain checks instead of being skipped outright.
+      # The cache is public. Only approved runs execute the SDK-backed tests.
       - name: Resolve Darwin SDK availability
         id: darwin
         shell: bash
@@ -1812,8 +1647,8 @@ jobs:
           if [[ "$IS_FORK_PR" == "true" ]]; then
             echo "available=false" >> "$GITHUB_OUTPUT"
             notice='Fork pull request: building the xcross CLI and toolchain'
-            notice="$notice only. The private Apple SDK download and the Compose"
-            notice="$notice build steps run when a maintainer comments /check on the"
+            notice="$notice only. Darwin SDK restore and the Compose"
+            notice="$notice build steps run when a maintainer comments /check <head-sha> on the"
             notice="$notice pull request."
             echo "::notice::$notice"
           else
@@ -2103,174 +1938,59 @@ jobs:
         if: steps.darwin.outputs.available == 'true'
         uses: ./.github/actions/setup-darwin-sdk
 
-      - name: Cache Gradle distribution and dependencies
+      - name: Run compose_app case
+        id: compose
         if: steps.darwin.outputs.available == 'true'
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        continue-on-error: true
+        timeout-minutes: 65
+        uses: ./.github/actions/compose-build-case
         with:
-          path: |
-            ${{ runner.temp }}/gradle/wrapper/dists
-            ${{ runner.temp }}/gradle/caches/modules-2
-          key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ matrix.example }}-${{ hashFiles(format('examples/{0}/gradle/wrapper/gradle-wrapper.properties', matrix.example), format('examples/{0}/**/*.gradle.kts', matrix.example), format('examples/{0}/gradle.properties', matrix.example)) }}
-          restore-keys: |
-            gradle-${{ runner.os }}-${{ runner.arch }}-${{ matrix.example }}-
+          example: compose_app
+          check-rebuild: ${{ inputs.check_compose_rebuild && 'true' || 'false' }}
+        env:
+          KONAN_DATA_DIR: ${{ runner.temp }}/compose_app/konan
+          GRADLE_USER_HOME: ${{ runner.temp }}/compose_app/gradle
+          XCROSS_CACHE_DIR: ${{ runner.temp }}/compose_app/xcross-cache
 
-      - name: Check Android SDK for the KMP example
-        if: steps.darwin.outputs.available == 'true' && matrix.example == 'kmp_swiftui_xcodeproj_example'
-        shell: bash
-        run: |
-          set -euo pipefail
-          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          if [[ -z "$sdk" || ! -d "$sdk" ]]; then
-            echo "::error::ANDROID_HOME is not set to an Android SDK on this runner"
-            exit 1
-          fi
-          echo "Android SDK: $sdk"
-
-      - name: Pre-download Gradle wrapper with retry
+      - name: Run kmp_swiftui_xcodeproj_example case
+        id: swiftui
         if: steps.darwin.outputs.available == 'true'
-        shell: bash
-        working-directory: examples/${{ matrix.example }}
-        run: bash "$GITHUB_WORKSPACE/.github/scripts/prefetch_gradle_wrapper.sh"
-
-      - name: Cache Kotlin/Native prebuilt distribution
-        if: steps.darwin.outputs.available == 'true'
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        continue-on-error: true
+        timeout-minutes: 65
+        uses: ./.github/actions/compose-build-case
         with:
-          path: |
-            ${{ runner.temp }}/konan/kotlin-native-prebuilt-*
-          key: konan-prebuilt-${{ runner.os }}-${{ runner.arch }}-${{ matrix.example }}-${{ hashFiles(format('examples/{0}/gradle/libs.versions.toml', matrix.example), format('examples/{0}/gradle.properties', matrix.example)) }}
+          example: kmp_swiftui_xcodeproj_example
+          check-rebuild: ${{ inputs.check_compose_rebuild && 'true' || 'false' }}
+        env:
+          KONAN_DATA_DIR: ${{ runner.temp }}/kmp_swiftui_xcodeproj_example/konan
+          GRADLE_USER_HOME: ${{ runner.temp }}/kmp_swiftui_xcodeproj_example/gradle
+          XCROSS_CACHE_DIR: ${{ runner.temp }}/kmp_swiftui_xcodeproj_example/xcross-cache
 
-      - name: Set up Compose toolchain
+      - name: Require each example case
         if: steps.darwin.outputs.available == 'true'
         shell: bash
-        working-directory: examples/${{ matrix.example }}
+        env:
+          COMPOSE: ${{ steps.compose.outcome }}
+          SWIFTUI: ${{ steps.swiftui.outcome }}
         run: |
-          set -euo pipefail
-          # Maven Central rate-limits hosted runners (HTTP 429); back off
-          # longer than xcross's own short retries before giving up.
-          for attempt in 1 2 3 4 5; do
-            if xcross compose setup --verbose; then exit 0; fi
-            test "$attempt" -lt 5 || exit 1
-            sleep $((attempt * 60))
-          done
-
-      - name: Build Compose example
-        if: steps.darwin.outputs.available == 'true'
-        shell: bash
-        working-directory: examples/${{ matrix.example }}
-        run: xcross compose build --verbose
-
-      - name: Rebuild Compose example (up-to-date check)
-        if: steps.darwin.outputs.available == 'true'
-        shell: bash
-        working-directory: examples/${{ matrix.example }}
-        run: xcross compose build --verbose
-
-      - name: Inspect Compose example artifact
-        if: steps.darwin.outputs.available == 'true'
-        shell: bash
-        working-directory: examples/${{ matrix.example }}
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          apps=(build/xcross-ios/*.app)
-          if [[ ${#apps[@]} -ne 1 ]]; then
-            printf 'Expected one .app, found %s\n' "${#apps[@]}"
-            exit 1
-          fi
-          app="${apps[0]}"
-          test -f "$app/Info.plist"
-          runner="$app/Runner"
-          test -f "$runner"
-          llvm-readobj --file-headers "$runner" | tee "$RUNNER_TEMP/runner-headers.txt"
-          grep -Eq 'Format: Mach-O arm64|Arch: aarch64' "$RUNNER_TEMP/runner-headers.txt"
-          if [[ -d "$app/Frameworks" ]]; then
-            for framework in "$app"/Frameworks/*.framework; do
-              name="$(basename "$framework" .framework)"
-              test -f "$framework/$name"
-              llvm-readobj --file-headers "$framework/$name" |
-                grep -Eq 'Format: Mach-O arm64|Arch: aarch64'
-            done
-            llvm-objdump --macho --private-headers "$runner" |
-              grep -F '@executable_path/Frameworks'
-          fi
-          if [[ -d "$app/compose-resources" ]]; then
-            test -d "$app/compose-resources/composeResources"
-          fi
-          ls -la "$app"
-
-      - name: Check generated runner scene lifecycle
-        if: steps.darwin.outputs.available == 'true' && matrix.example == 'compose_app'
-        shell: bash
-        working-directory: examples/${{ matrix.example }}
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          if [[ "$RUNNER_OS" == "Windows" ]]; then py=python; else py=python3; fi
-          check="$GITHUB_WORKSPACE/.github/scripts/ios_bundle_check.py"
-          apps=(build/xcross-ios/*.app)
-          test "${#apps[@]}" -eq 1
-          "$py" "$check" "${apps[0]}" --expect-scene-delegate XcrossSceneDelegate --no-main-storyboard --allow-missing-assets-car
-          xcross compose build --ipa --verbose
-          ipas=(build/xcross-ios/*.ipa)
-          test "${#ipas[@]}" -eq 1
-          "$py" "$check" "${ipas[0]}" --expect-scene-delegate XcrossSceneDelegate --no-main-storyboard --allow-missing-assets-car
-
-      - name: Inspect SwiftUI host artifact
-        if: steps.darwin.outputs.available == 'true' && matrix.example == 'kmp_swiftui_xcodeproj_example'
-        shell: bash
-        working-directory: examples/${{ matrix.example }}
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          apps=(build/xcross-ios/*.app)
-          if [[ ${#apps[@]} -ne 1 ]]; then
-            printf 'Expected one .app, found %s\n' "${#apps[@]}"
-            exit 1
-          fi
-          app="${apps[0]}"
-          test ! -e "$app/Frameworks/shared.framework"
-          test -f "$app/fire.json"
-          symbols="$RUNNER_TEMP/runner-symbols.txt"
-          llvm-nm --defined-only "$app/Runner" > "$symbols"
-          grep -q 'kfun:' "$symbols"
-          if [[ "$RUNNER_OS" == "Windows" ]]; then py=python; else py=python3; fi
-          "$py" - "$app/Info.plist" <<'PY'
-          import plistlib, sys
-          with open(sys.argv[1], 'rb') as f:
-              info = plistlib.load(f)
-          bundle_id = info.get('CFBundleIdentifier', '')
-          assert bundle_id, 'CFBundleIdentifier is empty'
-          for key, value in info.items():
-              if isinstance(value, str) and ('$(' in value or '${' in value):
-                  raise SystemExit(f'Unexpanded build setting in {key}: {value}')
-          print('CFBundleIdentifier:', bundle_id)
-          PY
-
-      - name: Package SwiftUI host as an IPA
-        if: steps.darwin.outputs.available == 'true' && matrix.example == 'kmp_swiftui_xcodeproj_example'
-        shell: bash
-        working-directory: examples/${{ matrix.example }}
-        run: |
-          set -euo pipefail
-          xcross compose build --ipa --verbose
-          shopt -s nullglob
-          ipas=(build/xcross-ios/*.ipa)
-          test "${#ipas[@]}" -eq 1
-          if [[ "$RUNNER_OS" == "Windows" ]]; then py=python; else py=python3; fi
-          "$py" -c 'import sys, zipfile; names = zipfile.ZipFile(sys.argv[1]).namelist(); assert any(n.startswith("Payload/") and n.endswith(".app/Runner") for n in names), names' "${ipas[0]}"
+          failed=0
+          echo "- compose_app: $COMPOSE" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$COMPOSE" != success ]]; then echo "::error::compose_app: $COMPOSE"; failed=1; fi
+          echo "- kmp_swiftui_xcodeproj_example: $SWIFTUI" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$SWIFTUI" != success ]]; then echo "::error::kmp_swiftui_xcodeproj_example: $SWIFTUI"; failed=1; fi
+          exit "$failed"
 
   simulator-report:
     name: Simulator report
+    continue-on-error: true
+    timeout-minutes: 10
     # Waits on every test job so the report can list all failed jobs.
     needs: [gate, flutter-build, flutter-simulator, flutter-example-simulator-run, compose-simulator, scene-lifecycle, compose-build, native-host]
-    if: ${{ !cancelled() && needs.gate.outputs.trusted == 'true' }}
+    if: ${{ !cancelled() && needs.gate.outputs.trusted == 'true' && (needs.gate.outputs.flutter == 'true' || needs.gate.outputs.compose == 'true') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       actions: read
-      issues: write
-      pull-requests: write
     steps:
       - name: Checkout report script
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -2292,12 +2012,13 @@ jobs:
           staged: ${{ runner.temp }}/simulator-report
           title: Integration simulator report
           sha: ${{ needs.gate.outputs.sha }}
-          pr: ${{ needs.gate.outputs.pr }}
+          # Read-only PR workflows publish the summary, never a PR comment.
+          pr: ''
 
   native-host:
     name: Native ARM64 host (${{ matrix.os }})
     needs: gate
-    if: needs.gate.outputs.run == 'true'
+    if: needs.gate.outputs.run == 'true' && (needs.gate.outputs.flutter == 'true' || needs.gate.outputs.compose == 'true')
     strategy:
       fail-fast: false
       matrix:
@@ -2386,52 +2107,92 @@ jobs:
 
   verdict:
     name: Verdict
-    needs: [gate, flutter-build, flutter-aot-reference, flutter-aot-parity, flutter-aot-run, flutter-simulator, flutter-example-simulator-run, scene-lifecycle, native-host, simulator-report]
+    needs: [gate, flutter-build, flutter-aot-reference, flutter-aot-parity, flutter-aot-run, flutter-simulator, flutter-example-simulator-run, scene-lifecycle, native-host]
     if: ${{ always() && needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' }}
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      statuses: write
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      passed: ${{ steps.verdict.outputs.passed }}
     steps:
-      - name: Checkout status action
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          sparse-checkout: .github/actions/commit-status
-          persist-credentials: false
-
-      - name: Report the commit status
-        uses: ./.github/actions/commit-status
-        with:
-          sha: ${{ needs.gate.outputs.sha }}
-          context: Integration Tests
-          state: ${{ (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && 'failure' || 'success' }}
-
-      - name: Fail when a required job failed
-        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
-        run: exit 1
+      - name: Require every selected flutter result
+        id: verdict
+        shell: bash
+        env:
+          GATE: ${{ needs.gate.result }}
+          PLAN_ID: ${{ needs.gate.outputs.plan_id }}
+          FLUTTER: ${{ needs.gate.outputs.flutter }}
+          COMPOSE: ${{ needs.gate.outputs.compose }}
+          HOST: ${{ needs.native-host.result }}
+          SCENE: ${{ needs.scene-lifecycle.result }}
+          CASE: ${{ needs.scene-lifecycle.outputs.flutter }}
+          SIBLING: ${{ needs.scene-lifecycle.outputs.compose }}
+          RESULTS: >-
+            flutter-build:${{ needs.flutter-build.result }}
+            flutter-aot-reference:${{ needs.flutter-aot-reference.result }}
+            flutter-aot-parity:${{ needs.flutter-aot-parity.result }}
+            flutter-aot-run:${{ needs.flutter-aot-run.result }}
+            flutter-simulator:${{ needs.flutter-simulator.result }}
+            flutter-example-simulator-run:${{ needs.flutter-example-simulator-run.result }}
+        run: |
+          set -euo pipefail
+          [[ "$GATE" == success && -n "$PLAN_ID" && "$FLUTTER" =~ ^(true|false)$ && "$COMPOSE" =~ ^(true|false)$ ]] ||
+            { echo '::error::plan_invalid'; exit 1; }
+          if [[ "$FLUTTER" == true || "$COMPOSE" == true ]]; then
+            [[ "$HOST" == success && "$CASE" == success &&
+               ( "$SCENE" == success || ( "$SCENE" == failure && "$SIBLING" == failure ) ) ]] ||
+              { echo "::error::native-host=$HOST scene-lifecycle=$SCENE case=$CASE"; exit 1; }
+          else
+            [[ "$HOST" == skipped && "$SCENE" == skipped ]]
+          fi
+          expected=skipped
+          if [[ "$FLUTTER" == true ]]; then expected=success; fi
+          for result in $RESULTS; do
+            echo "$result (expected $expected)"
+            [[ "${result#*:}" == "$expected" ]] || exit 1
+          done
+          echo "passed=true" >> "$GITHUB_OUTPUT"
 
   compose-verdict:
     name: Compose verdict
-    needs: [gate, compose-build, compose-simulator, scene-lifecycle, simulator-report]
+    needs: [gate, compose-build, compose-simulator, scene-lifecycle, native-host]
     if: ${{ always() && needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' }}
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      statuses: write
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      passed: ${{ steps.verdict.outputs.passed }}
     steps:
-      - name: Checkout status action
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          sparse-checkout: .github/actions/commit-status
-          persist-credentials: false
-
-      - name: Report the commit status
-        uses: ./.github/actions/commit-status
-        with:
-          sha: ${{ needs.gate.outputs.sha }}
-          context: Compose Integration Tests
-          state: ${{ (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && 'failure' || 'success' }}
-
-      - name: Fail when a required job failed
-        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
-        run: exit 1
+      - name: Require every selected compose result
+        id: verdict
+        shell: bash
+        env:
+          GATE: ${{ needs.gate.result }}
+          PLAN_ID: ${{ needs.gate.outputs.plan_id }}
+          FLUTTER: ${{ needs.gate.outputs.flutter }}
+          COMPOSE: ${{ needs.gate.outputs.compose }}
+          HOST: ${{ needs.native-host.result }}
+          SCENE: ${{ needs.scene-lifecycle.result }}
+          CASE: ${{ needs.scene-lifecycle.outputs.compose }}
+          SIBLING: ${{ needs.scene-lifecycle.outputs.flutter }}
+          RESULTS: >-
+            compose-build:${{ needs.compose-build.result }}
+            compose-simulator:${{ needs.compose-simulator.result }}
+        run: |
+          set -euo pipefail
+          [[ "$GATE" == success && -n "$PLAN_ID" && "$FLUTTER" =~ ^(true|false)$ && "$COMPOSE" =~ ^(true|false)$ ]] ||
+            { echo '::error::plan_invalid'; exit 1; }
+          if [[ "$FLUTTER" == true || "$COMPOSE" == true ]]; then
+            [[ "$HOST" == success && "$CASE" == success &&
+               ( "$SCENE" == success || ( "$SCENE" == failure && "$SIBLING" == failure ) ) ]] ||
+              { echo "::error::native-host=$HOST scene-lifecycle=$SCENE case=$CASE"; exit 1; }
+          else
+            [[ "$HOST" == skipped && "$SCENE" == skipped ]]
+          fi
+          expected=skipped
+          if [[ "$COMPOSE" == true ]]; then expected=success; fi
+          for result in $RESULTS; do
+            echo "$result (expected $expected)"
+            [[ "${result#*:}" == "$expected" ]] || exit 1
+          done
+          echo "passed=true" >> "$GITHUB_OUTPUT"

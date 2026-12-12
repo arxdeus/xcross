@@ -28,7 +28,7 @@ GitHub and GitLab share one driver, [`ci/xcross-ci.sh`](../ci/xcross-ci.sh), so 
 
 | Secret                    | Why                                                                                                                                                                                                                                                                             |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Xcode `.xip` URL          | The Darwin SDK is extracted from it on the first run, then restored from the cache. Download links come from [xcodereleases.com](https://xcodereleases.com). Keep it secret: the Apple license forbids redistributing Xcode or the SDK, so caches stay private to your project. |
+| Xcode `.xip` URL          | The Darwin SDK is extracted from it on the first run, then restored from the cache. Download links come from [xcodereleases.com](https://xcodereleases.com). Keep the URL secret. Check who can read the cached SDK before enabling caching.                                  |
 | App Store Connect API key | Key id, issuer id and the `AuthKey_<id>.p8` contents. Only for signing. See [Authentication](authentication.md#app-store-connect-api-key).                                                                                                                                      |
 | Signing state             | Your saved development or distribution certificate and private key. Strongly recommended for signing. See [below](#signing-identity).                                                                                                                                           |
 | Device UDID               | Only for development signing: CI has no attached phone, so `--sign` needs `-u`. Distribution needs no device selector.                                                                                                                                                          |
@@ -131,7 +131,8 @@ The integrations ship with xcross itself, starting with the release after 2.2.0.
 | `swift-version`                                            | `6.4.0`                   | The Darwin SDK is tied to it                                                                                                      |
 | `xcode-xip`                                                |                           | `.xip` URL or path                                                                                                                |
 | `sdk-cache`                                                | `true`                    | Cache the Darwin SDK with `actions/cache`                                                                                         |
-| `sdk-cache-key`                                            | derived                   | Default: OS, CPU, Swift, xcross and the `.xip` file name (query strings ignored)                                                  |
+| `sdk-revision` | inferred | Public Xcode build identifier, for example `27.0-beta-2`. Change it when the archive changes. |
+| `sdk-cache-key`                                            | derived                   | Public override for the entire key and stamp, including `sdk-revision`                                                  |
 | `verbose`                                                  | `false`                   | `xcross --verbose`                                                                                                                |
 | `extra-args`                                               |                           | Extra build arguments, whitespace-separated                                                                                       |
 | `github-token`                                             | `github.token`            | For `gh attestation verify` and GitHub API lookups                                                                                |
@@ -141,7 +142,15 @@ Outputs: `path`, `ipa-path`, `app-path`, `dsym-path`, `signed`, `bundle-id`, `ex
 </details>
 
 > [!NOTE]
-> Fork pull requests cannot read secrets, so they get no `.xip` URL and no signing. Gate those jobs on the repository, as this repository's own integration tests do.
+> Fork pull requests can read base-branch Actions caches even without repository secrets. This repository accepts public read access to the cached SDK. Set `sdk-cache: false` to skip SDK restore and save in this action only. It does not delete existing caches or disable the repository's separate SDK workflows. Never put a secret URL in `sdk-cache-key` or logs.
+
+### Running CI in the xcross repository
+
+For an open, non-draft fork PR targeting `main`, a maintainer with write access can approve SDK, iOS build and simulator checks by commenting exactly `/check <40hex>`. Replace `<40hex>` with the reviewed PR head SHA. A new head requires a new approval.
+
+Before tagging, wait for scheduled Full CI or manually run `ci-full.yml` on `main`. Release preflight requires the latest run and its `Full CI verdict` job to succeed for the exact release SHA. A PR check or a green run for another commit does not count.
+
+For read-only JSON diagnostics, authenticate `gh` and run `python3 .github/scripts/ci_run_report.py <run_id>` locally from the repository root. Add `--attempt N` to inspect an earlier attempt.
 
 ## GitLab CI
 
@@ -221,10 +230,12 @@ The plugin source and every option are in [`ci/fastlane`](../ci/fastlane/README.
 
 ```matrix
  | Cache key | Size
-Darwin SDK | OS, CPU, Swift, xcross, `.xip` name | a few GB
+Darwin SDK | OS, CPU, Swift, xcross, Xcode revision | a few GB
 xcross release | version | small
 Swift toolchain (Linux) | Swift version | about 1 GB
 ```
+
+Set `sdk-revision` (GitLab or shell: `XCROSS_SDK_REVISION`) to a public build label, never a secret or URL. Without it, the driver recognizes versioned filenames such as `Xcode_27.0.xip` and ignores URL directories, queries and fragments. For opaque links, `Xcode.xip` or `Xcode.app`, GitHub skips restore and save and the driver reinstalls from the supplied source even after a GitLab cache restore. A custom `sdk-cache-key` (`XCROSS_SDK_CACHE_KEY`) overrides this behavior. Rotate custom keys yourself for every SDK or toolchain change.
 
 The SDK is patched for one Swift toolchain (see [Darwin SDK](darwin-sdk.md#swift-pairing)), so its key includes the Swift and xcross versions. GitLab's cache key is fixed, so the SDK carries a stamp of what it was built for, and a stale one is rebuilt whenever a `.xip` is available. To force a rebuild, change `sdk-cache-key` or delete the cache.
 

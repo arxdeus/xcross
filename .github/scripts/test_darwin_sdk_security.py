@@ -2,6 +2,7 @@
 # xcross: https://github.com/arxdeus/xcross
 # SPDX-License-Identifier: AGPL-3.0-only
 
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -51,7 +52,7 @@ class CacheMissTests(unittest.TestCase):
         self.assertIn("::error::", result.stdout)
         self.assertIn("xcross-darwin-linux-x64", result.stdout)
         self.assertIn('"Warm Darwin SDK cache"', result.stdout)
-        self.assertIn("xcode_xip_url", result.stdout)
+        self.assertIn("protected main", result.stdout)
 
     def test_action_only_restores_and_never_downloads_or_saves(self):
         action = ACTION.read_text()
@@ -80,8 +81,7 @@ class WorkflowSecurityTests(unittest.TestCase):
             with self.subTest(path=name):
                 caches = re.findall(r"(?i)actions/cache[^\s]*", source)
                 if name == "warm-darwin-sdk.yml":
-                    self.assertEqual(len(caches), 1)
-                    self.assertTrue(caches[0].startswith("actions/cache/save@"))
+                    self.assertEqual([c.split("@")[0] for c in caches], ["actions/cache/restore", "actions/cache/save"])
                 elif name == "integration.yml":
                     cached = [body for _, _, body in steps(source) if "actions/cache" in body]
                     self.assertEqual(len(cached), len(caches))
@@ -211,78 +211,80 @@ class WorkflowSecurityTests(unittest.TestCase):
                 self.assertNotIn("secrets.", native)
                 self.assertNotIn("setup-darwin-sdk", native)
 
-    def test_warm_workflow_installs_xip_with_xcross_and_replaces_each_host_cache(self):
+    def test_warm_only_seeds_missing_keys_from_authorized_main(self):
         source = (WORKFLOWS / "warm-darwin-sdk.yml").read_text()
-        self.assertIn("name: Warm Darwin SDK cache", source)
-        self.assertIn(
-            "  workflow_dispatch:\n    inputs:\n      xcode_xip_url:\n", source,
-        )
-        triggers = re.search(r"(?ms)^on:\n(.*?)^\S", source).group(1)
-        self.assertEqual(re.findall(r"(?m)^      (\w+):$", triggers), ["xcode_xip_url", "source_ref"])
-        self.assertIn("required: true", triggers)
-        self.assertIn("ref: ${{ inputs.source_ref }}", step(source, "Checkout"))
-        self.assertNotIn("artifactbundle_url", source)
-        self.assertNotIn("secrets.", source)
-        self.assertNotIn("setup-darwin-sdk", source)
+        self.assertIn("on:\n  workflow_dispatch:\n\n", source)
+        self.assertNotRegex(source, r"inputs[.:]|: write|cache delete|restore-keys")
+        self.assertIn("if: github.ref == 'refs/heads/main' && github.ref_protected", source)
+        self.assertIn("environment: darwin-sdk-seed", source)
+        self.assertIn("ref: ${{ github.sha }}", step(source, "Checkout"))
         self.assertIn("os: [ubuntu-24.04, ubuntu-24.04-arm, windows-2022, windows-11-arm]", source)
-        self.assertIn("actions: write", job(source, "warm-cache"))
         names = [title for _, title, _ in steps(source)]
-        self.assertEqual(names[0], "Mask Xcode xip URL")
-        mask = step(source, "Mask Xcode xip URL")
-        self.assertNotIn("${{", mask)
-        with tempfile.TemporaryDirectory(dir=os.environ.get("JCODE_SCRATCH_DIR")) as directory:
-            event = Path(directory) / "event.json"
-            event.write_text('{"inputs": {"xcode_xip_url": "https://host.invalid/X.xip?sig=s"}}')
-            result = subprocess.run(
-                [sys.executable, "-c", script(mask)], check=True, capture_output=True, text=True,
-                env={**os.environ, "GITHUB_EVENT_PATH": str(event)},
-            )
-        self.assertEqual(result.stdout, "::add-mask::https://host.invalid/X.xip?sig=s\n")
-        download = step(source, "Download Xcode xip")
-        self.assertIn("--user-agent curl/", download)
-        self.assertIn("--retry", download)
-        self.assertIn('"$RUNNER_TEMP/Xcode.xip"', download)
-        self.assertRegex(script(step(source, "Install Darwin SDK with xcross")), r'(?m)^xcross sdk install "\$XCODE_XIP"$')
-        self.assertIn("if: always()", step(source, "Delete Xcode xip"))
-        verify = step(source, "Verify installed Darwin SDK")
-        for needle in ("iPhoneOS.platform", "iPhoneSimulator.platform", '"--swift-sdks-path"'):
-            self.assertIn(needle, verify)
-        delete = step(source, "Delete previous Darwin SDK cache")
-        self.assertIn('gh cache delete "$CACHE_KEY" --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF"', delete)
-        self.assertIn("GH_TOKEN: ${{ github.token }}", delete)
+        auth = step(source, names[0])
+        for needle in ("branches/main", "GITHUB_SHA", "GITHUB_ACTOR", "github.triggering_actor",
+                       "collaborators/$actor/permission", "write|maintain|admin", "*) exit 1"):
+            self.assertIn(needle, auth)
+        lookup = step(source, "Check immutable Darwin SDK cache")
+        self.assertIn("lookup-only: true", lookup)
         save = step(source, "Save Darwin SDK cache")
-        self.assertIn("key: ${{ steps.sdk-path.outputs.cache-key }}", save)
-        self.assertIn("path: ${{ steps.sdk-path.outputs.bundle }}", save)
-        self.assertNotIn("if:", save)
-        order = [
-            "Download Xcode xip", "Install Darwin SDK with xcross", "Delete Xcode xip",
-            "Verify installed Darwin SDK", "Delete previous Darwin SDK cache", "Save Darwin SDK cache",
-        ]
+        for body in (lookup, save, step(ACTION.read_text(), "Restore Darwin SDK cache")):
+            self.assertIn("key: ${{ steps.sdk-path.outputs.cache-key }}", body)
+            self.assertIn("path: ${{ steps.sdk-path.outputs.bundle }}", body)
+        self.assertEqual(script(step(source, "Resolve xcross Swift SDK path")),
+                         script(step(ACTION.read_text(), "Resolve xcross Swift SDK path")))
+        self.assertEqual(source.count("secrets."), 1)
+        self.assertIn("${{ secrets.XCODE_XIP_URL }}", step(source, "Download Xcode xip"))
+        self.assertIn('xcross sdk install "$XCODE_XIP"', step(source, "Install Darwin SDK with xcross"))
+        self.assertIn("if: always()", step(source, "Delete Xcode xip"))
+        for needle in ("iPhoneOS.platform", "iPhoneSimulator.platform", '"--swift-sdks-path"'):
+            self.assertIn(needle, step(source, "Verify installed Darwin SDK"))
+        self.assertIn("darwin_sdk_payload.py", step(source, "Validate public cache payload"))
+        order = ["Download Xcode xip", "Install Darwin SDK with xcross", "Verify installed Darwin SDK",
+                 "Validate public cache payload", "Save Darwin SDK cache"]
         self.assertEqual([n for n in names if n in order], order)
-        self.assertEqual(
-            script(step(source, "Resolve xcross Swift SDK path")),
-            script(step(ACTION.read_text(), "Resolve xcross Swift SDK path")),
-        )
+        for name in order:
+            self.assertIn("if: steps.existing.outputs.cache-hit != 'true'", step(source, name))
 
-    def test_warm_cache_delete_tolerates_only_missing_caches(self):
-        delete = step((WORKFLOWS / "warm-darwin-sdk.yml").read_text(), "Delete previous Darwin SDK cache")
+    def test_download_checks_digest_and_never_logs_url(self):
+        download = script(step((WORKFLOWS / "warm-darwin-sdk.yml").read_text(), "Download Xcode xip"))
         with tempfile.TemporaryDirectory(dir=os.environ.get("JCODE_SCRATCH_DIR")) as directory:
-            fake = Path(directory) / "gh"
-            for message, status, expected in (
-                ("deleted", 0, 0),
-                ("X Could not find a cache matching xcross-darwin-linux-x64", 1, 0),
-                ("HTTP 403: Resource not accessible by integration", 1, 1),
-            ):
-                with self.subTest(message=message):
-                    fake.write_text(f"#!/bin/bash\necho '{message}' >&2\nexit {status}\n")
-                    fake.chmod(0o755)
-                    result = subprocess.run(
-                        ["bash", "-c", script(delete)], capture_output=True, text=True,
-                        env={**os.environ, "PATH": f"{directory}:{os.environ['PATH']}",
-                             "CACHE_KEY": "xcross-darwin-linux-x64", "GITHUB_REPOSITORY": "o/r",
-                             "GITHUB_REF": "refs/heads/main"},
-                    )
-                    self.assertEqual(result.returncode, expected)
+            fake = Path(directory) / "curl"
+            fake.write_text('#!/bin/bash\necho "$@" >&2\nprintf "xar!" > "$RUNNER_TEMP/Xcode.xip"\nexit "$STATUS"\n')
+            fake.chmod(0o755)
+            digest = hashlib.sha256(b"xar!").hexdigest()
+            for status, pin in ((0, digest), (0, "0" * 64), (1, digest), (0, "")):
+                output = Path(directory) / "env"
+                output.write_text("")
+                result = subprocess.run(["bash", "-c", download], capture_output=True, text=True,
+                    env={**os.environ, "PATH": f"{directory}:{os.environ['PATH']}", "STATUS": str(status),
+                         "RUNNER_TEMP": directory, "GITHUB_ENV": str(output), "XCODE_XIP_SHA256": pin,
+                         "XCODE_XIP_URL": "https://example.invalid/pathToken/file?sig=queryToken"})
+                self.assertEqual(result.returncode == 0, not status and pin == digest, result.stderr)
+                self.assertEqual(bool(output.read_text()), result.returncode == 0)
+                self.assertNotRegex(result.stdout + result.stderr + output.read_text(), "pathToken|queryToken")
+
+    def test_only_sdk_payload_and_contained_links_are_public(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get("JCODE_SCRATCH_DIR")) as directory:
+            bundle = Path(directory) / "xcross-darwin.artifactbundle"
+            sdk = bundle / "Developer/Platforms/iPhoneOS.platform/Developer/SDKs"
+            sdk.mkdir(parents=True)
+            (bundle / "info.json").write_text("{}")
+            (sdk / "A.sdk").mkdir()
+            (sdk / "Current.sdk").symlink_to("A.sdk")
+
+            def check(ok):
+                result = subprocess.run([sys.executable, str(ROOT / ".github/scripts/darwin_sdk_payload.py")],
+                    capture_output=True, env={**os.environ, "XCROSS_DARWIN_BUNDLE": str(bundle)})
+                self.assertEqual(result.returncode == 0, ok, result.stderr)
+
+            check(True)
+            for path in (bundle / "unexpected", bundle / "Developer/secret", sdk / "key.p12",
+                         sdk / ".netrc", sdk / "Xcode.xip", sdk / "credentials.json"):
+                path.write_text("pathToken")
+                check(False)
+                path.unlink()
+            (sdk / "escape").symlink_to("../../../../../../outside")
+            check(False)
 
     def test_windows_ci_setup_runs_the_checkout_direct_script(self):
         install = step(job((WORKFLOWS / "integration.yml").read_text(), "flutter-build"), "Install official Swift and LLVM on Windows")
@@ -325,49 +327,60 @@ class WorkflowSecurityTests(unittest.TestCase):
         self.assertIn("if: github.event.pull_request.draft != true", job(source, "architecture"))
         self.assertRegex(triggers, r"(?m)^  workflow_dispatch:\s*$")
 
-    def test_integration_runs_on_main_push_pull_request_open_or_maintainer_check(self):
-        for name in ("integration.yml",):
-            with self.subTest(workflow=name):
-                source = (WORKFLOWS / name).read_text()
-                triggers = re.search(r"(?ms)^on:\n(.*?)^\S", source).group(1)
-                self.assertIn("  push:\n    branches:\n      - main\n", triggers)
-                self.assertIn("  pull_request:\n    types: [opened, reopened, ready_for_review]\n", triggers)
-                self.assertIn("  issue_comment:\n    types: [created]\n", triggers)
-                self.assertRegex(triggers, r"(?m)^  workflow_dispatch:\s*$")
-                self.assertNotIn("inputs", triggers)
-                self.assertNotIn("synchronize", triggers)
-                gate = job(source, "gate")
-                self.assertIn("startsWith(github.event.comment.body, '/check')", gate)
-                self.assertIn("github.event.pull_request.draft != true", gate)
-                self.assertIn("uses: ./.github/actions/integration-gate", gate)
-                self.assertNotIn("contents: write", gate)
-                for checkout in re.findall(r"(?ms)uses: actions/checkout@\S+.*?\n\n", source):
-                    if "sparse-checkout" not in checkout:
-                        self.assertIn("ref: ${{ needs.gate.outputs.sha }}", checkout)
-                self.assertNotIn("github.event.comment.body }}", source)
+    def test_pr_workflow_is_read_only_and_tracks_every_ready_head(self):
+        source = (WORKFLOWS / "integration.yml").read_text()
+        triggers = source.split("\non:\n")[1].split("\npermissions:")[0]
+        self.assertNotIn("  push:", triggers)
+        self.assertIn("  pull_request:\n    branches: [main]\n    types: [opened, synchronize, reopened, ready_for_review]", triggers)
+        self.assertIn("  issue_comment:\n    types: [created]", triggers)
+        self.assertIn("  workflow_call:", triggers)
+        self.assertIn("  workflow_dispatch:", triggers)
+        self.assertNotIn("paths:", triggers)
+        self.assertIn("github.event.pull_request.number || github.run_id", source)
+        self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", source)
+        gate = job(source, "gate")
+        self.assertIn("startsWith(github.event.comment.body, '/check')", gate)
+        self.assertIn("github.event.pull_request.draft != true", gate)
+        self.assertIn("uses: ./.github/actions/integration-gate", gate)
+        self.assertNotRegex(source, r"(?m)^ +[a-z-]+: write$")
+        self.assertNotIn("actions/commit-status", source)
+        for checkout in re.findall(r"(?ms)uses: actions/checkout@\S+.*?\n\n", source):
+            if "sparse-checkout" not in checkout:
+                self.assertIn("ref: ${{ needs.gate.outputs.sha }}", checkout)
+        self.assertNotIn("github.event.comment.body }}", source)
 
-    def test_integration_reports_one_required_status_per_context_on_the_checked_commit(self):
+    def test_verdicts_require_every_applicable_job_and_no_advisory_report(self):
         source = (WORKFLOWS / "integration.yml").read_text()
         jobs = re.findall(r"(?m)^  ([a-z-]+):$", source.split("\njobs:\n", 1)[1])
-        verdicts = ("verdict", "compose-verdict")
         covered = set()
-        for name, context in (("verdict", "Integration Tests"), ("compose-verdict", "Compose Integration Tests")):
-            with self.subTest(verdict=name):
-                verdict = job(source, name)
-                needs = re.search(r"(?m)^    needs: \[(.+)\]$", verdict).group(1).split(", ")
-                covered.update(needs)
-                self.assertIn("gate", needs)
-                self.assertIn("simulator-report", needs)
-                self.assertEqual(any(j.startswith("compose-") for j in needs), name == "compose-verdict")
-                self.assertIn("always() && needs.gate.outputs.run == 'true'", verdict)
-                self.assertIn("sha: ${{ needs.gate.outputs.sha }}", verdict)
-                self.assertIn(f"context: {context}\n", verdict)
-                self.assertIn("contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')", verdict)
-                self.assertIn("run: exit 1", verdict)
-                gate = job(source, "gate")
-                self.assertIn("state: pending", gate)
-                self.assertIn(f"context: {context}\n", gate)
-        self.assertEqual(covered, {j for j in jobs if j not in verdicts})
+        for name in ("verdict", "compose-verdict"):
+            verdict = job(source, name)
+            needs = re.search(r"(?m)^    needs: \[(.+)\]$", verdict).group(1).split(", ")
+            covered.update(needs)
+            self.assertIn("gate", needs)
+            self.assertNotIn("simulator-report", needs)
+            self.assertEqual(any(j.startswith("compose-") for j in needs), name == "compose-verdict")
+            self.assertIn("always() && needs.gate.outputs.run == 'true'", verdict)
+            self.assertIn("needs.gate.outputs.trusted == 'true'", verdict)
+            for dependency in needs:
+                self.assertIn(f"needs.{dependency}.result", verdict)
+            self.assertIn("plan_invalid", verdict)
+            self.assertIn("expected=success", verdict)
+            self.assertIn('echo "passed=true" >> "$GITHUB_OUTPUT"', verdict)
+        self.assertEqual(covered, set(jobs) - {"verdict", "compose-verdict", "simulator-report"})
+
+    def test_grouped_cases_never_cache_or_upload_an_sdk(self):
+        for case in ("compose-build-case", "scene-lifecycle-case", "cross-simulator-case"):
+            source = (ROOT / ".github/actions" / case / "action.yml").read_text()
+            for _, _, body in steps(source):
+                if "actions/cache" in body or "actions/upload-artifact" in body:
+                    paths = re.findall(r"(?m)^        path: (?!\|)(.+)$|^          (\S.*)$", body.split("        key:")[0])
+                    self.assertTrue(paths)
+                    for fields in paths:
+                        path = ''.join(fields)
+                        self.assertTrue(path.startswith("${{ runner.temp }}/"), path)
+                        self.assertRegex(path, r"/(gradle/(wrapper/dists|caches/modules-2)|konan/kotlin-native-prebuilt-\*|evidence|ios-simulator-smoke)(/|$)")
+                        self.assertNotRegex(path.lower(), r"darwin|sdk|xcross|\.\.")
 
 
 if __name__ == "__main__":

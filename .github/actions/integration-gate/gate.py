@@ -4,47 +4,64 @@
 
 import json
 import os
+import re
 import subprocess
 
-MAINTAINERS = {"OWNER", "MEMBER", "COLLABORATOR"}
+COMMAND = re.compile(r"/check ([0-9a-fA-F]{40})")
 
 
-def pull_request(repository, number):
+def api(path):
     result = subprocess.run(
-        ["gh", "api", f"repos/{repository}/pulls/{number}"],
-        check=True, capture_output=True, text=True,
+        ["gh", "api", path], check=True, capture_output=True, text=True,
     )
     return json.loads(result.stdout)
 
 
-def resolve(env, fetch_pull_request=pull_request):
+def resolve(env, fetch=api):
     event = env["EVENT_NAME"]
     repository = env["REPOSITORY"]
-    if event in ("push", "workflow_dispatch"):
-        return {"run": True, "sha": env["EVENT_SHA"], "trusted": True, "pr": ""}
+    denied = {"run": False, "sha": "", "trusted": False, "pr": ""}
     if event == "pull_request":
         return {
             "run": True,
-            "sha": env["PR_HEAD_SHA"],
+            "sha": env["EVENT_SHA"],
             "trusted": env.get("PR_HEAD_REPO") == repository,
-            "pr": env.get("PR_NUMBER", ""),
+            "pr": env["PR_NUMBER"],
         }
-    if event == "issue_comment":
-        command = env.get("COMMENT_BODY", "").strip().splitlines()
-        is_check = bool(command) and command[0].strip() == "/check"
-        is_pr = env.get("ISSUE_IS_PR") == "true"
-        is_maintainer = env.get("COMMENT_ASSOCIATION") in MAINTAINERS
-        if not (is_check and is_pr and is_maintainer):
-            return {"run": False, "sha": "", "trusted": False, "pr": ""}
-        number = env["ISSUE_NUMBER"]
-        pull = fetch_pull_request(repository, number)
-        return {
-            "run": True,
-            "sha": pull["head"]["sha"],
-            "trusted": True,
-            "pr": str(number),
-        }
-    return {"run": False, "sha": "", "trusted": False, "pr": ""}
+
+    workflow = f"{repository}/.github/workflows/integration.yml@refs/heads/main"
+    allowed = {workflow}
+    if event in ("workflow_dispatch", "schedule"):
+        allowed.add(f"{repository}/.github/workflows/ci-full.yml@refs/heads/main")
+    if env.get("GITHUB_REF") != "refs/heads/main" or env.get("GITHUB_WORKFLOW_REF") not in allowed:
+        return denied
+    if event in ("push", "workflow_dispatch", "schedule"):
+        return {"run": True, "sha": env["EVENT_SHA"], "trusted": True, "pr": ""}
+    if event != "issue_comment" or env.get("EVENT_ACTION") != "created" or env.get("ISSUE_IS_PR") != "true":
+        return denied
+
+    command = COMMAND.fullmatch(env.get("COMMENT_BODY", ""))
+    number = env.get("ISSUE_NUMBER", "")
+    author = env.get("COMMENT_AUTHOR", "")
+    if not command or not re.fullmatch(r"[1-9][0-9]*", number) or not re.fullmatch(r"[a-zA-Z0-9_-]+", author):
+        return denied
+
+    # Reruns replay the original comment. Revalidate its author (including
+    # account identity in case of login reuse) and never follow a moving head.
+    access = fetch(f"repos/{repository}/collaborators/{author}/permission")
+    if (access.get("permission") not in ("write", "maintain", "admin")
+            or str((access.get("user") or {}).get("id")) != env.get("COMMENT_AUTHOR_ID")):
+        return denied
+    sha = command.group(1).lower()
+    pull = fetch(f"repos/{repository}/pulls/{number}")
+    base = pull.get("base") or {}
+    head = pull.get("head") or {}
+    if (pull.get("number") != int(number) or pull.get("state") != "open"
+            or pull.get("draft") is not False or base.get("ref") != "main"
+            or (base.get("repo") or {}).get("full_name") != repository
+            or not head.get("repo") or head.get("sha") != sha):
+        return denied
+    return {"run": True, "sha": sha, "trusted": True, "pr": number}
 
 
 def main():
@@ -54,9 +71,11 @@ def main():
         output.write(f"sha={decision['sha']}\n")
         output.write(f"trusted={str(decision['trusted']).lower()}\n")
         output.write(f"pr={decision['pr']}\n")
+    if decision["run"] and os.environ["EVENT_NAME"] == "issue_comment":
+        print(f"::notice::Authorized PR #{decision['pr']} head {decision['sha']} (not merge evidence)")
     if decision["run"] and not decision["trusted"]:
         print("::notice::Fork pull request: building the xcross CLI and toolchain only. "
-              "A maintainer /check comment runs the private Apple SDK, iOS build, "
+              "A maintainer /check <40-hex-head-sha> runs managed SDK, iOS build, "
               "and simulator steps.")
 
 

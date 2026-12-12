@@ -17,6 +17,7 @@ on:
       - .github/workflows/ci-integrations.yml
       - .github/scripts/test_xcross_ci.py
       - .github/scripts/test_ci_integrations.py
+      - .github/scripts/test_sdk_cache_key.py
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
@@ -25,6 +26,12 @@ on:
       - .github/workflows/ci-integrations.yml
       - .github/scripts/test_xcross_ci.py
       - .github/scripts/test_ci_integrations.py
+      - .github/scripts/test_sdk_cache_key.py
+  workflow_call:
+    inputs:
+      end_to_end:
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       end_to_end:
@@ -34,6 +41,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-integrations-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lint:
@@ -65,7 +76,7 @@ jobs:
           print("YAML OK")
           EOF
       - name: Driver and template tests
-        run: python3 -m unittest -v test_xcross_ci test_ci_integrations
+        run: python3 -m unittest -v test_xcross_ci test_ci_integrations test_sdk_cache_key
         working-directory: .github/scripts
 
   fastlane:
@@ -100,7 +111,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-2022]
+        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-2022, windows-11-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -140,7 +151,7 @@ jobs:
 
   action:
     name: Action end to end
-    if: github.event_name == 'workflow_dispatch' && inputs.end_to_end
+    if: (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && inputs.end_to_end
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -168,18 +179,38 @@ jobs:
           sdk-cache-key: xcross-darwin-linux-x64
       - name: Check the outputs
         env:
+          CACHE_HIT: ${{ steps.xcross.outputs.sdk-cache-hit }}
           IPA: ${{ steps.xcross.outputs.ipa-path }}
           SIGNED: ${{ steps.xcross.outputs.signed }}
         run: |
           set -euo pipefail
+          test "$CACHE_HIT" = true
           test -f "$IPA"
           test "$SIGNED" = false
-          unzip -l "$IPA" | grep -q 'Payload/.*\.app/'
+          unzip -Z1 "$IPA" | grep 'Payload/.*\.app/' >/dev/null
+          mv "$IPA" "$RUNNER_TEMP/action.ipa"
+      # Reuse this runner's Flutter, attested CLI and public SDK cache.
+      - name: Unsigned Flutter build through the checkout fastlane plugin
+        working-directory: ci/fastlane
+        env:
+          BUNDLE_PATH: vendor/bundle
+          FASTLANE_OPT_OUT_USAGE: '1'
+        run: |
+          sudo gem install bundler --no-document
+          bundle install --jobs 4
+          bundle exec ruby -Ilib spec/unsigned_flutter_smoke.rb
+
+  preflight:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/ci-release-preflight.yml
 
   publish-gem:
     name: Publish fastlane-plugin-xcross
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: fastlane
+    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push' && needs.preflight.result == 'success'
+    needs: [fastlane, preflight]
     runs-on: ubuntu-24.04
     defaults:
       run:

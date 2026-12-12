@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "hosts": {
+    "linux-x64": "ubuntu-24.04",
+    "linux-arm64": "ubuntu-24.04-arm",
+    "windows-x64": "windows-2022",
+    "windows-arm64": "windows-11-arm",
+    "macos-arm64": "macos-15"
+  },
+  "groups": {
+    "flutter-build": {
+      "family": "flutter",
+      "cases": ["flutter.cross.linux-x64", "flutter.cross.linux-arm64", "flutter.cross.windows-x64", "flutter.cross.windows-arm64", "flutter.windows-native-hook.windows-x64", "flutter.windows-native-hook.windows-arm64"]
+    },
+    "flutter-aot-reference": {"family": "flutter", "cases": ["flutter.aot.reference"]},
+    "flutter-aot-parity": {"family": "flutter", "needs": ["flutter-build", "flutter-aot-reference"], "cases": ["flutter.aot.parity"]},
+    "flutter-aot-run": {
+      "family": "flutter", "needs": ["flutter-build"],
+      "cases": [
+        "flutter.aot.catalyst.linux-x64.profile", "flutter.aot.catalyst.linux-x64.release",
+        "flutter.aot.catalyst.linux-arm64.profile", "flutter.aot.catalyst.linux-arm64.release",
+        "flutter.aot.catalyst.windows-x64.profile", "flutter.aot.catalyst.windows-x64.release",
+        "flutter.aot.catalyst.windows-arm64.profile", "flutter.aot.catalyst.windows-arm64.release"
+      ]
+    },
+    "flutter-example-simulator-run": {
+      "family": "flutter", "needs": ["flutter-build"],
+      "cases": ["flutter.sim.cross.linux-x64", "flutter.sim.cross.linux-arm64", "flutter.sim.cross.windows-x64", "flutter.sim.cross.windows-arm64"]
+    },
+    "flutter-simulator": {"family": "flutter", "cases": ["flutter.sim.native"]},
+    "compose-simulator": {"family": "compose", "cases": ["compose.sim.native"]},
+    "compose-build": {
+      "family": "compose",
+      "cases": ["compose.cross.linux-x64.compose_app", "compose.cross.linux-x64.kmp_swiftui_xcodeproj_example", "compose.cross.windows-x64.compose_app", "compose.cross.windows-x64.kmp_swiftui_xcodeproj_example"]
+    },
+    "scene-lifecycle": {"family": "shared", "cases": ["scene.ios27.flutter", "scene.ios27.compose"]},
+    "native-host": {"family": "shared", "cases": ["native-host.linux-arm64", "native-host.macos-arm64"]}
+  }
+}

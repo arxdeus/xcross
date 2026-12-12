@@ -130,12 +130,13 @@ Either select the toolchain the SDK was installed with, or reinstall the SDK aga
 
 ## CI
 
-The official [CI integrations](ci.md) install the SDK from an Xcode `.xip` URL kept in a secret and cache it per OS, CPU, Swift and xcross version.
+The official [CI integrations](ci.md) install the SDK from an Xcode `.xip` URL kept in a secret and derive the cache identity from OS, CPU, Swift, xcross and Xcode. For opaque URLs, set a public `sdk-revision` (`XCROSS_SDK_REVISION`) to enable reuse. Otherwise the driver reinstalls rather than guessing the version. See [CI caching](ci.md) for custom keys and cache visibility.
 
-The repository's `.github/actions/setup-darwin-sdk` action restores `xcross-darwin.artifactbundle` from a per-host Actions cache (`xcross-darwin-<os>-<arch>`) seeded by the **Warm Darwin SDK cache** workflow, which takes an `xcode_xip_url`. It fails with a clear error when that cache is missing. Copy the pattern: install the SDK once per runner OS and architecture, cache the bundle directory, restore it before builds.
+This repository accepts public Actions cache reads, including by fork PRs. If `.github/actions/setup-darwin-sdk` cannot restore `xcross-darwin.artifactbundle`, seed the cache:
 
-> [!NOTE]
-> Keep cached SDKs in private caches only. The Apple license forbids redistribution.
+1. Create the `darwin-sdk-seed` GitHub environment and restrict deployments to the protected `main` branch only.
+2. In that environment, set `XCODE_XIP_URL` as a secret (direct HTTPS download) and `XCODE_XIP_SHA256` as a variable (the archive's 64-hex SHA-256 digest).
+3. Run **Warm Darwin SDK cache** manually from the current `main` tip with write access. The workflow verifies the archive before installation. Only the runner OS and architecture distinguish cache keys. The secret URL stays out of keys and logs.
 
 ## Troubleshooting
 

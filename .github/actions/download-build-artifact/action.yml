@@ -1,0 +1,25 @@
+name: Download build artifact
+description: Resolve one exact producer attempt before downloading
+inputs:
+  name:
+    description: Artifact base name
+    required: true
+  producer:
+    description: Exact producer job name
+    required: true
+  path:
+    description: Case-specific destination
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: resolve
+      uses: ./.github/actions/resolve-build-artifact
+      with:
+        name: ${{ inputs.name }}
+        producer: ${{ inputs.producer }}
+    - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+      with:
+        artifact-ids: ${{ steps.resolve.outputs.artifact-id }}
+        merge-multiple: true
+        path: ${{ inputs.path }}
