@@ -42,17 +42,19 @@ FAKE_XCROSS = textwrap.dedent(
     for arg in "$@"; do
       case "$arg" in
         build)
-          out="$PWD/build/xcross-ios"
+          out="${FAKE_OUT_DIR:-$PWD/build/xcross-ios}"
           mkdir -p "$out/My App.app" "$out/My App.app.dSYM"
           if printf '%s\\n' "$@" | grep -qx -- --ipa; then
             : > "$out/My App.ipa"; target="$out/My App.ipa"
           else
             target="$out/My App.app"
           fi
-          if printf '%s\\n' "$@" | grep -qxE -- '--sign|--export-method'; then
-            printf '\\033[32m✓\\033[0m Wrote %s (signed as XCR-TEAM.com.example.app)  1.2s\\n' "$target"
-          else
-            printf '✓ Wrote unsigned %s (use --sign, xcross flutter run, or an external re-signer)\\n' "$target"
+          if [ -z "${FAKE_NO_WROTE:-}" ]; then
+            if printf '%s\\n' "$@" | grep -qxE -- '--sign|--export-method'; then
+              printf '\\033[32m✓\\033[0m Wrote %s (signed as XCR-TEAM.com.example.app)  1.2s\\n' "$target"
+            else
+              printf '✓ Wrote unsigned %s (use --sign, xcross flutter run, or an external re-signer)\\n' "$target"
+            fi
           fi
           exit "${FAKE_EXIT:-0}" ;;
       esac
@@ -95,6 +97,9 @@ class DriverTest(unittest.TestCase):
         flutter = self.bin / "flutter"
         flutter.write_text("#!/bin/sh\nexit 0\n")
         flutter.chmod(0o755)
+        swift = self.bin / "swift"
+        swift.write_text("#!/bin/sh\nexit 0\n")
+        swift.chmod(0o755)
         self.log = self.tmp / "xcross.log"
         self.project = self.tmp / "app"
         self.project.mkdir()
@@ -302,6 +307,157 @@ class BuildTest(DriverTest):
     def test_compose_rejects_profile(self):
         result = self.run_driver("build", check=False, XCROSS_FRAMEWORK="compose", XCROSS_MODE="profile")
         self.assertNotEqual(result.returncode, 0)
+
+    def test_swift_detected_from_package_swift_and_xtool_yml(self):
+        (self.project / "pubspec.yaml").unlink()
+        (self.project / "Package.swift").write_text("// swift-tools-version: 6.0\n")
+        self.run_driver(
+            "build",
+            XCROSS_MODE="debug",
+            XCROSS_PRODUCT="MyApp",
+            XCROSS_BUNDLE_ID_OVERRIDE="com.example.swiftpm",
+            XCROSS_APP_NAME="MyApp",
+            XCROSS_IPA="false",
+            XCROSS_TARGET_PLATFORM="simulator",
+        )
+        self.assertEqual(
+            self.calls(),
+            [
+                "swift build --configuration debug --product MyApp "
+                "--bundle-id com.example.swiftpm --app-name MyApp "
+                "--target-platform simulator"
+            ],
+        )
+        outputs = self.outputs()
+        self.assertEqual(outputs["framework"], "swift")
+        self.assertEqual(outputs["signed"], "false")
+        self.assertTrue(outputs["app-path"].endswith("My App.app"))
+
+        (self.project / "Package.swift").unlink()
+        (self.project / "xtool.yml").write_text("version: 1\nbundleID: com.example.xtool\n")
+        self.github_output.write_text("")
+        self.run_driver("build")
+        self.assertEqual(
+            self.calls()[-1],
+            "swift build --configuration release --target-platform iphone --ipa",
+        )
+        self.assertEqual(self.outputs()["framework"], "swift")
+
+    def test_swift_detected_from_xcode_containers(self):
+        (self.project / "pubspec.yaml").unlink()
+        for container in ("My App.xcodeproj", "My App.xcworkspace"):
+            with self.subTest(container=container):
+                path = self.project / container
+                path.mkdir()
+                self.github_output.write_text("")
+                self.log.unlink(missing_ok=True)
+                self.run_driver(
+                    "build",
+                    XCROSS_SWIFT_PROJECT=container,
+                    XCROSS_SCHEME="AppScheme",
+                    XCROSS_SIGN="true",
+                    XCROSS_UDID="00008110-000A1B2C3D4E5F60",
+                    XCROSS_VERBOSE="true",
+                    XCROSS_EXTRA_ARGS="--foo bar",
+                )
+                self.assertEqual(
+                    self.calls(),
+                    [
+                        f"--verbose swift build --configuration release --project {container} "
+                        "--scheme AppScheme --target-platform iphone --ipa "
+                        "--sign --udid 00008110-000A1B2C3D4E5F60 --foo bar"
+                    ],
+                )
+                outputs = self.outputs()
+                self.assertEqual(outputs["framework"], "swift")
+                self.assertEqual(outputs["signed"], "true")
+                self.assertEqual(outputs["bundle-id"], "XCR-TEAM.com.example.app")
+                self.assertTrue(outputs["ipa-path"].endswith("My App.ipa"))
+                shutil.rmtree(path)
+
+    def test_explicit_swift_framework_and_flags(self):
+        (self.project / "pubspec.yaml").unlink()
+        self.run_driver(
+            "build",
+            XCROSS_FRAMEWORK="swift",
+            XCROSS_MODE="release",
+            XCROSS_SWIFT_PROJECT="ios/App.xcodeproj",
+            XCROSS_SCHEME="App",
+            XCROSS_PRODUCT="AppTarget",
+            XCROSS_BUNDLE_ID_OVERRIDE="com.example.app",
+            XCROSS_APP_NAME="ExampleApp",
+            XCROSS_EXPORT_METHOD="app-store",
+        )
+        self.assertEqual(
+            self.calls(),
+            [
+                "swift build --configuration release --project ios/App.xcodeproj "
+                "--scheme App --product AppTarget --bundle-id com.example.app "
+                "--app-name ExampleApp --target-platform iphone --ipa --export-method app-store"
+            ],
+        )
+        outputs = self.outputs()
+        self.assertEqual(outputs["framework"], "swift")
+        self.assertEqual(outputs["export-method"], "app-store")
+        self.assertEqual(outputs["signed"], "true")
+
+    def test_swift_auto_detection_precedence(self):
+        (self.project / "Package.swift").write_text("")
+        out = self.run_function("cd \"$XCROSS_PROJECT_DIR\" && detect_framework")
+        self.assertEqual(out.stdout.strip(), "flutter")
+
+        (self.project / "pubspec.yaml").unlink()
+        (self.project / "settings.gradle.kts").write_text("")
+        out = self.run_function("cd \"$XCROSS_PROJECT_DIR\" && detect_framework")
+        self.assertEqual(out.stdout.strip(), "compose")
+
+    def test_swift_rejects_profile_and_invalid_framework(self):
+        result = self.run_driver("build", check=False, XCROSS_FRAMEWORK="swift", XCROSS_MODE="profile")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("debug or release", result.stderr)
+        result = self.run_driver("build", check=False, XCROSS_FRAMEWORK="react-native")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("auto, flutter, compose or swift", result.stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_swift_requires_swift_on_path_and_supports_swift_exe(self):
+        (self.project / "pubspec.yaml").unlink()
+        (self.project / "Package.swift").write_text("")
+        missing = self.run_function(
+            'command() { if [ "$1" = -v ] && { [ "$2" = swift ] || [ "$2" = swift.exe ]; }; then return 1; fi; builtin command "$@"; }; cmd_build'
+        )
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("swift is not on PATH", missing.stderr)
+        self.assertEqual(self.calls(), [])
+
+        win_swift = self.run_function(
+            'command() { if [ "$1" = -v ] && [ "$2" = swift ]; then return 1; fi; if [ "$1" = -v ] && [ "$2" = swift.exe ]; then return 0; fi; builtin command "$@"; }; cmd_build',
+            XCROSS_MODE="debug",
+            XCROSS_IPA="false",
+        )
+        self.assertEqual(win_swift.returncode, 0, win_swift.stderr)
+        self.assertEqual(
+            self.calls(),
+            ["swift build --configuration debug --target-platform iphone"],
+        )
+
+    def test_swift_simulator_fallback_artifact(self):
+        (self.project / "pubspec.yaml").unlink()
+        (self.project / "Package.swift").write_text("")
+        sim_dir = self.project / "build/xcross-ios/simulator"
+        self.run_driver(
+            "build",
+            XCROSS_MODE="debug",
+            XCROSS_TARGET_PLATFORM="simulator",
+            XCROSS_IPA="false",
+            FAKE_OUT_DIR=str(sim_dir),
+            FAKE_NO_WROTE="1",
+        )
+        outputs = self.outputs()
+        expected = str((sim_dir / "My App.app").resolve())
+        self.assertEqual(os.path.realpath(outputs["path"]), expected)
+        self.assertEqual(os.path.realpath(outputs["app-path"]), expected)
+        self.assertEqual(outputs["framework"], "swift")
 
     def test_failed_build_fails_the_step(self):
         result = self.run_driver("build", check=False, FAKE_EXIT="1")

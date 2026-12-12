@@ -1,6 +1,6 @@
 ---
 title: CLI reference
-description: Every xcross command, subcommand and flag for Flutter and Compose Multiplatform, taken straight from the CLI source.
+description: Every xcross command, subcommand and flag for Flutter, Compose Multiplatform, and Swift / Xcode projects, taken straight from the CLI source.
 ---
 
 `xcross <command> [subcommand] [options]`. Add `--help` at any level. `-v` / `--verbose` works everywhere and shows every command and tool line.
@@ -15,6 +15,7 @@ settings | Machine | `setup` · `sdk install` · `sdk clean` · `auth` · `confi
 wifi | Device | `tunnel` · `install` · `inspect` (`project`, `devices`, `logs`, `crash`)
 flutter | Flutter | `flutter run` · `build` · `install` · `precache` · `doctor` · `clean` · `ide`
 kotlin | Compose | `compose setup` · `build` · `run` · `doctor` · `clean`
+code | Swift & Xcode | `swift new` · `build` · `run` · `install` · `doctor` · `clean`
 ```
 
 | Command                                      | Does                                                        |
@@ -27,7 +28,7 @@ kotlin | Compose | `compose setup` · `build` · `run` · `doctor` · `clean`
 | `tunnel [--wifi]`                            | Mount the DDI and start the iOS 17+ RSD tunnel                                    |
 | `install <ipa\|app>`                         | Sign and install an `.ipa` or `.app` on a connected iPhone                        |
 | `inspect <ipa\|app>`                         | Inspect an `.ipa` or `.app` bundle (signing, entitlements, Info.plist, binaries)  |
-| `inspect project`                            | Check iOS project settings, push, Firebase, and app version                       |
+| `inspect project`                            | Check iOS project settings, push, Firebase, and app version (Flutter, SwiftPM, Xcode) |
 | `inspect devices [--watch]`                  | List connected iPhones or watch for connection changes                            |
 | `inspect logs [--app <bundle-id>]`           | Stream and filter live iPhone logs over USB                                       |
 | `inspect crash list` / `inspect crash pull`  | List or save iPhone crash reports                                                 |
@@ -35,9 +36,10 @@ kotlin | Compose | `compose setup` · `build` · `run` · `doctor` · `clean`
 | `flutter build`                              | Build a `.app` or `.ipa` (debug, profile, release)          |
 | `flutter install`                            | Build (release by default), sign and install, no debugger   |
 | `flutter precache`                           | Fetch iOS engine artifacts and AOT compilers ahead of time  |
-| `flutter doctor` / `compose doctor`          | Read-only readiness check for that framework                |
-| `flutter clean` / `compose clean`            | Clear this project's xcross caches                          |
-| `compose setup` / `build` / `run`            | Set up, build or run a Compose app                          |
+| `flutter doctor` / `compose doctor` / `swift doctor` | Read-only readiness check for that framework        |
+| `flutter clean` / `compose clean` / `swift clean` | Clear this project's xcross caches                     |
+| `compose setup` / `build` / `run` / `install` | Set up, build, install or run a Compose app                |
+| `swift new` / `build` / `run` / `install`    | Create, build, install or run a SwiftPM or Xcode app        |
 | `cache prune`                                | Trim unused Flutter engine and compiler caches              |
 | `ide vscode` / `ide idea`                    | Wire up IDE debugging (Flutter)                             |
 | `update`                                     | Verified self-update                                        |
@@ -146,11 +148,12 @@ No flags. `validate` also warns when an `environment.PATH` entry shadows the `cl
 ```sh
 xcross flutter doctor   # in a Flutter project
 xcross compose doctor   # in a Gradle project
+xcross swift doctor     # in a SwiftPM or Xcode project
 ```
 
 Read-only, no flags. Each checks only what its own framework needs: the project, its toolchain, the Darwin SDK, then the shared deployment checks (device tools, auth, connected iOS versions). Output is grouped into project, toolchain and deployment sections, each headed by its worst status. Missing project or device context is a warning. A failed requirement exits non-zero.
 
-`flutter doctor` also reports, for profile and release, whether an AOT compiler is shipped, cached, pinned, published or missing. `compose doctor` lists every Compose requirement on its own row (Kotlin/Native, JDK 21+, Gradle, `swiftc`, `clang`, `ld64.lld`, Swift imports). A missing Kotlin/Native download is only a warning, since the first build fetches it.
+`flutter doctor` also reports, for profile and release, whether an AOT compiler is shipped, cached, pinned, published or missing. `compose doctor` lists every Compose requirement on its own row (Kotlin/Native, JDK 21+, Gradle, `swiftc`, `clang`, `ld64.lld`, Swift imports). A missing Kotlin/Native download is only a warning, since the first build fetches it. `swift doctor` discovers `Package.swift`, `*.xcworkspace`, or `*.xcodeproj`, reports scheme/product, deployment target, `xtool.yml`, unsupported Xcode resources/script phases, and checks Swift imports against the installed Darwin SDK.
 
 ## tunnel
 
@@ -191,7 +194,7 @@ xcross inspect crash pull --latest --app com.example.app --out crash-reports
 
 ### inspect project
 
-`xcross inspect project [--json]` checks the current project's iOS settings, push notification setup, Firebase configuration, and app version.
+`xcross inspect project [--json]` checks the current project's iOS settings, push notification setup, Firebase configuration, and app version. When `pubspec.yaml` is absent and a SwiftPM or Xcode project (`Package.swift`, `xtool.yml`, `*.xcworkspace`, or `*.xcodeproj`) is present, it inspects that Swift/Xcode project using the same v1 JSON report schema.
 
 | Flag     |                                      |
 | -------- | ------------------------------------ |
@@ -246,7 +249,7 @@ Read-only crash report inspection over plain USB (no `xcross tunnel` or Develope
 
 ## Device selection
 
-Shared by `install`, `flutter run`, `flutter install` and `compose run`.
+Shared by `install`, `flutter run`, `flutter install`, `compose run`, `compose install`, `swift run` and `swift install`.
 
 | Flag                  | Default |                                  |
 | --------------------- | ------- | -------------------------------- |
@@ -256,7 +259,7 @@ Shared by `install`, `flutter run`, `flutter install` and `compose run`.
 | `--wifi`              |         | Search Wi-Fi devices only        |
 | `--device-connection` | `both`  | `attached`, `wireless` or `both` |
 
-Without a selector you get a picker when several devices are connected. `flutter build --sign` and `compose build --sign` accept `-d` / `-u` to pick the device to sign for. There `-u` need not be connected.
+Without a selector you get a picker when several devices are connected. `flutter build --sign`, `compose build --sign` and `swift build --sign` accept `-d` / `-u` to pick the device to sign for. There `-u` need not be connected.
 
 ## install
 
@@ -388,6 +391,79 @@ xcross compose run --watch
 
 `compose doctor` and `compose clean` take no flags. See [Compose Multiplatform](compose.md).
 
+## swift
+
+Build, install, run and scaffold native Xcode (`.xcodeproj` / `.xcworkspace` + `.xcscheme`) and SwiftPM (`Package.swift` / `xtool.yml`) iOS apps without Xcode. See [Swift and Xcode apps](swift.md).
+
+```sh
+xcross swift new MyApp --org-id com.acme
+xcross swift build --configuration release --ipa --sign -u <UDID>
+xcross swift install
+xcross swift run --watch
+```
+
+### swift new
+
+`xcross swift new <name>` generates a SwiftUI SwiftPM project (`Package.swift`, `xtool.yml`, `Sources/`, `.gitignore`, `.sourcekit-lsp/config.json`).
+
+| Flag                | Default       |                                                                                              |
+| ------------------- | ------------- | -------------------------------------------------------------------------------------------- |
+| `--org-id <id>`     | `com.example` | Organization prefix used for `orgID` in `xtool.yml` (`<orgID>.<module>`)                    |
+| `--bundle-id <id>`  |               | Explicit `bundleID` in `xtool.yml` instead of `orgID`                                        |
+| `--executable`      | off           | Generate an `.executable` product and `.executableTarget` instead of `.library` + `.target`  |
+| `--skip-lsp`        | off           | Skip `.sourcekit-lsp/config.json` and write `skipLSP: true` in `xtool.yml`                   |
+| `--force`           | off           | Overwrite files in a non-empty target directory                                              |
+| `--directory <dir>` | current dir   | Parent directory where `<name>` is created                                                   |
+
+### swift build
+
+| Flag                | Default     |                                                                                                                                                                            |
+| ------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--configuration`   | `debug`     | `debug` or `release`                                                                                                                                                       |
+| `--project <path>`  | auto        | Explicit `.xcworkspace`, `.xcodeproj`, `Package.swift` / `Package@swift-*.swift`, or directory containing `Package.swift`                                                 |
+| `--scheme <name>`   |             | Xcode `.xcscheme` name (rejected on SwiftPM projects)                                                                                                                      |
+| `--product <name>`  |             | SwiftPM product or Xcode target/product name                                                                                                                               |
+| `--bundle-id`       |             | Override `CFBundleIdentifier`                                                                                                                                              |
+| `--app-name`        |             | Override the iOS product name                                                                                                                                              |
+| `--ipa`             | off         | Package an `.ipa` instead of `.app` (rejected for simulator)                                                                                                               |
+| `--sign`            | off         | Sign with `xcross auth` credentials and a development profile (`iphone` only)                                                                                              |
+| `-d`, `--device-id` |             | Device id or name to sign for (with `--sign`)                                                                                                                              |
+| `-u`, `--udid`      |             | Device UDID to sign for (with `--sign`; wins over `-d`)                                                                                                                    |
+| `--export-method`   | `development` | `development`, `app-store` (needs `--configuration release`), or `ad-hoc`. Distribution implies signing (`iphone` only; rejects device selectors). Pass `--ipa` to package a `.ipa` instead of a `.app` |
+| `--target-platform` | `iphone`    | `iphone` (outputs to `build/xcross-ios/`) or `simulator` (outputs to `build/xcross-ios/simulator/` natively on Windows, Linux and macOS)                                   |
+| `-v`, `--verbose`   | off         | Full compiler and linker output                                                                                                                                            |
+
+### swift run
+
+| Flag                   | Default |                                                                                     |
+| ---------------------- | ------- | ----------------------------------------------------------------------------------- |
+| device flags           |         | See [Device selection](#device-selection)                                           |
+| `--configuration`      | `debug` | `debug` or `release`                                                                |
+| `--project <path>`     | auto    | Explicit `.xcworkspace`, `.xcodeproj`, `Package.swift`, or directory                |
+| `--scheme <name>`      |         | Xcode `.xcscheme` name                                                              |
+| `--product <name>`     |         | SwiftPM product or Xcode target/product name                                        |
+| `--bundle-id`          |         | Override `CFBundleIdentifier`                                                       |
+| `--app-name`           |         | Override the iOS product name                                                       |
+| `-a`, `--app-argument` |         | Argument passed to the app, repeatable                                              |
+| `-w`, `--watch`        | off     | Watch sources by content hash and rebuild, reinstall and relaunch on `r` (`q` quits)|
+| `-v`, `--verbose`      | off     | Verbose output                                                                      |
+
+### swift install
+
+| Flag               | Default   |                                                                                                         |
+| ------------------ | --------- | ------------------------------------------------------------------------------------------------------- |
+| `--app <path.app>` |           | Install an existing `.app` bundle instead of building. Rejects `--configuration`, `--project`, `--scheme`, `--product`, `--bundle-id` and `--app-name` when set |
+| `--configuration`  | `release` | `debug` or `release`                                                                                    |
+| `--project <path>` | auto      | Explicit `.xcworkspace`, `.xcodeproj`, `Package.swift`, or directory                                    |
+| `--scheme <name>`  |           | Xcode `.xcscheme` name                                                                                  |
+| `--product <name>` |           | SwiftPM product or Xcode target/product name                                                            |
+| `--bundle-id`      |           | Override `CFBundleIdentifier`                                                                           |
+| `--app-name`       |           | Override the iOS product name                                                                           |
+| device flags       |           | See [Device selection](#device-selection)                                                               |
+| `-v`, `--verbose`  | off       | Verbose output                                                                                          |
+
+`swift doctor` (read-only) and `swift clean` (clears `build/xcross-ios` and `build/xcross-ios-simulator`) take no flags.
+
 ## upload
 
 ```sh
@@ -448,6 +524,7 @@ See [Updates](updates.md).
 ```sh
 xcross flutter clean   # this project's native asset + SwiftPM caches (device and simulator)
 xcross compose clean   # this project's xcross build output + Kotlin/Native caches
+xcross swift clean     # this project's xcross Swift/Xcode build output (device and simulator)
 xcross sdk clean       # the installed Darwin SDK
 xcross auth clean      # credentials and signing material
 ```

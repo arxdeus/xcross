@@ -4,6 +4,7 @@
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/swiftpm/package_types.dart';
 
 @internal
 final class SwiftPmBuildCommand {
@@ -14,6 +15,7 @@ final class SwiftPmBuildCommand {
     required this.scratchPath,
     required this.targetBuildDir,
     required Map<String, Set<String>> consumerProducts,
+    this.configuration = SwiftPmBuildConfiguration.debug,
   }) : arguments = List.unmodifiable(arguments),
        environment = Map.unmodifiable(environment),
        consumerProducts = Map.unmodifiable(
@@ -27,6 +29,7 @@ final class SwiftPmBuildCommand {
   final String scratchPath;
   final String targetBuildDir;
   final Map<String, Set<String>> consumerProducts;
+  final SwiftPmBuildConfiguration configuration;
 }
 
 @internal

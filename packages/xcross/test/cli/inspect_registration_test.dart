@@ -3,15 +3,31 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import 'dart:convert';
+import 'dart:ffi';
+import 'dart:io';
 
+import 'package:apple_developer_kit/shared/http/apple_http_client.dart';
 import 'package:args/command_runner.dart';
+import 'package:cli_kit/host/linux/linux_host.dart';
+import 'package:cli_kit/shared/download/download.dart';
+import 'package:cli_kit/shared/process/process.dart';
+import 'package:darwin_sdk_kit/shared/sdk/darwin_sdk_repository.dart';
+import 'package:darwin_sdk_kit/shared/toolchain/darwin_toolchain_resolver.dart';
+import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/composition/cli/runner.dart';
+import 'package:xcross/src/composition/host/linux_xcross_context.dart';
 import 'package:xcross/src/shared/cli/basic/inspect_command.dart';
 import 'package:xcross/src/shared/cli/internal/xcross_runner.dart';
+import 'package:xcross/src/shared/config/runtime_config.dart';
+import 'package:xcross/src/shared/flutter/hot_reload/vm_service_output.dart';
+import 'package:xcross/src/shared/update/release_lookup.dart';
+import 'package:xcross/src/target/iphone/device/signing_http_client_factory.dart';
 
 import '../log_fixture.dart';
+import 'doctor_environment_checks_test.dart';
 import 'runtime_fixture.dart';
 
 @internal
@@ -288,6 +304,96 @@ void main() {
       final messages =
           (application.runtime.log.output as TestLogOutput).messages;
       expect(() => jsonDecode(messages.join()), returnsNormally);
+    },
+  );
+
+  test(
+    'XcrossCli.run inspect project --json detects SwiftPM/Xcode projects without pubspec.yaml',
+    () async {
+      final temp = Directory.systemTemp.createTempSync('inspect-swift-reg-');
+      addTearDown(() => temp.deleteSync(recursive: true));
+      final files = DoctorServiceFileSystem(p.posix, '/', temp.path);
+      files.directory('/project').createSync(recursive: true);
+      files.file('/project/Package.swift').writeAsStringSync('''
+// swift-tools-version: 6.0
+import PackageDescription
+let package = Package(
+    name: "SwiftRegApp",
+    platforms: [.iOS(.v17)],
+    products: [.library(name: "SwiftRegApp", targets: ["SwiftRegApp"])],
+    targets: [.target(name: "SwiftRegApp")]
+)
+''');
+      files
+          .file('/project/xtool.yml')
+          .writeAsStringSync('version: 1\norgID: com.example\n');
+
+      const environment = {'XCROSS_NO_UPDATE_CHECK': '1', 'HOME': '/project'};
+      final host = LinuxHost(
+        currentDirectory: '/project',
+        environment: environment,
+        architecture: 'x64',
+        fileSystem: files,
+      );
+      final log = testLog();
+      final context = LinuxXcrossHostContext(
+        host,
+        abi: Abi.linuxX64,
+        commandPrompt: TestCommandPrompt(),
+        releaseLookup: const ReleaseLookup(createClient: HttpClient.new),
+        outputHasTerminal: false,
+        createHttpClient: http.Client.new,
+        executable: '/test/xcross',
+        log: log,
+        stdinStream: const Stream.empty(),
+        stdoutSink: testByteSink(),
+        stderrSink: testByteSink(),
+        deviceConsole: TestDeviceConsole(),
+        deviceSockets: const TestDeviceSockets(),
+        downloader: Downloader(createClient: HttpClient.new, log: log),
+        createAppleHttpClient: AppleHttpClientFactory(
+          createSecurityContext: () => SecurityContext(withTrustedRoots: true),
+          createHttpClient: (context) => HttpClient(context: context),
+        ).createClient,
+        signingHttpClients: const HttpSigningClientFactory(),
+        createLocalHttpClient: HttpClient.new,
+        vmOutput: VmServiceOutput(
+          output: StringBuffer(),
+          errors: StringBuffer(),
+        ),
+      );
+      final config = XcrossRuntimeConfig(
+        config: null,
+        configPath: null,
+        processEnvironment: environment,
+        childEnvironment: environment,
+      );
+      final runner = ProcessRunner(
+        host,
+        log: log,
+        stdinStream: const Stream.empty(),
+        stdoutSink: testByteSink(),
+        stderrSink: testByteSink(),
+        configuration: config.processConfiguration,
+      );
+      final swiftHostApp = context.bind(
+        config,
+        runner,
+        DarwinSdkRepository(host, log: log),
+        DarwinToolchainResolver(runner, context.toolchainLocations),
+      );
+      final code = await XcrossCli.run(
+        ['-v', 'inspect', 'project', '--json'],
+        swiftHostApp,
+        configTerminal: TestTerminal(),
+      );
+      expect(code, 0);
+      expect(swiftHostApp.runtime.log.isVerbose, isFalse);
+      final messages =
+          (swiftHostApp.runtime.log.output as TestLogOutput).messages;
+      final decoded = jsonDecode(messages.join()) as Map<String, Object?>;
+      expect(decoded['type'], 'project_inspect');
+      expect(decoded['bundleId'], 'com.example.SwiftRegApp');
     },
   );
 }

@@ -67,6 +67,7 @@ final class SwiftPmProductEmbedder {
     String bundleDir, {
     required String sdkName,
     required String? sdkPath,
+    String executableName = 'Runner',
     void Function(String message)? warn,
   }) => SwiftBackDeployLibraries(fileSystem, paths).embed(
     bundleDir: bundleDir,
@@ -74,6 +75,7 @@ final class SwiftPmProductEmbedder {
         ? null
         : SwiftBackDeployLibraries.sdkRootOf(paths, sdkPath),
     platform: SwiftBackDeployLibraries.platformOf(sdkName),
+    executableName: executableName,
     warn: warn,
   );
 

@@ -8,6 +8,7 @@ import 'package:xcross/src/host/shared/swiftpm/apple_tool_shim_templates_posix.d
 import 'package:xcross/src/shared/swiftpm/host_policy.dart';
 import 'package:xcross/src/shared/swiftpm/ios_linker_compatibility.dart';
 import 'package:xcross/src/shared/swiftpm/manifest_compiler.dart';
+import 'package:xcross/src/shared/swiftpm/package_types.dart';
 
 @internal
 abstract class PosixSwiftPmHostPolicy implements SwiftPmHostPolicy {
@@ -45,8 +46,9 @@ abstract class PosixSwiftPmHostPolicy implements SwiftPmHostPolicy {
   @override
   Future<bool> repairBuildPlan(
     String scratchPath,
-    String targetBuildDir,
-  ) async => false;
+    String targetBuildDir, {
+    SwiftPmBuildConfiguration configuration = SwiftPmBuildConfiguration.debug,
+  }) async => false;
 
   @override
   List<String> selectInteropTargets(

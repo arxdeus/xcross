@@ -9,12 +9,15 @@ import 'package:xcross/src/shared/compose/build/compose_pack_operation.dart';
 import 'package:xcross/src/shared/compose/toolchain/compose_toolchain_resolver.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/runtime/xcross_runtime.dart';
+import 'package:xcross/src/shared/swift_app/builder/swift_app_pack_operation.dart';
 import 'package:xcross/src/shared/swiftpm/package_builder.dart';
 import 'package:xcross/src/target/iphone/compose/iphone_compose_target.dart';
 import 'package:xcross/src/target/iphone/flutter/iphone_flutter_target.dart';
+import 'package:xcross/src/target/iphone/swift_app/iphone_swift_app_target.dart';
 import 'package:xcross/src/target/iphone/swiftpm/iphone_swiftpm_target.dart';
 import 'package:xcross/src/target/shared/compose/compose_target.dart';
 import 'package:xcross/src/target/shared/runtime/build_features.dart';
+import 'package:xcross/src/target/shared/swift_app/swift_app_target.dart';
 
 @internal
 final class IPhoneBuildFeatures<T extends PlatformHostInterface>
@@ -58,4 +61,15 @@ final class IPhoneBuildFeatures<T extends PlatformHostInterface>
         sdkRepository: runtime.sdkRepository,
         cacheRoot: runtime.config.roots?.konanData,
       );
+  @override
+  late final SwiftAppTarget<T> swiftAppTarget = IPhoneSwiftAppTarget(target);
+  @override
+  late final SwiftAppPackOperation<T> swiftAppOperation = SwiftAppPackOperation(
+    swiftAppTarget,
+    runner: runtime.runner,
+    darwinLocations: runtime.darwinToolchain.locations,
+    swiftPmBuilder: swiftPmBuilder,
+    commandLineSpiller: runtime.operations.commandLineSpiller,
+    sdkInstallBundle: runtime.sdkRepository.current()?.swiftSdkPath,
+  );
 }

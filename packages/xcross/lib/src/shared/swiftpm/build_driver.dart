@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
@@ -12,6 +13,7 @@ import 'package:darwin_sdk_kit/shared/toolchain/darwin_toolchain_resolver.dart';
 import 'package:darwin_sdk_kit/target/shared/ios_target.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
 import 'package:xcross/src/shared/swiftpm/apple_tool_shims.dart';
 import 'package:xcross/src/shared/swiftpm/build_execution.dart';
 import 'package:xcross/src/shared/swiftpm/build_plan.dart';
@@ -26,6 +28,7 @@ import 'package:xcross/src/shared/swiftpm/interop_consumer_repair.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/shared/swiftpm/manifest_target_alias.dart';
 import 'package:xcross/src/shared/swiftpm/module_warmup.dart';
+import 'package:xcross/src/shared/swiftpm/package_types.dart';
 import 'package:xcross/src/shared/swiftpm/plan_reader.dart';
 import 'package:xcross/src/shared/swiftpm/process_policy.dart';
 import 'package:xcross/src/shared/swiftpm/sdk_identity.dart';
@@ -82,8 +85,13 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
   final SwiftPmDependencyPreparation<T> dependencyPreparation;
   final SwiftPmCheckout<T> checkout;
 
-  /// Cross-compiles the synthesized package in [packageDir] with
-  /// `swift build --swift-sdk arm64-apple-ios`.
+  static const Map<String, String> _compilerRtLibraryNames = {
+    'ios': 'libclang_rt.ios.a',
+    'ios-simulator': 'libclang_rt.iossim.a',
+  };
+
+  /// Cross-compiles the Swift package in [packageDir] with
+  /// `swift build --swift-sdk <triple>`.
   Future<void> runSwiftBuild({
     required SwiftPmWorkspace workspace,
     required String packageDir,
@@ -93,6 +101,11 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
     required IosDeploymentTarget deploymentTarget,
     required Set<String> interopTargetCandidates,
     required Map<String, Set<String>> interopConsumers,
+    SwiftPmBuildConfiguration configuration = SwiftPmBuildConfiguration.debug,
+    bool allowModuleWarmup = true,
+    bool executableProduct = false,
+    List<String> extraLinkerArguments = const [],
+    List<String> extraSwiftBuildArguments = const [],
     bool swiftPmArtifactJunctionCapability = false,
     bool packageLocalArtifactJunctionCapability = false,
     Map<String, Set<String>> consumedProducts = const {},
@@ -150,74 +163,125 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
           packageLocalArtifactJunctionCapability,
       environment: environment,
     );
-    final environment = await _resolveDependencies(
-      dependencyCommand,
-      scratchPath: scratchPath,
-      consumedProducts: consumedProducts,
-      environment: initialEnvironment,
-      reconcileDependencies: reconcileDependencies,
-    );
-    if (hostPolicy.warmsImplicitModules) {
-      await _refreshModuleWarmup(
-        packageDir: packageDir,
-        packagesDir: p.join(outputDir, 'Packages'),
-        scratchPath: scratchPath,
-        iosSdk: iosSdk,
-      );
-    }
-    final baseArguments = buildPlan.swiftBuildArguments(
-      packageDir: packageDir,
-      scratchPath: scratchPath,
-      swiftSdksPath: swiftSdksPath,
-      iosSdk: iosSdk,
-      swiftSdkTriple: deploymentTarget.swiftSdkTriple,
-      frameworkSearchPaths: frameworkSearchPaths,
-      objectiveCCompatibilityHeader: objectiveCCompatibilityHeader,
-      toolsetPath: toolsetPath,
-      linkerPath: linker,
-      macroServerArguments: macroServerArguments,
-    );
-
-    final (:targetBuildDir, :interopArguments) = await _planBuild(
-      swiftBuild: swiftBuild,
-      baseArguments: baseArguments,
-      environment: environment,
-      scratchPath: scratchPath,
-      deploymentTarget: deploymentTarget,
-    );
-    final command = SwiftPmBuildCommand(
-      executable: swiftBuild,
-      arguments: [...baseArguments, ...interopArguments],
-      environment: environment,
-      scratchPath: scratchPath,
-      targetBuildDir: targetBuildDir,
-      consumerProducts: interopConsumers,
-    );
-    if (hostPolicy.warmsImplicitModules) await _warmImplicitModules(command);
-    final operation = SwiftPmBuildSession<T>(
-      execution: buildExecution,
-      command: command,
-      consumerRepair: consumerRepair,
-      targetAlias: SwiftPmManifestTargetAlias(
-        fileSystem: planReader.fileSystem,
-        productName: productName,
-      ),
-    );
-
-    await sourceRepair.buildTranslatingSdkMismatch(
-      () =>
-          SwiftPmInteropBuildRecovery<T>(
-            session: operation,
-            planReader: planReader,
-            consumerRepair: consumerRepair,
-            hostPolicy: hostPolicy,
-            execution: buildExecution,
-          ).build(
-            targetBuildDir: targetBuildDir,
-            interopTargetCandidates: interopTargetCandidates,
+    final resolvedExtraArguments = executableProduct
+        ? SwiftPmBuildPlan.executableBuildArguments(
             productName: productName,
-            skipInitialRecovery: true,
-          ),
+            linkerPlatform: deploymentTarget.linkerPlatform,
+            minimumOsVersion: deploymentTarget.version,
+            sdkVersion: darwinSdkVersion(iosSdk) ?? defaultDarwinSdkVersion,
+            compilerRtLibrary: _compilerRtLibrary(sdk, deploymentTarget),
+            extraLinkerArguments: extraLinkerArguments,
+            extraSwiftBuildArguments: extraSwiftBuildArguments,
+          )
+        : extraSwiftBuildArguments;
+    final packageResolvedFile = planReader.fileSystem.file(
+      target.host.paths.context.join(packageDir, 'Package.resolved'),
+    );
+    final hadPackageResolved = packageResolvedFile.existsSync();
+    try {
+      final environment = await _resolveDependencies(
+        dependencyCommand,
+        scratchPath: scratchPath,
+        consumedProducts: consumedProducts,
+        environment: initialEnvironment,
+        reconcileDependencies: reconcileDependencies,
+      );
+      if (allowModuleWarmup && hostPolicy.warmsImplicitModules) {
+        await _refreshModuleWarmup(
+          packageDir: packageDir,
+          packagesDir: p.join(outputDir, 'Packages'),
+          scratchPath: scratchPath,
+          iosSdk: iosSdk,
+        );
+      }
+      final baseArguments = buildPlan.swiftBuildArguments(
+        packageDir: packageDir,
+        scratchPath: scratchPath,
+        swiftSdksPath: swiftSdksPath,
+        iosSdk: iosSdk,
+        swiftSdkTriple: deploymentTarget.swiftSdkTriple,
+        configuration: configuration,
+        frameworkSearchPaths: frameworkSearchPaths,
+        objectiveCCompatibilityHeader: objectiveCCompatibilityHeader,
+        toolsetPath: toolsetPath,
+        linkerPath: linker,
+        macroServerArguments: macroServerArguments,
+        extraSwiftBuildArguments: resolvedExtraArguments,
+      );
+
+      final (:targetBuildDir, :interopArguments) = await _planBuild(
+        swiftBuild: swiftBuild,
+        baseArguments: baseArguments,
+        environment: environment,
+        scratchPath: scratchPath,
+        deploymentTarget: deploymentTarget,
+        configuration: configuration,
+      );
+      final command = SwiftPmBuildCommand(
+        executable: swiftBuild,
+        arguments: [...baseArguments, ...interopArguments],
+        environment: environment,
+        scratchPath: scratchPath,
+        targetBuildDir: targetBuildDir,
+        consumerProducts: interopConsumers,
+        configuration: configuration,
+      );
+      if (allowModuleWarmup && hostPolicy.warmsImplicitModules) {
+        await _warmImplicitModules(command);
+      }
+      final operation = SwiftPmBuildSession<T>(
+        execution: buildExecution,
+        command: command,
+        consumerRepair: consumerRepair,
+        configuration: configuration,
+        targetAlias: SwiftPmManifestTargetAlias(
+          fileSystem: planReader.fileSystem,
+          productName: productName,
+        ),
+      );
+
+      await sourceRepair.buildTranslatingSdkMismatch(
+        () =>
+            SwiftPmInteropBuildRecovery<T>(
+              session: operation,
+              planReader: planReader,
+              consumerRepair: consumerRepair,
+              hostPolicy: hostPolicy,
+              execution: buildExecution,
+            ).build(
+              targetBuildDir: targetBuildDir,
+              interopTargetCandidates: interopTargetCandidates,
+              productName: productName,
+              skipInitialRecovery: true,
+            ),
+      );
+    } finally {
+      if (!allowModuleWarmup &&
+          !hadPackageResolved &&
+          packageResolvedFile.existsSync()) {
+        try {
+          await packageResolvedFile.delete();
+        } on FileSystemException catch (error) {
+          runner.log.logTrace(
+            'Failed to remove temporary Package.resolved at '
+            '${packageResolvedFile.path}: $error',
+          );
+        }
+      }
+    }
+  }
+
+  String? _compilerRtLibrary(
+    DarwinSdk sdk,
+    IosDeploymentTarget deploymentTarget,
+  ) {
+    final libraryName =
+        _compilerRtLibraryNames[deploymentTarget.linkerPlatform];
+    if (libraryName == null) return null;
+    return darwinCompilerRtLibrary(
+      sdk.swiftSdkPath,
+      files: target.host.fileSystem,
+      libraryName: libraryName,
     );
   }
 
@@ -252,11 +316,15 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
       await buildExecution.execute(
         SwiftPmBuildCommand(
           executable: command.executable,
-          arguments: [...command.arguments, '--target', moduleWarmupTargetName],
+          arguments: SwiftPmBuildPlan.argumentsForTarget(
+            command.arguments,
+            moduleWarmupTargetName,
+          ),
           environment: command.environment,
           scratchPath: command.scratchPath,
           targetBuildDir: command.targetBuildDir,
           consumerProducts: command.consumerProducts,
+          configuration: command.configuration,
         ),
       );
     } on Object catch (error) {
@@ -313,6 +381,7 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
     required Map<String, String> environment,
     required String scratchPath,
     required IosDeploymentTarget deploymentTarget,
+    required SwiftPmBuildConfiguration configuration,
   }) async {
     await sourceRepair.buildTranslatingSdkMismatch(
       () => buildPlan.recordPlan(
@@ -326,14 +395,19 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
     final targetBuildDir = planReader.resolveTargetBuildDir(
       scratchPath,
       triple: deploymentTarget.swiftSdkTriple,
+      configuration: configuration.directoryName,
     );
-    await hostPolicy.repairBuildPlan(scratchPath, targetBuildDir);
+    await hostPolicy.repairBuildPlan(
+      scratchPath,
+      targetBuildDir,
+      configuration: configuration,
+    );
     final interopArguments = planReader.plannedSwiftInteropSearchPaths(
       targetBuildDir,
     );
     // The first plan run could not carry [interopArguments], because the
     // paths it discovers are read out of the plan it produces. SwiftPM
-    // records the resulting command lines in `debug.yaml` and llbuild
+    // records the resulting command lines in `<config>.yaml` and llbuild
     // replays them verbatim, so without a second plan run every compile
     // would execute with the pre-interop arguments no matter what this
     // build passes. Re-planning rewrites the manifest with the search
@@ -349,6 +423,7 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
         !planReader.manifestCarriesInteropSearchPaths(
           scratchPath,
           interopArguments,
+          configuration: configuration,
         );
     if (needsInteropReplan) {
       await sourceRepair.buildTranslatingSdkMismatch(
@@ -359,7 +434,11 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
           label: 'swift build plan (interop)',
         ),
       );
-      await hostPolicy.repairBuildPlan(scratchPath, targetBuildDir);
+      await hostPolicy.repairBuildPlan(
+        scratchPath,
+        targetBuildDir,
+        configuration: configuration,
+      );
     }
     return (targetBuildDir: targetBuildDir, interopArguments: interopArguments);
   }
