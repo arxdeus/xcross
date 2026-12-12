@@ -3,7 +3,7 @@ name: Release xcross
 on:
   push:
     tags:
-      - "*"
+      - "v[0-9]+.[0-9]+.[0-9]+"
   workflow_dispatch:
 
 permissions:
@@ -21,7 +21,14 @@ env:
     47d2fd89eebfdf9eb4d536b6710414297f755c17926cdebc4742c08982b40a9e
 
 jobs:
+  preflight:
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/ci-release-preflight.yml
+
   build:
+    needs: preflight
     name: Build ${{ matrix.asset }}
     runs-on: ${{ matrix.runner }}
     permissions:
@@ -138,6 +145,7 @@ jobs:
           if-no-files-found: error
 
   build-windows:
+    needs: preflight
     name: Build ${{ matrix.asset }}
     runs-on: ${{ matrix.runner }}
     permissions:
@@ -350,8 +358,8 @@ jobs:
 
   release:
     name: Publish GitHub release
-    if: startsWith(github.ref, 'refs/tags/')
-    needs: [build, build-windows]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.preflight.result == 'success'
+    needs: [preflight, build, build-windows]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -427,7 +435,7 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          gh release create "$RELEASE_TAG" \
+          gh release create "$RELEASE_TAG" --verify-tag \
             dist/xcross-linux-x64.tar.gz \
             dist/xcross-linux-x64.tar.gz.sha256 \
             dist/xcross-linux-arm64.tar.gz \
@@ -441,7 +449,6 @@ jobs:
             --notes-file notes.md
 
       # `uses: arxdeus/xcross@v2` (action.yml) follows the newest v2 release.
-      # Pre-releases (v2.3.0-beta.1) leave the major tag alone.
       # GITHUB_TOKEN may not move a ref across commits that change
       # .github/workflows (no `workflows` permission). ACTION_TAG_TOKEN, a
       # token with contents and workflows write, avoids that; without it a
@@ -482,8 +489,8 @@ jobs:
   # the website skeleton (arxdeus/xcross_website) plus docs/ at this tag.
   website:
     name: Publish xcross.sh
-    if: startsWith(github.ref, 'refs/tags/')
-    needs: release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.preflight.result == 'success'
+    needs: [preflight, release]
     permissions:
       contents: write
     uses: ./.github/workflows/website.yml
