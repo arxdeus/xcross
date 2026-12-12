@@ -5,6 +5,7 @@
 import 'dart:io';
 
 import 'package:cli_kit/shared/download/download.dart';
+import 'package:cli_kit/shared/errors/errors.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
@@ -57,7 +58,6 @@ final class ComposeToolchainInstaller<T extends PlatformHostInterface> {
     bool force = false,
   }) async {
     if (!force && _isComplete(options)) return options.kotlinHome;
-    final downloadToFile = _downloadToFile ?? downloader.downloadToFile;
     final extractArchive =
         _extractArchive ?? ArchiveExtractor(runner.host).extractArchive;
     final installRoot = _installRoot;
@@ -85,7 +85,7 @@ final class ComposeToolchainInstaller<T extends PlatformHostInterface> {
         );
         final url = options.archiveUrl(overlayArtifact);
         try {
-          await downloadToFile(url, overlayArchive);
+          await _downloadArchive(options, overlayArchive);
         } on DownloadNotFoundError {
           throw XcrossError(
             'Kotlin ${options.version} is not supported by xcross on ${options.host.classifier} hosts: '
@@ -98,7 +98,7 @@ final class ComposeToolchainInstaller<T extends PlatformHostInterface> {
         await extractArchive(overlayArchive, overlayExtract);
       }
       try {
-        await downloadToFile(options.hostArchiveUrl, hostArchive);
+        await _downloadArchive(options, hostArchive);
       } on DownloadNotFoundError {
         throw XcrossError(
           unpublishedHostMessage(
@@ -133,6 +133,28 @@ final class ComposeToolchainInstaller<T extends PlatformHostInterface> {
         await overlayExtract.delete(recursive: true);
       }
       if (staging.existsSync()) await staging.delete(recursive: true);
+    }
+  }
+
+  Future<void> _downloadArchive(
+    ComposeSetupOptions<T> options,
+    File file,
+  ) async {
+    final download = _downloadToFile ?? downloader.downloadToFile;
+    final artifact = p.basename(file.path);
+    try {
+      await download(options.archiveUrl(artifact), file);
+    } on DownloadRateLimitError catch (limited) {
+      final githubUrl = options.githubArchiveUrl(artifact);
+      downloader.log.logWarn(
+        'Maven Central rate-limited $artifact (HTTP 429). Trying JetBrains GitHub Releases.',
+      );
+      try {
+        await download(githubUrl, file);
+      } on CliError catch (error) {
+        // A missing GitHub asset does not mean the Maven archive is unpublished.
+        throw XcrossError('Maven Central: $limited. GitHub Releases: $error');
+      }
     }
   }
 

@@ -4,10 +4,10 @@ description: How xcross downloads, patches, caches and runs Kotlin/Native so Com
 label: Kotlin/Native
 ---
 
-Kotlin/Native only builds iOS code on a Mac out of the box. xcross downloads the official compiler from Maven Central, adds the iOS platform libraries, patches three compiler classes, and points it at the [Darwin SDK](darwin-sdk.md) instead of Xcode.
+Kotlin/Native only builds iOS code on a Mac out of the box. xcross downloads the official compiler, adds the iOS platform libraries, patches three compiler classes, and points it at the [Darwin SDK](darwin-sdk.md) instead of Xcode.
 
 ```flow
-download | Maven Central | `kotlin-native-prebuilt`
+download | Maven Central or JetBrains GitHub Releases | `kotlin-native-prebuilt`
 layers | iOS overlay | `ios_arm64` from the macOS archive
 wrench | Patch | enable Apple targets
 zap | Warm-up | compile `hello.kt` once
@@ -47,7 +47,7 @@ xcross uses the Kotlin version of your project, first match wins:
 Default | | `2.2.20`.
 ```
 
-There are no pinned per-version digests. Any Kotlin release on Maven Central installs without an xcross update, and existing installs stay valid.
+xcross requests each Kotlin/Native archive from Maven Central first. If retries end in HTTP 429 (Too Many Requests), it downloads the same filename from the matching `JetBrains/kotlin` GitHub release. This applies to both the host compiler and the iOS overlay, not Gradle dependencies. A missing Maven archive (HTTP 404 or 410) still fails immediately.
 
 ## Where it lives
 

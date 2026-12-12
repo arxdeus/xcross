@@ -1077,6 +1077,86 @@ void main() {
         );
       }
 
+      for (final (platform, version) in [
+        ('linux', '2.4.0'),
+        ('windows', '2.5.0'),
+      ]) {
+        test('$platform falls back to JetBrains releases on Maven 429', () async {
+          final root = session.temporaryRoot.path;
+          final options = ComposeSetupOptions.resolve(
+            env: {'HOME': root, 'KN_VERSION': version},
+            projectRoot: root,
+            host: platform == 'linux'
+                ? session.hosts.linuxX64
+                : session.hosts.windowsX64,
+          );
+          final downloads = <String>[];
+          final installer = _installerThatBuildsNewCache(
+            session,
+            options,
+            downloadToFile: (url, file) async {
+              downloads.add(url);
+              if (url.startsWith(kotlinNativeMavenBase)) {
+                throw DownloadRateLimitError(url, 4);
+              }
+              expect(p.basename(file.path), p.url.basename(url));
+              await file.writeAsString('archive');
+            },
+          );
+          await installer.install(options: options);
+          expect(ComposeToolchainInstaller.isComplete(options), isTrue);
+          await installer.install(options: options);
+          expect(downloads, [
+            for (final artifact in [
+              options.overlayArtifact!,
+              options.host.hostArtifact(version),
+            ]) ...[
+              '$kotlinNativeMavenBase/$version/$artifact',
+              'https://github.com/JetBrains/kotlin/releases/download/v$version/$artifact',
+            ],
+          ]);
+        });
+      }
+
+      test(
+        'a GitHub 404 after a Maven 429 does not imply an unsupported version',
+        () async {
+          final root = session.temporaryRoot.path;
+          final options = ComposeSetupOptions.resolve(
+            env: {'HOME': root},
+            projectRoot: root,
+            host: session.hosts.linuxX64,
+          );
+          final artifact = options.overlayArtifact!;
+          final installer = _installerThatBuildsNewCache(
+            session,
+            options,
+            downloadToFile: (url, _) => Future.error(
+              url == options.archiveUrl(artifact)
+                  ? DownloadRateLimitError(url, 4)
+                  : DownloadNotFoundError(url, 404),
+            ),
+          );
+          await expectLater(
+            installer.install(options: options),
+            throwsA(
+              isA<XcrossError>().having(
+                (e) => e.message,
+                'message',
+                allOf(
+                  contains('HTTP 429'),
+                  contains(options.archiveUrl(artifact)),
+                  contains('HTTP 404'),
+                  contains(options.githubArchiveUrl(artifact)),
+                  isNot(contains('not supported')),
+                ),
+              ),
+            ),
+          );
+          expect(ComposeToolchainInstaller.isComplete(options), isFalse);
+        },
+      );
+
       test('propagates overlay network failures', () async {
         final root = session.temporaryRoot.path;
         final options = ComposeSetupOptions.resolve(

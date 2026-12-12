@@ -35,6 +35,8 @@ final class ComposeSetupOptions<T extends PlatformHostInterface> {
 
   String archiveUrl(String artifact) =>
       '$kotlinNativeMavenBase/$version/$artifact';
+  String githubArchiveUrl(String artifact) =>
+      'https://github.com/JetBrains/kotlin/releases/download/v${Uri.encodeComponent(version)}/${Uri.encodeComponent(artifact)}';
   String get hostArchiveUrl => archiveUrl(host.hostArtifact(version));
 
   // Only ios_arm64 target files are copied, never the macOS host binaries.
