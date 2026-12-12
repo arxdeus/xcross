@@ -191,7 +191,10 @@ inputs:
     required: false
     default: ''
   sdk-cache:
-    description: Cache the extracted Darwin SDK with actions/cache. The cache stays private to the repository.
+    description: >-
+      Cache the extracted Darwin SDK with actions/cache. Fork pull requests can
+      access eligible base-branch caches. Cache only SDK files that you are
+      permitted to share, never credentials.
     required: false
     default: 'true'
   sdk-cache-key:
