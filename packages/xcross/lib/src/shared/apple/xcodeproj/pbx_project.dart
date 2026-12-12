@@ -153,6 +153,7 @@ final class PbxCopyFileEntry {
     this.codeSignOnCopy = false,
     this.removeHeadersOnCopy = false,
     this.linkedTargetId,
+    this.crossProjectProxy,
   });
 
   final String buildFileId;
@@ -162,6 +163,7 @@ final class PbxCopyFileEntry {
   final bool codeSignOnCopy;
   final bool removeHeadersOnCopy;
   final String? linkedTargetId;
+  final PbxContainerItemProxy? crossProjectProxy;
 }
 
 /// A parsed `PBXCopyFilesBuildPhase`.
@@ -367,11 +369,11 @@ final class PbxProject {
 
   /// Whether [path] is a source file compiled by an iOS target.
   static bool isTargetSource(String path) =>
-      _sourceExtensions.contains(p.extension(path));
+      _sourceExtensions.contains(p.extension(path).toLowerCase());
 
   /// Whether [path] is conservatively safe to copy as a target resource.
   static bool isTargetResource(String path) {
-    final extension = p.extension(path);
+    final extension = p.extension(path).toLowerCase();
     return !isTargetSource(path) && !_nonResourceExtensions.contains(extension);
   }
 
@@ -744,6 +746,7 @@ final class PbxProject {
   List<String> baseConfigurationPaths(
     PbxObject target, {
     String preferredConfiguration = 'Debug',
+    p.Context? paths,
   }) {
     final targetConfig = _configuration(
       target.string('buildConfigurationList'),
@@ -761,7 +764,7 @@ final class PbxProject {
     final result = <String>[];
     for (final configuration in [projectConfig, targetConfig]) {
       final reference = configuration?.string('baseConfigurationReference');
-      final path = resolveFileReference(reference);
+      final path = resolveFileReference(reference, paths: paths);
       if (path != null) result.add(path);
     }
 
@@ -772,6 +775,7 @@ final class PbxProject {
   configurationLayers(
     PbxObject target, {
     String preferredConfiguration = 'Debug',
+    p.Context? paths,
   }) {
     final targetConfig = _configuration(
       target.string('buildConfigurationList'),
@@ -790,6 +794,7 @@ final class PbxProject {
           name: configuration?.string('name'),
           xcconfig: resolveFileReference(
             configuration?.string('baseConfigurationReference'),
+            paths: paths,
           ),
           settings: configuration?.map('buildSettings') ?? const {},
         ),
@@ -1077,6 +1082,9 @@ final class PbxProject {
         final name =
             reference?.string('name') ??
             (rawPath == null ? null : p.posix.basename(rawPath));
+        final crossProjectProxy = reference?.isa == 'PBXReferenceProxy'
+            ? _parseContainerProxy(reference!.string('remoteRef'), paths: paths)
+            : null;
         files.add(
           PbxCopyFileEntry(
             buildFileId: buildFile.id,
@@ -1095,6 +1103,7 @@ final class PbxProject {
               (attr) => attr.toLowerCase() == 'removeheadersoncopy',
             ),
             linkedTargetId: fileRefId == null ? null : productOwners[fileRefId],
+            crossProjectProxy: crossProjectProxy,
           ),
         );
       }
@@ -1280,13 +1289,15 @@ final class PbxProject {
   /// Absolute path of the `PBXFileReference`, `PBXGroup`, or `PBXReferenceProxy`
   /// with [id].
   ///
-  /// Handles `<absolute>`, `SOURCE_ROOT`, `PROJECT_DIR`, `<group>`, plus
-  /// `SDKROOT` (when [sdkRoot] is provided) and `BUILT_PRODUCTS_DIR` (when
-  /// [builtProductsDir] is provided).
+  /// Handles `<absolute>`, `SOURCE_ROOT`, `PROJECT_DIR`, `SRCROOT`, `<group>`,
+  /// plus `SDKROOT` (when [sdkRoot] is provided), `BUILT_PRODUCTS_DIR` (when
+  /// [builtProductsDir] is provided), and `DEVELOPER_DIR` (when [developerDir]
+  /// is provided).
   String? resolveFileReference(
     String? id, {
     String? sdkRoot,
     String? builtProductsDir,
+    String? developerDir,
     p.Context? paths,
   }) {
     final reference = object(id);
@@ -1301,21 +1312,36 @@ final class PbxProject {
     String? absoluteGroupBase;
     if (anchorTree == '<group>') {
       var childId = id!;
+      final childBase = p.posix.basename(path);
       for (var depth = 0; depth < objects.length; depth++) {
         final parent = _parentGroupOf(childId);
         if (parent == null) break;
-        if (parent.isa == 'PBXGroup') {
+        final parentIsa = parent.isa;
+        if (parentIsa == 'PBXGroup' || parentIsa == 'PBXVariantGroup') {
           final parentTree = parent.string('sourceTree') ?? '<group>';
           final parentPath = parent.string('path');
           if (parentTree == '<absolute>') {
             anchorTree = '<absolute>';
             if (parentPath != null && parentPath.isNotEmpty) {
-              absoluteGroupBase = parentPath;
+              absoluteGroupBase = _effectiveParentGroupPath(
+                parentIsa!,
+                parentPath,
+                childBase,
+                segments,
+              );
             }
             break;
           }
           if (parentPath != null && parentPath.isNotEmpty) {
-            segments.insertAll(0, _splitPosixSegments(parentPath));
+            final effectivePath = _effectiveParentGroupPath(
+              parentIsa!,
+              parentPath,
+              childBase,
+              segments,
+            );
+            if (effectivePath != null) {
+              segments.insertAll(0, _splitPosixSegments(effectivePath));
+            }
           }
           if (parentTree != '<group>') {
             anchorTree = parentTree;
@@ -1337,9 +1363,13 @@ final class PbxProject {
       );
     }
     final String? base = switch (anchorTree) {
-      '<group>' || 'SOURCE_ROOT' || 'PROJECT_DIR' => projectDirectory,
+      '<group>' ||
+      'SOURCE_ROOT' ||
+      'PROJECT_DIR' ||
+      'SRCROOT' => projectDirectory,
       'SDKROOT' => sdkRoot,
       'BUILT_PRODUCTS_DIR' => builtProductsDir,
+      'DEVELOPER_DIR' => developerDir,
       _ => null,
     };
     if (base == null) return null;
@@ -1357,8 +1387,8 @@ final class PbxProject {
   /// is therefore the only way to recover the target's files, and skipping it
   /// is what makes such a target look like it has no sources at all.
   ///
-  /// Files listed in a `membershipExceptions` set for [target] are excluded,
-  /// matching Xcode's own "remove from target" behaviour.
+  /// Files and directories listed in a `membershipExceptions` set for [target]
+  /// are excluded, matching Xcode's own "remove from target" behaviour.
   List<String> synchronizedFiles(
     PbxObject target, {
     required HostFileSystemInterface fileSystem,
@@ -1372,10 +1402,15 @@ final class PbxProject {
       final root = resolveFileReference(groupId, paths: pathContext);
       if (root == null || !fileSystem.directory(root).existsSync()) continue;
 
-      final excluded = _membershipExceptions(group, target, pathContext);
+      final excluded = _membershipExceptions(
+        group,
+        target,
+        root: root,
+        pathContext: pathContext,
+      );
       for (final path in _walkSynchronizedRoot(root, fileSystem, pathContext)) {
-        final relative = pathContext.relative(path, from: root);
-        if (excluded.contains(relative)) continue;
+        final canonicalPath = pathContext.canonicalize(path);
+        if (_isExcludedPath(canonicalPath, excluded, pathContext)) continue;
         foundPaths.add(path);
       }
     }
@@ -1383,12 +1418,13 @@ final class PbxProject {
     return foundPaths;
   }
 
-  /// Group-relative paths [group] excludes from [target].
+  /// Canonicalized paths under [root] that [group] excludes from [target].
   Set<String> _membershipExceptions(
     PbxObject group,
-    PbxObject target,
-    p.Context pathContext,
-  ) {
+    PbxObject target, {
+    required String root,
+    required p.Context pathContext,
+  }) {
     final excluded = <String>{};
     for (final exceptionId in group.stringList('exceptions')) {
       final exception = object(exceptionId);
@@ -1396,17 +1432,27 @@ final class PbxProject {
       // An exception set names the one target it applies to; sets belonging to
       // a sibling target must not hide files from this one.
       if (exception.string('target') != target.id) continue;
-      excluded.addAll(
-        exception
-            .stringList('membershipExceptions')
-            .map(
-              (entry) => pathContext.normalize(
-                pathContext.joinAll(_splitPosixSegments(entry)),
-              ),
-            ),
-      );
+      for (final entry in exception.stringList('membershipExceptions')) {
+        final segments = _splitPosixSegments(entry);
+        if (segments.isEmpty) continue;
+        excluded.add(
+          pathContext.canonicalize(pathContext.joinAll([root, ...segments])),
+        );
+      }
     }
     return excluded;
+  }
+
+  static bool _isExcludedPath(
+    String canonicalPath,
+    Set<String> excluded,
+    p.Context pathContext,
+  ) {
+    if (excluded.contains(canonicalPath)) return true;
+    for (final prefix in excluded) {
+      if (pathContext.isWithin(prefix, canonicalPath)) return true;
+    }
+    return false;
   }
 
   /// Files under a synchronized root, treating bundle-shaped directories as
@@ -1420,8 +1466,11 @@ final class PbxProject {
       '.xcassets',
       '.storyboardc',
       '.framework',
+      '.xcframework',
       '.bundle',
       '.xcdatamodeld',
+      '.xcdatamodel',
+      '.mlpackage',
       '.docc',
     };
 
@@ -1443,7 +1492,9 @@ final class PbxProject {
         if (name.startsWith('.')) continue;
         final path = pathContext.join(logical, name);
         if (entry is Directory) {
-          if (bundleDirectories.contains(pathContext.extension(name))) {
+          if (bundleDirectories.contains(
+            pathContext.extension(name).toLowerCase(),
+          )) {
             found.add(path);
           } else {
             pending.add(path);
@@ -1604,10 +1655,31 @@ final class PbxProject {
         10 => PbxCopyDestination.frameworks,
         11 => PbxCopyDestination.sharedFrameworks,
         12 => PbxCopyDestination.sharedSupport,
-        13 => PbxCopyDestination.plugIns,
+        13 || 20 => PbxCopyDestination.plugIns,
         16 => PbxCopyDestination.productsDirectory,
+        // `18` is XPCServices; keep raw `dstSubfolderSpec` accessible until
+        // downstream switches handle a dedicated enum value.
+        18 => PbxCopyDestination.other,
         _ => PbxCopyDestination.other,
       };
+
+  static String? _effectiveParentGroupPath(
+    String parentIsa,
+    String parentPath,
+    String childBase,
+    List<String> childSegments,
+  ) {
+    if (parentIsa == 'PBXVariantGroup' &&
+        childSegments.isEmpty &&
+        p.posix.basename(parentPath) == childBase) {
+      // Some fixtures set PBXVariantGroup.path to the localized resource name
+      // (e.g. `InfoPlist.strings`) while children already carry
+      // `en.lproj/InfoPlist.strings`; keep only any enclosing directory prefix.
+      final dir = p.posix.dirname(parentPath);
+      return dir == '.' ? null : dir;
+    }
+    return parentPath;
+  }
 
   static List<String> _splitPosixSegments(String path) =>
       path.split('/').where((segment) => segment.isNotEmpty).toList();
@@ -1624,17 +1696,19 @@ final class PbxProject {
     String? arch,
   }) {
     final resolved = <String, Object?>{};
-    final specificities = <String, ({int conditions, int literalCharacters})>{};
+    final conditionalWinners =
+        <
+          String,
+          ({
+            Object? value,
+            ({int conditions, int literalCharacters}) specificity,
+          })
+        >{};
 
     for (final entry in raw.entries) {
       final match = _conditionalKeyPattern.firstMatch(entry.key);
       if (match == null) {
-        const candidate = (conditions: 0, literalCharacters: 0);
-        final previous = specificities[entry.key];
-        if (previous == null || !_isOutranked(candidate, previous)) {
-          resolved[entry.key] = entry.value;
-          specificities[entry.key] = candidate;
-        }
+        resolved[entry.key] = entry.value;
         continue;
       }
       final baseKey = match.group(1)!.trim();
@@ -1645,10 +1719,22 @@ final class PbxProject {
         arch: arch,
       );
       if (candidate == null) continue;
-      final previous = specificities[baseKey];
-      if (previous != null && _isOutranked(candidate, previous)) continue;
-      resolved[baseKey] = entry.value;
-      specificities[baseKey] = candidate;
+      final previous = conditionalWinners[baseKey];
+      if (previous != null && _isOutranked(candidate, previous.specificity)) {
+        continue;
+      }
+      conditionalWinners[baseKey] = (
+        value: entry.value,
+        specificity: candidate,
+      );
+    }
+
+    for (final entry in conditionalWinners.entries) {
+      final baseKey = entry.key;
+      final winnerValue = entry.value.value;
+      resolved[baseKey] = resolved.containsKey(baseKey)
+          ? _substituteInheritedValue(winnerValue, resolved[baseKey])
+          : winnerValue;
     }
     return resolved;
   }
@@ -1726,7 +1812,11 @@ final class PbxProject {
         } else if (item is String &&
             (item.contains(r'$(inherited)') ||
                 item.contains(r'${inherited}'))) {
-          final replacement = inherited is String ? inherited : '';
+          final replacement = inherited is String
+              ? inherited
+              : inherited is List
+              ? inherited.whereType<String>().join(' ')
+              : '';
           expanded.add(
             item
                 .replaceAll(r'$(inherited)', replacement)
@@ -1776,12 +1866,15 @@ final class PbxProject {
 }
 
 /// Extensions of files that belong in a target's compile-sources phase.
-const _sourceExtensions = {'.swift', '.m', '.mm', '.c', '.cpp'};
+const _sourceExtensions = {'.swift', '.m', '.mm', '.c', '.cpp', '.cc', '.cxx'};
 
 /// Build inputs Xcode consumes itself rather than target resources.
 const _nonResourceExtensions = {
   '.h',
+  '.hh',
   '.hpp',
+  '.hxx',
+  '.pch',
   '.entitlements',
   '.modulemap',
   '.xcconfig',

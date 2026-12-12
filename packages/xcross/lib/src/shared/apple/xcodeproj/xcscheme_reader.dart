@@ -44,13 +44,25 @@ final class XcschemeBuildableReference {
 
   /// Resolves [referencedContainer] against [baseDirectory] when it names an
   /// `.xcodeproj`, returning null otherwise.
-  String? resolveContainerProjectPath(String baseDirectory, p.Context paths) {
+  ///
+  /// When [referencedContainer] is `"container:"` (empty subpath), resolves to
+  /// [schemeContainer] (or [baseDirectory] when omitted) if it names an
+  /// `.xcodeproj`.
+  String? resolveContainerProjectPath(
+    String baseDirectory,
+    p.Context paths, {
+    String? schemeContainer,
+  }) {
     final container = referencedContainer;
     if (container == null || !container.startsWith('container:')) return null;
     final relative = container.substring('container:'.length);
-    if (relative.isEmpty) return null;
     final segments = relative.split('/').where((s) => s.isNotEmpty).toList();
-    if (segments.isEmpty) return null;
+    if (segments.isEmpty) {
+      final candidate = paths.normalize(schemeContainer ?? baseDirectory);
+      return paths.extension(candidate).toLowerCase() == '.xcodeproj'
+          ? candidate
+          : null;
+    }
     final resolved = paths.normalize(
       paths.joinAll([baseDirectory, ...segments]),
     );
@@ -234,7 +246,7 @@ final class XcschemeReader {
             ..sort((a, b) => paths.basename(a).compareTo(paths.basename(b)));
       for (final filePath in schemeFiles) {
         final name = paths.basenameWithoutExtension(filePath);
-        if (!seenNames.add(name)) continue;
+        if (!seenNames.add(paths.canonicalize(name))) continue;
         result.add(
           readFile(
             filePath,
@@ -274,15 +286,75 @@ final class XcschemeReader {
   }
 
   /// Discovers schemes across multiple [containerPaths] in order.
+  ///
+  /// When both an `.xcworkspace` and an `.xcodeproj` define a scheme with the
+  /// same name referencing the same container/workspace, the workspace scheme
+  /// takes precedence.
   List<Xcscheme> discoverSchemes(Iterable<String> containerPaths) {
     final seenContainers = <String>{};
     final schemes = <Xcscheme>[];
     for (final container in containerPaths) {
       final normalized = paths.normalize(container);
-      if (!seenContainers.add(normalized)) continue;
+      if (!seenContainers.add(paths.canonicalize(normalized))) continue;
       schemes.addAll(readSchemesInContainer(normalized));
     }
-    return schemes;
+    return _deduplicateWorkspaceSchemes(schemes);
+  }
+
+  List<Xcscheme> _deduplicateWorkspaceSchemes(List<Xcscheme> schemes) {
+    final workspaceByName = <String, List<Set<String>>>{};
+    for (final scheme in schemes) {
+      if (!_isWorkspaceContainer(scheme.containerPath)) continue;
+      final nameKey = paths.canonicalize(scheme.name);
+      (workspaceByName[nameKey] ??= []).add(_referencedProjectKeys(scheme));
+    }
+    if (workspaceByName.isEmpty) return schemes;
+
+    final filtered = <Xcscheme>[];
+    for (final scheme in schemes) {
+      if (_isWorkspaceContainer(scheme.containerPath)) {
+        filtered.add(scheme);
+        continue;
+      }
+      final nameKey = paths.canonicalize(scheme.name);
+      final workspaceRefsList = workspaceByName[nameKey];
+      if (workspaceRefsList == null) {
+        filtered.add(scheme);
+        continue;
+      }
+      final projectKey = paths.canonicalize(scheme.containerPath);
+      final shadowedByWorkspace = workspaceRefsList.any(
+        (refs) => refs.isEmpty || refs.contains(projectKey),
+      );
+      if (!shadowedByWorkspace) {
+        filtered.add(scheme);
+      }
+    }
+    return filtered;
+  }
+
+  bool _isWorkspaceContainer(String containerPath) =>
+      paths.extension(containerPath).toLowerCase() == '.xcworkspace';
+
+  Set<String> _referencedProjectKeys(Xcscheme scheme) {
+    final baseDir = paths.dirname(scheme.containerPath);
+    final refs = <String>{};
+    void addRef(XcschemeBuildableReference? ref) {
+      final resolved = ref?.resolveContainerProjectPath(
+        baseDir,
+        paths,
+        schemeContainer: scheme.containerPath,
+      );
+      if (resolved != null) {
+        refs.add(paths.canonicalize(resolved));
+      }
+    }
+
+    addRef(scheme.launchAction?.runnable);
+    for (final entry in scheme.buildAction.entries) {
+      addRef(entry.buildableReference);
+    }
+    return refs;
   }
 
   /// Parses raw `.xcscheme` [xml].

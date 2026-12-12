@@ -10,6 +10,7 @@ import 'dart:io';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:xcross/src/shared/apple/xcodeproj/pbx_parser.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project.dart';
 
 import '../support/native_test_file_system.dart';
@@ -638,6 +639,369 @@ void main() {
           'UIInterfaceOrientationPortrait',
           'UIInterfaceOrientationPortraitUpsideDown',
         ]);
+      },
+    );
+
+    test(
+      'P1-4: isTargetSource and isTargetResource normalize extension case and '
+      'cover .cc/.cxx/.hh/.hxx/.pch',
+      () {
+        for (final source in [
+          'main.swift',
+          'Main.SWIFT',
+          'bridge.M',
+          'bridge.MM',
+          'helper.C',
+          'engine.CPP',
+          'engine.cc',
+          'engine.CC',
+          'engine.cxx',
+          'engine.CXX',
+        ]) {
+          expect(PbxProject.isTargetSource(source), isTrue, reason: source);
+          expect(PbxProject.isTargetResource(source), isFalse, reason: source);
+        }
+
+        for (final nonResource in [
+          'Header.h',
+          'Header.HH',
+          'Header.hpp',
+          'Header.hxx',
+          'Prefix.pch',
+          'Prefix.PCH',
+          'App.ENTITLEMENTS',
+          'module.modulemap',
+          'Debug.xcconfig',
+          'README.MD',
+          'Module.swiftinterface',
+        ]) {
+          expect(
+            PbxProject.isTargetSource(nonResource),
+            isFalse,
+            reason: nonResource,
+          );
+          expect(
+            PbxProject.isTargetResource(nonResource),
+            isFalse,
+            reason: nonResource,
+          );
+        }
+
+        for (final resource in [
+          'Banner.PNG',
+          'Data.JSON',
+          'Localizable.xcstrings',
+        ]) {
+          expect(
+            PbxProject.isTargetSource(resource),
+            isFalse,
+            reason: resource,
+          );
+          expect(
+            PbxProject.isTargetResource(resource),
+            isTrue,
+            reason: resource,
+          );
+        }
+      },
+    );
+
+    test(
+      'P1-5: synchronizedFiles excludes directory-prefix membershipExceptions '
+      'and treats .xcframework/.xcdatamodel/.mlpackage as bundle directories',
+      () {
+        final tmp = Directory.systemTemp.createTempSync('pbx_sync_dirs_');
+        addTearDown(() => tmp.deleteSync(recursive: true));
+
+        final root = Directory(p.join(tmp.path, 'AppSources'))..createSync();
+        File(p.join(root.path, 'App.swift')).writeAsStringSync('');
+        File(p.join(root.path, 'Native.CXX')).writeAsStringSync('');
+        File(p.join(root.path, 'Private.hh')).writeAsStringSync('');
+        File(p.join(root.path, 'Prefix.pch')).writeAsStringSync('');
+
+        final previewDir = Directory(p.join(root.path, 'Preview Content'))
+          ..createSync();
+        File(p.join(previewDir.path, 'Foo.swift')).writeAsStringSync('');
+        final previewNested = Directory(p.join(previewDir.path, 'Nested'))
+          ..createSync();
+        File(p.join(previewNested.path, 'Mock.json')).writeAsStringSync('');
+
+        // Sibling directory sharing a prefix must not be excluded.
+        final previewExtra = Directory(
+          p.join(root.path, 'Preview ContentExtra'),
+        )..createSync();
+        File(p.join(previewExtra.path, 'Keep.swift')).writeAsStringSync('');
+
+        final xcframework = Directory(p.join(root.path, 'Vendor.xcframework'))
+          ..createSync();
+        File(p.join(xcframework.path, 'Info.plist')).writeAsStringSync('');
+        final xcdatamodel = Directory(p.join(root.path, 'Model.xcdatamodel'))
+          ..createSync();
+        File(p.join(xcdatamodel.path, 'contents')).writeAsStringSync('');
+        final mlpackage = Directory(p.join(root.path, 'Classifier.mlpackage'))
+          ..createSync();
+        File(p.join(mlpackage.path, 'Manifest.json')).writeAsStringSync('');
+
+        const pbxproj = r'''
+// !$*UTF8*$!
+{
+  rootObject = ROOT;
+  objects = {
+    ROOT = { isa = PBXProject; targets = (APP, SIBLING); };
+    APP = {
+      isa = PBXNativeTarget;
+      name = MyApp;
+      productType = "com.apple.product-type.application";
+      fileSystemSynchronizedGroups = (SYNC_GROUP);
+    };
+    SIBLING = {
+      isa = PBXNativeTarget;
+      name = Sibling;
+      productType = "com.apple.product-type.framework";
+      fileSystemSynchronizedGroups = (SYNC_GROUP);
+    };
+    SYNC_GROUP = {
+      isa = PBXFileSystemSynchronizedRootGroup;
+      path = AppSources;
+      sourceTree = SOURCE_ROOT;
+      exceptions = (EXC_APP, EXC_SIBLING);
+    };
+    EXC_APP = {
+      isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+      target = APP;
+      membershipExceptions = ("Preview Content");
+    };
+    EXC_SIBLING = {
+      isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+      target = SIBLING;
+      membershipExceptions = ("App.swift");
+    };
+  };
+}
+''';
+
+        final project = PbxProject.parse(pbxproj, projectDirectory: tmp.path);
+        const fs = NativeTestFileSystem();
+
+        expect(project.sourcesForTarget('APP', fileSystem: fs), [
+          p.normalize(p.join(root.path, 'App.swift')),
+          p.normalize(p.join(root.path, 'Native.CXX')),
+          p.normalize(p.join(previewExtra.path, 'Keep.swift')),
+        ]);
+        expect(project.resourcesForTarget('APP', fileSystem: fs), [
+          p.normalize(p.join(root.path, 'Classifier.mlpackage')),
+          p.normalize(p.join(root.path, 'Model.xcdatamodel')),
+          p.normalize(p.join(root.path, 'Vendor.xcframework')),
+        ]);
+      },
+    );
+
+    test(
+      'P1-6: _evaluateConditionalSettings expands same-config inherited against '
+      'unconditional baseKey regardless of entry order',
+      () {
+        const pbxproj = r'''
+// !$*UTF8*$!
+{
+  rootObject = ROOT;
+  objects = {
+    ROOT = { isa = PBXProject; buildConfigurationList = PLIST; targets = (APP); };
+    PLIST = { isa = XCConfigurationList; buildConfigurations = (PDEBUG); };
+    PDEBUG = {
+      isa = XCBuildConfiguration;
+      name = Debug;
+      buildSettings = {
+        OTHER_LDFLAGS = "-ObjC";
+        "OTHER_LDFLAGS[sdk=iphoneos*]" = "$(inherited) -lproj";
+        OTHER_CFLAGS = "-DPROJ_BASE";
+      };
+    };
+    APP = {
+      isa = PBXNativeTarget;
+      name = MyApp;
+      productType = "com.apple.product-type.application";
+      buildConfigurationList = TLIST;
+    };
+    TLIST = { isa = XCConfigurationList; buildConfigurations = (TDEBUG); };
+    TDEBUG = {
+      isa = XCBuildConfiguration;
+      name = Debug;
+      buildSettings = {
+        "OTHER_LDFLAGS[sdk=iphoneos*]" = "$(inherited) -lfoo";
+        OTHER_LDFLAGS = "$(inherited) -ltarget";
+        HEADER_SEARCH_PATHS = ("/base/inc");
+        "HEADER_SEARCH_PATHS[sdk=iphoneos*]" = ("${inherited}", "/ios/inc");
+        "OTHER_CFLAGS[sdk=iphoneos*]" = "${inherited} -DTARGET_IOS";
+        "BRACED_SAME[sdk=iphoneos*]" = "${inherited} -lsame";
+        BRACED_SAME = "-lbase";
+      };
+    };
+  };
+}
+''';
+
+        final project = PbxProject.parse(pbxproj, projectDirectory: '/repo');
+        final app = project.targetById('APP')!;
+        final settings = project.buildSettings(app, sdk: 'iphoneos26.5');
+
+        // Project unconditional -> project conditional -> target unconditional -> target conditional.
+        expect(settings['OTHER_LDFLAGS'], '-ObjC -lproj -ltarget -lfoo');
+        // Target conditional only inherits from project unconditional.
+        expect(settings['OTHER_CFLAGS'], '-DPROJ_BASE -DTARGET_IOS');
+        // Same-config ${inherited} list and scalar regardless of key order.
+        expect(settings['HEADER_SEARCH_PATHS'], ['/base/inc', '/ios/inc']);
+        expect(settings['BRACED_SAME'], '-lbase -lsame');
+      },
+    );
+
+    test(
+      'P2-12: forwards paths, handles SRCROOT/DEVELOPER_DIR/PBXVariantGroup.path, '
+      r'maps copy specs 18/20, exposes crossProjectProxy, and decodes \Uxxxx',
+      () {
+        const pbxproj = r'''
+// !$*UTF8*$!
+{
+  rootObject = ROOT;
+  objects = {
+    ROOT = { isa = PBXProject; buildConfigurationList = PLIST; targets = (APP); };
+    PLIST = { isa = XCConfigurationList; buildConfigurations = (PDEBUG); };
+    PDEBUG = {
+      isa = XCBuildConfiguration;
+      name = Debug;
+      baseConfigurationReference = PROJ_CFG;
+      buildSettings = { PRODUCT_NAME = "Caf\U00e9 \UD83D\UDE00 \\Users"; };
+    };
+    APP = {
+      isa = PBXNativeTarget;
+      name = MyApp;
+      productType = "com.apple.product-type.application";
+      buildConfigurationList = TLIST;
+      buildPhases = (RES_PHASE, COPY_EXT, COPY_XPC);
+    };
+    TLIST = { isa = XCConfigurationList; buildConfigurations = (TDEBUG); };
+    TDEBUG = {
+      isa = XCBuildConfiguration;
+      name = Debug;
+      baseConfigurationReference = TARGET_CFG;
+      buildSettings = {};
+    };
+    PROJ_CFG = { isa = PBXFileReference; path = Config/Project.xcconfig; sourceTree = SRCROOT; };
+    TARGET_CFG = { isa = PBXFileReference; path = Config/Target.xcconfig; sourceTree = SOURCE_ROOT; };
+    DEV_REF = { isa = PBXFileReference; path = Platforms/iPhoneOS.platform/Developer/SDKs; sourceTree = DEVELOPER_DIR; };
+    VARIANT_DIR = {
+      isa = PBXVariantGroup;
+      path = Localization;
+      sourceTree = SOURCE_ROOT;
+      children = (VARIANT_EN);
+    };
+    VARIANT_EN = { isa = PBXFileReference; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
+    VARIANT_FILE_NAMED = {
+      isa = PBXVariantGroup;
+      path = Nested/Messages.strings;
+      sourceTree = SOURCE_ROOT;
+      children = (VARIANT_MSG_EN);
+    };
+    VARIANT_MSG_EN = { isa = PBXFileReference; path = en.lproj/Messages.strings; sourceTree = "<group>"; };
+    RES_PHASE = { isa = PBXResourcesBuildPhase; files = (BF_VAR_DIR, BF_VAR_NAMED); };
+    BF_VAR_DIR = { isa = PBXBuildFile; fileRef = VARIANT_DIR; };
+    BF_VAR_NAMED = { isa = PBXBuildFile; fileRef = VARIANT_FILE_NAMED; };
+
+    COPY_EXT = {
+      isa = PBXCopyFilesBuildPhase;
+      name = "Embed App Extensions";
+      dstPath = "";
+      dstSubfolderSpec = 20;
+      files = (BF_EXT_PROXY);
+    };
+    COPY_XPC = {
+      isa = PBXCopyFilesBuildPhase;
+      name = "Embed XPC Services";
+      dstPath = "";
+      dstSubfolderSpec = 18;
+      files = (BF_XPC);
+    };
+    BF_EXT_PROXY = { isa = PBXBuildFile; fileRef = EXT_PROXY_REF; settings = { ATTRIBUTES = (CodeSignOnCopy); }; };
+    BF_XPC = { isa = PBXBuildFile; fileRef = XPC_REF; };
+    EXT_PROXY_REF = { isa = PBXReferenceProxy; path = Widget.appex; remoteRef = EXT_ITEM_PROXY; sourceTree = BUILT_PRODUCTS_DIR; };
+    EXT_ITEM_PROXY = {
+      isa = PBXContainerItemProxy;
+      containerPortal = EXT_PROJ;
+      proxyType = 2;
+      remoteGlobalIDString = EXT_TARGET_ID;
+      remoteInfo = Widget;
+    };
+    EXT_PROJ = { isa = PBXFileReference; path = Extensions/Widget.xcodeproj; sourceTree = SRCROOT; };
+    XPC_REF = { isa = PBXFileReference; path = Helper.xpc; sourceTree = BUILT_PRODUCTS_DIR; };
+  };
+}
+''';
+
+        final parsed = PbxParser(
+          r'{ escaped = "Caf\U00e9\U2019s \UD83D\UDE00"; win = "\Users"; raw = "\\U00e9"; }',
+        ).parseArchive();
+        expect(parsed['escaped'], 'Café’s 😀');
+        expect(parsed['win'], 'Users');
+        expect(parsed['raw'], r'\U00e9');
+
+        final project = PbxProject.parse(
+          pbxproj,
+          projectDirectory: r'C:\repo\ios',
+        );
+        final app = project.targetById('APP')!;
+        expect(project.buildSetting(app, 'PRODUCT_NAME'), r'Café 😀 \Users');
+
+        expect(project.baseConfigurationPaths(app, paths: p.windows), [
+          r'C:\repo\ios\Config\Project.xcconfig',
+          r'C:\repo\ios\Config\Target.xcconfig',
+        ]);
+        final layers = project.configurationLayers(app, paths: p.windows);
+        expect(layers.map((l) => l.xcconfig).toList(), [
+          r'C:\repo\ios\Config\Project.xcconfig',
+          r'C:\repo\ios\Config\Target.xcconfig',
+        ]);
+
+        expect(
+          project.resolveFileReference('PROJ_CFG', paths: p.windows),
+          r'C:\repo\ios\Config\Project.xcconfig',
+        );
+        expect(project.resolveFileReference('DEV_REF'), isNull);
+        expect(
+          project.resolveFileReference(
+            'DEV_REF',
+            developerDir: '/Applications/Xcode.app/Contents/Developer',
+            paths: p.posix,
+          ),
+          '/Applications/Xcode.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs',
+        );
+
+        expect(project.resourcesForTarget('APP', paths: p.windows), [
+          r'C:\repo\ios\Localization\en.lproj\Localizable.strings',
+          r'C:\repo\ios\Nested\en.lproj\Messages.strings',
+        ]);
+
+        final copyPhases = project.copyFilesPhasesForTarget(
+          'APP',
+          builtProductsDir: r'C:\build\Debug-iphoneos',
+          paths: p.windows,
+        );
+        expect(copyPhases, hasLength(2));
+        expect(copyPhases[0].dstSubfolderSpec, 20);
+        expect(copyPhases[0].destination, PbxCopyDestination.plugIns);
+        expect(copyPhases[0].files.single.codeSignOnCopy, isTrue);
+        expect(
+          copyPhases[0].files.single.resolvedPath,
+          r'C:\build\Debug-iphoneos\Widget.appex',
+        );
+        expect(
+          copyPhases[0].files.single.crossProjectProxy?.containerProjectPath,
+          r'C:\repo\ios\Extensions\Widget.xcodeproj',
+        );
+        expect(
+          copyPhases[0].files.single.crossProjectProxy?.remoteGlobalId,
+          'EXT_TARGET_ID',
+        );
+        expect(copyPhases[1].dstSubfolderSpec, 18);
+        expect(copyPhases[1].destination, PbxCopyDestination.other);
       },
     );
   });

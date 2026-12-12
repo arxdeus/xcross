@@ -101,6 +101,9 @@ final class XcstringsCompiler {
 
   static const _pluralOrder = ['zero', 'one', 'two', 'few', 'many', 'other'];
 
+  // Matches `%#@var@` and `%1$#@var@` substitution placeholders.
+  static final _substitutionPlaceholderPattern = RegExp(r'%(?:\d+\$)?#@[^@]+@');
+
   // Matches `%%` first so escaped percent signs are skipped, then printf
   // conversion specifiers with optional positional `<n>$` and length modifiers.
   static final _printfPattern = RegExp(
@@ -307,7 +310,36 @@ final class XcstringsCompiler {
     required List<String> warnings,
   }) {
     final substitutions = localization['substitutions'];
-    if (substitutions is Map<String, Object?> && substitutions.isNotEmpty) {
+    final hasSubstitutions =
+        substitutions is Map<String, Object?> && substitutions.isNotEmpty;
+
+    final variations = localization['variations'];
+    if (variations is Map<String, Object?>) {
+      final device = variations['device'];
+      if (device is Map<String, Object?> && device.isNotEmpty) {
+        final deviceResult = _compileDeviceVariations(
+          key: key,
+          lang: lang,
+          device: device,
+          substitutions: hasSubstitutions ? substitutions : null,
+          warnings: warnings,
+        );
+        if (deviceResult.deviceRules.isNotEmpty) {
+          putDict(lang, key, {
+            'NSStringDeviceSpecificRuleType': deviceResult.deviceRules,
+          });
+        }
+        if (deviceResult.fallbackString != null) {
+          putString(lang, key, deviceResult.fallbackString!);
+        }
+        if (deviceResult.deviceRules.isNotEmpty ||
+            deviceResult.fallbackString != null) {
+          return;
+        }
+      }
+    }
+
+    if (hasSubstitutions) {
       final unit = _readStringUnit(localization['stringUnit']);
       final compiled = _compileSubstitutions(
         key: key,
@@ -322,33 +354,14 @@ final class XcstringsCompiler {
       }
     }
 
-    final variations = localization['variations'];
     if (variations is Map<String, Object?>) {
       final plural = variations['plural'];
       if (plural is Map<String, Object?> && plural.isNotEmpty) {
-        final variants = _extractPluralVariants(plural);
-        if (variants.isNotEmpty) {
-          final spec = _detectPluralFormatSpecifier(key, variants.values);
-          final formatKey = spec.position == 1
-              ? '%#@arg1@'
-              : '%${spec.position}\$#@arg1@';
-          putDict(lang, key, {
-            'NSStringLocalizedFormatKey': formatKey,
-            'arg1': <String, Object?>{
-              'NSStringFormatSpecTypeKey': 'NSStringPluralRuleType',
-              'NSStringFormatValueTypeKey': spec.valueType,
-              for (final category in _orderedCategories(variants.keys))
-                category: ?variants[category],
-            },
-          });
+        final compiledPlural = _compilePluralDict(key: key, plural: plural);
+        if (compiledPlural != null) {
+          putDict(lang, key, compiledPlural);
           return;
         }
-      }
-      if (variations.containsKey('device') &&
-          !variations.containsKey('plural')) {
-        warnings.add(
-          'Skipping unsupported device variation for "$key" ($lang).',
-        );
       }
     }
 
@@ -365,6 +378,85 @@ final class XcstringsCompiler {
     putString(lang, key, unit.value);
   }
 
+  static ({Map<String, Object?> deviceRules, String? fallbackString})
+  _compileDeviceVariations({
+    required String key,
+    required String lang,
+    required Map<String, Object?> device,
+    required Map<String, Object?>? substitutions,
+    required List<String> warnings,
+  }) {
+    final deviceRules = <String, Object?>{};
+    String? fallbackString;
+    final idioms = device.keys.toList()..sort();
+    for (final idiom in idioms) {
+      final rawEntry = device[idiom];
+      if (rawEntry is! Map<String, Object?>) continue;
+      if (idiom == 'other') {
+        final unit = _readStringUnit(rawEntry['stringUnit']);
+        if (unit != null && !(unit.state == 'new' && unit.value.isEmpty)) {
+          fallbackString = unit.value;
+        }
+        continue;
+      }
+      final nestedVariations = rawEntry['variations'];
+      if (nestedVariations is Map<String, Object?>) {
+        final nestedPlural = nestedVariations['plural'];
+        if (nestedPlural is Map<String, Object?> && nestedPlural.isNotEmpty) {
+          final compiledPlural = _compilePluralDict(
+            key: key,
+            plural: nestedPlural,
+          );
+          if (compiledPlural != null) {
+            deviceRules[idiom] = compiledPlural;
+            continue;
+          }
+        }
+      }
+      final unit = _readStringUnit(rawEntry['stringUnit']);
+      if (unit == null || (unit.state == 'new' && unit.value.isEmpty)) {
+        continue;
+      }
+      if (substitutions != null && substitutions.isNotEmpty) {
+        final compiledSub = _compileSubstitutions(
+          key: key,
+          lang: lang,
+          formatTemplate: unit.value,
+          substitutions: substitutions,
+          warnings: warnings,
+        );
+        if (compiledSub != null) {
+          deviceRules[idiom] = compiledSub;
+          continue;
+        }
+      }
+      deviceRules[idiom] = unit.value;
+    }
+    return (deviceRules: deviceRules, fallbackString: fallbackString);
+  }
+
+  static Map<String, Object?>? _compilePluralDict({
+    required String key,
+    required Map<String, Object?> plural,
+  }) {
+    final variants = _extractPluralVariants(plural);
+    if (variants.isEmpty) return null;
+    final spec = _detectPluralFormatSpecifier(key, variants.values);
+    final positional = spec.position > 1;
+    final formatKey = positional ? '%${spec.position}\$#@arg1@' : '%#@arg1@';
+    return {
+      'NSStringLocalizedFormatKey': formatKey,
+      'arg1': <String, Object?>{
+        'NSStringFormatSpecTypeKey': 'NSStringPluralRuleType',
+        'NSStringFormatValueTypeKey': spec.valueType,
+        for (final category in _orderedCategories(variants.keys))
+          category: positional
+              ? _reindexSequentialSpecifiers(variants[category]!)
+              : variants[category]!,
+      },
+    };
+  }
+
   static Map<String, Object?>? _compileSubstitutions({
     required String key,
     required String lang,
@@ -372,10 +464,20 @@ final class XcstringsCompiler {
     required Map<String, Object?> substitutions,
     required List<String> warnings,
   }) {
-    var localizedFormat = formatTemplate ?? '';
+    final templateProvided =
+        formatTemplate != null && formatTemplate.isNotEmpty;
+    var localizedFormat = templateProvided ? formatTemplate : '';
+    final synthesizedParts = <({int? argNum, String varName, String token})>[];
     final dict = <String, Object?>{};
     final varNames = substitutions.keys.toList()..sort();
     final multiple = varNames.length > 1;
+    final hasExtraSpecifiers =
+        (templateProvided &&
+            _countPrintfSpecifiers(
+                  _stripSubstitutionPlaceholders(localizedFormat),
+                ) >
+                0) ||
+        _countPrintfSpecifiers(key) > 1;
 
     for (final varName in varNames) {
       final rawSub = substitutions[varName];
@@ -393,16 +495,27 @@ final class XcstringsCompiler {
       final specifier = rawSpec is String && rawSpec.isNotEmpty
           ? rawSpec
           : 'lld';
-      final usePositional = multiple || (argNum != null && argNum > 1);
-      final replacementSpecifier = usePositional && argNum != null
+      final alreadyPositionalInTemplate =
+          templateProvided &&
+          argNum != null &&
+          localizedFormat.contains('%$argNum\$#@$varName@');
+      final usePositional =
+          argNum != null &&
+          (multiple ||
+              argNum > 1 ||
+              hasExtraSpecifiers ||
+              alreadyPositionalInTemplate);
+      final replacementSpecifier = usePositional
           ? '%$argNum\$$specifier'
           : '%$specifier';
 
-      if (localizedFormat.isEmpty) {
-        localizedFormat = usePositional && argNum != null
-            ? '%$argNum\$#@$varName@'
-            : '%#@$varName@';
-      } else if (usePositional && argNum != null) {
+      if (!templateProvided) {
+        synthesizedParts.add((
+          argNum: argNum,
+          varName: varName,
+          token: usePositional ? '%$argNum\$#@$varName@' : '%#@$varName@',
+        ));
+      } else if (usePositional) {
         localizedFormat = localizedFormat.replaceAll(
           '%#@$varName@',
           '%$argNum\$#@$varName@',
@@ -426,10 +539,42 @@ final class XcstringsCompiler {
       );
       return null;
     }
+    if (!templateProvided) {
+      synthesizedParts.sort((a, b) {
+        final leftArg = a.argNum ?? 1 << 30;
+        final rightArg = b.argNum ?? 1 << 30;
+        final byArg = leftArg.compareTo(rightArg);
+        return byArg != 0 ? byArg : a.varName.compareTo(b.varName);
+      });
+      localizedFormat = [
+        for (final part in synthesizedParts) part.token,
+      ].join(' ');
+    }
     return <String, Object?>{
       'NSStringLocalizedFormatKey': localizedFormat,
       ...dict,
     };
+  }
+
+  static String _stripSubstitutionPlaceholders(String text) =>
+      text.replaceAll(_substitutionPlaceholderPattern, '');
+
+  static int _countPrintfSpecifiers(String text) {
+    var count = 0;
+    for (final match in _printfPattern.allMatches(text)) {
+      if (match.group(0) != '%%') count++;
+    }
+    return count;
+  }
+
+  static String _reindexSequentialSpecifiers(String text) {
+    var nextSequential = 1;
+    return text.replaceAllMapped(_printfPattern, (match) {
+      final full = match.group(0)!;
+      if (full == '%%') return full;
+      if (match.group(1) != null) return full;
+      return '%${nextSequential++}\$${full.substring(1)}';
+    });
   }
 
   static Map<String, String> _extractPluralVariants(

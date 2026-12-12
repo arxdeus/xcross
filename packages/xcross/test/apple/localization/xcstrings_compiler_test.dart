@@ -368,5 +368,323 @@ void main() {
         throwsFormatException,
       );
     });
+
+    test('P1-8: handles mixed positional argNum == 1 substitutions and empty '
+        'format templates with multiple variables', () {
+      final output = XcstringsCompiler.render(
+        jsonEncode({
+          'sourceLanguage': 'en',
+          'version': '1.0',
+          'strings': {
+            'Count %lld %@': {
+              'localizations': {
+                'en': {
+                  'stringUnit': {
+                    'state': 'translated',
+                    'value': r'Count %#@count@ %2$@',
+                  },
+                  'substitutions': {
+                    'count': {
+                      'argNum': 1,
+                      'formatSpecifier': 'lld',
+                      'variations': {
+                        'plural': {
+                          'one': {
+                            'stringUnit': {
+                              'state': 'translated',
+                              'value': '%arg item',
+                            },
+                          },
+                          'other': {
+                            'stringUnit': {
+                              'state': 'translated',
+                              'value': '%arg items',
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            'Seq %lld %@': {
+              'localizations': {
+                'en': {
+                  'stringUnit': {
+                    'state': 'translated',
+                    'value': 'Seq %#@count@ %@',
+                  },
+                  'substitutions': {
+                    'count': {
+                      'argNum': 1,
+                      'formatSpecifier': 'lld',
+                      'variations': {
+                        'plural': {
+                          'one': {
+                            'stringUnit': {
+                              'state': 'translated',
+                              'value': '%arg item',
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            'NoTemplate %lld %lld': {
+              'localizations': {
+                'en': {
+                  'substitutions': {
+                    'files': {
+                      'argNum': 1,
+                      'formatSpecifier': 'lld',
+                      'variations': {
+                        'plural': {
+                          'one': {
+                            'stringUnit': {
+                              'state': 'translated',
+                              'value': '%arg file',
+                            },
+                          },
+                          'other': {
+                            'stringUnit': {
+                              'state': 'translated',
+                              'value': '%arg files',
+                            },
+                          },
+                        },
+                      },
+                    },
+                    'folders': {
+                      'argNum': 2,
+                      'formatSpecifier': 'lld',
+                      'variations': {
+                        'plural': {
+                          'one': {
+                            'stringUnit': {
+                              'state': 'translated',
+                              'value': '%arg folder',
+                            },
+                          },
+                          'other': {
+                            'stringUnit': {
+                              'state': 'translated',
+                              'value': '%arg folders',
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        }),
+        tableName: 'Localizable',
+      );
+
+      final enDict = output.stringsDictsByLanguage['en']!;
+      final mixed = enDict['Count %lld %@']! as Map<String, Object?>;
+      expect(mixed['NSStringLocalizedFormatKey'], r'Count %1$#@count@ %2$@');
+      final mixedCount = mixed['count']! as Map<String, Object?>;
+      expect(mixedCount['one'], r'%1$lld item');
+      expect(mixedCount['other'], r'%1$lld items');
+
+      final seq = enDict['Seq %lld %@']! as Map<String, Object?>;
+      expect(seq['NSStringLocalizedFormatKey'], r'Seq %1$#@count@ %@');
+      expect((seq['count']! as Map<String, Object?>)['one'], r'%1$lld item');
+
+      final noTemplate =
+          enDict['NoTemplate %lld %lld']! as Map<String, Object?>;
+      expect(
+        noTemplate['NSStringLocalizedFormatKey'],
+        r'%1$#@files@ %2$#@folders@',
+      );
+      expect(
+        (noTemplate['files']! as Map<String, Object?>)['one'],
+        r'%1$lld file',
+      );
+      expect(
+        (noTemplate['folders']! as Map<String, Object?>)['other'],
+        r'%2$lld folders',
+      );
+    });
+
+    test(
+      'P1-9: compiles variations.device and nested variations.device.<idiom>.variations.plural',
+      () {
+        final output = XcstringsCompiler.render(
+          jsonEncode({
+            'sourceLanguage': 'en',
+            'version': '1.0',
+            'strings': {
+              'action_label': {
+                'localizations': {
+                  'en': {
+                    'variations': {
+                      'device': {
+                        'iphone': {
+                          'stringUnit': {'state': 'translated', 'value': 'Tap'},
+                        },
+                        'mac': {
+                          'stringUnit': {
+                            'state': 'translated',
+                            'value': 'Click',
+                          },
+                        },
+                        'other': {
+                          'stringUnit': {
+                            'state': 'translated',
+                            'value': 'Activate',
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+              'taps %@ %lld': {
+                'localizations': {
+                  'en': {
+                    'variations': {
+                      'device': {
+                        'iphone': {
+                          'variations': {
+                            'plural': {
+                              'one': {
+                                'stringUnit': {
+                                  'state': 'translated',
+                                  'value': 'Tap %@ %lld time',
+                                },
+                              },
+                              'other': {
+                                'stringUnit': {
+                                  'state': 'translated',
+                                  'value': 'Tap %@ %lld times',
+                                },
+                              },
+                            },
+                          },
+                        },
+                        'mac': {
+                          'stringUnit': {
+                            'state': 'translated',
+                            'value': 'Click %@ (%lld)',
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          }),
+          tableName: 'Localizable',
+        );
+
+        expect(output.warnings, isEmpty);
+        expect(output.stringsByLanguage['en'], {'action_label': 'Activate'});
+
+        final enDict = output.stringsDictsByLanguage['en']!;
+        final actionDict = enDict['action_label']! as Map<String, Object?>;
+        expect(actionDict['NSStringDeviceSpecificRuleType'], {
+          'iphone': 'Tap',
+          'mac': 'Click',
+        });
+
+        final tapsDict = enDict['taps %@ %lld']! as Map<String, Object?>;
+        final tapsDevice =
+            tapsDict['NSStringDeviceSpecificRuleType']! as Map<String, Object?>;
+        expect(tapsDevice['mac'], 'Click %@ (%lld)');
+        final iphonePlural = tapsDevice['iphone']! as Map<String, Object?>;
+        expect(iphonePlural['NSStringLocalizedFormatKey'], r'%2$#@arg1@');
+        final iphoneArg = iphonePlural['arg1']! as Map<String, Object?>;
+        expect(
+          iphoneArg['NSStringFormatSpecTypeKey'],
+          'NSStringPluralRuleType',
+        );
+        expect(iphoneArg['NSStringFormatValueTypeKey'], 'lld');
+        expect(iphoneArg['one'], r'Tap %1$@ %2$lld time');
+        expect(iphoneArg['other'], r'Tap %1$@ %2$lld times');
+      },
+    );
+
+    test(
+      'P2-14: reindexes sequential specifiers to positional inside positional '
+      'multi-arg variations.plural while keeping position-1 sequential',
+      () {
+        final output = XcstringsCompiler.render(
+          jsonEncode({
+            'sourceLanguage': 'en',
+            'version': '1.0',
+            'strings': {
+              'User %@ has %lld items': {
+                'localizations': {
+                  'en': {
+                    'variations': {
+                      'plural': {
+                        'one': {
+                          'stringUnit': {
+                            'state': 'translated',
+                            'value': 'One item for %@',
+                          },
+                        },
+                        'other': {
+                          'stringUnit': {
+                            'state': 'translated',
+                            'value': '100%% for %@ (%lld items)',
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+              '%lld items for %@': {
+                'localizations': {
+                  'en': {
+                    'variations': {
+                      'plural': {
+                        'one': {
+                          'stringUnit': {
+                            'state': 'translated',
+                            'value': '%lld item for %@',
+                          },
+                        },
+                        'other': {
+                          'stringUnit': {
+                            'state': 'translated',
+                            'value': '%lld items for %@',
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          }),
+          tableName: 'Localizable',
+        );
+
+        final enDict = output.stringsDictsByLanguage['en']!;
+        final secondArg =
+            enDict['User %@ has %lld items']! as Map<String, Object?>;
+        expect(secondArg['NSStringLocalizedFormatKey'], r'%2$#@arg1@');
+        final secondArgRule = secondArg['arg1']! as Map<String, Object?>;
+        expect(secondArgRule['one'], r'One item for %1$@');
+        expect(secondArgRule['other'], r'100%% for %1$@ (%2$lld items)');
+
+        final firstArg = enDict['%lld items for %@']! as Map<String, Object?>;
+        expect(firstArg['NSStringLocalizedFormatKey'], '%#@arg1@');
+        final firstArgRule = firstArg['arg1']! as Map<String, Object?>;
+        expect(firstArgRule['one'], '%lld item for %@');
+        expect(firstArgRule['other'], '%lld items for %@');
+      },
+    );
   });
 }

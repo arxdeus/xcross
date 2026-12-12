@@ -197,5 +197,135 @@ void main() {
         throwsFormatException,
       );
     });
+
+    test(
+      'resolves empty "container:" subpath to schemeContainer when it names an '
+      '.xcodeproj',
+      () {
+        const ref = XcschemeBuildableReference(
+          referencedContainer: 'container:',
+        );
+        expect(
+          ref.resolveContainerProjectPath(
+            '/repo',
+            p.posix,
+            schemeContainer: '/repo/MyApp.xcodeproj',
+          ),
+          '/repo/MyApp.xcodeproj',
+        );
+        expect(
+          ref.resolveContainerProjectPath('/repo/MyApp.xcodeproj', p.posix),
+          '/repo/MyApp.xcodeproj',
+        );
+        expect(
+          ref.resolveContainerProjectPath(
+            '/repo',
+            p.posix,
+            schemeContainer: '/repo/MyWorkspace.xcworkspace',
+          ),
+          isNull,
+        );
+        expect(ref.resolveContainerProjectPath('/repo', p.posix), isNull);
+      },
+    );
+
+    test('discoverSchemes deduplicates containers and workspace-vs-project schemes '
+        'while keeping unrelated project schemes of the same name', () {
+      final tmp = Directory.systemTemp.createTempSync('xcscheme_dedup_');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+
+      final wsDir = Directory(p.join(tmp.path, 'App.xcworkspace'))
+        ..createSync();
+      final appProj = Directory(p.join(tmp.path, 'App.xcodeproj'))
+        ..createSync();
+      final otherProj = Directory(p.join(tmp.path, 'Other.xcodeproj'))
+        ..createSync();
+
+      final wsSchemes = Directory(
+        p.join(wsDir.path, 'xcshareddata', 'xcschemes'),
+      )..createSync(recursive: true);
+      final appSchemes = Directory(
+        p.join(appProj.path, 'xcshareddata', 'xcschemes'),
+      )..createSync(recursive: true);
+      final otherSchemes = Directory(
+        p.join(otherProj.path, 'xcshareddata', 'xcschemes'),
+      )..createSync(recursive: true);
+
+      File(p.join(wsSchemes.path, 'App.xcscheme')).writeAsStringSync('''
+<Scheme version="1.7">
+  <BuildAction>
+    <BuildActionEntries>
+      <BuildActionEntry buildForRunning="YES">
+        <BuildableReference BlueprintName="App" ReferencedContainer="container:App.xcodeproj"/>
+      </BuildActionEntry>
+    </BuildActionEntries>
+  </BuildAction>
+  <ArchiveAction buildConfiguration="WorkspaceRelease"/>
+</Scheme>
+''');
+      File(p.join(appSchemes.path, 'App.xcscheme')).writeAsStringSync('''
+<Scheme version="1.7">
+  <BuildAction>
+    <BuildActionEntries>
+      <BuildActionEntry buildForRunning="YES">
+        <BuildableReference BlueprintName="App" ReferencedContainer="container:"/>
+      </BuildActionEntry>
+    </BuildActionEntries>
+  </BuildAction>
+  <ArchiveAction buildConfiguration="ProjectRelease"/>
+</Scheme>
+''');
+      File(p.join(appSchemes.path, 'LocalOnly.xcscheme')).writeAsStringSync('''
+<Scheme version="1.7">
+  <ArchiveAction buildConfiguration="LocalRelease"/>
+</Scheme>
+''');
+      // Unrelated project defining a scheme with the same name as the workspace scheme.
+      File(p.join(otherSchemes.path, 'App.xcscheme')).writeAsStringSync('''
+<Scheme version="1.7">
+  <BuildAction>
+    <BuildActionEntries>
+      <BuildActionEntry buildForRunning="YES">
+        <BuildableReference BlueprintName="OtherApp" ReferencedContainer="container:"/>
+      </BuildActionEntry>
+    </BuildActionEntries>
+  </BuildAction>
+  <ArchiveAction buildConfiguration="OtherRelease"/>
+</Scheme>
+''');
+
+      final reader = XcschemeReader(const NativeTestFileSystem(), p.context);
+
+      // Duplicate container path is collapsed, and workspace "App" beats App.xcodeproj "App".
+      final fromWsFirst = reader.discoverSchemes([
+        wsDir.path,
+        appProj.path,
+        appProj.path,
+      ]);
+      expect(fromWsFirst.map((s) => (s.name, s.archiveConfiguration)), [
+        ('App', 'WorkspaceRelease'),
+        ('LocalOnly', 'LocalRelease'),
+      ]);
+      expect(fromWsFirst.first.containerPath, p.normalize(wsDir.path));
+
+      // Even when project precedes workspace in containerPaths, workspace wins.
+      final fromProjFirst = reader.discoverSchemes([appProj.path, wsDir.path]);
+      expect(fromProjFirst.map((s) => (s.name, s.archiveConfiguration)), [
+        ('LocalOnly', 'LocalRelease'),
+        ('App', 'WorkspaceRelease'),
+      ]);
+
+      // Same-named scheme in Other.xcodeproj (referencing a different container) is kept.
+      final withOther = reader.discoverSchemes([
+        wsDir.path,
+        appProj.path,
+        otherProj.path,
+      ]);
+      expect(withOther.map((s) => (s.name, s.archiveConfiguration)), [
+        ('App', 'WorkspaceRelease'),
+        ('LocalOnly', 'LocalRelease'),
+        ('App', 'OtherRelease'),
+      ]);
+    });
   });
 }

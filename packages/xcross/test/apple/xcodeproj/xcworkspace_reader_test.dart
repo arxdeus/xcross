@@ -189,5 +189,33 @@ void main() {
         throwsFormatException,
       );
     });
+
+    test('deduplicates seenProjects case-insensitively on Windows while '
+        'preserving POSIX case sensitivity', () {
+      const xml = '''
+<?xml version="1.0" encoding="UTF-8"?>
+<Workspace version="1.0">
+   <FileRef location="group:App/App.xcodeproj"/>
+   <FileRef location="group:app/app.XCODEPROJ"/>
+</Workspace>
+''';
+
+      final winData = XcworkspaceReader.parseXml(
+        xml,
+        workspacePath: r'C:\work\App.xcworkspace',
+        paths: p.windows,
+      );
+      expect(winData.xcodeprojPaths, [r'C:\work\App\App.xcodeproj']);
+
+      final posixData = XcworkspaceReader.parseXml(
+        xml,
+        workspacePath: '/work/App.xcworkspace',
+        paths: p.posix,
+      );
+      expect(posixData.xcodeprojPaths, [
+        '/work/App/App.xcodeproj',
+        '/work/app/app.XCODEPROJ',
+      ]);
+    });
   });
 }

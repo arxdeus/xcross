@@ -96,7 +96,7 @@ final class XcworkspaceReader {
   XcworkspaceData read(String workspacePath) {
     final normalized = paths.normalize(workspacePath);
     final isContentsFile =
-        paths.basename(normalized) == 'contents.xcworkspacedata';
+        paths.basename(normalized).toLowerCase() == 'contents.xcworkspacedata';
     final workspaceDir = isContentsFile
         ? paths.dirname(normalized)
         : normalized;
@@ -151,7 +151,8 @@ final class XcworkspaceReader {
 
     final normalizedWorkspace = paths.normalize(workspacePath);
     final isEmbedded =
-        paths.basename(normalizedWorkspace) == 'project.xcworkspace' &&
+        paths.basename(normalizedWorkspace).toLowerCase() ==
+            'project.xcworkspace' &&
         paths.extension(paths.dirname(normalizedWorkspace)).toLowerCase() ==
             '.xcodeproj';
     final containerRoot = isEmbedded
@@ -199,7 +200,7 @@ final class XcworkspaceReader {
                 isXcodeProject: isProject,
               ),
             );
-            if (isProject && seenProjects.add(resolved)) {
+            if (isProject && seenProjects.add(paths.canonicalize(resolved))) {
               xcodeprojPaths.add(resolved);
             }
           case 'Group':
