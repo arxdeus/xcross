@@ -2,6 +2,7 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:cli_kit/host/macos/macos_host.dart';
@@ -116,7 +117,7 @@ void main() {
       test(
         'keeps disconnect guidance for status "$output" (exit $exitCode)',
         () async {
-          processes.status = output;
+          processes.status = utf8.encode(output);
           processes.statusExit = exitCode;
           await expectMountFailure(
             allOf(
@@ -128,6 +129,11 @@ void main() {
         },
       );
     }
+
+    test('invalid UTF-8 in the probe keeps disconnect guidance', () async {
+      processes.status = const [0xff];
+      await expectMountFailure(contains('replug'));
+    });
 
     test('successful mount skips the status check', () async {
       processes.mountError = '';
@@ -226,7 +232,7 @@ void main() {
 final class MountProcesses implements HostProcessInterface {
   final commands = <String>[];
   String mountError = 'ERROR Device is not connected';
-  String status = 'false\r\n';
+  List<int> status = utf8.encode('false\r\n');
   int statusExit = 0;
 
   @override
@@ -245,8 +251,8 @@ final class MountProcesses implements HostProcessInterface {
       'mounter auto-mount' => WirelessChild(
         error: mountError,
       )..exited.complete(0),
-      'amfi developer-mode-status' => WirelessChild(
-        body: status,
+      'amfi developer-mode-status' => WirelessChild.bytes(
+        status,
       )..exited.complete(statusExit),
       _ => throw StateError('unexpected command: $command'),
     };

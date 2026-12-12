@@ -458,6 +458,11 @@ final class Pymd {
     );
     final stdout = process.stdout.transform(utf8.decoder).join();
     final stderr = process.stderr.transform(utf8.decoder).join();
+    // Either stream can fail before exitCode completes. Handle errors now
+    // so they don't escape as uncaught errors while we wait. The awaits
+    // below still propagate decoding failures to the caller on normal exit.
+    stdout.ignore();
+    stderr.ignore();
     try {
       await process.stdin.close();
     } on Object catch (_) {}

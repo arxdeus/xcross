@@ -297,11 +297,14 @@ final class DeniedPreparationPrivileges implements HostPrivilegesInterface {
 
 @internal
 final class WirelessChild implements Process {
-  WirelessChild({this.body = '', this.error = ''}) {
+  WirelessChild({String body = '', String error = ''})
+    : this.bytes(utf8.encode(body), error: error);
+
+  WirelessChild.bytes(this.body, {this.error = ''}) {
     input.stream.listen((_) {});
     addTearDown(close);
   }
-  final String body;
+  final List<int> body;
   final String error;
   final exited = Completer<int>();
   final input = StreamController<List<int>>();
@@ -318,7 +321,7 @@ final class WirelessChild implements Process {
   @override
   IOSink get stdin => sink;
   @override
-  Stream<List<int>> get stdout => Stream.value(utf8.encode(body));
+  Stream<List<int>> get stdout => Stream.value(body);
   @override
   Stream<List<int>> get stderr => Stream.value(utf8.encode(error));
   @override
