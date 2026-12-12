@@ -207,8 +207,8 @@ void main() {
         endsWith('/2.2.20/kotlin-native-prebuilt-2.2.20-windows-x86_64.zip'),
       );
       expect(
-        options.overlayArchiveUrl,
-        endsWith('/2.2.20/kotlin-native-prebuilt-2.2.20-macos-x86_64.tar.gz'),
+        options.overlayArtifact,
+        'kotlin-native-prebuilt-2.2.20-macos-aarch64.tar.gz',
       );
     });
 
@@ -229,7 +229,7 @@ void main() {
           options.kotlinHome,
           endsWith('kotlin-native-prebuilt-macos-aarch64-$version'),
         );
-        expect(options.overlayArchiveUrl, isNull);
+        expect(options.overlayArtifact, isNull);
       });
     }
 
@@ -1099,9 +1099,154 @@ void main() {
   group('ComposeToolchainInstaller', () {
     // The Linux and macOS fixture hosts use POSIX paths, which do not map
     // onto a Windows temp directory (see the other `!windows` installer tests).
-    group('unpublished Kotlin/Native archives', testOn: '!windows', () {
+    group('Kotlin/Native archives', testOn: '!windows', () {
+      for (final platform in ['linux', 'windows']) {
+        test(
+          '$platform uses and caches the Kotlin 2.5.0 ARM64 overlay',
+          () async {
+            final root = session.temporaryRoot.path;
+            final options = ComposeSetupOptions.resolve(
+              env: {'HOME': root, 'KN_VERSION': '2.5.0'},
+              projectRoot: root,
+              host: platform == 'linux'
+                  ? session.hosts.linuxX64
+                  : session.hosts.windowsX64,
+            );
+            const arm = 'kotlin-native-prebuilt-2.5.0-macos-aarch64.tar.gz';
+            final downloads = <String>[];
+            final installer = _installerThatBuildsNewCache(
+              session,
+              options,
+              downloadToFile: (url, file) async {
+                downloads.add(url);
+                expect(p.basename(file.path), p.url.basename(url));
+                await file.writeAsString('archive');
+              },
+            );
+            final home = await installer.install(options: options);
+            final files = _snapshotDirectory(Directory(home));
+            expect(files['konan/targets/ios_arm64/t'], 't');
+            expect(files['klib/platform/ios_arm64/p'], 'p');
+            expect(
+              files['.xcross-compose-toolchain-complete'],
+              contains('overlayArchive=$arm\n'),
+            );
+            expect(ComposeToolchainInstaller.isComplete(options), isTrue);
+            await installer.install(options: options);
+            expect(downloads, [
+              '$kotlinNativeMavenBase/2.5.0/$arm',
+              options.hostArchiveUrl,
+            ]);
+          },
+        );
+      }
+
+      for (final (platform, version) in [
+        ('linux', '2.4.0'),
+        ('windows', '2.5.0'),
+      ]) {
+        test('$platform falls back to JetBrains releases on Maven 429', () async {
+          final root = session.temporaryRoot.path;
+          final options = ComposeSetupOptions.resolve(
+            env: {'HOME': root, 'KN_VERSION': version},
+            projectRoot: root,
+            host: platform == 'linux'
+                ? session.hosts.linuxX64
+                : session.hosts.windowsX64,
+          );
+          final downloads = <String>[];
+          final installer = _installerThatBuildsNewCache(
+            session,
+            options,
+            downloadToFile: (url, file) async {
+              downloads.add(url);
+              if (url.startsWith(kotlinNativeMavenBase)) {
+                throw DownloadRateLimitError(url, 4);
+              }
+              expect(p.basename(file.path), p.url.basename(url));
+              await file.writeAsString('archive');
+            },
+          );
+          await installer.install(options: options);
+          expect(ComposeToolchainInstaller.isComplete(options), isTrue);
+          await installer.install(options: options);
+          expect(downloads, [
+            for (final artifact in [
+              options.overlayArtifact!,
+              options.host.hostArtifact(version),
+            ]) ...[
+              '$kotlinNativeMavenBase/$version/$artifact',
+              'https://github.com/JetBrains/kotlin/releases/download/v$version/$artifact',
+            ],
+          ]);
+        });
+      }
+
       test(
-        'explains a missing macos-x86_64 overlay before the host download',
+        'a GitHub 404 after a Maven 429 does not imply an unsupported version',
+        () async {
+          final root = session.temporaryRoot.path;
+          final options = ComposeSetupOptions.resolve(
+            env: {'HOME': root},
+            projectRoot: root,
+            host: session.hosts.linuxX64,
+          );
+          final artifact = options.overlayArtifact!;
+          final installer = _installerThatBuildsNewCache(
+            session,
+            options,
+            downloadToFile: (url, _) => Future.error(
+              url == options.archiveUrl(artifact)
+                  ? DownloadRateLimitError(url, 4)
+                  : DownloadNotFoundError(url, 404),
+            ),
+          );
+          await expectLater(
+            installer.install(options: options),
+            throwsA(
+              isA<XcrossError>().having(
+                (e) => e.message,
+                'message',
+                allOf(
+                  contains('HTTP 429'),
+                  contains(options.archiveUrl(artifact)),
+                  contains('HTTP 404'),
+                  contains(options.githubArchiveUrl(artifact)),
+                  isNot(contains('not supported')),
+                ),
+              ),
+            ),
+          );
+          expect(ComposeToolchainInstaller.isComplete(options), isFalse);
+        },
+      );
+
+      test('propagates overlay network failures', () async {
+        final root = session.temporaryRoot.path;
+        final options = ComposeSetupOptions.resolve(
+          env: {'HOME': root},
+          projectRoot: root,
+          host: session.hosts.linuxX64,
+        );
+        final downloads = <String>[];
+        const failure = SocketException('network unavailable');
+        final installer = _installerThatBuildsNewCache(
+          session,
+          options,
+          downloadToFile: (url, _) {
+            downloads.add(url);
+            return Future.error(failure);
+          },
+        );
+        await expectLater(
+          installer.install(options: options),
+          throwsA(same(failure)),
+        );
+        expect(downloads, [options.archiveUrl(options.overlayArtifact!)]);
+      });
+
+      test(
+        'reports a missing ARM64 overlay before the host download',
         () async {
           final root = Directory.systemTemp.createTempSync('xcross-kn-404-');
           addTearDown(() => root.deleteSync(recursive: true));
@@ -1110,15 +1255,14 @@ void main() {
             projectRoot: root.path,
             host: session.hosts.linuxX64,
           );
-          final overlayUrl = options.overlayArchiveUrl!;
+          final overlayUrl = options.archiveUrl(options.overlayArtifact!);
           final downloads = <String>[];
           final installer = ComposeToolchainInstaller.withSeams(
             session.fixtureRunner,
             downloader: session.fixtureDownloader,
-            downloadToFile: (url, file) async {
+            downloadToFile: (url, _) {
               downloads.add(url);
-              if (url == overlayUrl) throw DownloadNotFoundError(url, 404);
-              await file.writeAsString('archive');
+              return Future.error(DownloadNotFoundError(url, 404));
             },
           );
           await expectLater(
@@ -1130,7 +1274,7 @@ void main() {
                 allOf(
                   contains('not supported'),
                   contains('2.5.0-RC'),
-                  contains('macos-x86_64'),
+                  contains('macos-aarch64'),
                   contains(overlayUrl),
                 ),
               ),
@@ -1370,7 +1514,7 @@ void main() {
                 p.join(
                   dest.path,
                   p.basename(archive.path).contains('macos')
-                      ? 'kotlin-native-prebuilt-macos-x86_64-2.2.20'
+                      ? 'kotlin-native-prebuilt-macos-aarch64-2.2.20'
                       : 'kotlin-native-prebuilt-windows-x86_64-2.2.20',
                 ),
               );
@@ -1430,7 +1574,7 @@ void main() {
 
           expect(installed, options.kotlinHome);
           expect(downloads, [
-            options.overlayArchiveUrl,
+            options.archiveUrl(options.overlayArtifact!),
             options.hostArchiveUrl,
           ]);
           expect(
@@ -1439,7 +1583,7 @@ void main() {
           );
           expect(
             extracted,
-            contains(session.hosts.macosX64.hostArtifact(options.version)),
+            contains(session.hosts.macosArm64.hostArtifact(options.version)),
           );
           expect(
             extractionRoots,
@@ -1569,7 +1713,7 @@ void main() {
 
           expect(installed, options.kotlinHome);
           expect(downloads, [
-            options.overlayArchiveUrl,
+            options.archiveUrl(options.overlayArtifact!),
             options.hostArchiveUrl,
           ]);
           expect(extracted, hasLength(2));
@@ -1634,6 +1778,26 @@ void main() {
           ..writeAsStringSync(legacyMarker('2.4.20'));
         expect(ComposeToolchainInstaller.isComplete(options), isFalse);
       });
+
+      for (final staleOverlay in [
+        'kotlin-native-prebuilt-2.2.20-macos-x86_64.tar.gz',
+        'kotlin-native-prebuilt-2.4.0-macos-aarch64.tar.gz',
+      ]) {
+        test('rejects a cache built with $staleOverlay', () {
+          final options = resolve('2.2.20');
+          _writeValidCache(options, binary: 'konanc', marker: 'marker');
+          final marker = File(
+            ComposeToolchainInstaller.completionMarkerPath(options.kotlinHome),
+          );
+          marker.writeAsStringSync(
+            marker.readAsStringSync().replaceFirst(
+              options.overlayArtifact!,
+              staleOverlay,
+            ),
+          );
+          expect(ComposeToolchainInstaller.isComplete(options), isFalse);
+        });
+      }
     });
     test(
       testOn: '!windows',
@@ -1664,7 +1828,7 @@ void main() {
                 p.join(
                   dest.path,
                   p.basename(archive.path).contains('macos')
-                      ? 'kotlin-native-prebuilt-macos-x86_64-2.2.20'
+                      ? 'kotlin-native-prebuilt-macos-aarch64-2.2.20'
                       : 'kotlin-native-prebuilt-linux-x86_64-2.2.20',
                 ),
               );
@@ -1743,7 +1907,7 @@ void main() {
                 p.join(
                   dest.path,
                   p.basename(archive.path).contains('macos')
-                      ? 'kotlin-native-prebuilt-macos-x86_64-2.2.20'
+                      ? 'kotlin-native-prebuilt-macos-aarch64-2.2.20'
                       : 'kotlin-native-prebuilt-linux-x86_64-2.2.20',
                 ),
               );
@@ -1996,19 +2160,16 @@ void main() {
 ComposeToolchainInstaller _installerThatBuildsNewCache(
   ComposeTestSession session,
   ComposeSetupOptions options, {
+  DownloadToFile? downloadToFile,
   RenameDirectory? renameDirectory,
 }) => ComposeToolchainInstaller.withSeams(
   session.fixtureRunner,
   downloader: session.fixtureDownloader,
-  downloadToFile: (_, file) async => file.writeAsStringSync('archive'),
+  downloadToFile:
+      downloadToFile ?? (_, file) async => file.writeAsStringSync('archive'),
   extractArchive: (archive, dest) async {
     final root = Directory(
-      p.join(
-        dest.path,
-        p.basename(archive.path).contains('macos')
-            ? 'kotlin-native-prebuilt-macos-x86_64-2.2.20'
-            : 'kotlin-native-prebuilt-linux-x86_64-2.2.20',
-      ),
+      p.join(dest.path, p.basenameWithoutExtension(archive.path)),
     );
     if (p.basename(archive.path).contains('macos')) {
       File(p.join(root.path, 'konan', 'targets', 'ios_arm64', 't'))

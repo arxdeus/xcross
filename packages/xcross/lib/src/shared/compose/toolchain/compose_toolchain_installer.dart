@@ -5,6 +5,7 @@
 import 'dart:io';
 
 import 'package:cli_kit/shared/download/download.dart';
+import 'package:cli_kit/shared/errors/errors.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
@@ -60,7 +61,6 @@ final class ComposeToolchainInstaller<T extends PlatformHostInterface> {
     if (!force && _isComplete(options, konanTarget: konanTarget)) {
       return options.kotlinHome;
     }
-    final downloadToFile = _downloadToFile ?? downloader.downloadToFile;
     final extractArchive =
         _extractArchive ?? ArchiveExtractor(runner.host).extractArchive;
     final installRoot = _installRoot;
@@ -76,43 +76,32 @@ final class ComposeToolchainInstaller<T extends PlatformHostInterface> {
     final staging = await runner.host.fileSystem
         .directory(p.dirname(options.kotlinHome))
         .createTemp('.compose-staging-');
-    final overlayExtract = options.overlayArchiveUrl == null
-        ? null
-        : await cache.createTemp('compose-overlay-');
+    Directory? overlayExtract;
     try {
       final hostArchive = runner.host.fileSystem.file(
         p.join(downloads.path, options.host.hostArtifact(options.version)),
       );
-      final overlayArchive = options.overlayArchiveUrl == null
-          ? null
-          : runner.host.fileSystem.file(
-              p.join(
-                downloads.path,
-                options.host
-                    .installationArtifacts(options.version)
-                    .skip(1)
-                    .first,
-              ),
-            );
-      // The overlay goes first so an unpublished overlay fails before the
-      // larger host archive is downloaded.
-      if (overlayArchive != null) {
-        final url = options.overlayArchiveUrl!;
+      // Fail before downloading the host compiler if the iOS libraries are missing.
+      if (options.overlayArtifact case final overlayArtifact?) {
+        final overlayArchive = runner.host.fileSystem.file(
+          p.join(downloads.path, overlayArtifact),
+        );
+        final url = options.archiveUrl(overlayArtifact);
         try {
-          await downloadToFile(url, overlayArchive);
+          await _downloadArchive(options, overlayArchive);
         } on DownloadNotFoundError {
           throw XcrossError(
-            unpublishedOverlayMessage(
-              version: options.version,
-              hostClassifier: options.host.classifier,
-              artifact: p.basename(overlayArchive.path),
-              url: url,
-            ),
+            'Kotlin ${options.version} is not supported by xcross on ${options.host.classifier} hosts: '
+            '$overlayArtifact is not available on Maven Central ($url). '
+            'Linux and Windows need its iOS (ios_arm64) platform libraries. '
+            'Check the Kotlin version or use a release that publishes the Apple Silicon archive.',
           );
         }
+        overlayExtract = await cache.createTemp('compose-overlay-');
+        await extractArchive(overlayArchive, overlayExtract);
       }
       try {
-        await downloadToFile(options.hostArchiveUrl, hostArchive);
+        await _downloadArchive(options, hostArchive);
       } on DownloadNotFoundError {
         throw XcrossError(
           unpublishedHostMessage(
@@ -123,9 +112,6 @@ final class ComposeToolchainInstaller<T extends PlatformHostInterface> {
         );
       }
       await extractArchive(hostArchive, hostExtract);
-      if (overlayArchive != null && overlayExtract != null) {
-        await extractArchive(overlayArchive, overlayExtract);
-      }
       await _moveRoot(_archiveRoot(hostExtract), staging);
       _restoreExecutables(options.host, staging.path);
       await _warmDependencies(options, staging.path);
@@ -153,6 +139,28 @@ final class ComposeToolchainInstaller<T extends PlatformHostInterface> {
     }
   }
 
+  Future<void> _downloadArchive(
+    ComposeSetupOptions<T> options,
+    File file,
+  ) async {
+    final download = _downloadToFile ?? downloader.downloadToFile;
+    final artifact = p.basename(file.path);
+    try {
+      await download(options.archiveUrl(artifact), file);
+    } on DownloadRateLimitError catch (limited) {
+      final githubUrl = options.githubArchiveUrl(artifact);
+      downloader.log.logWarn(
+        'Maven Central rate-limited $artifact (HTTP 429). Trying JetBrains GitHub Releases.',
+      );
+      try {
+        await download(githubUrl, file);
+      } on CliError catch (error) {
+        // A missing GitHub asset does not mean the Maven archive is unpublished.
+        throw XcrossError('Maven Central: $limited. GitHub Releases: $error');
+      }
+    }
+  }
+
   static String unpublishedHostMessage({
     required String version,
     required String artifact,
@@ -162,19 +170,6 @@ final class ComposeToolchainInstaller<T extends PlatformHostInterface> {
       '$artifact on Maven Central ($url). Check the Kotlin version in '
       'gradle/libs.versions.toml or gradle.properties (or KN_VERSION), or use '
       'a released Kotlin version.';
-
-  static String unpublishedOverlayMessage({
-    required String version,
-    required String hostClassifier,
-    required String artifact,
-    required String url,
-  }) =>
-      'Kotlin $version is not supported by xcross on $hostClassifier hosts: '
-      'JetBrains has not published $artifact on Maven Central ($url). xcross '
-      'takes the iOS (ios_arm64) platform libraries from that archive to build '
-      'on Linux and Windows. Use a Kotlin version that publishes it, such as '
-      '${ComposeSetupOptions.defaultKotlinNativeVersion}, until xcross '
-      'supports this release.';
 
   static bool isComplete(ComposeSetupOptions options, {String? konanTarget}) {
     final files = options.host.host.fileSystem;
@@ -192,7 +187,7 @@ final class ComposeToolchainInstaller<T extends PlatformHostInterface> {
     }
     if (konanTarget != null &&
         konanTarget != 'ios_arm64' &&
-        options.host.installationArtifacts(options.version).length > 1) {
+        options.host.requiresIosOverlay) {
       final paths = options.host.host.paths.context;
       if (!files
           .directory(
@@ -397,7 +392,7 @@ final class ComposeToolchainInstaller<T extends PlatformHostInterface> {
       'version=${options.version}\n'
       'host=${options.host.classifier}\n'
       'hostArchive=${options.host.hostArtifact(options.version)}\n'
-      'overlayArchive=${options.host.installationArtifacts(options.version).skip(1).firstOrNull ?? 'none'}\n';
+      'overlayArchive=${options.overlayArtifact ?? 'none'}\n';
 
   /// Parses `key=value` marker lines. Only the keys [completionMarkerContent]
   /// writes are compared, so markers from older xcross versions (which also

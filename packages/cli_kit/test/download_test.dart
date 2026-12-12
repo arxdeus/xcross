@@ -191,6 +191,27 @@ void main() {
     });
   }
 
+  test('reports rate limiting only after exhausting retries', () async {
+    final responses = [
+      DownloadTestResponse(429, []),
+      DownloadTestResponse(429, []),
+    ];
+    final client = DownloadTestClient(responses);
+    const url = 'https://example.invalid/limited';
+    await expectLater(
+      Downloader(createClient: () => client, log: log).downloadToFile(
+        url,
+        File('${temp.path}/file.txt'),
+        maxAttempts: 2,
+        retryDelay: Duration.zero,
+      ),
+      throwsA(isA<DownloadRateLimitError>().having((e) => e.url, 'url', url)),
+    );
+    expect(client.attempts, 2);
+    expect(responses.every((response) => response.drained), isTrue);
+    expect(client.closed, isTrue);
+  });
+
   test('exhausted retries close client and report error', () async {
     final client = DownloadTestClient([
       DownloadTestResponse(503, []),

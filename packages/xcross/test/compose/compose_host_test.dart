@@ -54,20 +54,26 @@ void main() {
   );
 
   test('named host strategies select exact archives and overlay plans', () {
-    expect(session.hosts.linuxX64.installationArtifacts('2.2.20'), [
+    expect(
+      session.hosts.linuxX64.hostArtifact('2.2.20'),
       'kotlin-native-prebuilt-2.2.20-linux-x86_64.tar.gz',
-      'kotlin-native-prebuilt-2.2.20-macos-x86_64.tar.gz',
-    ]);
+    );
     expect(
       session.hosts.windowsX64.hostArtifact('2.2.20'),
       'kotlin-native-prebuilt-2.2.20-windows-x86_64.zip',
     );
-    expect(session.hosts.macosArm64.installationArtifacts('2.2.20'), [
+    expect(
+      session.hosts.macosArm64.hostArtifact('2.2.20'),
       'kotlin-native-prebuilt-2.2.20-macos-aarch64.tar.gz',
-    ]);
-    expect(session.hosts.macosX64.installationArtifacts('2.2.20'), [
+    );
+    expect(
+      session.hosts.macosX64.hostArtifact('2.2.20'),
       'kotlin-native-prebuilt-2.2.20-macos-x86_64.tar.gz',
-    ]);
+    );
+    expect(session.hosts.linuxX64.requiresIosOverlay, isTrue);
+    expect(session.hosts.windowsX64.requiresIosOverlay, isTrue);
+    expect(session.hosts.macosArm64.requiresIosOverlay, isFalse);
+    expect(session.hosts.macosX64.requiresIosOverlay, isFalse);
   });
 
   for (final architecture in ['arm64', 'aarch64', ' ARM64 ']) {
