@@ -22,7 +22,7 @@ Build `.app` / `.ipa` for devices | yes: debug (JIT), profile and release (AOT),
 Install + launch on device | yes | yes | yes
 Reload loop | yes: hot reload `r` / `R` | partial: fast restart `--watch` | partial: fast restart `--watch`
 Breakpoints + DevTools | yes: VS Code, JetBrains | partial: native attach, no Kotlin DAP yet | partial: native attach
-Simulator builds | yes: debug, as with Flutter on a Mac | yes: macOS hosts only | yes: any host (build-only)
+Simulator builds | yes: debug, as with Flutter on a Mac | yes: any supported host (build-only off macOS) | yes: any host (build-only)
 USB and Wi-Fi | yes | yes | yes
 Free Apple ID signing | yes | yes | yes
 Offline runs after the first | yes | yes | yes

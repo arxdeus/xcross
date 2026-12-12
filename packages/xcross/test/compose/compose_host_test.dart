@@ -148,11 +148,7 @@ void main() {
   test('host-bound target carries one consistent platform descriptor', () {
     final host = session.hosts.macosArm64;
     final iphone = IPhoneComposeTarget(IPhoneTarget(host.host), host);
-    final simulator = SimulatorComposeTarget(
-      SimulatorTarget(host.host),
-      host,
-      signing: FixtureSimulatorSigning(host.host),
-    );
+    final simulator = SimulatorComposeTarget(SimulatorTarget(host.host), host);
     expect(iphone.host, same(host.host));
     expect(simulator.host, same(host.host));
     expect(iphone.targetTriple, 'arm64-apple-ios15.0');
@@ -163,18 +159,6 @@ void main() {
     expect(
       () => simulator.validateOutput(ipa: true),
       throwsA(isA<XcrossError>()),
-    );
-  });
-
-  test('simulator signer must belong to exact same host instance', () {
-    final host = session.hosts.macosArm64;
-    expect(
-      () => SimulatorComposeTarget(
-        SimulatorTarget(host.host),
-        host,
-        signing: FixtureSimulatorSigning(MacOSHost(architecture: 'arm64')),
-      ),
-      throwsArgumentError,
     );
   });
 

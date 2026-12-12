@@ -369,7 +369,7 @@ xcross compose run --watch
 | `--framework`          |                                      | Build only the Kotlin/Native framework                                                                                                                                    |
 | `--entry`              | `auto`                               | `auto` (SwiftUI `@main` host when present, else the Kotlin `ComposeUIViewController`), `swift` or `kotlin`                                                                |
 | `--ios-app-dir <path>` | `ios_app_dir` setting, then `iosApp` | The iOS app folder, relative to the project root                                                                                                                          |
-| `--target-platform`    | `iphone`                             | `iphone` or `simulator` (simulator needs a macOS host)                                                                                                                    |
+| `--target-platform`    | `iphone`                             | `iphone` or `simulator` (outputs `.app` to `build/xcross-ios-simulator/` across Windows, Linux and macOS)                                                             |
 | `--sign`               |                                      | Sign for one device, like `flutter build --sign`                                                                                                                          |
 | `--export-method`      | `development`                        | `app-store` or `ad-hoc` signs with a distribution identity. App Store needs `--configuration release`. Cannot combine distribution with `--framework` or device selectors |
 | `-d`, `-u`             |                                      | Device to sign for (with `--sign`)                                                                                                                                        |
@@ -387,7 +387,7 @@ xcross compose run --watch
 | `--watch`              |         | Rebuild, reinstall and relaunch on `r`. A fast restart, not hot reload  |
 | `-v`, `--verbose`      |         | Verbose output                                                          |
 
-`compose run` always builds the `debug` configuration. For a release build, use `compose build --configuration release`. Both configurations are compiled ahead of time to native code by Kotlin/Native. A Simulator app (`compose build --target-platform simulator`) needs a macOS host.
+`compose run` always builds the `debug` configuration. For a release build, use `compose build --configuration release`. Both configurations are compiled ahead of time to native code by Kotlin/Native. Simulator builds (`compose build --target-platform simulator`) produce an `.app` bundle on Windows, Linux and macOS (launching the Simulator itself requires macOS).
 
 `compose doctor` and `compose clean` take no flags. See [Compose Multiplatform](compose.md).
 

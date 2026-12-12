@@ -7,7 +7,6 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:cli_kit/host/linux/linux_host.dart';
-import 'package:cli_kit/host/windows/windows_host.dart';
 import 'package:cli_kit/shared/download/download.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
@@ -18,7 +17,6 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/host/linux/compose/linux_compose_host.dart';
-import 'package:xcross/src/host/shared/runtime/unsupported_compose_simulator_capability.dart';
 import 'package:xcross/src/shared/compose/compose_host.dart';
 import 'package:xcross/src/shared/compose/compose_install_effects.dart';
 import 'package:xcross/src/shared/compose/compose_process_contracts.dart';
@@ -532,32 +530,97 @@ void main() {
       );
     });
 
-    test('rejects Linux simulator capability before any probes or install', () {
-      final host = LinuxHost(architecture: 'x64');
-      expect(
-        () => UnsupportedComposeSimulatorCapability(host).requireSigning(),
-        throwsA(
-          isA<XcrossError>().having(
-            (error) => error.message,
-            'reason',
-            contains('supported only on macOS'),
-          ),
-        ),
-      );
-    });
     test(
-      'rejects Windows simulator capability before any probes or install',
-      () {
-        final host = WindowsHost(architecture: 'x64');
+      'overlay installer copies ios_simulator_arm64 when present and isComplete requires it',
+      () async {
+        final home = Directory.systemTemp.createTempSync(
+          'xcross-compose-sim-overlay-',
+        );
+        final project = Directory.systemTemp.createTempSync(
+          'xcross-compose-sim-project-',
+        );
+        addTearDown(() {
+          home.deleteSync(recursive: true);
+          project.deleteSync(recursive: true);
+        });
+        final environment = {
+          'HOME': home.path,
+          'XCROSS_CACHE': p.join(home.path, '.xcross'),
+        };
+        final host = LinuxComposeHost(
+          LinuxHost(architecture: 'x64', temporaryDirectory: home.path),
+        );
+        final options = ComposeSetupOptions.resolve(
+          env: environment,
+          projectRoot: project.path,
+          host: host,
+        );
+        final installer = ComposeToolchainInstaller.withSeams(
+          session.fixtureProcessRunner(host.host),
+          downloader: session.fixtureDownloader,
+          downloadToFile: (url, file) async {
+            await file.writeAsString('archive');
+          },
+          extractArchive: (archive, destination) async {
+            final root = p.join(destination.path, 'bundle');
+            final isOverlay = p.basename(archive.path).contains('macos');
+            final entries = isOverlay
+                ? [
+                    'konan/targets/ios_arm64/native.bc',
+                    'klib/platform/ios_arm64/UIKit',
+                    'konan/targets/ios_simulator_arm64/native.bc',
+                    'klib/platform/ios_simulator_arm64/UIKit',
+                  ]
+                : [
+                    'bin/konanc',
+                    'konan/lib/kotlin-native-compiler-embeddable.jar',
+                  ];
+            for (final rel in entries) {
+              File(p.join(root, rel))
+                ..createSync(recursive: true)
+                ..writeAsStringSync(rel);
+            }
+          },
+          patchCompilerJar: (_) async {},
+          runChecked: (_, _, {workingDirectory, environment}) async {},
+        );
+
+        await installer.install(options: options);
         expect(
-          () => UnsupportedComposeSimulatorCapability(host).requireSigning(),
-          throwsA(
-            isA<XcrossError>().having(
-              (error) => error.message,
-              'reason',
-              contains('supported only on macOS'),
+          File(
+            p.join(
+              options.kotlinHome,
+              'klib/platform/ios_simulator_arm64/UIKit',
             ),
+          ).existsSync(),
+          isTrue,
+        );
+        expect(
+          ComposeToolchainInstaller.isComplete(
+            options,
+            konanTarget: 'ios_simulator_arm64',
           ),
+          isTrue,
+        );
+
+        // Removing the simulator platform library invalidates completeness for
+        // ios_simulator_arm64 while leaving ios_arm64 complete.
+        Directory(
+          p.join(options.kotlinHome, 'klib/platform/ios_simulator_arm64'),
+        ).deleteSync(recursive: true);
+        expect(
+          ComposeToolchainInstaller.isComplete(
+            options,
+            konanTarget: 'ios_arm64',
+          ),
+          isTrue,
+        );
+        expect(
+          ComposeToolchainInstaller.isComplete(
+            options,
+            konanTarget: 'ios_simulator_arm64',
+          ),
+          isFalse,
         );
       },
     );

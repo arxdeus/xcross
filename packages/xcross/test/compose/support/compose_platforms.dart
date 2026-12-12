@@ -24,7 +24,6 @@ import 'package:xcross/src/host/macos/compose/macos_compose_host.dart';
 import 'package:xcross/src/host/windows/compose/windows_compose_host.dart';
 import 'package:xcross/src/shared/compose/build/framework_build_stamp.dart';
 import 'package:xcross/src/shared/compose/compose_host.dart';
-import 'package:xcross/src/shared/compose/compose_simulator_signing.dart';
 import 'package:xcross/src/shared/compose/kmp_project_detector.dart';
 import 'package:xcross/src/shared/compose/models/compose_build_options.dart';
 import 'package:xcross/src/shared/compose/project/kmp_project.dart';
@@ -40,21 +39,7 @@ ComposeTarget<PlatformHostInterface> fixtureIPhoneTargetFor(
 @internal
 ComposeTarget<PlatformHostInterface> fixtureSimulatorTargetFor(
   ComposeHost<PlatformHostInterface> host,
-) => SimulatorComposeTarget(
-  SimulatorTarget(host.host),
-  host,
-  signing: FixtureSimulatorSigning(host.host),
-);
-
-@internal
-final class FixtureSimulatorSigning
-    implements ComposeSimulatorSigning<PlatformHostInterface> {
-  const FixtureSimulatorSigning(this.host);
-  @override
-  final PlatformHostInterface host;
-  @override
-  Future<void> signBundle(String appPath) async {}
-}
+) => SimulatorComposeTarget(SimulatorTarget(host.host), host);
 
 @internal
 final class ComposeFixtureDarwinToolchainLocations

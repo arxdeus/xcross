@@ -34,15 +34,10 @@ final class SimulatorBuildFeatures<T extends PlatformHostInterface>
   late final SwiftPmPackageBuilder<T> swiftPmBuilder = runtime.swiftPm.builder(
     SimulatorSwiftPmTarget(target),
   );
-  late final ComposeTarget<T> _composeTarget = _resolveComposeTarget();
-  ComposeTarget<T> _resolveComposeTarget() {
-    final signing = runtime.composeSimulatorCapability.requireSigning();
-    return SimulatorComposeTarget(
-      target,
-      runtime.composeHostProvider.resolve(),
-      signing: signing,
-    );
-  }
+  late final ComposeTarget<T> _composeTarget = SimulatorComposeTarget(
+    target,
+    runtime.composeHostProvider.resolve(),
+  );
 
   @override
   late final ComposePackOperation<T> composeOperation = ComposePackOperation(

@@ -184,11 +184,10 @@ xcross flutter build --target-platform simulator
 ```
 
 ```sh tab="Compose"
-# macOS only
 xcross compose build --target-platform simulator
 ```
 
-Flutter simulator builds use the `ios-arm64_x86_64-simulator` engine slice and land in `build/xcross-ios-simulator/`. They are debug (JIT) only, like Flutter's own simulator builds (see [Build modes and targets](flutter-build.md#build-modes-and-targets)), and carry no entitlements. Device builds support debug, profile and release. Compose simulator builds fail elsewhere with `Compose iOS simulator builds are supported only on macOS.`
+Flutter simulator builds use the `ios-arm64_x86_64-simulator` engine slice and land in `build/xcross-ios-simulator/`. They are debug (JIT) only, like Flutter's own simulator builds (see [Build modes and targets](flutter-build.md#build-modes-and-targets)), and carry no entitlements. Device builds support debug, profile and release. Compose simulator builds also land in `build/xcross-ios-simulator/` across macOS, Linux and Windows (build-only off macOS).
 
 ## The role of pymobiledevice3
 

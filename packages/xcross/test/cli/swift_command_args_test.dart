@@ -172,7 +172,10 @@ void main() {
             simulator.swiftAppOperation.target,
             same(simulator.swiftAppTarget),
           );
-          expect(() => simulator.composeOperation, throwsA(isA<XcrossError>()));
+          expect(
+            simulator.composeOperation.context.runner.host,
+            same(application.runtime.host),
+          );
         }
       },
     );
