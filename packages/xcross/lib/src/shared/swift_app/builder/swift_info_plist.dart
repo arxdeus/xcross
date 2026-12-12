@@ -90,7 +90,7 @@ final class SwiftInfoPlistContributor extends InfoPlistContributor {
   }
 }
 
-/// Pure-Dart Info.plist + PkgInfo synthesis, merging, expansion, and binary
+/// Pure-Dart Info.plist + PkgInfo synthesis, merging, expansion, and UTF-8 XML
 /// plist emission for Swift/Xcode apps, extensions, and frameworks.
 @internal
 final class SwiftInfoPlist<T extends PlatformHostInterface> {
@@ -167,7 +167,7 @@ final class SwiftInfoPlist<T extends PlatformHostInterface> {
     return result;
   }
 
-  /// Builds and writes the main application's binary `Info.plist` and `PkgInfo`.
+  /// Builds and writes the main application's XML `Info.plist` and `PkgInfo`.
   Future<InfoPlistDict> writeAppInfoPlist({
     required String bundleDir,
     required String bundleId,
@@ -178,6 +178,7 @@ final class SwiftInfoPlist<T extends PlatformHostInterface> {
     required Map<String, String> buildSettings,
     Map<String, Object?>? sourcePlist,
     Map<String, Object?> generatedKeys = const {},
+    Map<String, Object?> extraMetadata = const {},
     AppResourceResult? compiledResources,
     String marketingVersion = '1.0',
     String bundleVersion = '1',
@@ -252,8 +253,11 @@ final class SwiftInfoPlist<T extends PlatformHostInterface> {
         !mergedSource.containsKey('UIRequiredDeviceCapabilities')) {
       resolved.remove('UIRequiredDeviceCapabilities');
     }
+    if (extraMetadata.isNotEmpty) {
+      resolved.addAll(InfoPlistPipeline.safeMap(extraMetadata, 'Info.plist'));
+    }
 
-    await _writeBinaryPlistAndPkgInfo(
+    await _writeXmlPlistAndPkgInfo(
       resolved,
       bundleDir: bundleDir,
       writePkgInfo: true,
@@ -261,7 +265,7 @@ final class SwiftInfoPlist<T extends PlatformHostInterface> {
     return resolved;
   }
 
-  /// Writes binary `Info.plist` for an auxiliary bundle (`.appex`, `.framework`,
+  /// Writes XML `Info.plist` for an auxiliary bundle (`.appex`, `.framework`,
   /// `.bundle`) preserving custom keys while expanding `$(VAR)` placeholders.
   Future<InfoPlistDict> writeAuxiliaryBundlePlist({
     required String bundleDir,
@@ -274,6 +278,7 @@ final class SwiftInfoPlist<T extends PlatformHostInterface> {
     required Map<String, String> buildSettings,
     Map<String, Object?>? sourcePlist,
     Map<String, Object?> generatedKeys = const {},
+    Map<String, Object?> extraMetadata = const {},
     String marketingVersion = '1.0',
     String bundleVersion = '1',
     String developmentRegion = 'en',
@@ -283,6 +288,7 @@ final class SwiftInfoPlist<T extends PlatformHostInterface> {
 
     final merged = <String, Object?>{
       'CFBundleDevelopmentRegion': developmentRegion,
+      if (packageType == 'XPC!') 'CFBundleDisplayName': productName,
       'CFBundleExecutable': executableName,
       'CFBundleIdentifier': bundleId,
       'CFBundleInfoDictionaryVersion': '6.0',
@@ -304,13 +310,22 @@ final class SwiftInfoPlist<T extends PlatformHostInterface> {
     expanded['CFBundleIdentifier'] = bundleId;
     expanded['CFBundleExecutable'] = executableName;
     expanded['CFBundlePackageType'] = packageType;
+    final displayName = expanded['CFBundleDisplayName'];
+    if (packageType == 'XPC!' &&
+        (displayName is! String || displayName.trim().isEmpty)) {
+      expanded['CFBundleDisplayName'] = productName;
+    }
+    if (extraMetadata.isNotEmpty) {
+      expanded.addAll(extraMetadata);
+    }
 
-    await _writeBinaryPlistAndPkgInfo(
-      expanded,
+    final sanitized = InfoPlistPipeline.safeMap(expanded, 'Info.plist');
+    await _writeXmlPlistAndPkgInfo(
+      sanitized,
       bundleDir: bundleDir,
       writePkgInfo: false,
     );
-    return expanded;
+    return sanitized;
   }
 
   Map<String, Object?> _sdkPlatformKeys(String sdkPath) {
@@ -324,19 +339,15 @@ final class SwiftInfoPlist<T extends PlatformHostInterface> {
     ).keys(target.buildPlatform);
   }
 
-  Future<void> _writeBinaryPlistAndPkgInfo(
+  Future<void> _writeXmlPlistAndPkgInfo(
     InfoPlistDict plist, {
     required String bundleDir,
     required bool writePkgInfo,
   }) async {
-    final encoded = PropertyListSerialization.dataWithPropertyList(plist);
-    final bytes = encoded.buffer.asUint8List(
-      encoded.offsetInBytes,
-      encoded.lengthInBytes,
-    );
+    final xml = PropertyListSerialization.stringWithPropertyList(plist);
     await fileSystem
         .file(paths.join(bundleDir, 'Info.plist'))
-        .writeAsBytes(bytes, flush: true);
+        .writeAsString(xml, flush: true);
 
     if (writePkgInfo) {
       await fileSystem

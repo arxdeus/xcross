@@ -5,11 +5,14 @@
 @internal
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 import 'package:meta/meta.dart';
+import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_bundle_resources.dart';
 
@@ -267,6 +270,74 @@ void main() {
         isTrue,
       );
       expect(File(nestedStrings).existsSync(), isFalse);
+    },
+  );
+
+  test(
+    'converts XML and UTF-8 BOM plist resources to binary plist without stdout noise',
+    () async {
+      final ctx = harness.paths;
+      final srcDir = ctx.join(harness.rootDir.path, 'plist-res-src');
+      final outBundle = ctx.join(harness.rootDir.path, 'plist-res.app');
+      Directory(srcDir).createSync(recursive: true);
+      Directory(outBundle).createSync(recursive: true);
+
+      final xmlPlist = File(ctx.join(srcDir, 'Config.plist'));
+      xmlPlist.writeAsBytesSync([
+        0xEF,
+        0xBB,
+        0xBF,
+        ...utf8.encode('''
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Greeting</key>
+  <string>Hello</string>
+</dict>
+</plist>
+'''),
+      ]);
+
+      final invalidPlist = File(ctx.join(srcDir, 'Broken.plist'))
+        ..writeAsStringSync('not valid xml or binary plist');
+
+      final resources = SwiftBundleResources(
+        fileSystem: harness.host.fileSystem,
+        paths: ctx,
+        log: harness.log,
+      );
+
+      final printed = <String>[];
+      await runZoned(
+        () => resources.compileAndStage(
+          bundleDir: outBundle,
+          moduleName: 'MyApp',
+          minimumOsVersion: '16.0',
+          resourcePaths: [xmlPlist.path, invalidPlist.path],
+        ),
+        zoneSpecification: ZoneSpecification(
+          print: (_, _, _, line) => printed.add(line),
+        ),
+      );
+
+      expect(printed, isEmpty);
+      final compiledBytes = File(
+        ctx.join(outBundle, 'Config.plist'),
+      ).readAsBytesSync();
+      expect(compiledBytes.sublist(0, 8), 'bplist00'.codeUnits);
+      final reparsed =
+          PropertyListSerialization.propertyListWithData(
+                ByteData.sublistView(compiledBytes),
+              )
+              as Map<Object?, Object?>;
+      expect(reparsed['Greeting'], 'Hello');
+
+      // Broken plist still copies verbatim without leaking stack traces.
+      expect(
+        File(ctx.join(outBundle, 'Broken.plist')).readAsStringSync(),
+        'not valid xml or binary plist',
+      );
     },
   );
 }

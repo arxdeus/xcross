@@ -11,6 +11,8 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
+import 'package:xcross/src/shared/apple/build_settings/build_setting_expander.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/models/pack_result.dart';
 import 'package:xcross/src/shared/swift_app/builder/native_target_compiler.dart';
@@ -62,13 +64,14 @@ final class SwiftPmAppBuilder<T extends PlatformHostInterface> {
   }) async {
     final fs = runner.host.fileSystem;
     final paths = runner.host.paths.context;
+    final packageRoot = _resolvePackageRoot(project, paths: paths);
 
     final manifest =
         project.manifestInfo ??
         await SwiftPmManifestInspector(
           runner: runner,
           hostPolicy: swiftPmBuilder.engine.hostPolicy,
-        ).inspectWithFallback(project.root, warn: runner.log.logWarn);
+        ).inspectWithFallback(packageRoot, warn: runner.log.logWarn);
 
     final selectedProduct = _selectProduct(
       manifest,
@@ -105,7 +108,7 @@ final class SwiftPmAppBuilder<T extends PlatformHostInterface> {
     final SwiftPmExecutableResult execResult;
     if (selectedProduct.kind == SwiftPmProductKind.library) {
       execResult = await _buildLibraryWrapper(
-        project: project,
+        packageRoot: packageRoot,
         productName: productName,
         workspace: workspace,
         minimumOsVersion: minimumOsVersion,
@@ -114,7 +117,7 @@ final class SwiftPmAppBuilder<T extends PlatformHostInterface> {
     } else {
       execResult = await swiftPmBuilder.buildExecutable(
         workspace: workspace,
-        packageDir: project.root,
+        packageDir: packageRoot,
         productName: productName,
         deploymentTarget: IosDeploymentTarget(
           minimumOsVersion,
@@ -151,19 +154,21 @@ final class SwiftPmAppBuilder<T extends PlatformHostInterface> {
       carCacheDirectory: carCacheDir,
     );
 
+    final bundleEntitlements = <String, Map<String, Object?>>{};
     final extensions = project.xtoolConfig?.extensions ?? const [];
     if (extensions.isNotEmpty) {
       await _buildExtensions(
         extensions,
         project: project,
+        packageRoot: packageRoot,
         manifest: manifest,
+        workspace: workspace,
         appPath: appPath,
         appBundleId: bundleId,
         minimumOsVersion: minimumOsVersion,
-        configuration: options.configuration,
-        intermediatesDir: intermediatesDir,
+        swiftPmConfig: swiftPmConfig,
         carCacheDir: carCacheDir,
-        execResult: execResult,
+        bundleEntitlements: bundleEntitlements,
       );
     }
 
@@ -176,31 +181,6 @@ final class SwiftPmAppBuilder<T extends PlatformHostInterface> {
             ...SwiftBuildHelpers.splitMixedPath(xtoolConfig!.infoPath!),
           ]);
     final sourcePlist = infoPlist.readPlistIfExists(sourcePlistPath);
-
-    final launchStoryboardName =
-        sourcePlist?['UILaunchStoryboardName'] as String?;
-    final compiledResources = verbatimResources.isEmpty
-        ? null
-        : await resources.compileAndStage(
-            resourcePaths: const [],
-            bundleDir: appPath,
-            moduleName: SwiftBuildHelpers.sanitizeModuleName(productName),
-            minimumOsVersion: minimumOsVersion,
-            launchStoryboardName: launchStoryboardName,
-            carCacheDirectory: carCacheDir,
-            projectRoot: project.root,
-            verbatimResources: verbatimResources,
-          );
-
-    final entitlementsSearch = <String>[
-      if (xtoolConfig?.entitlementsPath case final ent?)
-        paths.joinAll([project.root, ...SwiftBuildHelpers.splitMixedPath(ent)]),
-    ];
-    final entitlementKeys = assembler.resolveEntitlementsPlistMetadata(
-      projectRoot: project.root,
-      appName: appName,
-      searchFirst: entitlementsSearch,
-    );
 
     final buildSettings = <String, String>{
       'PRODUCT_NAME': productName,
@@ -216,6 +196,49 @@ final class SwiftPmAppBuilder<T extends PlatformHostInterface> {
       'PROJECT_DIR': project.root,
     };
 
+    final explicitAppEntitlementsPath = xtoolConfig?.entitlementsPath == null
+        ? null
+        : paths.joinAll([
+            project.root,
+            ...SwiftBuildHelpers.splitMixedPath(xtoolConfig!.entitlementsPath!),
+          ]);
+    final resolvedEntitlements = assembler.resolveEntitlements(
+      projectRoot: project.root,
+      appName: appName,
+      explicitEntitlementsPath: explicitAppEntitlementsPath,
+      searchFirst: [packageRoot, project.root],
+      variables: buildSettings,
+      subject: appName,
+    );
+    if (resolvedEntitlements.appGroups.isNotEmpty) {
+      buildSettings.putIfAbsent(
+        'CUSTOM_GROUP_ID',
+        () => resolvedEntitlements.appGroups.first,
+      );
+    }
+    if (resolvedEntitlements.entitlements.isNotEmpty) {
+      bundleEntitlements[appPath] = resolvedEntitlements.entitlements;
+    }
+
+    final rawLaunchStoryboard = sourcePlist == null
+        ? null
+        : AppResourceCompiler.launchStoryboardNameOfDict(sourcePlist);
+    final launchStoryboardName = rawLaunchStoryboard == null
+        ? null
+        : expandBuildSettings(rawLaunchStoryboard, buildSettings);
+    final compiledResources = verbatimResources.isEmpty
+        ? null
+        : await resources.compileAndStage(
+            resourcePaths: const [],
+            bundleDir: appPath,
+            moduleName: SwiftBuildHelpers.sanitizeModuleName(productName),
+            minimumOsVersion: minimumOsVersion,
+            launchStoryboardName: launchStoryboardName,
+            carCacheDirectory: carCacheDir,
+            projectRoot: project.root,
+            verbatimResources: verbatimResources,
+          );
+
     final iconPath = xtoolConfig?.iconPath == null
         ? null
         : paths.joinAll([
@@ -224,8 +247,14 @@ final class SwiftPmAppBuilder<T extends PlatformHostInterface> {
           ]);
 
     final hasCustomLaunch =
-        sourcePlist?.containsKey('UILaunchScreen') == true ||
-        sourcePlist?.containsKey('UILaunchStoryboardName') == true ||
+        (sourcePlist?.keys.any(
+              (k) =>
+                  k == 'UILaunchScreen' ||
+                  k.startsWith('UILaunchScreen~') ||
+                  k == 'UILaunchStoryboardName' ||
+                  k.startsWith('UILaunchStoryboardName~'),
+            ) ??
+            false) ||
         (compiledResources?.assetCatalogResult?.storyboardCompiled ?? false);
 
     await infoPlist.writeAppInfoPlist(
@@ -236,7 +265,8 @@ final class SwiftPmAppBuilder<T extends PlatformHostInterface> {
       minimumOsVersion: minimumOsVersion,
       sdkPath: toolchain.sdkPath,
       buildSettings: buildSettings,
-      sourcePlist: {...?sourcePlist, ...entitlementKeys},
+      sourcePlist: sourcePlist,
+      extraMetadata: resolvedEntitlements.plistMetadata,
       compiledResources: compiledResources?.assetCatalogResult,
       iconPath: iconPath,
       includeDefaultLaunchScreen: !hasCustomLaunch,
@@ -247,6 +277,7 @@ final class SwiftPmAppBuilder<T extends PlatformHostInterface> {
       executableName: executableName,
       bundleId: bundleId,
       sdkPath: toolchain.sdkPath,
+      bundleEntitlements: bundleEntitlements,
     );
 
     return PackResult(
@@ -254,6 +285,17 @@ final class SwiftPmAppBuilder<T extends PlatformHostInterface> {
       bundleId: bundleId,
       projectRoot: project.root,
     );
+  }
+
+  String _resolvePackageRoot(SwiftProject project, {required p.Context paths}) {
+    final container = project.containerPath.trim();
+    if (container.isEmpty) {
+      return paths.normalize(project.root);
+    }
+    final resolvedContainer = paths.isAbsolute(container)
+        ? paths.normalize(container)
+        : paths.normalize(paths.join(project.root, container));
+    return paths.dirname(resolvedContainer);
   }
 
   SwiftPmProductInfo _selectProduct(
@@ -288,7 +330,7 @@ final class SwiftPmAppBuilder<T extends PlatformHostInterface> {
   }
 
   Future<SwiftPmExecutableResult> _buildLibraryWrapper({
-    required SwiftProject project,
+    required String packageRoot,
     required String productName,
     required SwiftPmWorkspace workspace,
     required String minimumOsVersion,
@@ -302,7 +344,7 @@ final class SwiftPmAppBuilder<T extends PlatformHostInterface> {
     final wrapperSourcesDir = paths.join(wrapperDir, 'Sources', wrapperTarget);
     fs.directory(wrapperSourcesDir).createSync(recursive: true);
 
-    final packagePath = paths.normalize(project.root);
+    final packagePath = paths.normalize(packageRoot);
     final packageIdentity = paths.basename(packagePath).toLowerCase();
 
     final manifestText =
@@ -337,6 +379,12 @@ let package = Package(
     await fs
         .file(paths.join(wrapperDir, 'Package.swift'))
         .writeAsString(manifestText, flush: true);
+    await _syncPackageResolved(
+      fromDir: packagePath,
+      toWrapperDir: wrapperDir,
+      fs: fs,
+      paths: paths,
+    );
     await fs
         .file(paths.join(wrapperSourcesDir, 'stub.c'))
         .writeAsString(
@@ -358,91 +406,120 @@ let package = Package(
     return execResult;
   }
 
+  Future<void> _syncPackageResolved({
+    required String fromDir,
+    required String toWrapperDir,
+    required HostFileSystemInterface fs,
+    required p.Context paths,
+  }) async {
+    final sourceResolved = paths.join(fromDir, 'Package.resolved');
+    final destResolved = paths.join(toWrapperDir, 'Package.resolved');
+    if (fs.file(sourceResolved).existsSync()) {
+      await SwiftBuildHelpers.copyFileMaterialized(
+        sourceResolved,
+        destResolved,
+        fileSystem: fs,
+        paths: paths,
+        log: runner.log,
+      );
+    } else if (fs.file(destResolved).existsSync()) {
+      fs.file(destResolved).deleteSync();
+    }
+  }
+
   Future<void> _buildExtensions(
     List<XtoolExtensionConfig> extensions, {
     required SwiftProject project,
+    required String packageRoot,
     required SwiftPmManifestInfo manifest,
+    required SwiftPmWorkspace workspace,
     required String appPath,
     required String appBundleId,
     required String minimumOsVersion,
-    required SwiftConfiguration configuration,
-    required String intermediatesDir,
+    required SwiftPmBuildConfiguration swiftPmConfig,
     required String carCacheDir,
-    required SwiftPmExecutableResult execResult,
+    required Map<String, Map<String, Object?>> bundleEntitlements,
   }) async {
     final fs = runner.host.fileSystem;
     final paths = runner.host.paths.context;
     final pluginsDir = paths.join(appPath, 'PlugIns');
     fs.directory(pluginsDir).createSync(recursive: true);
 
-    final macroArgs = (await swiftPmBuilder.macroServer(
-      projectRoot: project.root,
-      swiftc: toolchain.swiftc,
-      sdkPath: toolchain.sdkPath,
-      environment: runner.effectiveEnvironment,
-    )).swiftcArguments;
+    final packagePath = paths.normalize(packageRoot);
+    final packageIdentity = paths.basename(packagePath).toLowerCase();
 
     for (final ext in extensions) {
-      final targetInfo = _findExtensionTarget(manifest, ext.product);
-      final sourceRoot = _resolveExtensionSourceDir(
-        project.root,
-        targetName: targetInfo?.name ?? ext.product,
-        declaredPath: targetInfo?.path,
-        paths: paths,
-      );
-      final sources = _collectExtensionSources(
-        sourceRoot,
+      final extProduct = _findExtensionProduct(manifest, ext.product);
+      final targetInfos = _findExtensionTargets(manifest, ext.product);
+      final hasEntry = _extensionHasExplicitEntryPoint(
+        ext.product,
+        packageRoot: packagePath,
+        targetInfos: targetInfos,
         fs: fs,
         paths: paths,
       );
-      final extBundleDir = paths.join(pluginsDir, '${ext.product}.appex');
-      fs.directory(extBundleDir).createSync(recursive: true);
-      final extBinaryPath = paths.join(extBundleDir, ext.product);
-
-      await compiler.compileAndLink(
-        NativeTargetRequest(
-          targetName: ext.product,
-          productName: ext.product,
-          moduleName: SwiftBuildHelpers.sanitizeModuleName(ext.product),
-          productKind: NativeTargetProductKind.appExtension,
-          minimumOsVersion: minimumOsVersion,
-          configuration: configuration,
-          intermediatesDir: paths.join(
-            intermediatesDir,
-            'extensions',
-            SwiftBuildHelpers.sanitizeModuleName(ext.product),
-          ),
-          outputBinaryPath: extBinaryPath,
-          swiftFiles: sources.swiftFiles,
-          objcFiles: sources.objcFiles,
-          objcxxFiles: sources.objcxxFiles,
-          cFiles: sources.cFiles,
-          cxxFiles: sources.cxxFiles,
-          swiftIncludePaths: [
-            if (execResult.modulesPath case final mods? when mods.isNotEmpty)
-              mods,
-          ],
-          frameworkSearchPaths: [
-            for (final fw in execResult.frameworkPaths) paths.dirname(fw),
-          ],
-          linkedLibraries: execResult.dylibPaths,
-          macroServerArguments: macroArgs,
-          workingDirectory: project.root,
-        ),
-      );
-
-      final manifestResourcePaths = <String>[
-        for (final res
-            in targetInfo?.resources ?? const <SwiftPmResourceInfo>[])
-          paths.joinAll([
-            sourceRoot,
-            ...SwiftBuildHelpers.splitMixedPath(res.path),
-          ]),
+      final extraLinkerArguments = <String>[
+        '-rpath',
+        '@executable_path/../../Frameworks',
+        '-application_extension',
+        if (!hasEntry) ...['-e', '_NSExtensionMain'],
       ];
 
-      if (manifestResourcePaths.isNotEmpty || ext.resources.isNotEmpty) {
+      final SwiftPmExecutableResult extExecResult;
+      if (extProduct?.kind == SwiftPmProductKind.executable) {
+        extExecResult = await swiftPmBuilder.buildExecutable(
+          workspace: workspace,
+          packageDir: packagePath,
+          productName: ext.product,
+          deploymentTarget: IosDeploymentTarget(
+            minimumOsVersion,
+            platform: target.buildPlatform,
+          ),
+          executableName: ext.product,
+          configuration: swiftPmConfig,
+          allowModuleWarmup: false,
+          extraLinkerArguments: extraLinkerArguments,
+        );
+      } else {
+        extExecResult = await _buildExtensionWrapper(
+          packageRoot: packagePath,
+          packageIdentity: packageIdentity,
+          productName: ext.product,
+          workspace: workspace,
+          minimumOsVersion: minimumOsVersion,
+          configuration: swiftPmConfig,
+          extraLinkerArguments: extraLinkerArguments,
+        );
+      }
+
+      final extBundleDir = paths.join(pluginsDir, '${ext.product}.appex');
+      if (fs.directory(extBundleDir).existsSync()) {
+        fs.directory(extBundleDir).deleteSync(recursive: true);
+      }
+      fs.directory(extBundleDir).createSync(recursive: true);
+      final extBinaryPath = paths.join(extBundleDir, ext.product);
+      await SwiftBuildHelpers.copyFileMaterialized(
+        extExecResult.executablePath,
+        extBinaryPath,
+        fileSystem: fs,
+        paths: paths,
+        log: runner.log,
+      );
+      runner.makeExecutable(extBinaryPath);
+
+      await assembler.embedSwiftPmExecutableResult(
+        extExecResult,
+        appPath: extBundleDir,
+        frameworksAppPath: appPath,
+        moduleName: SwiftBuildHelpers.sanitizeModuleName(ext.product),
+        minimumOsVersion: minimumOsVersion,
+        sdkVersion: toolchain.sdkVersion,
+        carCacheDirectory: carCacheDir,
+      );
+
+      if (ext.resources.isNotEmpty) {
         await resources.compileAndStage(
-          resourcePaths: manifestResourcePaths,
+          resourcePaths: const [],
           bundleDir: extBundleDir,
           moduleName: SwiftBuildHelpers.sanitizeModuleName(ext.product),
           minimumOsVersion: minimumOsVersion,
@@ -466,7 +543,37 @@ let package = Package(
         'PRODUCT_BUNDLE_IDENTIFIER': extBundleId,
         'EXECUTABLE_NAME': ext.product,
         'IPHONEOS_DEPLOYMENT_TARGET': minimumOsVersion,
+        'MARKETING_VERSION': '1.0',
+        'CURRENT_PROJECT_VERSION': '1',
+        'DEVELOPMENT_LANGUAGE': 'en',
+        'TARGET_NAME': ext.product,
+        'SRCROOT': project.root,
+        'PROJECT_DIR': project.root,
       };
+      final extEntitlementsPath = ext.entitlementsPath == null
+          ? null
+          : paths.joinAll([
+              project.root,
+              ...SwiftBuildHelpers.splitMixedPath(ext.entitlementsPath!),
+            ]);
+      final extEntitlements = assembler.resolveEntitlements(
+        projectRoot: project.root,
+        appName: ext.product,
+        explicitEntitlementsPath: extEntitlementsPath,
+        allowSearchFallback: false,
+        variables: extSettings,
+        subject: ext.product,
+      );
+      if (extEntitlements.appGroups.isNotEmpty) {
+        extSettings.putIfAbsent(
+          'CUSTOM_GROUP_ID',
+          () => extEntitlements.appGroups.first,
+        );
+      }
+      if (extEntitlements.entitlements.isNotEmpty) {
+        bundleEntitlements[extBundleDir] = extEntitlements.entitlements;
+      }
+
       await infoPlist.writeAuxiliaryBundlePlist(
         bundleDir: extBundleDir,
         packageType: 'XPC!',
@@ -477,26 +584,170 @@ let package = Package(
         sdkPath: toolchain.sdkPath,
         buildSettings: extSettings,
         sourcePlist: extSourcePlist,
+        extraMetadata: extEntitlements.plistMetadata,
       );
     }
   }
 
-  SwiftPmTargetInfo? _findExtensionTarget(
+  Future<SwiftPmExecutableResult> _buildExtensionWrapper({
+    required String packageRoot,
+    required String packageIdentity,
+    required String productName,
+    required SwiftPmWorkspace workspace,
+    required String minimumOsVersion,
+    required SwiftPmBuildConfiguration configuration,
+    required List<String> extraLinkerArguments,
+  }) async {
+    final fs = runner.host.fileSystem;
+    final paths = runner.host.paths.context;
+    final sanitized = SwiftBuildHelpers.sanitizeModuleName(productName);
+    final wrapperTarget = '${sanitized}ExtWrapper';
+    final wrapperDir = paths.join(workspace.packages, '$sanitized-ext');
+    final wrapperSourcesDir = paths.join(wrapperDir, 'Sources', wrapperTarget);
+    fs.directory(wrapperSourcesDir).createSync(recursive: true);
+
+    final manifestText =
+        '''
+// swift-tools-version: 5.9
+import PackageDescription
+
+let package = Package(
+    name: "${_escapeSwift(wrapperTarget)}",
+    platforms: [.iOS("${_escapeSwift(minimumOsVersion)}")],
+    products: [
+        .executable(
+            name: "${_escapeSwift(wrapperTarget)}",
+            targets: ["${_escapeSwift(wrapperTarget)}"]
+        ),
+    ],
+    dependencies: [
+        .package(path: "${_escapeSwift(packageRoot)}"),
+    ],
+    targets: [
+        .executableTarget(
+            name: "${_escapeSwift(wrapperTarget)}",
+            dependencies: [
+                .product(name: "${_escapeSwift(productName)}", package: "${_escapeSwift(packageIdentity)}"),
+            ],
+            path: "Sources/$wrapperTarget"
+        ),
+    ]
+)
+''';
+
+    await fs
+        .file(paths.join(wrapperDir, 'Package.swift'))
+        .writeAsString(manifestText, flush: true);
+    await _syncPackageResolved(
+      fromDir: packageRoot,
+      toWrapperDir: wrapperDir,
+      fs: fs,
+      paths: paths,
+    );
+    await fs
+        .file(paths.join(wrapperSourcesDir, 'stub.c'))
+        .writeAsString(
+          '// Entry-point wrapper stub for iOS app extension.\n',
+          flush: true,
+        );
+
+    final result = await swiftPmBuilder.buildExecutable(
+      workspace: workspace,
+      packageDir: wrapperDir,
+      productName: wrapperTarget,
+      deploymentTarget: IosDeploymentTarget(
+        minimumOsVersion,
+        platform: target.buildPlatform,
+      ),
+      executableName: wrapperTarget,
+      configuration: configuration,
+      extraLinkerArguments: extraLinkerArguments,
+    );
+    return result;
+  }
+
+  SwiftPmProductInfo? _findExtensionProduct(
+    SwiftPmManifestInfo manifest,
+    String productName,
+  ) {
+    for (final product in manifest.products) {
+      if (product.name == productName) return product;
+    }
+    return null;
+  }
+
+  List<SwiftPmTargetInfo> _findExtensionTargets(
     SwiftPmManifestInfo manifest,
     String productOrTarget,
   ) {
+    final result = <SwiftPmTargetInfo>[];
     for (final product in manifest.products) {
       if (product.name == productOrTarget && product.targets.isNotEmpty) {
-        final targetName = product.targets.first;
-        for (final t in manifest.targets) {
-          if (t.name == targetName) return t;
+        for (final targetName in product.targets) {
+          for (final t in manifest.targets) {
+            if (t.name == targetName && !result.contains(t)) {
+              result.add(t);
+            }
+          }
         }
       }
     }
-    for (final t in manifest.targets) {
-      if (t.name == productOrTarget) return t;
+    if (result.isEmpty) {
+      for (final t in manifest.targets) {
+        if (t.name == productOrTarget) result.add(t);
+      }
     }
-    return null;
+    return result;
+  }
+
+  bool _extensionHasExplicitEntryPoint(
+    String productName, {
+    required String packageRoot,
+    required List<SwiftPmTargetInfo> targetInfos,
+    required HostFileSystemInterface fs,
+    required p.Context paths,
+  }) {
+    final sourceRoots = <String>{};
+    if (targetInfos.isEmpty) {
+      final candidate = _resolveExtensionSourceDir(
+        packageRoot,
+        targetName: productName,
+        declaredPath: null,
+        paths: paths,
+      );
+      if (fs.directory(candidate).existsSync()) {
+        sourceRoots.add(candidate);
+      }
+    } else {
+      for (final info in targetInfos) {
+        final candidate = _resolveExtensionSourceDir(
+          packageRoot,
+          targetName: info.name,
+          declaredPath: info.path,
+          paths: paths,
+        );
+        if (fs.directory(candidate).existsSync()) {
+          sourceRoots.add(candidate);
+        }
+      }
+    }
+    for (final root in sourceRoots) {
+      final sources = _collectExtensionSources(root, fs: fs, paths: paths);
+      if (SwiftBuildHelpers.hasExplicitEntryPoint(
+        swiftFiles: sources.swiftFiles,
+        cStyleFiles: [
+          ...sources.objcFiles,
+          ...sources.objcxxFiles,
+          ...sources.cFiles,
+          ...sources.cxxFiles,
+        ],
+        fileSystem: fs,
+        paths: paths,
+      )) {
+        return true;
+      }
+    }
+    return false;
   }
 
   String _resolveExtensionSourceDir(

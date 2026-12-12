@@ -6,15 +6,20 @@
 library;
 
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:apple_developer_kit/shared/appstoreconnect/asc_capabilities.dart';
+import 'package:apple_developer_kit/shared/errors/errors.dart';
+import 'package:apple_developer_kit/shared/signing/adhoc_signer.dart';
 import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/apple/build_settings/build_setting_expander.dart';
 import 'package:xcross/src/shared/apple/entitlements/entitlements_resolver.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project.dart';
 import 'package:xcross/src/shared/artifact/app_capabilities.dart';
 import 'package:xcross/src/shared/artifact/app_entitlements.dart';
+import 'package:xcross/src/shared/artifact/embedded_extension.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_build_helpers.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_bundle_resources.dart';
 import 'package:xcross/src/shared/swiftpm/dynamic_product.dart';
@@ -26,6 +31,26 @@ import 'package:xcross/src/shared/swiftpm/static_framework_stubs.dart';
 import 'package:xcross/src/shared/swiftpm/swift_back_deploy_libraries.dart';
 import 'package:xcross/src/target/shared/swift_app/swift_app_target.dart';
 
+/// Resolved entitlement dictionary and derived `Info.plist` hand-off metadata.
+@internal
+final class SwiftResolvedEntitlements {
+  const SwiftResolvedEntitlements({
+    required this.entitlements,
+    required this.plistMetadata,
+    required this.appGroups,
+  });
+
+  static const empty = SwiftResolvedEntitlements(
+    entitlements: {},
+    plistMetadata: {},
+    appGroups: [],
+  );
+
+  final Map<String, Object?> entitlements;
+  final Map<String, Object?> plistMetadata;
+  final List<String> appGroups;
+}
+
 /// Shared `.app` bundle embedding, entitlements metadata synthesis, Swift
 /// back-deploy library staging, Mach-O alignment, and target post-sign helper.
 @internal
@@ -36,13 +61,118 @@ final class SwiftBundleAssembler<T extends PlatformHostInterface> {
     required this.log,
   });
 
+  static const _machoMagic64 = 0xFEEDFACF;
+  static const _cpuTypeArm64 = 0x0100000C;
+
   final SwiftAppTarget<T> target;
   final SwiftBundleResources resources;
   final Log log;
 
+  /// Resolves entitlements using [EntitlementsResolver] and returns the
+  /// expanded entitlement dictionary, App Groups, and `Info.plist` hand-off
+  /// entries (`XCrossEntitlements`, `XCrossCapabilities`, and
+  /// `XCrossAppGroups`) when [target.embedsEntitlements] is true.
+  SwiftResolvedEntitlements resolveEntitlements({
+    required String projectRoot,
+    required String appName,
+    PbxProject? project,
+    PbxObject? pbxTarget,
+    String configuration = 'Debug',
+    SettingExpander? expand,
+    String? explicitEntitlementsPath,
+    String? declaredSetting,
+    List<String> searchFirst = const [],
+    bool allowSearchFallback = true,
+    Map<String, String> variables = const {},
+    String subject = 'the app',
+  }) {
+    if (!target.embedsEntitlements) return SwiftResolvedEntitlements.empty;
+    final fs = target.host.fileSystem;
+    final paths = target.host.paths.context;
+    final resolver = EntitlementsResolver(fs, paths: paths, warn: log.logWarn);
+
+    Map<String, Object?>? rawEntitlements;
+    if (explicitEntitlementsPath != null &&
+        explicitEntitlementsPath.isNotEmpty) {
+      rawEntitlements = resolver.read(
+        explicitEntitlementsPath,
+        subject: subject,
+      );
+    } else if (declaredSetting != null &&
+        declaredSetting.trim().isNotEmpty &&
+        project != null) {
+      final path = resolver.declaredPath(
+        project,
+        declaredSetting.trim(),
+        expand: expand ?? (value) => value,
+        subject: subject,
+      );
+      if (path != null) {
+        rawEntitlements = resolver.read(path, subject: subject);
+      }
+    } else if (allowSearchFallback) {
+      rawEntitlements = resolver
+          .resolve(
+            project: project,
+            target: pbxTarget,
+            configuration: configuration,
+            expand: expand,
+            root: projectRoot,
+            appName: appName,
+            searchFirst: searchFirst,
+            subject: subject,
+          )
+          ?.entitlements;
+    }
+
+    if (rawEntitlements == null || rawEntitlements.isEmpty) {
+      return SwiftResolvedEntitlements.empty;
+    }
+
+    final expanded = <String, Object?>{};
+    final dropped = <String>[];
+    for (final entry in rawEntitlements.entries) {
+      final value = _expandEntitlementValue(entry.value, variables);
+      if (value == null) {
+        dropped.add(entry.key);
+      } else {
+        expanded[entry.key] = value;
+      }
+    }
+    if (dropped.isNotEmpty) {
+      log.logTrace(
+        'Omitting team-scoped entitlement values of $subject '
+        '(require signing team): ${dropped.join(', ')}',
+      );
+    }
+    if (expanded.isEmpty) return SwiftResolvedEntitlements.empty;
+
+    final rawGroups = expanded['com.apple.security.application-groups'];
+    final appGroups = <String>[
+      if (rawGroups is List)
+        for (final group in rawGroups)
+          if (group is String &&
+              group.trim().isNotEmpty &&
+              !group.contains(r'$'))
+            group.trim(),
+    ];
+    final capabilities = AscCapabilities.forEntitlements(expanded);
+    final metadata = <String, Object?>{
+      if (capabilities.isNotEmpty) AppCapabilities.infoPlistKey: capabilities,
+      AppEntitlements.infoPlistKey: expanded,
+      if (appGroups.isNotEmpty)
+        AppExtensionEntitlements.appGroupsInfoKey: appGroups,
+    };
+    return SwiftResolvedEntitlements(
+      entitlements: expanded,
+      plistMetadata: metadata,
+      appGroups: appGroups,
+    );
+  }
+
   /// Resolves entitlements using [EntitlementsResolver] and returns extra
-  /// `Info.plist` entries (`XCrossEntitlements` and `XCrossCapabilities`) when
-  /// [target.embedsEntitlements] is true.
+  /// `Info.plist` entries (`XCrossEntitlements`, `XCrossCapabilities`, and
+  /// `XCrossAppGroups`) when [target.embedsEntitlements] is true.
   Map<String, Object?> resolveEntitlementsPlistMetadata({
     required String projectRoot,
     required String appName,
@@ -50,27 +180,59 @@ final class SwiftBundleAssembler<T extends PlatformHostInterface> {
     PbxObject? pbxTarget,
     String configuration = 'Debug',
     SettingExpander? expand,
+    String? explicitEntitlementsPath,
+    String? declaredSetting,
     List<String> searchFirst = const [],
-  }) {
-    if (!target.embedsEntitlements) return const {};
-    final fs = target.host.fileSystem;
-    final paths = target.host.paths.context;
-    final resolved = EntitlementsResolver(fs, paths: paths, warn: log.logWarn)
-        .resolve(
-          project: project,
-          target: pbxTarget,
-          configuration: configuration,
-          expand: expand,
-          root: projectRoot,
-          appName: appName,
-          searchFirst: searchFirst,
-        );
-    if (resolved == null || resolved.entitlements.isEmpty) return const {};
-    final capabilities = AscCapabilities.forEntitlements(resolved.entitlements);
-    return {
-      if (capabilities.isNotEmpty) AppCapabilities.infoPlistKey: capabilities,
-      AppEntitlements.infoPlistKey: resolved.entitlements,
-    };
+    bool allowSearchFallback = true,
+    Map<String, String> variables = const {},
+    String subject = 'the app',
+  }) => resolveEntitlements(
+    projectRoot: projectRoot,
+    appName: appName,
+    project: project,
+    pbxTarget: pbxTarget,
+    configuration: configuration,
+    expand: expand,
+    explicitEntitlementsPath: explicitEntitlementsPath,
+    declaredSetting: declaredSetting,
+    searchFirst: searchFirst,
+    allowSearchFallback: allowSearchFallback,
+    variables: variables,
+    subject: subject,
+  ).plistMetadata;
+
+  static Object? _expandEntitlementValue(
+    Object? value,
+    Map<String, String> variables,
+  ) {
+    if (value is String) {
+      final expanded = variables.isEmpty
+          ? value
+          : expandBuildSettings(value, variables, preserveUnknown: true);
+      if (expanded.contains(r'$(') || expanded.contains(r'${')) {
+        return null;
+      }
+      return expanded;
+    }
+    if (value is List) {
+      final kept = <Object?>[
+        for (final element in value)
+          if (_expandEntitlementValue(element, variables)
+              case final Object item)
+            item,
+      ];
+      return kept.isEmpty && value.isNotEmpty ? null : kept;
+    }
+    if (value is Map) {
+      return <String, Object?>{
+        for (final entry in value.entries)
+          if (entry.key is String)
+            if (_expandEntitlementValue(entry.value, variables)
+                case final Object item)
+              entry.key as String: item,
+      };
+    }
+    return value;
   }
 
   /// Copies a dynamic `.framework` directory into `<appPath>/Frameworks/`,
@@ -155,15 +317,23 @@ final class SwiftBundleAssembler<T extends PlatformHostInterface> {
   /// Embeds dynamic products, prebuilt frameworks, resource bundles (compiling
   /// nested `.xcassets`/`.xcstrings`/`.xib`), and static framework stubs from a
   /// [SwiftPmExecutableResult].
+  ///
+  /// When [frameworksAppPath] is specified (such as when embedding an extension
+  /// inside `<App>.app/PlugIns/<Ext>.appex`), dynamic frameworks and static
+  /// framework stubs are placed in `<frameworksAppPath>/Frameworks` so
+  /// `@executable_path/../../Frameworks` resolves them without duplicating host
+  /// app frameworks, while [result.resourceBundles] land inside [appPath].
   Future<void> embedSwiftPmExecutableResult(
     SwiftPmExecutableResult result, {
     required String appPath,
     required String moduleName,
     required String minimumOsVersion,
     required String sdkVersion,
+    String? frameworksAppPath,
     String? carCacheDirectory,
   }) => _embedSwiftPmArtifacts(
     appPath: appPath,
+    frameworksAppPath: frameworksAppPath,
     libraryPaths: [result.executablePath, ...result.frameworkPaths],
     dynamicProducts: result.dynamicProducts,
     frameworkPaths: result.frameworkPaths,
@@ -183,18 +353,31 @@ final class SwiftBundleAssembler<T extends PlatformHostInterface> {
     required String moduleName,
     required String minimumOsVersion,
     required String sdkVersion,
+    String? frameworksAppPath,
     String? carCacheDirectory,
   }) async {
     final fs = target.host.fileSystem;
     final paths = target.host.paths.context;
     final copier = RecursiveDirectoryCopier(fileSystem: fs, paths: paths);
     final embedder = SwiftPmProductEmbedder(fs, paths, copier: copier);
-    final frameworksDir = paths.join(appPath, 'Frameworks');
+    final frameworksDir = paths.join(
+      frameworksAppPath ?? appPath,
+      'Frameworks',
+    );
 
-    if (dynamicProducts.isNotEmpty) {
+    final productsToEmbed = frameworksAppPath == null
+        ? dynamicProducts
+        : [
+            for (final product in dynamicProducts)
+              if (!fs
+                  .directory(paths.join(frameworksDir, product.frameworkName))
+                  .existsSync())
+                product,
+          ];
+    if (productsToEmbed.isNotEmpty) {
       fs.directory(frameworksDir).createSync(recursive: true);
       await embedder.copyPluginLibraries(
-        dynamicProducts,
+        productsToEmbed,
         frameworksDir,
         infoPlist: (product) => swiftPmDynamicProductInfoPlist(
           product,
@@ -209,7 +392,7 @@ final class SwiftBundleAssembler<T extends PlatformHostInterface> {
       await embedder.copyMissingFrameworks(frameworkPaths, frameworksDir);
     }
 
-    if (target.embedsEmptyFrameworkStubs && libraryPaths.isNotEmpty) {
+    if (libraryPaths.isNotEmpty) {
       await StaticFrameworkStubs(
         fileSystem: fs,
         paths: paths,
@@ -217,7 +400,7 @@ final class SwiftBundleAssembler<T extends PlatformHostInterface> {
       ).embedLinked(
         libraryPaths,
         frameworksDir,
-        simulator: target.embedsEmptyFrameworkStubs,
+        simulator: !target.requiresArm64DeviceCapability,
         sdkVersion: sdkVersion,
       );
     }
@@ -248,12 +431,14 @@ final class SwiftBundleAssembler<T extends PlatformHostInterface> {
 
   /// Embeds Swift back-deploy libraries needed by [executableName] AND any
   /// embedded `.appex` extension binaries, aligns all Mach-O binaries in
-  /// [appPath], and runs [target.postAssembleSign].
+  /// [appPath], embeds ad-hoc entitlements when [target.embedsEntitlements],
+  /// and runs [target.postAssembleSign].
   Future<void> finalizeAppBundle({
     required String appPath,
     required String executableName,
     required String bundleId,
     required String sdkPath,
+    Map<String, Map<String, Object?>> bundleEntitlements = const {},
   }) async {
     final fs = target.host.fileSystem;
     final paths = target.host.paths.context;
@@ -318,7 +503,77 @@ final class SwiftBundleAssembler<T extends PlatformHostInterface> {
     }
 
     await _alignAllMachOsInBundle(appPath, executableName: executableName);
+    if (target.embedsEntitlements && bundleEntitlements.isNotEmpty) {
+      await _embedAdHocEntitlements(bundleEntitlements, appPath: appPath);
+    }
     await target.postAssembleSign(appPath, bundleId: bundleId, log: log);
+  }
+
+  Future<void> _embedAdHocEntitlements(
+    Map<String, Map<String, Object?>> bundleEntitlements, {
+    required String appPath,
+  }) async {
+    final fs = target.host.fileSystem;
+    final paths = target.host.paths.context;
+    final entries = bundleEntitlements.entries.toList()
+      ..sort((a, b) {
+        final aIsApp = paths.equals(a.key, appPath) ? 1 : 0;
+        final bIsApp = paths.equals(b.key, appPath) ? 1 : 0;
+        if (aIsApp != bIsApp) return aIsApp.compareTo(bIsApp);
+        return a.key.compareTo(b.key);
+      });
+
+    for (final entry in entries) {
+      final entitlements = entry.value;
+      if (entitlements.isEmpty) continue;
+      final bundleDir = entry.key;
+      final plistFile = fs.file(paths.join(bundleDir, 'Info.plist'));
+      if (!plistFile.existsSync()) continue;
+      final infoBytes = await plistFile.readAsBytes();
+      final Object decoded;
+      try {
+        decoded = SwiftBuildHelpers.parsePlistBytes(infoBytes);
+      } on Object {
+        continue;
+      }
+      if (decoded is! Map) continue;
+      final execName = decoded['CFBundleExecutable'];
+      final identifier = decoded['CFBundleIdentifier'];
+      if (execName is! String ||
+          execName.isEmpty ||
+          identifier is! String ||
+          identifier.isEmpty) {
+        continue;
+      }
+      final binPath = paths.join(bundleDir, execName);
+      final binFile = fs.file(binPath);
+      if (!binFile.existsSync()) continue;
+      final bytes = await binFile.readAsBytes();
+      if (!_isThinArm64MachO(bytes)) continue;
+      try {
+        final signed = AdHocSigner.sign(
+          bytes,
+          path: binPath,
+          identifier: identifier,
+          entitlements: entitlements,
+          infoPlist: infoBytes,
+        );
+        await binFile.writeAsBytes(signed, flush: true);
+        fs.makeExecutable(binPath);
+      } on AppleError catch (error) {
+        log.logWarn(
+          'Could not embed entitlements in $binPath: ${error.message}. '
+          'External re-signers may not see embedded entitlements.',
+        );
+      }
+    }
+  }
+
+  static bool _isThinArm64MachO(Uint8List bytes) {
+    if (bytes.length < 32) return false;
+    final data = ByteData.sublistView(bytes);
+    return data.getUint32(0, Endian.little) == _machoMagic64 &&
+        data.getUint32(4, Endian.little) == _cpuTypeArm64;
   }
 
   Future<void> _alignAllMachOsInBundle(

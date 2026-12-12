@@ -5,13 +5,21 @@
 @internal
 library;
 
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
 import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:test/test.dart';
+import 'package:xcross/src/shared/apple/mach_o.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
+import 'package:xcross/src/shared/swift_app/builder/swift_bundle_assembler.dart';
+import 'package:xcross/src/shared/swift_app/builder/swift_bundle_resources.dart';
+import 'package:xcross/src/shared/swiftpm/package_types.dart';
+import 'package:xcross/src/shared/swiftpm/static_framework_stubs.dart';
+
+import '../../apple/support/linkable_macho_fixture.dart';
 
 import 'support/swift_builder_fixtures.dart';
 
@@ -196,6 +204,146 @@ void main() {
         ),
         isEmpty,
       );
+    },
+  );
+
+  test(
+    'SimulatorSwiftAppTarget ignores thin x86_64 Mach-O, handles AppleError on low-slack Mach-O, and parses UTF-8 BOM Info.plist',
+    () async {
+      final target = harness.simulatorTarget();
+      final ctx = harness.paths;
+      final appDir = ctx.join(harness.rootDir.path, 'X86Bom.app');
+      final zeroSlackDir = ctx.join(
+        appDir,
+        'Frameworks',
+        'ZeroSlack.framework',
+      );
+      final pluginDir = ctx.join(appDir, 'PlugIns', 'Widget.appex');
+      Directory(zeroSlackDir).createSync(recursive: true);
+      Directory(pluginDir).createSync(recursive: true);
+
+      // UTF-8 BOM + XML Info.plist must parse CFBundleExecutable without error.
+      const infoXml = '''
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleExecutable</key>
+  <string>CustomSimExe</string>
+  <key>CFBundleIdentifier</key>
+  <string>com.example.x86bom</string>
+</dict>
+</plist>
+''';
+      File(
+        ctx.join(appDir, 'Info.plist'),
+      ).writeAsBytesSync([0xEF, 0xBB, 0xBF, ...utf8.encode(infoXml)]);
+
+      // Thin x86_64 Mach-O (magic 0xFEEDFACF, cputype 0x01000007).
+      final x86MachO = Uint8List(64);
+      ByteData.sublistView(x86MachO)
+        ..setUint32(0, 0xFEEDFACF, Endian.little)
+        ..setUint32(4, 0x01000007, Endian.little);
+      final appBin = ctx.join(appDir, 'CustomSimExe');
+      File(appBin).writeAsBytesSync(x86MachO);
+
+      // Minimal 32-byte arm64 Mach-O lacking slack triggers AppleError handled gracefully.
+      final zeroSlackArm64 = Uint8List(32);
+      ByteData.sublistView(zeroSlackArm64)
+        ..setUint32(0, 0xFEEDFACF, Endian.little)
+        ..setUint32(4, 0x0100000C, Endian.little);
+      File(
+        ctx.join(zeroSlackDir, 'ZeroSlack'),
+      ).writeAsBytesSync(zeroSlackArm64);
+
+      final pluginBin = ctx.join(pluginDir, 'Widget');
+      File(
+        pluginBin,
+      ).writeAsBytesSync(Uint8List.fromList(linkableMachODylib()));
+
+      await target.postAssembleSign(
+        appDir,
+        bundleId: 'com.example.x86bom',
+        log: harness.log,
+      );
+
+      expect(File(appBin).readAsBytesSync(), x86MachO);
+      expect(hasMachOCodeSignature(File(pluginBin).readAsBytesSync()), isTrue);
+      expect(
+        harness.logOutput.stderrLines.join('\n'),
+        contains('Skipping ad-hoc signing for'),
+      );
+    },
+  );
+
+  test(
+    'IphoneSwiftAppTarget embeds StaticFrameworkStubs for static frameworks with device platform',
+    () async {
+      final iphone = harness.iphoneTarget();
+      final ctx = harness.paths;
+      final sdkPath = harness.resolveSyncFixtureToolchain(iphone).sdkPath;
+      final productsDir = ctx.join(harness.rootDir.path, 'device-products');
+      final staticFwDir = ctx.join(productsDir, 'StaticKit.framework');
+      final appDir = ctx.join(harness.rootDir.path, 'DeviceStub.app');
+      Directory(staticFwDir).createSync(recursive: true);
+      Directory(appDir).createSync(recursive: true);
+
+      final exePath = ctx.join(productsDir, 'DeviceApp');
+      File(exePath).writeAsBytesSync(linkableMachO());
+      File(ctx.join(staticFwDir, 'StaticKit')).writeAsStringSync('!<arch>\n');
+      File(ctx.join(staticFwDir, 'Info.plist')).writeAsStringSync('''
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleExecutable</key><string>StaticKit</string>
+  <key>MinimumOSVersion</key><string>15.0</string>
+</dict>
+</plist>
+''');
+
+      final assembler = SwiftBundleAssembler(
+        target: iphone,
+        resources: SwiftBundleResources(
+          fileSystem: harness.host.fileSystem,
+          paths: ctx,
+          log: harness.log,
+        ),
+        log: harness.log,
+      );
+      await assembler.embedSwiftPmExecutableResult(
+        SwiftPmExecutableResult(
+          executablePath: exePath,
+          dylibPaths: const [],
+          modulesPath: productsDir,
+        ),
+        appPath: appDir,
+        moduleName: 'DeviceApp',
+        minimumOsVersion: '16.0',
+        sdkVersion: '26.5',
+      );
+      await assembler.finalizeAppBundle(
+        appPath: appDir,
+        executableName: 'DeviceApp',
+        bundleId: 'com.example.devicestub',
+        sdkPath: sdkPath,
+      );
+
+      final stubBin = File(
+        ctx.join(appDir, 'Frameworks', 'StaticKit.framework', 'StaticKit'),
+      );
+      expect(stubBin.existsSync(), isTrue);
+      final stubBytes = stubBin.readAsBytesSync();
+      final macho = MachOFile.parse(
+        stubBytes,
+        invalid: (msg) => throw StateError(msg),
+      );
+      expect(macho.fileType, MachOConstants.mhDylib);
+      final buildCmd = macho.commands.singleWhere((c) => c.type == 0x32);
+      final platform = ByteData.sublistView(
+        stubBytes,
+      ).getUint32(buildCmd.offset + 8, Endian.little);
+      expect(platform, StaticFrameworkStubs.platformIos);
     },
   );
 }

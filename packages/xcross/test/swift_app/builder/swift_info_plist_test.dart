@@ -6,13 +6,21 @@
 library;
 
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 import 'package:meta/meta.dart';
 import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:test/test.dart';
+import 'package:xcross/src/shared/apple/mach_o_code_signature.dart';
+import 'package:xcross/src/shared/artifact/app_capabilities.dart';
+import 'package:xcross/src/shared/artifact/app_entitlements.dart';
+import 'package:xcross/src/shared/artifact/embedded_extension.dart';
+import 'package:xcross/src/shared/swift_app/builder/swift_bundle_assembler.dart';
+import 'package:xcross/src/shared/swift_app/builder/swift_bundle_resources.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_info_plist.dart';
+import 'package:xcross/src/target/iphone/device/signed_bundle_preparer.dart';
+
+import '../../apple/support/linkable_macho_fixture.dart';
 
 import 'support/swift_builder_fixtures.dart';
 
@@ -26,7 +34,7 @@ void main() {
   tearDown(() => harness.dispose());
 
   test(
-    'synthesizes GENERATE_INFOPLIST_FILE keys, expands variables, copies iconPath, and writes binary Info.plist + PkgInfo',
+    'synthesizes GENERATE_INFOPLIST_FILE keys, expands variables, copies iconPath, and writes XML Info.plist + PkgInfo',
     () async {
       final ctx = harness.paths;
       final bundleDir = ctx.join(harness.rootDir.path, 'MyDemo.app');
@@ -91,15 +99,14 @@ void main() {
       expect(resolved['UIRequiredDeviceCapabilities'], contains('arm64'));
       expect(File(ctx.join(bundleDir, 'AppIcon.png')).existsSync(), isTrue);
 
-      final plistBytes = File(
+      final plistXml = File(
         ctx.join(bundleDir, 'Info.plist'),
-      ).readAsBytesSync();
-      expect(plistBytes.sublist(0, 8), 'bplist00'.codeUnits);
+      ).readAsStringSync();
+      expect(plistXml, startsWith('<?xml'));
+      expect(plistXml, contains('<plist'));
 
       final reparsed =
-          PropertyListSerialization.propertyListWithData(
-                ByteData.sublistView(plistBytes),
-              )
+          PropertyListSerialization.propertyListWithString(plistXml)
               as Map<Object?, Object?>?;
       expect(reparsed!['CFBundleExecutable'], 'MyDemo');
       expect(reparsed['CFBundlePackageType'], 'APPL');
@@ -159,8 +166,181 @@ void main() {
             as Map<Object?, Object?>)['NSExtensionPrincipalClass'],
         'WidgetExt.Provider',
       );
-      final extBytes = File(ctx.join(extDir, 'Info.plist')).readAsBytesSync();
-      expect(extBytes.sublist(0, 8), 'bplist00'.codeUnits);
+      final extXml = File(ctx.join(extDir, 'Info.plist')).readAsStringSync();
+      expect(extXml, startsWith('<?xml'));
+      expect(extXml, contains('<plist'));
+      final extPlist =
+          PropertyListSerialization.propertyListWithString(extXml)
+              as Map<Object?, Object?>?;
+      expect(extPlist, isNotNull);
+    },
+  );
+
+  test(
+    'emits XML Info.plist + XCross entitlement keys and round-trips through AppCapabilities, AppEntitlements, AppExtensionEntitlements, and SignedBundlePreparer',
+    () async {
+      final ctx = harness.paths;
+      final fs = harness.host.fileSystem;
+      final projectDir = ctx.join(harness.rootDir.path, 'signing-roundtrip');
+      final bundleDir = ctx.join(projectDir, 'Demo.app');
+      final extDir = ctx.join(bundleDir, 'PlugIns', 'DemoWidget.appex');
+      Directory(extDir).createSync(recursive: true);
+
+      final appEntitlementsFile = File(ctx.join(projectDir, 'App.entitlements'))
+        ..writeAsStringSync('''
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>aps-environment</key>
+  <string>development</string>
+  <key>com.apple.security.application-groups</key>
+  <array>
+    <string>group.com.acme.demo</string>
+  </array>
+</dict>
+</plist>
+''');
+      final extEntitlementsFile =
+          File(ctx.join(projectDir, 'Widget.entitlements'))
+            ..writeAsStringSync('''
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.application-groups</key>
+  <array>
+    <string>group.com.acme.demo</string>
+  </array>
+</dict>
+</plist>
+''');
+
+      final iphone = harness.iphoneTarget();
+      final sdkPath = harness.resolveSyncFixtureToolchain(iphone).sdkPath;
+      final assembler = SwiftBundleAssembler(
+        target: iphone,
+        resources: SwiftBundleResources(
+          fileSystem: fs,
+          paths: ctx,
+          log: harness.log,
+        ),
+        log: harness.log,
+      );
+      final appEntitlements = assembler.resolveEntitlements(
+        projectRoot: projectDir,
+        appName: 'Demo',
+        explicitEntitlementsPath: appEntitlementsFile.path,
+        allowSearchFallback: false,
+      );
+      final extEntitlements = assembler.resolveEntitlements(
+        projectRoot: projectDir,
+        appName: 'DemoWidget',
+        explicitEntitlementsPath: extEntitlementsFile.path,
+        allowSearchFallback: false,
+        subject: 'DemoWidget',
+      );
+
+      final plistWriter = SwiftInfoPlist(
+        target: iphone,
+        fileSystem: fs,
+        paths: ctx,
+        log: harness.log,
+      );
+      await plistWriter.writeAppInfoPlist(
+        bundleDir: bundleDir,
+        bundleId: 'com.acme.demo',
+        executableName: 'Demo',
+        productName: 'Demo',
+        minimumOsVersion: '16.0',
+        sdkPath: sdkPath,
+        buildSettings: const {'PRODUCT_NAME': 'Demo'},
+        extraMetadata: appEntitlements.plistMetadata,
+      );
+      await plistWriter.writeAuxiliaryBundlePlist(
+        bundleDir: extDir,
+        packageType: 'XPC!',
+        bundleId: 'com.acme.demo.widget',
+        executableName: 'DemoWidget',
+        productName: 'DemoWidget',
+        minimumOsVersion: '16.0',
+        sdkPath: sdkPath,
+        buildSettings: const {'PRODUCT_NAME': 'DemoWidget'},
+        extraMetadata: {
+          if (extEntitlements.appGroups.isNotEmpty)
+            AppExtensionEntitlements.appGroupsInfoKey:
+                extEntitlements.appGroups,
+        },
+      );
+
+      File(ctx.join(bundleDir, 'Demo')).writeAsBytesSync(linkableMachO());
+      File(ctx.join(extDir, 'DemoWidget')).writeAsBytesSync(linkableMachO());
+
+      await assembler.finalizeAppBundle(
+        appPath: bundleDir,
+        executableName: 'Demo',
+        bundleId: 'com.acme.demo',
+        sdkPath: sdkPath,
+        bundleEntitlements: {
+          bundleDir: appEntitlements.entitlements,
+          extDir: extEntitlements.entitlements,
+        },
+      );
+
+      expect(
+        AppEntitlements(
+          fileSystem: fs,
+          paths: harness.host.paths,
+        ).of(bundleDir),
+        {
+          'aps-environment': 'development',
+          'com.apple.security.application-groups': ['group.com.acme.demo'],
+        },
+      );
+      expect(
+        AppCapabilities(
+          fileSystem: fs,
+          paths: harness.host.paths,
+        ).of(bundleDir),
+        containsAll(['APP_GROUPS', 'PUSH_NOTIFICATIONS']),
+      );
+      expect(
+        AppExtensionEntitlements(
+          fileSystem: fs,
+          paths: harness.host.paths,
+        ).appGroupsOf(extDir),
+        ['group.com.acme.demo'],
+      );
+      expect(
+        MachOCodeSignature.embeddedEntitlementsXml(
+          File(ctx.join(extDir, 'DemoWidget')).readAsBytesSync(),
+        ),
+        contains('group.com.acme.demo'),
+      );
+
+      final preparer = SignedBundlePreparer(
+        fileSystem: fs,
+        paths: harness.host.paths,
+      );
+      final rewrittenExtensions = await preparer.rewriteExtensionIdentifiers(
+        bundleDir,
+        hostBundleId: 'com.acme.demo',
+        signedHostBundleId: 'com.signed.demo',
+      );
+      expect(rewrittenExtensions.single.bundleId, 'com.signed.demo.widget');
+      expect(rewrittenExtensions.single.appGroups, ['group.com.acme.demo']);
+      await preparer.rewriteAppGroupId(bundleDir, 'group.com.signed.demo');
+      await preparer.stripPrivateKeys(bundleDir);
+
+      final preparedAppXml = File(
+        ctx.join(bundleDir, 'Info.plist'),
+      ).readAsStringSync();
+      final preparedExtXml = File(
+        ctx.join(extDir, 'Info.plist'),
+      ).readAsStringSync();
+      expect(preparedAppXml, isNot(contains(AppCapabilities.infoPlistKey)));
+      expect(preparedAppXml, isNot(contains(AppEntitlements.infoPlistKey)));
+      expect(preparedExtXml, contains('com.signed.demo.widget'));
     },
   );
 }

@@ -121,9 +121,6 @@ final class XcodeBuildSettingsEvaluator {
       'PROJECT': projectName,
       'TARGET_NAME': targetName,
       'PRODUCT_NAME': rawProductName,
-      'PRODUCT_MODULE_NAME': SwiftBuildHelpers.sanitizeModuleName(
-        rawProductName,
-      ),
       'CONFIGURATION': activeConfigName,
       'EFFECTIVE_PLATFORM_NAME': '-${targetPolicy.sdkConditionKey}',
       'PLATFORM_NAME': targetPolicy.sdkConditionKey,
@@ -145,42 +142,91 @@ final class XcodeBuildSettingsEvaluator {
       'WRAPPER_NAME': '$rawProductName.app',
       'DEVELOPER_DIR': '',
     };
-    final listMap = <String, List<String>>{};
+    final rawListMap = <String, List<({String text, bool preSplit})>>{};
+    var hasExplicitModuleName = false;
 
     for (final layer in layers) {
       if (layer.xcconfig case final xcconfigPath?) {
         if (fileSystem.file(xcconfigPath).existsSync()) {
+          final defaultsForXcconfig = <String, String>{
+            ...scalarMap,
+            for (final entry in rawListMap.entries)
+              entry.key: _serializeListForInherited(entry.value),
+          };
           final resolvedXcconfig = await XcconfigResolver(fileSystem, paths)
               .readFiles(
                 [xcconfigPath],
                 configuration: activeConfigName,
                 sdk: targetPolicy.sdkConditionKey,
-                defaults: Map<String, String>.from(scalarMap),
+                defaults: defaultsForXcconfig,
               );
           for (final entry in resolvedXcconfig.entries) {
+            if (entry.key == 'PRODUCT_MODULE_NAME') {
+              hasExplicitModuleName = true;
+            }
             final clean = _stripInherited(entry.value);
             scalarMap[entry.key] = clean;
-            listMap[entry.key] = SwiftBuildHelpers.splitSettingList(clean);
+            rawListMap[entry.key] = [(text: clean, preSplit: false)];
           }
         }
       }
 
-      _applyLayerSettings(
+      if (_applyLayerSettings(
         layer.settings,
         scalarMap: scalarMap,
-        listMap: listMap,
+        rawListMap: rawListMap,
         targetPolicy: targetPolicy,
         activeConfigName: activeConfigName,
-      );
+      )) {
+        hasExplicitModuleName = true;
+      }
     }
 
     for (final entry in extraOverrides.entries) {
+      if (entry.key == 'PRODUCT_MODULE_NAME') {
+        hasExplicitModuleName = true;
+      }
       scalarMap[entry.key] = entry.value;
-      listMap[entry.key] = SwiftBuildHelpers.splitSettingList(entry.value);
+      rawListMap[entry.key] = [(text: entry.value, preSplit: false)];
     }
 
     // Multiple passes resolve transitive Xcode variable chains such as
     // PRODUCT_BUNDLE_IDENTIFIER -> $(PRODUCT_NAME:rfc1034identifier).
+    _expandScalarMap(scalarMap);
+    if (!hasExplicitModuleName) {
+      scalarMap['PRODUCT_MODULE_NAME'] = SwiftBuildHelpers.sanitizeModuleName(
+        scalarMap['PRODUCT_NAME'] ?? rawProductName,
+      );
+      _expandScalarMap(scalarMap);
+    }
+
+    final expandedLists = <String, List<String>>{};
+    for (final entry in rawListMap.entries) {
+      final items = <String>[];
+      for (final piece in entry.value) {
+        final expanded = expandWithModifiers(piece.text, scalarMap);
+        if (piece.preSplit) {
+          final clean = _unwrapMatchingQuotes(expanded.trim());
+          if (clean.isNotEmpty &&
+              clean != r'$(inherited)' &&
+              clean != r'${inherited}') {
+            items.add(clean);
+          }
+        } else {
+          items.addAll(SwiftBuildHelpers.splitSettingList(expanded));
+        }
+      }
+      expandedLists[entry.key] = items;
+    }
+
+    return ResolvedTargetSettings(
+      configurationName: activeConfigName,
+      values: Map.unmodifiable(scalarMap),
+      listValues: Map.unmodifiable(expandedLists),
+    );
+  }
+
+  void _expandScalarMap(Map<String, String> scalarMap) {
     for (var pass = 0; pass < 4; pass++) {
       var changed = false;
       final snapshot = Map<String, String>.from(scalarMap);
@@ -193,23 +239,6 @@ final class XcodeBuildSettingsEvaluator {
       }
       if (!changed) break;
     }
-
-    final expandedLists = <String, List<String>>{};
-    for (final entry in listMap.entries) {
-      expandedLists[entry.key] = [
-        for (final item in entry.value)
-          for (final split in SwiftBuildHelpers.splitSettingList(
-            expandWithModifiers(item, scalarMap),
-          ))
-            split,
-      ];
-    }
-
-    return ResolvedTargetSettings(
-      configurationName: activeConfigName,
-      values: Map.unmodifiable(scalarMap),
-      listValues: Map.unmodifiable(expandedLists),
-    );
   }
 
   /// Expands `$(VAR:rfc1034identifier)` and related modifiers, then delegates to
@@ -234,15 +263,16 @@ final class XcodeBuildSettingsEvaluator {
     return expandBuildSettings(withModifiers, settings);
   }
 
-  void _applyLayerSettings<T extends PlatformHostInterface>(
+  bool _applyLayerSettings<T extends PlatformHostInterface>(
     Map<String, Object?> rawSettings, {
     required Map<String, String> scalarMap,
-    required Map<String, List<String>> listMap,
+    required Map<String, List<({String text, bool preSplit})>> rawListMap,
     required SwiftAppTarget<T> targetPolicy,
     required String activeConfigName,
   }) {
     final unconditional = <MapEntry<String, Object?>>[];
     final conditional = <({String baseKey, int specificity, Object? value})>[];
+    var assignedModuleName = false;
 
     for (final entry in rawSettings.entries) {
       final condMatch = _conditionalKey.firstMatch(entry.key);
@@ -266,67 +296,101 @@ final class XcodeBuildSettingsEvaluator {
     }
 
     for (final entry in unconditional) {
+      if (entry.key == 'PRODUCT_MODULE_NAME') assignedModuleName = true;
       _assignSetting(
         entry.key,
         entry.value,
         scalarMap: scalarMap,
-        listMap: listMap,
+        rawListMap: rawListMap,
       );
     }
 
     conditional.sort((a, b) => a.specificity.compareTo(b.specificity));
     for (final entry in conditional) {
+      if (entry.baseKey == 'PRODUCT_MODULE_NAME') assignedModuleName = true;
       _assignSetting(
         entry.baseKey,
         entry.value,
         scalarMap: scalarMap,
-        listMap: listMap,
+        rawListMap: rawListMap,
       );
     }
+    return assignedModuleName;
   }
 
   void _assignSetting(
     String key,
     Object? rawValue, {
     required Map<String, String> scalarMap,
-    required Map<String, List<String>> listMap,
+    required Map<String, List<({String text, bool preSplit})>> rawListMap,
   }) {
     final prevScalar = scalarMap[key] ?? '';
-    final prevList =
-        listMap[key] ?? SwiftBuildHelpers.splitSettingList(prevScalar);
+    final prevList = rawListMap[key];
 
     if (rawValue is String) {
       final replaced = rawValue
           .replaceAll(_inheritedPattern, prevScalar)
           .trim();
       scalarMap[key] = replaced;
-      final split = <String>[];
-      for (final token in SwiftBuildHelpers.tokenizeShellWords(rawValue)) {
-        if (token == r'$(inherited)' || token == r'${inherited}') {
-          split.addAll(prevList);
-        } else if (token.isNotEmpty) {
-          split.add(token);
-        }
-      }
-      listMap[key] = split;
+      final inheritedListExpr = prevList == null
+          ? prevScalar
+          : _serializeListForInherited(prevList);
+      final listExpr = rawValue
+          .replaceAll(_inheritedPattern, inheritedListExpr)
+          .trim();
+      rawListMap[key] = [(text: listExpr, preSplit: false)];
       return;
     }
 
     if (rawValue is Iterable) {
-      final items = <String>[];
+      final items = <({String text, bool preSplit})>[];
+      final scalarParts = <String>[];
       for (final rawItem in rawValue) {
         final str = '$rawItem'.trim();
         if (str.isEmpty) continue;
         if (str == r'$(inherited)' || str == r'${inherited}') {
-          items.addAll(prevList);
+          if (prevList != null) {
+            items.addAll(prevList);
+          } else if (prevScalar.isNotEmpty) {
+            items.add((text: prevScalar, preSplit: false));
+          }
+          if (prevScalar.isNotEmpty) {
+            scalarParts.add(prevScalar);
+          }
         } else {
-          items.add(str);
+          final replaced = str.replaceAll(_inheritedPattern, prevScalar).trim();
+          items.add((text: replaced, preSplit: true));
+          scalarParts.add(replaced);
         }
       }
-      listMap[key] = items;
-      scalarMap[key] = items.join(' ');
+      rawListMap[key] = items;
+      scalarMap[key] = scalarParts.join(' ');
     }
   }
+
+  String _serializeListForInherited(
+    List<({String text, bool preSplit})> entries,
+  ) {
+    final parts = <String>[];
+    for (final entry in entries) {
+      final text = entry.text.trim();
+      if (text.isEmpty) continue;
+      if (entry.preSplit && RegExp(r'\s').hasMatch(text) && !_isQuoted(text)) {
+        parts.add('"$text"');
+      } else {
+        parts.add(text);
+      }
+    }
+    return parts.join(' ');
+  }
+
+  static bool _isQuoted(String value) =>
+      value.length >= 2 &&
+      ((value.startsWith('"') && value.endsWith('"')) ||
+          (value.startsWith("'") && value.endsWith("'")));
+
+  static String _unwrapMatchingQuotes(String value) =>
+      _isQuoted(value) ? value.substring(1, value.length - 1) : value;
 
   int? _matchConditionalSpecifiers<T extends PlatformHostInterface>(
     String bracketText, {
@@ -373,7 +437,7 @@ final class XcodeBuildSettingsEvaluator {
     final dir = fileSystem.directory(project.projectDirectory);
     if (dir.existsSync()) {
       for (final entry in dir.listSync(followLinks: false)) {
-        if (paths.extension(entry.path) == '.xcodeproj') {
+        if (paths.extension(entry.path).toLowerCase() == '.xcodeproj') {
           return entry.path;
         }
       }

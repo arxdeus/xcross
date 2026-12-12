@@ -5,17 +5,17 @@
 @internal
 library;
 
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:apple_developer_kit/shared/errors/errors.dart';
 import 'package:apple_developer_kit/shared/signing/adhoc_signer.dart';
 import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:darwin_sdk_kit/target/shared/ios_target.dart';
 import 'package:meta/meta.dart';
-import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
+import 'package:xcross/src/shared/swift_app/builder/swift_build_helpers.dart';
 import 'package:xcross/src/target/shared/swift_app/swift_app_target.dart';
 
 /// iOS Simulator policy for building and ad-hoc signing Swift/Xcode apps.
@@ -26,6 +26,7 @@ final class SimulatorSwiftAppTarget<T extends PlatformHostInterface>
   SimulatorSwiftAppTarget(SimulatorTargetInterface<T> super.iosTarget);
 
   static const _machoMagic64 = 0xFEEDFACF;
+  static const _cpuTypeArm64 = 0x0100000C;
 
   @override
   String get linkerPlatform => 'ios-simulator';
@@ -96,7 +97,7 @@ final class SimulatorSwiftAppTarget<T extends PlatformHostInterface>
 
     final pluginsDir = fs.directory(paths.join(appPath, 'PlugIns'));
     if (pluginsDir.existsSync()) {
-      final entries = pluginsDir.listSync().toList()
+      final entries = pluginsDir.listSync(followLinks: false).toList()
         ..sort((a, b) => a.path.compareTo(b.path));
       for (final entry in entries) {
         if (entry is Directory && entry.path.endsWith('.appex')) {
@@ -134,7 +135,7 @@ final class SimulatorSwiftAppTarget<T extends PlatformHostInterface>
     final dir = fs.directory(frameworksPath);
     if (!dir.existsSync()) return;
 
-    final entries = dir.listSync().toList()
+    final entries = dir.listSync(followLinks: false).toList()
       ..sort((a, b) => a.path.compareTo(b.path));
     for (final entry in entries) {
       if (entry is Directory && entry.path.endsWith('.framework')) {
@@ -172,21 +173,12 @@ final class SimulatorSwiftAppTarget<T extends PlatformHostInterface>
 
     if (infoPlistFile.existsSync()) {
       infoPlistBytes = await infoPlistFile.readAsBytes();
-      final isBinary =
-          infoPlistBytes.length >= 6 &&
-          infoPlistBytes[0] == 0x62 &&
-          infoPlistBytes[1] == 0x70 &&
-          infoPlistBytes[2] == 0x6c &&
-          infoPlistBytes[3] == 0x69 &&
-          infoPlistBytes[4] == 0x73 &&
-          infoPlistBytes[5] == 0x74;
-      final parsed = isBinary
-          ? PropertyListSerialization.propertyListWithData(
-              ByteData.sublistView(infoPlistBytes),
-            )
-          : PropertyListSerialization.propertyListWithString(
-              utf8.decode(infoPlistBytes),
-            );
+      Object? parsed;
+      try {
+        parsed = SwiftBuildHelpers.parsePlistBytes(infoPlistBytes);
+      } on Object {
+        parsed = null;
+      }
       if (parsed is Map) {
         final exec = parsed['CFBundleExecutable'];
         if (exec is String && exec.isNotEmpty) {
@@ -233,20 +225,25 @@ final class SimulatorSwiftAppTarget<T extends PlatformHostInterface>
       return;
     }
 
-    final signed = AdHocSigner.sign(
-      bytes,
-      path: binaryPath,
-      identifier: identifier,
-      entitlements: const {},
-      infoPlist: infoPlist,
-    );
-    await file.writeAsBytes(signed, flush: true);
-    fs.makeExecutable(binaryPath);
+    try {
+      final signed = AdHocSigner.sign(
+        bytes,
+        path: binaryPath,
+        identifier: identifier,
+        entitlements: const {},
+        infoPlist: infoPlist,
+      );
+      await file.writeAsBytes(signed, flush: true);
+      fs.makeExecutable(binaryPath);
+    } on AppleError catch (error) {
+      log.logWarn('Skipping ad-hoc signing for $binaryPath: ${error.message}');
+    }
   }
 
   bool _isThinArm64MachO(Uint8List bytes) {
-    if (bytes.length < 4) return false;
-    final magic = ByteData.sublistView(bytes).getUint32(0, Endian.little);
-    return magic == _machoMagic64;
+    if (bytes.length < 32) return false;
+    final data = ByteData.sublistView(bytes);
+    return data.getUint32(0, Endian.little) == _machoMagic64 &&
+        data.getUint32(4, Endian.little) == _cpuTypeArm64;
   }
 }

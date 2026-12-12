@@ -7,13 +7,14 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 import 'package:meta/meta.dart';
 import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:test/test.dart';
+import 'package:xcross/src/shared/apple/mach_o_code_signature.dart';
 import 'package:xcross/src/shared/artifact/app_entitlements.dart';
+import 'package:xcross/src/shared/artifact/embedded_extension.dart';
 import 'package:xcross/src/shared/swift_app/builder/native_target_compiler.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_bundle_assembler.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_bundle_resources.dart';
@@ -305,14 +306,13 @@ void main() {
         expect(File(appexBin).existsSync(), isTrue);
         expect(hasMachOCodeSignature(File(appexBin).readAsBytesSync()), isTrue);
 
-        // Binary Info.plist has CFBundleIconFile & valid PkgInfo.
-        final plistBytes = File(
+        // XML Info.plist has CFBundleIconFile & valid PkgInfo.
+        final plistXml = File(
           ctx.join(result.outputPath, 'Info.plist'),
-        ).readAsBytesSync();
+        ).readAsStringSync();
+        expect(plistXml, startsWith('<?xml'));
         final plist =
-            PropertyListSerialization.propertyListWithData(
-                  ByteData.sublistView(plistBytes),
-                )
+            PropertyListSerialization.propertyListWithString(plistXml)
                 as Map<Object?, Object?>;
         expect(plist['CFBundleIconFile'], 'Icon.png');
         expect(
@@ -371,6 +371,7 @@ void main() {
         );
 
         final target = harness.iphoneTarget();
+        final swiftPmBuilder = harness.createSwiftPmBuilder(target);
         final toolchain = harness.resolveSyncFixtureToolchain(target);
         final resources = SwiftBundleResources(
           fileSystem: harness.host.fileSystem,
@@ -381,7 +382,7 @@ void main() {
           runner: harness.runner,
           target: target,
           toolchain: toolchain,
-          swiftPmBuilder: harness.createSwiftPmBuilder(target),
+          swiftPmBuilder: swiftPmBuilder,
           compiler: NativeTargetCompiler(
             runner: harness.runner,
             toolchain: toolchain,
@@ -440,17 +441,453 @@ void main() {
           containsAllInOrder(['--configuration', 'release']),
         );
 
-        final plistBytes = File(
+        final plistXml = File(
           ctx.join(result.outputPath, 'Info.plist'),
-        ).readAsBytesSync();
+        ).readAsStringSync();
+        expect(plistXml, startsWith('<?xml'));
         final plist =
-            PropertyListSerialization.propertyListWithData(
-                  ByteData.sublistView(plistBytes),
-                )
+            PropertyListSerialization.propertyListWithString(plistXml)
                 as Map<Object?, Object?>;
         expect(plist[AppEntitlements.infoPlistKey], {
           'aps-environment': 'production',
         });
+      } finally {
+        harness.dispose();
+      }
+    },
+  );
+
+  test(
+    'builds xtool library extensions via wrapper package in workspace.packages, respects @main vs _NSExtensionMain, copies Package.resolved, embeds Bundle.module and frameworks, and wires ext entitlements',
+    () async {
+      late final SwiftBuilderFixtureHarness harness;
+      harness = SwiftBuilderFixtureHarness.create(
+        onSwiftBuild: (args, outDir, scratchDir) {
+          if (args.contains('MainWidgetExtWrapper')) {
+            final c = harness.paths;
+            final bundleDir = Directory(
+              c.join(outDir, 'MainWidget_MainWidget.bundle'),
+            )..createSync(recursive: true);
+            File(
+              c.join(bundleDir.path, 'ExtData.txt'),
+            ).writeAsStringSync('bundle-resource');
+            File(
+              c.join(outDir, 'libWidgetDep.dylib'),
+            ).writeAsBytesSync(linkableMachODylib());
+          }
+        },
+      );
+      final rootDirPath = harness.rootDir.path;
+      try {
+        final ctx = harness.paths;
+        final pkgRoot = ctx.join(rootDirPath, 'ExtWrapperPkg');
+        Directory(
+          ctx.join(pkgRoot, 'Sources', 'HostApp'),
+        ).createSync(recursive: true);
+        Directory(
+          ctx.join(pkgRoot, 'Sources', 'MainWidget'),
+        ).createSync(recursive: true);
+        Directory(
+          ctx.join(pkgRoot, 'Sources', 'LegacyWidget'),
+        ).createSync(recursive: true);
+
+        File(ctx.join(pkgRoot, 'Package.swift')).writeAsStringSync('''
+// swift-tools-version: 5.9
+import PackageDescription
+let package = Package(name: "ExtWrapperPkg")
+''');
+        const packageResolvedText = '{"pins": [], "version": 2}\n';
+        File(
+          ctx.join(pkgRoot, 'Package.resolved'),
+        ).writeAsStringSync(packageResolvedText);
+        File(
+          ctx.join(pkgRoot, 'Sources', 'HostApp', 'App.swift'),
+        ).writeAsStringSync('@main struct HostApp { static func main() {} }');
+        File(
+          ctx.join(pkgRoot, 'Sources', 'MainWidget', 'Widget.swift'),
+        ).writeAsStringSync('@main struct MainWidgetExt {}');
+        File(
+          ctx.join(pkgRoot, 'Sources', 'LegacyWidget', 'Provider.swift'),
+        ).writeAsStringSync('final class LegacyPrincipal {}');
+
+        File(ctx.join(pkgRoot, 'App.entitlements')).writeAsStringSync('''
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>aps-environment</key><string>production</string>
+</dict></plist>
+''');
+        File(ctx.join(pkgRoot, 'Widget.entitlements')).writeAsStringSync('''
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>com.apple.security.application-groups</key>
+  <array><string>group.com.acme.ext</string></array>
+</dict></plist>
+''');
+        File(ctx.join(pkgRoot, 'Widget-Info.plist')).writeAsStringSync('''
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>NSExtension</key>
+  <dict><key>NSExtensionPointIdentifier</key><string>com.apple.widgetkit-extension</string></dict>
+</dict></plist>
+''');
+
+        const manifest = SwiftPmManifestInfo(
+          name: 'ExtWrapperPkg',
+          iosDeploymentTarget: '17.0',
+          products: [
+            SwiftPmProductInfo(
+              name: 'HostApp',
+              kind: SwiftPmProductKind.executable,
+              targets: ['HostApp'],
+            ),
+            SwiftPmProductInfo(
+              name: 'MainWidget',
+              kind: SwiftPmProductKind.library,
+              libraryKind: SwiftPmLibraryKind.automatic,
+              targets: ['MainWidget'],
+            ),
+            SwiftPmProductInfo(
+              name: 'LegacyWidget',
+              kind: SwiftPmProductKind.library,
+              libraryKind: SwiftPmLibraryKind.automatic,
+              targets: ['LegacyWidget'],
+            ),
+          ],
+          targets: [
+            SwiftPmTargetInfo(
+              name: 'HostApp',
+              type: SwiftPmTargetType.executable,
+              path: 'Sources/HostApp',
+            ),
+            SwiftPmTargetInfo(
+              name: 'MainWidget',
+              type: SwiftPmTargetType.regular,
+              path: 'Sources/MainWidget',
+            ),
+            SwiftPmTargetInfo(
+              name: 'LegacyWidget',
+              type: SwiftPmTargetType.regular,
+              path: 'Sources/LegacyWidget',
+            ),
+          ],
+        );
+        const xtool = XtoolConfig(
+          version: 1,
+          bundleID: 'com.acme.extwrapper',
+          entitlementsPath: 'App.entitlements',
+          extensions: [
+            XtoolExtensionConfig(
+              product: 'MainWidget',
+              infoPath: 'Widget-Info.plist',
+              entitlementsPath: 'Widget.entitlements',
+            ),
+            XtoolExtensionConfig(
+              product: 'LegacyWidget',
+              infoPath: 'Widget-Info.plist',
+            ),
+          ],
+        );
+
+        final target = harness.iphoneTarget();
+        final swiftPmBuilder = harness.createSwiftPmBuilder(target);
+        final toolchain = harness.resolveSyncFixtureToolchain(target);
+        final resources = SwiftBundleResources(
+          fileSystem: harness.host.fileSystem,
+          paths: ctx,
+          log: harness.log,
+        );
+        final builder = SwiftPmAppBuilder(
+          runner: harness.runner,
+          target: target,
+          toolchain: toolchain,
+          swiftPmBuilder: swiftPmBuilder,
+          compiler: NativeTargetCompiler(
+            runner: harness.runner,
+            toolchain: toolchain,
+          ),
+          resources: resources,
+          infoPlist: SwiftInfoPlist(
+            fileSystem: harness.host.fileSystem,
+            paths: ctx,
+            target: target,
+            log: harness.log,
+          ),
+          assembler: SwiftBundleAssembler(
+            target: target,
+            resources: resources,
+            log: harness.log,
+          ),
+        );
+
+        final result = await builder.build(
+          SwiftProject(
+            root: pkgRoot,
+            kind: SwiftProjectKind.swiftPackage,
+            containerPath: ctx.join(pkgRoot, 'Package.swift'),
+            xtoolConfig: xtool,
+            bundleId: 'com.acme.extwrapper',
+            appName: 'HostApp',
+            iosDeploymentTarget: '17.0',
+            manifestInfo: manifest,
+          ),
+          options: const SwiftBuildOptions(),
+        );
+
+        // Wrapper packages created in workspace.packages with copied Package.resolved.
+        final workspace = swiftPmBuilder.workspaceFor(
+          pkgRoot,
+          environment: harness.runner.effectiveEnvironment,
+        );
+        final mainWrapperResolved = File(
+          ctx.join(workspace.packages, 'MainWidget-ext', 'Package.resolved'),
+        );
+        expect(mainWrapperResolved.existsSync(), isTrue);
+        expect(mainWrapperResolved.readAsStringSync(), packageResolvedText);
+
+        // Extension swift build invocations: no double `-Xlinker -Xlinker`,
+        // `@main` skips `-e _NSExtensionMain`, legacy includes it.
+        final mainBuild = harness.processHandler.invocations.firstWhere(
+          (i) => i.arguments.contains('MainWidgetExtWrapper'),
+        );
+        final legacyBuild = harness.processHandler.invocations.firstWhere(
+          (i) => i.arguments.contains('LegacyWidgetExtWrapper'),
+        );
+        for (final call in [mainBuild, legacyBuild]) {
+          expect(call.arguments, contains('-application_extension'));
+          expect(call.arguments, contains('@executable_path/../../Frameworks'));
+          for (var i = 0; i < call.arguments.length - 1; i++) {
+            expect(
+              call.arguments[i] == '-Xlinker' &&
+                  call.arguments[i + 1] == '-Xlinker',
+              isFalse,
+            );
+          }
+        }
+        expect(mainBuild.arguments, isNot(contains('_NSExtensionMain')));
+        expect(
+          mainBuild.arguments,
+          isNot(contains('@executable_path/Frameworks')),
+        );
+        expect(
+          legacyBuild.arguments,
+          containsAllInOrder([
+            '-Xswiftc',
+            '-Xlinker',
+            '-Xswiftc',
+            '-e',
+            '-Xswiftc',
+            '-Xlinker',
+            '-Xswiftc',
+            '_NSExtensionMain',
+          ]),
+        );
+
+        // Bundle.module lands in PlugIns/MainWidget.appex/, dylib framework in root Frameworks/.
+        final extAppexDir = ctx.join(
+          result.outputPath,
+          'PlugIns',
+          'MainWidget.appex',
+        );
+        expect(
+          File(
+            ctx.join(
+              extAppexDir,
+              'MainWidget_MainWidget.bundle',
+              'ExtData.txt',
+            ),
+          ).existsSync(),
+          isTrue,
+        );
+        expect(
+          File(
+            ctx.join(
+              result.outputPath,
+              'Frameworks',
+              'WidgetDep.framework',
+              'WidgetDep',
+            ),
+          ).existsSync(),
+          isTrue,
+        );
+        expect(
+          Directory(ctx.join(extAppexDir, 'Frameworks')).existsSync(),
+          isFalse,
+        );
+
+        // Extension XML Info.plist + Mach-O entitlements.
+        expect(
+          AppExtensionEntitlements(
+            fileSystem: harness.host.fileSystem,
+            paths: harness.host.paths,
+          ).appGroupsOf(extAppexDir),
+          ['group.com.acme.ext'],
+        );
+        expect(
+          MachOCodeSignature.embeddedEntitlementsXml(
+            File(ctx.join(extAppexDir, 'MainWidget')).readAsBytesSync(),
+          ),
+          contains('group.com.acme.ext'),
+        );
+      } finally {
+        harness.dispose();
+      }
+    },
+  );
+
+  test(
+    'uses packageRoot = dirname(containerPath) for --project SubPkg while keeping build/ and xtool.yml anchored to project.root and copying Package.resolved',
+    () async {
+      final harness = SwiftBuilderFixtureHarness.create();
+      try {
+        final ctx = harness.paths;
+        final workspaceRoot = ctx.join(harness.rootDir.path, 'mono-root');
+        final subPkgRoot = ctx.join(workspaceRoot, 'SubPkg');
+        Directory(
+          ctx.join(subPkgRoot, 'Sources', 'SubApp'),
+        ).createSync(recursive: true);
+        File(ctx.join(subPkgRoot, 'Package.swift')).writeAsStringSync('''
+// swift-tools-version: 5.9
+import PackageDescription
+let package = Package(name: "SubPkg")
+''');
+        const resolvedContents =
+            '{"pins": [{"identity": "dep"}], "version": 2}\n';
+        File(
+          ctx.join(subPkgRoot, 'Package.resolved'),
+        ).writeAsStringSync(resolvedContents);
+        File(
+          ctx.join(subPkgRoot, 'Sources', 'SubApp', 'App.swift'),
+        ).writeAsStringSync('@main struct SubApp {}');
+
+        // Icon, xtool resources, and storyboard live relative to workspaceRoot (project.root).
+        final icon = img.Image(width: 64, height: 64);
+        File(
+          ctx.join(workspaceRoot, 'AppIcon.png'),
+        ).writeAsBytesSync(img.encodePng(icon));
+        Directory(
+          ctx.join(workspaceRoot, 'PhoneLaunch.storyboardc'),
+        ).createSync(recursive: true);
+        File(
+          ctx.join(workspaceRoot, 'PhoneLaunch.storyboardc', 'Info.plist'),
+        ).writeAsStringSync('''
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict/></plist>
+''');
+        File(
+          ctx.join(workspaceRoot, 'ExtraAsset.txt'),
+        ).writeAsStringSync('workspace-resource');
+        File(ctx.join(workspaceRoot, 'Info.plist')).writeAsStringSync('''
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>UILaunchStoryboardName~iphone</key>
+  <string>PhoneLaunch</string>
+</dict></plist>
+''');
+
+        const manifest = SwiftPmManifestInfo(
+          name: 'SubPkg',
+          iosDeploymentTarget: '17.0',
+          products: [
+            SwiftPmProductInfo(
+              name: 'SubApp',
+              kind: SwiftPmProductKind.library,
+              libraryKind: SwiftPmLibraryKind.automatic,
+              targets: ['SubApp'],
+            ),
+          ],
+          targets: [
+            SwiftPmTargetInfo(
+              name: 'SubApp',
+              type: SwiftPmTargetType.regular,
+              path: 'Sources/SubApp',
+            ),
+          ],
+        );
+
+        final target = harness.simulatorTarget();
+        final swiftPmBuilder = harness.createSwiftPmBuilder(target);
+        final toolchain = harness.resolveSyncFixtureToolchain(target);
+        final resources = SwiftBundleResources(
+          fileSystem: harness.host.fileSystem,
+          paths: ctx,
+          log: harness.log,
+        );
+        final builder = SwiftPmAppBuilder(
+          runner: harness.runner,
+          target: target,
+          toolchain: toolchain,
+          swiftPmBuilder: swiftPmBuilder,
+          compiler: NativeTargetCompiler(
+            runner: harness.runner,
+            toolchain: toolchain,
+          ),
+          resources: resources,
+          infoPlist: SwiftInfoPlist(
+            fileSystem: harness.host.fileSystem,
+            paths: ctx,
+            target: target,
+            log: harness.log,
+          ),
+          assembler: SwiftBundleAssembler(
+            target: target,
+            resources: resources,
+            log: harness.log,
+          ),
+        );
+
+        final result = await builder.build(
+          SwiftProject(
+            root: workspaceRoot,
+            kind: SwiftProjectKind.swiftPackage,
+            containerPath: ctx.join(subPkgRoot, 'Package.swift'),
+            xtoolConfig: const XtoolConfig(
+              version: 1,
+              bundleID: 'com.acme.subapp',
+              iconPath: 'AppIcon.png',
+              infoPath: 'Info.plist',
+              resources: ['ExtraAsset.txt', 'PhoneLaunch.storyboardc'],
+            ),
+            bundleId: 'com.acme.subapp',
+            appName: 'SubApp',
+            iosDeploymentTarget: '17.0',
+            manifestInfo: manifest,
+          ),
+          options: const SwiftBuildOptions(),
+        );
+
+        expect(ctx.isWithin(workspaceRoot, result.outputPath), isTrue);
+        expect(ctx.isWithin(subPkgRoot, result.outputPath), isFalse);
+
+        final workspace = swiftPmBuilder.workspaceFor(
+          workspaceRoot,
+          environment: harness.runner.effectiveEnvironment,
+        );
+        final wrapperDir = ctx.join(workspace.packages, 'SubApp-app');
+        final wrapperManifest = File(
+          ctx.join(wrapperDir, 'Package.swift'),
+        ).readAsStringSync();
+        expect(wrapperManifest, contains(subPkgRoot.replaceAll(r'\', r'\\')));
+        final wrapperResolved = File(ctx.join(wrapperDir, 'Package.resolved'));
+        expect(wrapperResolved.existsSync(), isTrue);
+        expect(wrapperResolved.readAsStringSync(), resolvedContents);
+        expect(
+          File(ctx.join(result.outputPath, 'ExtraAsset.txt')).existsSync(),
+          isTrue,
+        );
+        final outPlist =
+            PropertyListSerialization.propertyListWithString(
+                  File(
+                    ctx.join(result.outputPath, 'Info.plist'),
+                  ).readAsStringSync(),
+                )
+                as Map<Object?, Object?>;
+        expect(outPlist['UILaunchStoryboardName~iphone'], 'PhoneLaunch');
+        expect(outPlist.containsKey('UILaunchScreen'), isFalse);
       } finally {
         harness.dispose();
       }

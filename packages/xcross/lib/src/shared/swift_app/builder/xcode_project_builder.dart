@@ -9,6 +9,7 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/xcscheme_reader.dart';
@@ -25,6 +26,7 @@ import 'package:xcross/src/shared/swift_app/builder/xcframework_resolver.dart';
 import 'package:xcross/src/shared/swift_app/builder/xcode_build_settings.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_build_options.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_project.dart';
+import 'package:xcross/src/shared/swift_app/project/swiftpm_manifest_info.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/shared/swiftpm/package_builder.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
@@ -70,6 +72,8 @@ final class XcodeBuiltTarget {
     this.transitiveDynamicLibraries = const [],
     this.transitiveBundles = const [],
     this.usesSwiftPm = false,
+    this.usesSwift = false,
+    this.entitlements = const {},
   });
 
   final XcodeTargetNode node;
@@ -92,6 +96,8 @@ final class XcodeBuiltTarget {
   final List<String> transitiveDynamicLibraries;
   final List<String> transitiveBundles;
   final bool usesSwiftPm;
+  final bool usesSwift;
+  final Map<String, Object?> entitlements;
 }
 
 /// First-class builder for native `.xcodeproj` and `.xcworkspace` + `.xcscheme`
@@ -217,6 +223,8 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
 
     final swiftPmResult = await _buildXcodeSwiftPmDependencies(
       buildOrder,
+      project: project,
+      rootNode: rootNode,
       projectsByPath: projectsByPath,
       projectRoot: project.root,
       intermediatesDir: intermediatesDir,
@@ -249,7 +257,6 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
     final builtBundles = <XcodeBuiltTarget>[];
     final embeddedDynamicFrameworks = <String>[];
     final embeddedDynamicLibraries = <String>[];
-    final copyFileResources = <({String source, String destinationSubdir})>[];
 
     for (final node in buildOrder) {
       final isRoot = node.key == rootNode.key;
@@ -281,7 +288,6 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
             embeddedDynamicLibraries.add(libPath);
           }
         },
-        onCopyResource: copyFileResources.add,
       );
       builtByKey[node.key] = built;
       if (!isRoot) {
@@ -310,6 +316,9 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
     final appPath = rootBuilt.bundlePath!;
     final frameworksDir = paths.join(appPath, 'Frameworks');
     final pluginsDir = paths.join(appPath, 'PlugIns');
+    final bundleEntitlements = <String, Map<String, Object?>>{
+      if (rootBuilt.entitlements.isNotEmpty) appPath: rootBuilt.entitlements,
+    };
 
     if (embeddedDynamicFrameworks.isNotEmpty) {
       fs.directory(frameworksDir).createSync(recursive: true);
@@ -339,6 +348,9 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
           paths: paths,
           log: runner.log,
         );
+        if (ext.entitlements.isNotEmpty) {
+          bundleEntitlements[destAppex] = ext.entitlements;
+        }
       }
     }
 
@@ -354,33 +366,6 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
         paths: paths,
         log: runner.log,
       );
-    }
-
-    for (final copyItem in copyFileResources) {
-      final destDir = copyItem.destinationSubdir.isEmpty
-          ? appPath
-          : paths.joinAll([
-              appPath,
-              ...SwiftBuildHelpers.splitMixedPath(copyItem.destinationSubdir),
-            ]);
-      final destPath = paths.join(destDir, paths.basename(copyItem.source));
-      if (fs.directory(copyItem.source).existsSync()) {
-        await SwiftBuildHelpers.copyDirectoryMaterialized(
-          copyItem.source,
-          destPath,
-          fileSystem: fs,
-          paths: paths,
-          log: runner.log,
-        );
-      } else if (fs.file(copyItem.source).existsSync()) {
-        await SwiftBuildHelpers.copyFileMaterialized(
-          copyItem.source,
-          destPath,
-          fileSystem: fs,
-          paths: paths,
-          log: runner.log,
-        );
-      }
     }
 
     if (swiftPmResult != null) {
@@ -399,6 +384,7 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
       executableName: rootExecutableName,
       bundleId: rootBundleId,
       sdkPath: toolchain.sdkPath,
+      bundleEntitlements: bundleEntitlements,
     );
 
     return PackResult(
@@ -883,6 +869,8 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
 
   Future<SwiftPmBuildResult?> _buildXcodeSwiftPmDependencies(
     List<XcodeTargetNode> buildOrder, {
+    required SwiftProject project,
+    required XcodeTargetNode rootNode,
     required Map<String, PbxProject> projectsByPath,
     required String projectRoot,
     required String intermediatesDir,
@@ -896,11 +884,15 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
     final productDependencies =
         <String, ({String productName, String identity})>{};
 
+    final workspacePackages = _collectWorkspaceSwiftPackages(
+      project: project,
+      projectsByPath: projectsByPath,
+      fs: fs,
+      paths: paths,
+    );
+
     for (final node in buildOrder) {
-      final deps = node.project.swiftPackageProductDependencies(
-        node.target.id,
-        paths: paths,
-      );
+      final deps = _collectTargetSwiftPmDeps(node, paths: paths);
       for (final dep in deps) {
         if (dep.localPackage case final local?) {
           final identity = _packageIdentityFromPath(local.resolvedPath, paths);
@@ -922,6 +914,29 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
             '${dep.productName}@$identity',
             () => (productName: dep.productName, identity: identity),
           );
+        } else {
+          final fallback = _resolveWorkspacePackageForProduct(
+            dep,
+            projectsByPath: projectsByPath,
+            workspacePackages: workspacePackages,
+            paths: paths,
+          );
+          if (fallback != null) {
+            packageDecls.putIfAbsent(
+              fallback.identity,
+              () => fallback.declaration,
+            );
+            productDependencies.putIfAbsent(
+              '${dep.productName}@${fallback.identity}',
+              () => (productName: dep.productName, identity: fallback.identity),
+            );
+          } else {
+            runner.log.logWarn(
+              'Could not resolve SwiftPM package reference for product '
+              '"${dep.productName}" in target '
+              '"${node.target.string('name') ?? node.target.id}".',
+            );
+          }
         }
       }
     }
@@ -970,6 +985,14 @@ $depLines
     await fs
         .file(paths.join(wrapperDir, 'Package.swift'))
         .writeAsString(manifest, flush: true);
+    await _syncXcodePackageResolved(
+      project: project,
+      rootNode: rootNode,
+      projectsByPath: projectsByPath,
+      wrapperDir: wrapperDir,
+      fs: fs,
+      paths: paths,
+    );
     await fs
         .file(paths.join(sourcesDir, 'stub.c'))
         .writeAsString(
@@ -996,6 +1019,240 @@ $depLines
     return builtResult;
   }
 
+  List<PbxSwiftPackageProductDependency> _collectTargetSwiftPmDeps(
+    XcodeTargetNode node, {
+    required p.Context paths,
+  }) {
+    final deps = node.project.swiftPackageProductDependencies(
+      node.target.id,
+      paths: paths,
+    );
+    final seenIds = <String>{for (final d in deps) d.id};
+    final result = <PbxSwiftPackageProductDependency>[...deps];
+    for (final fw in node.project.frameworksForTarget(
+      node.target.id,
+      paths: paths,
+    )) {
+      if (fw.kind != PbxFrameworkKind.swiftPackageProduct) continue;
+      final prodRefId = fw.productRefId;
+      if (prodRefId == null || !seenIds.add(prodRefId)) continue;
+      final obj = node.project.object(prodRefId);
+      if (obj?.isa != 'XCSwiftPackageProductDependency') continue;
+      final productName = obj!.string('productName') ?? fw.name;
+      result.add(
+        PbxSwiftPackageProductDependency(
+          id: obj.id,
+          productName: productName,
+          packageReferenceId: obj.string('package'),
+        ),
+      );
+    }
+    return result;
+  }
+
+  ({
+    List<({String path, String identity, SwiftPmManifestInfo? manifest})>
+    locals,
+    List<({String identity, String declaration})> remotes,
+  })
+  _collectWorkspaceSwiftPackages({
+    required SwiftProject project,
+    required Map<String, PbxProject> projectsByPath,
+    required HostFileSystemInterface fs,
+    required p.Context paths,
+  }) {
+    final locals =
+        <({String path, String identity, SwiftPmManifestInfo? manifest})>[];
+    final seenLocalKeys = <String>{};
+    final remotes = <({String identity, String declaration})>[];
+    final seenRemoteIdentities = <String>{};
+
+    void addLocalPath(String pkgPath) {
+      final normalized = paths.normalize(pkgPath);
+      if (!seenLocalKeys.add(paths.canonicalize(normalized))) return;
+      final manifestFile = fs.file(paths.join(normalized, 'Package.swift'));
+      if (!manifestFile.existsSync()) return;
+      final manifest = SwiftPmManifestInfo.tryParseManifestFallback(
+        manifestFile.readAsStringSync(),
+      );
+      locals.add((
+        path: normalized,
+        identity: _packageIdentityFromPath(normalized, paths),
+        manifest: manifest,
+      ));
+    }
+
+    if (project.kind == SwiftProjectKind.xcodeWorkspace) {
+      final ws = XcworkspaceReader(fs, paths).tryRead(project.containerPath);
+      if (ws != null) {
+        for (final ref in ws.fileReferences) {
+          if (!ref.isXcodeProject) {
+            addLocalPath(ref.resolvedPath);
+          }
+        }
+      }
+    }
+
+    for (final pbx in projectsByPath.values) {
+      for (final local in pbx.localSwiftPackagesWith(paths: paths)) {
+        addLocalPath(local.resolvedPath);
+      }
+      for (final remote in pbx.remoteSwiftPackages) {
+        final identity = _packageIdentityFromUrl(remote.repositoryUrl);
+        if (seenRemoteIdentities.add(identity)) {
+          remotes.add((
+            identity: identity,
+            declaration: _remotePackageDeclaration(remote),
+          ));
+        }
+      }
+    }
+    return (locals: locals, remotes: remotes);
+  }
+
+  ({String identity, String declaration})? _resolveWorkspacePackageForProduct(
+    PbxSwiftPackageProductDependency dep, {
+    required Map<String, PbxProject> projectsByPath,
+    required ({
+      List<({String path, String identity, SwiftPmManifestInfo? manifest})>
+      locals,
+      List<({String identity, String declaration})> remotes,
+    })
+    workspacePackages,
+    required p.Context paths,
+  }) {
+    if (dep.packageReferenceId case final pkgId?) {
+      for (final pbx in projectsByPath.values) {
+        final obj = pbx.object(pkgId);
+        if (obj == null) continue;
+        if (obj.isa == 'XCLocalSwiftPackageReference') {
+          final rel = obj.string('relativePath') ?? obj.string('path');
+          if (rel != null && rel.isNotEmpty) {
+            final resolved = paths.normalize(
+              paths.joinAll([
+                pbx.projectDirectory,
+                ...SwiftBuildHelpers.splitMixedPath(rel),
+              ]),
+            );
+            return (
+              identity: _packageIdentityFromPath(resolved, paths),
+              declaration: '.package(path: "${_escapeSwift(resolved)}")',
+            );
+          }
+        } else if (obj.isa == 'XCRemoteSwiftPackageReference') {
+          for (final remote in pbx.remoteSwiftPackages) {
+            if (remote.id == pkgId) {
+              return (
+                identity: _packageIdentityFromUrl(remote.repositoryUrl),
+                declaration: _remotePackageDeclaration(remote),
+              );
+            }
+          }
+        }
+      }
+    }
+
+    for (final local in workspacePackages.locals) {
+      final manifest = local.manifest;
+      if (manifest != null &&
+          manifest.products.any((p) => p.name == dep.productName)) {
+        return (
+          identity: local.identity,
+          declaration: '.package(path: "${_escapeSwift(local.path)}")',
+        );
+      }
+    }
+
+    final lowerProduct = dep.productName.toLowerCase();
+    for (final local in workspacePackages.locals) {
+      if (local.identity == lowerProduct ||
+          local.manifest?.name.toLowerCase() == lowerProduct) {
+        return (
+          identity: local.identity,
+          declaration: '.package(path: "${_escapeSwift(local.path)}")',
+        );
+      }
+    }
+    for (final remote in workspacePackages.remotes) {
+      if (remote.identity == lowerProduct) {
+        return remote;
+      }
+    }
+    if (workspacePackages.locals.length == 1 &&
+        workspacePackages.remotes.isEmpty) {
+      final sole = workspacePackages.locals.single;
+      return (
+        identity: sole.identity,
+        declaration: '.package(path: "${_escapeSwift(sole.path)}")',
+      );
+    }
+    if (workspacePackages.remotes.length == 1 &&
+        workspacePackages.locals.isEmpty) {
+      return workspacePackages.remotes.single;
+    }
+    return null;
+  }
+
+  Future<void> _syncXcodePackageResolved({
+    required SwiftProject project,
+    required XcodeTargetNode rootNode,
+    required Map<String, PbxProject> projectsByPath,
+    required String wrapperDir,
+    required HostFileSystemInterface fs,
+    required p.Context paths,
+  }) async {
+    final candidates = <String>[
+      if (project.kind == SwiftProjectKind.xcodeWorkspace) ...[
+        paths.join(
+          project.containerPath,
+          'xcshareddata',
+          'swiftpm',
+          'Package.resolved',
+        ),
+      ],
+      paths.join(
+        rootNode.projectPath,
+        'project.xcworkspace',
+        'xcshareddata',
+        'swiftpm',
+        'Package.resolved',
+      ),
+      paths.join(
+        rootNode.projectPath,
+        'xcshareddata',
+        'swiftpm',
+        'Package.resolved',
+      ),
+      for (final projPath in projectsByPath.keys) ...[
+        paths.join(
+          projPath,
+          'project.xcworkspace',
+          'xcshareddata',
+          'swiftpm',
+          'Package.resolved',
+        ),
+        paths.join(projPath, 'xcshareddata', 'swiftpm', 'Package.resolved'),
+      ],
+    ];
+
+    final dest = paths.join(wrapperDir, 'Package.resolved');
+    for (final candidate in candidates) {
+      if (fs.file(candidate).existsSync()) {
+        await SwiftBuildHelpers.copyFileMaterialized(
+          candidate,
+          dest,
+          fileSystem: fs,
+          paths: paths,
+          log: runner.log,
+        );
+        return;
+      }
+    }
+    if (fs.file(dest).existsSync()) {
+      fs.file(dest).deleteSync();
+    }
+  }
+
   Future<XcodeBuiltTarget> _buildSingleTarget(
     XcodeTargetNode node, {
     required bool isRoot,
@@ -1015,8 +1272,6 @@ $depLines
     required List<String> macroArgs,
     required void Function(String) onDynamicFramework,
     required void Function(String) onDynamicLibrary,
-    required void Function(({String source, String destinationSubdir}))
-    onCopyResource,
   }) async {
     final fs = runner.host.fileSystem;
     final paths = runner.host.paths.context;
@@ -1142,15 +1397,19 @@ $depLines
     final linkedFrameworks = <String>[];
     final weakFrameworks = <String>[];
     final linkedLibraries = <String>[];
+    final targetCopyResources = <({String source, String destinationSubdir})>[];
     final xcframeworkResolver = XcframeworkResolver(
       fileSystem: fs,
       paths: paths,
     );
+    var linksSwift = false;
+    var usesSwiftPm = false;
 
     void absorbDependency(XcodeBuiltTarget built) {
       if (built.moduleDir case final modDir?) {
         swiftIncludePaths.add(modDir);
         headerSearchPaths.add(modDir);
+        linksSwift = true;
       }
       if (built.generatedHeadersDir case final genDir?) {
         headerSearchPaths.add(genDir);
@@ -1158,6 +1417,17 @@ $depLines
       if (built.publicHeadersDir case final pubDir?) {
         headerSearchPaths.add(pubDir);
       }
+      final isStaticDependency =
+          built.productType == PbxProductType.staticLibrary ||
+          (built.productType == PbxProductType.framework &&
+              !built.isDynamicBinary);
+      if (isStaticDependency && built.usesSwift) {
+        linksSwift = true;
+      }
+      if (isStaticDependency && built.usesSwiftPm) {
+        usesSwiftPm = true;
+      }
+
       switch (built.productType) {
         case PbxProductType.staticLibrary:
           if (built.binaryPath case final bin?) {
@@ -1177,6 +1447,11 @@ $depLines
           linkedFrameworks.add(built.productName);
           if (built.isDynamicBinary && built.bundlePath != null) {
             onDynamicFramework(built.bundlePath!);
+          } else if (!built.isDynamicBinary) {
+            linkedLibraries.addAll(built.transitiveStaticLibs);
+            linkedLibraries.addAll(built.transitiveSystemLibs);
+            linkedFrameworks.addAll(built.transitiveFrameworks);
+            weakFrameworks.addAll(built.transitiveWeakFrameworks);
           }
         case PbxProductType.bundle:
         case PbxProductType.appExtension:
@@ -1201,12 +1476,15 @@ $depLines
       }
     }
 
-    final extraSwiftFlags = settings.list('OTHER_SWIFT_FLAGS');
+    final extraSwiftFlags = List<String>.of(settings.list('OTHER_SWIFT_FLAGS'));
+    final extraCFlags = List<String>.of(settings.list('OTHER_CFLAGS'));
     final targetSwiftPmDeps = project.swiftPackageProductDependencies(
       targetObj.id,
       paths: paths,
     );
-    var usesSwiftPm = targetSwiftPmDeps.isNotEmpty;
+    if (targetSwiftPmDeps.isNotEmpty) {
+      usesSwiftPm = true;
+    }
 
     for (final fw in project.frameworksForTarget(
       targetObj.id,
@@ -1245,6 +1523,9 @@ $depLines
               (fw.isWeak ? weakFrameworks : linkedFrameworks).add(
                 paths.basenameWithoutExtension(slice.libraryPath),
               );
+              if (_hasSwiftModuleInFramework(slice.libraryPath, fs, paths)) {
+                linksSwift = true;
+              }
               if (slice.isDynamicBinary) {
                 onDynamicFramework(slice.libraryPath);
               }
@@ -1263,6 +1544,9 @@ $depLines
             (fw.isWeak ? weakFrameworks : linkedFrameworks).add(
               paths.basenameWithoutExtension(fwPath),
             );
+            if (_hasSwiftModuleInFramework(fwPath, fs, paths)) {
+              linksSwift = true;
+            }
             if (xcframeworkResolver.isDynamicFrameworkBinary(fwPath)) {
               onDynamicFramework(fwPath);
             }
@@ -1282,6 +1566,7 @@ $depLines
     }
 
     if (usesSwiftPm && swiftPmResult != null) {
+      linksSwift = true;
       if (swiftPmResult.modulesDir case final modDir?) {
         swiftIncludePaths.add(modDir);
         headerSearchPaths.add(modDir);
@@ -1291,6 +1576,7 @@ $depLines
       }
       for (final map in swiftPmResult.moduleMapFiles) {
         extraSwiftFlags.addAll(['-Xcc', '-fmodule-map-file=$map']);
+        extraCFlags.add('-fmodule-map-file=$map');
       }
       librarySearchPaths.add(paths.dirname(swiftPmResult.libraryPath));
       linkedLibraries.add(swiftPmResult.libraryPath);
@@ -1319,17 +1605,11 @@ $depLines
               }
             }
           case PbxCopyDestination.resources:
-            onCopyResource((
+            targetCopyResources.add((
               source: resolved,
-              destinationSubdir: phase.dstPath,
+              destinationSubdir: settings.expand(phase.dstPath),
             ));
-          case PbxCopyDestination.wrapper:
-          case PbxCopyDestination.executables:
-          case PbxCopyDestination.plugIns:
-          case PbxCopyDestination.sharedSupport:
-          case PbxCopyDestination.productsDirectory:
-          case PbxCopyDestination.absolutePath:
-          case PbxCopyDestination.other:
+          default:
             break;
         }
       }
@@ -1338,6 +1618,9 @@ $depLines
     // Handle pure resource bundle targets.
     if (productType == PbxProductType.bundle) {
       final bundleDir = paths.join(builtProductsDir, '$productName.bundle');
+      if (fs.directory(bundleDir).existsSync()) {
+        fs.directory(bundleDir).deleteSync(recursive: true);
+      }
       await resources.compileAndStage(
         resourcePaths: rawResources,
         bundleDir: bundleDir,
@@ -1347,6 +1630,12 @@ $depLines
           settings.string('TARGETED_DEVICE_FAMILY'),
         ),
         carCacheDirectory: carCacheDir,
+      );
+      await _stageCopyResources(
+        targetCopyResources,
+        bundleDir: bundleDir,
+        fs: fs,
+        paths: paths,
       );
       final sourcePlist = _readTargetSourcePlist(project, targetObj, settings);
       await infoPlist.writeAuxiliaryBundlePlist(
@@ -1483,7 +1772,7 @@ $depLines
         librarySearchPaths: librarySearchPaths,
         preprocessorDefinitions: predefs,
         swiftConditions: swiftConds,
-        otherCFlags: settings.list('OTHER_CFLAGS'),
+        otherCFlags: extraCFlags,
         otherCxxFlags: settings.list('OTHER_CPLUSPLUSFLAGS'),
         otherSwiftFlags: extraSwiftFlags,
         otherLdFlags: settings.list('OTHER_LDFLAGS'),
@@ -1495,6 +1784,7 @@ $depLines
         cLanguageStandard: settings.string('GCC_C_LANGUAGE_STANDARD'),
         cxxLanguageStandard: settings.string('CLANG_CXX_LANGUAGE_STANDARD'),
         workingDirectory: project.projectDirectory,
+        linksSwift: linksSwift,
       ),
     );
 
@@ -1507,6 +1797,7 @@ $depLines
       );
     }
 
+    var targetEntitlements = const <String, Object?>{};
     if (bundleDir != null) {
       final sourcePlist = _readTargetSourcePlist(
         project,
@@ -1523,9 +1814,14 @@ $depLines
             : null,
       );
       final generatedKeys = infoPlist.synthesizeGeneratedKeys(settings.values);
-      final launchStoryboardName =
-          (sourcePlist?['UILaunchStoryboardName'] as String?) ??
-          (generatedKeys['UILaunchStoryboardName'] as String?);
+      final rawLaunchStoryboard =
+          AppResourceCompiler.launchStoryboardNameOfDict({
+            ...generatedKeys,
+            ...?sourcePlist,
+          });
+      final launchStoryboardName = rawLaunchStoryboard == null
+          ? null
+          : settings.expand(rawLaunchStoryboard);
       final verbatimResources = isRoot
           ? (rootProject.xtoolConfig?.resources ?? const <String>[])
           : const <String>[];
@@ -1553,23 +1849,48 @@ $depLines
         projectRoot: rootProject.root,
         verbatimResources: verbatimResources,
       );
+      await _stageCopyResources(
+        targetCopyResources,
+        bundleDir: bundleDir,
+        fs: fs,
+        paths: paths,
+      );
 
+      final entitlementVariables = <String, String>{
+        ...settings.values,
+        'PRODUCT_BUNDLE_IDENTIFIER': bundleId,
+        'PRODUCT_NAME': productName,
+      };
       if (productType == PbxProductType.application) {
-        final entitlementKeys = assembler.resolveEntitlementsPlistMetadata(
+        final explicitEntitlementsPath =
+            rootProject.xtoolConfig?.entitlementsPath == null
+            ? null
+            : paths.joinAll([
+                rootProject.root,
+                ...SwiftBuildHelpers.splitMixedPath(
+                  rootProject.xtoolConfig!.entitlementsPath!,
+                ),
+              ]);
+        final resolvedEntitlements = assembler.resolveEntitlements(
           project: project,
           pbxTarget: targetObj,
           configuration: settings.configurationName,
           expand: settings.expand,
+          explicitEntitlementsPath: explicitEntitlementsPath,
+          declaredSetting: settings.string('CODE_SIGN_ENTITLEMENTS'),
           projectRoot: rootProject.root,
           appName: productName,
-          searchFirst: [
-            if (rootProject.xtoolConfig?.entitlementsPath case final ent?)
-              paths.joinAll([
-                rootProject.root,
-                ...SwiftBuildHelpers.splitMixedPath(ent),
-              ]),
-          ],
+          searchFirst: [project.projectDirectory, rootProject.root],
+          variables: entitlementVariables,
+          subject: productName,
         );
+        targetEntitlements = resolvedEntitlements.entitlements;
+        final plistBuildSettings = resolvedEntitlements.appGroups.isEmpty
+            ? settings.values
+            : <String, String>{
+                'CUSTOM_GROUP_ID': resolvedEntitlements.appGroups.first,
+                ...settings.values,
+              };
 
         final iconPath = rootProject.xtoolConfig?.iconPath == null
             ? null
@@ -1587,9 +1908,10 @@ $depLines
           productName: productName,
           minimumOsVersion: minOs,
           sdkPath: toolchain.sdkPath,
-          buildSettings: settings.values,
-          sourcePlist: {...?sourcePlist, ...entitlementKeys},
+          buildSettings: plistBuildSettings,
+          sourcePlist: sourcePlist,
           generatedKeys: generatedKeys,
+          extraMetadata: resolvedEntitlements.plistMetadata,
           compiledResources: compiledResources.assetCatalogResult,
           marketingVersion: marketingVersion,
           bundleVersion: bundleVersion,
@@ -1600,6 +1922,28 @@ $depLines
         final pkgType = productType == PbxProductType.appExtension
             ? 'XPC!'
             : 'FMWK';
+        final resolvedEntitlements = productType == PbxProductType.appExtension
+            ? assembler.resolveEntitlements(
+                project: project,
+                pbxTarget: targetObj,
+                configuration: settings.configurationName,
+                expand: settings.expand,
+                declaredSetting: settings.string('CODE_SIGN_ENTITLEMENTS'),
+                allowSearchFallback: false,
+                projectRoot: rootProject.root,
+                appName: productName,
+                variables: entitlementVariables,
+                subject: productName,
+              )
+            : SwiftResolvedEntitlements.empty;
+        targetEntitlements = resolvedEntitlements.entitlements;
+        final auxSettings = resolvedEntitlements.appGroups.isEmpty
+            ? settings.values
+            : <String, String>{
+                'CUSTOM_GROUP_ID': resolvedEntitlements.appGroups.first,
+                ...settings.values,
+              };
+
         await infoPlist.writeAuxiliaryBundlePlist(
           bundleDir: bundleDir,
           packageType: pkgType,
@@ -1608,15 +1952,20 @@ $depLines
           productName: productName,
           minimumOsVersion: minOs,
           sdkPath: toolchain.sdkPath,
-          buildSettings: settings.values,
+          buildSettings: auxSettings,
           sourcePlist: sourcePlist,
           generatedKeys: generatedKeys,
+          extraMetadata: resolvedEntitlements.plistMetadata,
           marketingVersion: marketingVersion,
           bundleVersion: bundleVersion,
           developmentRegion: devRegion,
         );
       }
     }
+
+    final isStaticTarget =
+        productType == PbxProductType.staticLibrary ||
+        (productType == PbxProductType.framework && !isDynamicBinary);
 
     return XcodeBuiltTarget(
       node: node,
@@ -1636,21 +1985,68 @@ $depLines
       publicHeadersDir: frameworkPublicHeadersDir,
       isDynamicBinary: isDynamicBinary,
       transitiveStaticLibs: [
-        if (productType == PbxProductType.staticLibrary)
-          ...linkedLibraries.where((l) => l.endsWith('.a')),
+        if (isStaticTarget) ...linkedLibraries.where((l) => l.endsWith('.a')),
       ],
       transitiveSystemLibs: [
-        if (productType == PbxProductType.staticLibrary)
-          ...linkedLibraries.where((l) => !l.endsWith('.a')),
+        if (isStaticTarget) ...linkedLibraries.where((l) => !l.endsWith('.a')),
       ],
-      transitiveFrameworks: [
-        if (productType == PbxProductType.staticLibrary) ...linkedFrameworks,
-      ],
-      transitiveWeakFrameworks: [
-        if (productType == PbxProductType.staticLibrary) ...weakFrameworks,
-      ],
+      transitiveFrameworks: [if (isStaticTarget) ...linkedFrameworks],
+      transitiveWeakFrameworks: [if (isStaticTarget) ...weakFrameworks],
       usesSwiftPm: usesSwiftPm,
+      usesSwift: swiftFiles.isNotEmpty || linksSwift || usesSwiftPm,
+      entitlements: targetEntitlements,
     );
+  }
+
+  Future<void> _stageCopyResources(
+    List<({String source, String destinationSubdir})> copyItems, {
+    required String bundleDir,
+    required HostFileSystemInterface fs,
+    required p.Context paths,
+  }) async {
+    for (final copyItem in copyItems) {
+      final destDir = copyItem.destinationSubdir.isEmpty
+          ? bundleDir
+          : paths.normalize(
+              paths.joinAll([
+                bundleDir,
+                ...SwiftBuildHelpers.splitMixedPath(copyItem.destinationSubdir),
+              ]),
+            );
+      final destPath = paths.join(destDir, paths.basename(copyItem.source));
+      if (fs.directory(copyItem.source).existsSync()) {
+        await SwiftBuildHelpers.copyDirectoryMaterialized(
+          copyItem.source,
+          destPath,
+          fileSystem: fs,
+          paths: paths,
+          log: runner.log,
+        );
+      } else if (fs.file(copyItem.source).existsSync()) {
+        await SwiftBuildHelpers.copyFileMaterialized(
+          copyItem.source,
+          destPath,
+          fileSystem: fs,
+          paths: paths,
+          log: runner.log,
+        );
+      }
+    }
+  }
+
+  bool _hasSwiftModuleInFramework(
+    String frameworkPath,
+    HostFileSystemInterface fs,
+    p.Context paths,
+  ) {
+    final modulesDir = fs.directory(paths.join(frameworkPath, 'Modules'));
+    if (!modulesDir.existsSync()) return false;
+    for (final entry in modulesDir.listSync(followLinks: false)) {
+      if (paths.extension(entry.path).toLowerCase() == '.swiftmodule') {
+        return true;
+      }
+    }
+    return false;
   }
 
   Map<String, Object?>? _readTargetSourcePlist(

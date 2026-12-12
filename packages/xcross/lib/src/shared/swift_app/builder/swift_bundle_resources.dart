@@ -5,6 +5,7 @@
 @internal
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:cli_kit/shared/logging/logging.dart';
@@ -368,10 +369,10 @@ final class SwiftBundleResources {
     final bytes = await fileSystem.file(sourcePath).readAsBytes();
     fileSystem.file(destPath).parent.createSync(recursive: true);
     try {
-      final parsed = PropertyListSerialization.propertyListWithData(
-        bytes.buffer.asByteData(bytes.offsetInBytes, bytes.lengthInBytes),
-      );
-      final encoded = PropertyListSerialization.dataWithPropertyList(parsed);
+      final encoded = runZoned(() {
+        final parsed = SwiftBuildHelpers.parsePlistBytes(bytes);
+        return PropertyListSerialization.dataWithPropertyList(parsed);
+      }, zoneSpecification: ZoneSpecification(print: (_, _, _, _) {}));
       await fileSystem
           .file(destPath)
           .writeAsBytes(

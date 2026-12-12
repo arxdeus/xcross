@@ -138,4 +138,47 @@ let package = Package(
       );
     },
   );
+
+  test('normalizes dot-segment projectRoot before dispatching', () async {
+    final ctx = harness.paths;
+    final pkgRoot = ctx.join(harness.rootDir.path, 'DotPkg');
+    Directory(
+      ctx.join(pkgRoot, 'Sources', 'DotPkg'),
+    ).createSync(recursive: true);
+    File(ctx.join(pkgRoot, 'Package.swift')).writeAsStringSync('''
+// swift-tools-version: 5.9
+import PackageDescription
+let package = Package(
+    name: "DotPkg",
+    platforms: [.iOS("16.0")],
+    products: [.executable(name: "DotPkg", targets: ["DotPkg"])],
+    targets: [.executableTarget(name: "DotPkg")]
+)
+''');
+    File(
+      ctx.join(pkgRoot, 'Sources', 'DotPkg', 'main.swift'),
+    ).writeAsStringSync('@main struct App { static func main() {} }\n');
+
+    final unnormalizedRoot = ctx.join(
+      harness.rootDir.path,
+      'nested',
+      '..',
+      '.',
+      'DotPkg',
+    );
+    final simTarget = harness.simulatorTarget();
+    final op = SwiftAppPackOperation(
+      simTarget,
+      runner: harness.runner,
+      darwinLocations: harness.darwinLocations,
+      swiftPmBuilder: harness.createSwiftPmBuilder(simTarget),
+      commandLineSpiller: const PassthroughCommandLineSpiller(),
+      sdkInstallBundle: harness.sdkBundleDir,
+    );
+
+    final result = await op.pack(projectRoot: unnormalizedRoot);
+    final expectedNormalized = ctx.normalize(ctx.absolute(pkgRoot));
+    expect(result.projectRoot, expectedNormalized);
+    expect(result.projectRoot, isNot(contains('..')));
+  });
 }

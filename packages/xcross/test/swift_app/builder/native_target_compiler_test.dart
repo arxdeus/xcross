@@ -364,4 +364,125 @@ void main() {
       expect(widgetLink.arguments, isNot(contains('_NSExtensionMain')));
     },
   );
+
+  test(
+    'links ObjC/C++ target with swiftc, -lc++, and -Xlinker flags when linksSwift is true',
+    () async {
+      final ctx = harness.paths;
+      final target = harness.simulatorTarget();
+      final compiler = NativeTargetCompiler(
+        runner: harness.runner,
+        toolchain: harness.resolveSyncFixtureToolchain(target),
+      );
+
+      final srcDir = ctx.join(harness.rootDir.path, 'ObjcSwiftApp');
+      Directory(srcDir).createSync(recursive: true);
+      final objcFile = ctx.join(srcDir, 'Bridge.m')
+        ..let((p) => File(p).writeAsStringSync('void bridge(void) {}\n'));
+      final cxxFile = ctx.join(srcDir, 'Engine.cpp')
+        ..let((p) => File(p).writeAsStringSync('extern "C" void eng() {}\n'));
+
+      final outBin = ctx.join(harness.rootDir.path, 'ObjcSwiftApp.bin');
+      await compiler.compileAndLink(
+        NativeTargetRequest(
+          targetName: 'ObjcSwiftApp',
+          productName: 'ObjcSwiftApp',
+          moduleName: 'ObjcSwiftApp',
+          productKind: NativeTargetProductKind.application,
+          minimumOsVersion: '16.0',
+          configuration: SwiftConfiguration.debug,
+          intermediatesDir: ctx.join(harness.rootDir.path, 'inter-objcswift'),
+          outputBinaryPath: outBin,
+          objcFiles: [objcFile],
+          cxxFiles: [cxxFile],
+          linksSwift: true,
+          otherLdFlags: const [
+            '-undefined',
+            'dynamic_lookup',
+            '-u',
+            '_CustomEntry',
+            '-exported_symbols_list',
+            'exports.txt',
+            '-dead_strip_dylibs',
+          ],
+        ),
+      );
+
+      final linkCall = harness.processHandler.invocations.last;
+      expect(ctx.basename(linkCall.executable), startsWith('swiftc'));
+      expect(linkCall.arguments, contains('-lc++'));
+      expect(
+        linkCall.arguments,
+        containsAllInOrder([
+          '-Xlinker',
+          '-undefined',
+          '-Xlinker',
+          'dynamic_lookup',
+        ]),
+      );
+      expect(
+        linkCall.arguments,
+        containsAllInOrder(['-Xlinker', '-u', '-Xlinker', '_CustomEntry']),
+      );
+      expect(
+        linkCall.arguments,
+        containsAllInOrder([
+          '-Xlinker',
+          '-exported_symbols_list',
+          '-Xlinker',
+          'exports.txt',
+        ]),
+      );
+      expect(
+        linkCall.arguments,
+        containsAllInOrder(['-Xlinker', '-dead_strip_dylibs']),
+      );
+    },
+  );
+
+  test(
+    'emits -emit-objc-header when Swift target also compiles C or C++ sources',
+    () async {
+      final ctx = harness.paths;
+      final target = harness.iphoneTarget();
+      final compiler = NativeTargetCompiler(
+        runner: harness.runner,
+        toolchain: harness.resolveSyncFixtureToolchain(target),
+      );
+
+      final srcDir = ctx.join(harness.rootDir.path, 'SwiftCxxKit');
+      Directory(srcDir).createSync(recursive: true);
+      final swiftFile = ctx.join(srcDir, 'Api.swift');
+      final cppFile = ctx.join(srcDir, 'Impl.cpp');
+      File(swiftFile).writeAsStringSync('public func api() {}\n');
+      File(cppFile).writeAsStringSync('void impl() {}\n');
+
+      final outBin = ctx.join(harness.rootDir.path, 'SwiftCxxKit.a');
+      await compiler.compileAndLink(
+        NativeTargetRequest(
+          targetName: 'SwiftCxxKit',
+          productName: 'SwiftCxxKit',
+          moduleName: 'SwiftCxxKit',
+          productKind: NativeTargetProductKind.staticLibrary,
+          minimumOsVersion: '16.0',
+          configuration: SwiftConfiguration.debug,
+          intermediatesDir: ctx.join(harness.rootDir.path, 'inter-swiftcxx'),
+          moduleOutputDir: ctx.join(harness.rootDir.path, 'mods-swiftcxx'),
+          outputBinaryPath: outBin,
+          swiftFiles: [swiftFile],
+          cxxFiles: [cppFile],
+        ),
+      );
+
+      final swiftCompile = harness.processHandler.invocations.firstWhere(
+        (i) => i.executable.endsWith('swiftc') && i.arguments.contains('-c'),
+      );
+      expect(swiftCompile.arguments, contains('-emit-objc-header'));
+      expect(swiftCompile.arguments, contains('-emit-objc-header-path'));
+    },
+  );
+}
+
+extension on String {
+  T let<T>(T Function(String) block) => block(this);
 }

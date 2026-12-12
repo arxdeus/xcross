@@ -47,7 +47,7 @@ final class SwiftSourceWatcher {
   final HostFileSystemInterface fileSystem;
   final p.Context paths;
   final List<String>? _searchRoots;
-  final Map<String, int> _hashes = {};
+  final Map<String, ({String path, int hash})> _hashes = {};
 
   /// Directory basenames skipped when scanning for watched inputs.
   static const skippedDirectories = <String>{
@@ -55,9 +55,15 @@ final class SwiftSourceWatcher {
     '.dart_tool',
     '.git',
     '.swiftpm',
+    '.xcross',
     'DerivedData',
+    'Pods',
     'build',
     'xcuserdata',
+  };
+
+  static final Set<String> _skippedDirectoriesLower = {
+    for (final dir in skippedDirectories) dir.toLowerCase(),
   };
 
   /// Exact filenames always watched regardless of extension.
@@ -67,6 +73,10 @@ final class SwiftSourceWatcher {
     'contents.xcworkspacedata',
     'project.pbxproj',
     'xtool.yml',
+  };
+
+  static final Set<String> _watchedFilenamesLower = {
+    for (final name in watchedFilenames) name.toLowerCase(),
   };
 
   /// File extensions monitored for rebuild decisions.
@@ -105,12 +115,18 @@ final class SwiftSourceWatcher {
     final roots = _searchRoots ?? [projectRoot];
     final files = <String>[];
     final seen = <String>{};
+    final visitedDirs = <String>{};
 
     for (final root in roots) {
       final normalized = paths.normalize(root);
       final rootDir = fileSystem.directory(normalized);
       if (!rootDir.existsSync()) continue;
-      _scanDirectory(rootDir, files: files, seen: seen);
+      _scanDirectory(
+        rootDir,
+        files: files,
+        seen: seen,
+        visitedDirs: visitedDirs,
+      );
     }
 
     files.sort();
@@ -122,28 +138,32 @@ final class SwiftSourceWatcher {
     _hashes.clear();
     for (final path in sourceFiles()) {
       final hash = _hashFile(path);
-      if (hash != null) _hashes[path] = hash;
+      if (hash != null) {
+        _hashes[paths.canonicalize(path)] = (path: path, hash: hash);
+      }
     }
   }
 
   /// Compares current file contents against the last snapshot, updates the
   /// baseline, and returns sorted paths that were added, modified, or deleted.
   List<String> changedFiles() {
-    final current = <String, int>{};
+    final current = <String, ({String path, int hash})>{};
     for (final path in sourceFiles()) {
       final hash = _hashFile(path);
-      if (hash != null) current[path] = hash;
-    }
-
-    final changed = <String>{};
-    for (final entry in current.entries) {
-      if (_hashes[entry.key] != entry.value) {
-        changed.add(entry.key);
+      if (hash != null) {
+        current[paths.canonicalize(path)] = (path: path, hash: hash);
       }
     }
-    for (final oldPath in _hashes.keys) {
-      if (!current.containsKey(oldPath)) {
-        changed.add(oldPath);
+
+    final changed = <String, String>{};
+    for (final entry in current.entries) {
+      if (_hashes[entry.key]?.hash != entry.value.hash) {
+        changed[entry.key] = entry.value.path;
+      }
+    }
+    for (final oldEntry in _hashes.entries) {
+      if (!current.containsKey(oldEntry.key)) {
+        changed.putIfAbsent(oldEntry.key, () => oldEntry.value.path);
       }
     }
 
@@ -151,7 +171,7 @@ final class SwiftSourceWatcher {
       ..clear()
       ..addAll(current);
 
-    final result = changed.toList()..sort();
+    final result = changed.values.toList()..sort();
     return result;
   }
 
@@ -159,7 +179,12 @@ final class SwiftSourceWatcher {
   /// check (used after a failed rebuild so fixing or retrying still compiles).
   void invalidate(Iterable<String> pathsToInvalidate) {
     for (final rawPath in pathsToInvalidate) {
-      _hashes[paths.normalize(rawPath)] = -1;
+      final key = paths.canonicalize(rawPath);
+      final existing = _hashes[key];
+      _hashes[key] = (
+        path: existing?.path ?? paths.normalize(rawPath),
+        hash: -1,
+      );
     }
   }
 
@@ -167,35 +192,69 @@ final class SwiftSourceWatcher {
     Directory directory, {
     required List<String> files,
     required Set<String> seen,
+    required Set<String> visitedDirs,
   }) {
-    final entries = directory.listSync(followLinks: false).toList()
-      ..sort((a, b) => a.path.compareTo(b.path));
+    final dirKey = _directoryVisitKey(directory);
+    if (!visitedDirs.add(dirKey)) return;
+
+    final List<FileSystemEntity> entries;
+    try {
+      entries = directory.listSync(followLinks: false).toList()
+        ..sort((a, b) => a.path.compareTo(b.path));
+    } on FileSystemException {
+      return;
+    }
+
     for (final entry in entries) {
       final name = paths.basename(entry.path);
-      final type = fileSystem.typeSync(entry.path);
-      if (type == FileSystemEntityType.directory) {
-        if (skippedDirectories.contains(name)) continue;
-        _scanDirectory(entry as Directory, files: files, seen: seen);
-      } else if (type == FileSystemEntityType.file && _isWatchedFile(name)) {
+      final FileSystemEntityType type;
+      try {
+        type = fileSystem.typeSync(entry.path, followLinks: false);
+      } on FileSystemException {
+        continue;
+      }
+      if (type == FileSystemEntityType.directory && entry is Directory) {
+        if (_skippedDirectoriesLower.contains(name.toLowerCase())) continue;
+        _scanDirectory(
+          entry,
+          files: files,
+          seen: seen,
+          visitedDirs: visitedDirs,
+        );
+      } else if (type == FileSystemEntityType.file &&
+          entry is File &&
+          _isWatchedFile(name)) {
         final normalized = paths.normalize(entry.path);
-        if (seen.add(normalized)) {
+        if (seen.add(paths.canonicalize(normalized))) {
           files.add(normalized);
         }
       }
     }
   }
 
+  String _directoryVisitKey(Directory directory) {
+    try {
+      return paths.canonicalize(directory.resolveSymbolicLinksSync());
+    } on FileSystemException {
+      return paths.canonicalize(directory.path);
+    }
+  }
+
   bool _isWatchedFile(String basename) {
-    if (watchedFilenames.contains(basename)) return true;
+    if (_watchedFilenamesLower.contains(basename.toLowerCase())) return true;
     final ext = paths.extension(basename).toLowerCase();
     return watchedExtensions.contains(ext);
   }
 
   int? _hashFile(String path) {
-    final file = fileSystem.file(path);
-    if (!file.existsSync()) return null;
-    final bytes = file.readAsBytesSync();
-    return _fnv1a64(bytes);
+    try {
+      final file = fileSystem.file(path);
+      if (!file.existsSync()) return null;
+      final bytes = file.readAsBytesSync();
+      return _fnv1a64(bytes);
+    } on FileSystemException {
+      return null;
+    }
   }
 
   int _fnv1a64(Uint8List bytes) {

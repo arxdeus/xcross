@@ -44,6 +44,9 @@ final class XcframeworkResolver {
   const XcframeworkResolver({required this.fileSystem, required this.paths});
 
   static const _machoMagic64 = 0xFEEDFACF;
+  static const _fatMagic = 0xCAFEBABE;
+  static const _fatMagic64 = 0xCAFEBABF;
+  static const _machoHeaderSize64 = 32;
   static const _mhDylibFileType = 6;
 
   final HostFileSystemInterface fileSystem;
@@ -166,15 +169,35 @@ final class XcframeworkResolver {
     return isDynamicMachOBytes(bytes);
   }
 
-  /// Returns true when [bytes] begins with a thin 64-bit Mach-O `MH_DYLIB`
-  /// header (`0xFEEDFACF`, `filetype == 6`), false for `!<arch>\n` or non-dylib.
+  /// Returns true when [bytes] begins with a thin or universal/fat 64-bit
+  /// Mach-O `MH_DYLIB` slice (`0xFEEDFACF`, `filetype == 6`), false for
+  /// `!<arch>\n` or non-dylib.
   static bool isDynamicMachOBytes(Uint8List bytes) {
-    if (bytes.length < 16) return false;
+    if (bytes.length < _machoHeaderSize64) return false;
     final data = ByteData.sublistView(bytes);
-    final magic = data.getUint32(0, Endian.little);
-    if (magic != _machoMagic64) return false;
-    final fileType = data.getUint32(12, Endian.little);
-    return fileType == _mhDylibFileType;
+    if (_isThinDynamicMachO(data, 0, bytes.length)) return true;
+
+    final fatMagic = data.getUint32(0);
+    if (fatMagic != _fatMagic && fatMagic != _fatMagic64) return false;
+    final stride = fatMagic == _fatMagic64 ? 32 : 20;
+    final count = data.getUint32(4);
+    for (var index = 0; index < count; index++) {
+      final entry = 8 + index * stride;
+      if (entry + stride > bytes.length) return false;
+      final offset = fatMagic == _fatMagic64
+          ? data.getUint64(entry + 8)
+          : data.getUint32(entry + 8);
+      if (_isThinDynamicMachO(data, offset, bytes.length)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static bool _isThinDynamicMachO(ByteData data, int offset, int totalLength) {
+    if (offset < 0 || offset + _machoHeaderSize64 > totalLength) return false;
+    return data.getUint32(offset, Endian.little) == _machoMagic64 &&
+        data.getUint32(offset + 12, Endian.little) == _mhDylibFileType;
   }
 
   String _defaultBinaryPath(String libraryPath) {

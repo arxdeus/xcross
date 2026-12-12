@@ -69,6 +69,7 @@ final class NativeTargetRequest {
     this.cxxLanguageStandard,
     this.workingDirectory,
     this.linkObjcFlag = false,
+    this.linksSwift = false,
   });
 
   final String targetName;
@@ -110,6 +111,7 @@ final class NativeTargetRequest {
   final String? cxxLanguageStandard;
   final String? workingDirectory;
   final bool linkObjcFlag;
+  final bool linksSwift;
 }
 
 /// Output paths produced by compiling/linking a [NativeTargetRequest].
@@ -178,7 +180,7 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
         generatedHeaderDir: generatedHeaderDir,
         expandedFrameworkDirs: expandedFrameworkDirs,
         needsObjcHeader:
-            hasObjcSources || _isLibraryOrFramework(request.productKind),
+            hasAnyCStyleSources || _isLibraryOrFramework(request.productKind),
         needsSwiftModule:
             hasAnyCStyleSources ||
             request.moduleOutputDir != null ||
@@ -556,7 +558,7 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
       request.minimumOsVersion,
     );
 
-    final useSwiftDriver = request.swiftFiles.isNotEmpty;
+    final useSwiftDriver = request.swiftFiles.isNotEmpty || request.linksSwift;
     final useCxxDriver =
         !useSwiftDriver &&
         (request.cxxFiles.isNotEmpty || request.objcxxFiles.isNotEmpty);
@@ -618,6 +620,7 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
 
     final needsObjcFlag =
         request.linkObjcFlag ||
+        request.linksSwift ||
         request.swiftFiles.isNotEmpty ||
         request.objcFiles.isNotEmpty ||
         request.objcxxFiles.isNotEmpty;
@@ -693,6 +696,12 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
       } else {
         args.add('-l$library');
       }
+    }
+
+    if (useSwiftDriver &&
+        (request.cxxFiles.isNotEmpty || request.objcxxFiles.isNotEmpty) &&
+        !_alreadyLinksCxx(request)) {
+      args.add('-lc++');
     }
 
     args.addAll(
@@ -820,28 +829,85 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
     };
   }
 
+  bool _alreadyLinksCxx(NativeTargetRequest request) {
+    for (final lib in request.linkedLibraries) {
+      final trimmed = lib.trim();
+      if (trimmed == 'c++' || trimmed == '-lc++' || trimmed == 'libc++.tbd') {
+        return true;
+      }
+    }
+    return request.otherLdFlags.any((f) => f == '-lc++');
+  }
+
   List<String> _normalizeLinkerFlags(
     List<String> flags, {
     required bool useSwiftDriver,
   }) {
     if (!useSwiftDriver) return flags;
-    const twoArgPassThrough = <String>{
+    const directTwoArg = <String>{
       '-F',
       '-L',
+      '-l',
       '-framework',
-      '-weak_framework',
-      '-rpath',
-      '-force_load',
-      '-install_name',
-      '-e',
-      '-Xlinker',
+      '-Xclang-linker',
     };
-    const oneArgLinkerOnly = <String>{
-      '-ObjC',
-      '-all_load',
-      '-dead_strip',
-      '-application_extension',
-      '-no_implicit_dylibs',
+    const linkerTwoArg = <String>{
+      '-weak_framework',
+      '-force_load',
+      '-rpath',
+      '-e',
+      '-install_name',
+      '-undefined',
+      '-u',
+      '-exported_symbols_list',
+      '-unexported_symbols_list',
+      '-exported_symbol',
+      '-unexported_symbol',
+      '-reexported_symbols_list',
+      '-allowable_client',
+      '-sub_library',
+      '-sub_umbrella',
+      '-reexport_framework',
+      '-reexport_library',
+      '-weak_library',
+      '-lazy_framework',
+      '-lazy_library',
+      '-needed_framework',
+      '-needed_library',
+      '-upward_framework',
+      '-upward_library',
+      '-compatibility_version',
+      '-current_version',
+      '-bundle_loader',
+      '-umbrella',
+      '-client_name',
+      '-filelist',
+      '-dependency_info',
+      '-map',
+      '-order_file',
+      '-pagezero_size',
+      '-segalign',
+      '-stack_size',
+      '-dyld_env',
+      '-add_ast_path',
+      '-init',
+      '-arch',
+      '-syslibroot',
+    };
+    const linkerThreeArg = <String>{'-alias'};
+    const linkerFourArg = <String>{
+      '-sectcreate',
+      '-platform_version',
+      '-segprot',
+    };
+    const directSingleFlags = <String>{
+      '-emit-library',
+      '-static-stdlib',
+      '-static-executable',
+      '-nostdlib',
+      '-no-stdlib-rpath',
+      '-g',
+      '-v',
     };
 
     final normalized = <String>[];
@@ -855,33 +921,53 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
         }
         continue;
       }
-      if (flag == '-weak_framework' && i + 1 < flags.length) {
+      if (flag == '-Xlinker' && i + 1 < flags.length) {
+        normalized.addAll(['-Xlinker', flags[++i]]);
+        continue;
+      }
+      if (directTwoArg.contains(flag) && i + 1 < flags.length) {
+        normalized.addAll([flag, flags[++i]]);
+        continue;
+      }
+      if (linkerFourArg.contains(flag) && i + 3 < flags.length) {
         normalized.addAll([
           '-Xlinker',
-          '-weak_framework',
+          flag,
+          '-Xlinker',
+          flags[++i],
+          '-Xlinker',
+          flags[++i],
           '-Xlinker',
           flags[++i],
         ]);
         continue;
       }
-      if (flag == '-force_load' && i + 1 < flags.length) {
-        normalized.addAll(['-Xlinker', '-force_load', '-Xlinker', flags[++i]]);
+      if (linkerThreeArg.contains(flag) && i + 2 < flags.length) {
+        normalized.addAll([
+          '-Xlinker',
+          flag,
+          '-Xlinker',
+          flags[++i],
+          '-Xlinker',
+          flags[++i],
+        ]);
         continue;
       }
-      if (flag == '-rpath' && i + 1 < flags.length) {
-        normalized.addAll(['-Xlinker', '-rpath', '-Xlinker', flags[++i]]);
+      if (linkerTwoArg.contains(flag) && i + 1 < flags.length) {
+        normalized.addAll(['-Xlinker', flag, '-Xlinker', flags[++i]]);
         continue;
       }
-      if (flag == '-e' && i + 1 < flags.length) {
-        normalized.addAll(['-Xlinker', '-e', '-Xlinker', flags[++i]]);
+      if (directSingleFlags.contains(flag) ||
+          flag.startsWith('-F') ||
+          flag.startsWith('-L') ||
+          flag.startsWith('-l') ||
+          flag.startsWith('-use-ld=') ||
+          flag.startsWith('-sanitize')) {
+        normalized.add(flag);
         continue;
       }
-      if (oneArgLinkerOnly.contains(flag)) {
+      if (flag.startsWith('-')) {
         normalized.addAll(['-Xlinker', flag]);
-        continue;
-      }
-      if (twoArgPassThrough.contains(flag) && i + 1 < flags.length) {
-        normalized.addAll([flag, flags[++i]]);
         continue;
       }
       normalized.add(flag);

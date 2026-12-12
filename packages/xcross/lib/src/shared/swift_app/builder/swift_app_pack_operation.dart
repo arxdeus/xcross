@@ -96,7 +96,9 @@ final class SwiftAppPackOperation<T extends PlatformHostInterface> {
 
     final fs = target.host.fileSystem;
     final paths = target.host.paths.context;
-    final root = paths.normalize(projectRoot ?? _currentDirectory());
+    final root = paths.normalize(
+      paths.absolute(projectRoot ?? _currentDirectory()),
+    );
 
     final SwiftProject project;
     if (_detectProject case final detect?) {

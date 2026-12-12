@@ -5,6 +5,7 @@
 @internal
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -58,7 +59,8 @@ abstract final class SwiftBuildHelpers {
   }
 
   /// Splits path-list Xcode build settings (`HEADER_SEARCH_PATHS`, etc.) where
-  /// entries may contain quoted spaces or unquoted tokens.
+  /// entries may contain quoted spaces or unquoted tokens without treating
+  /// Windows backslashes as escape sequences.
   static List<String> tokenizeShellWords(String raw) {
     final result = <String>[];
     final current = StringBuffer();
@@ -70,8 +72,6 @@ abstract final class SwiftBuildHelpers {
       if (quote != null) {
         if (char == quote) {
           quote = null;
-        } else if (char == r'\' && quote == '"' && i + 1 < raw.length) {
-          current.write(raw[++i]);
         } else {
           current.write(char);
         }
@@ -92,16 +92,6 @@ abstract final class SwiftBuildHelpers {
           inToken = false;
         }
         continue;
-      }
-
-      if (char == r'\' && i + 1 < raw.length) {
-        final next = raw[i + 1];
-        if (next == ' ' || next == '"' || next == "'" || next == r'\') {
-          current.write(next);
-          i++;
-          inToken = true;
-          continue;
-        }
       }
 
       current.write(char);
@@ -426,9 +416,14 @@ abstract final class SwiftBuildHelpers {
       bytes.length >= 4 &&
       ByteData.sublistView(bytes).getUint32(0, Endian.little) == 0xFEEDFACF;
 
+  static const _plistDoctype =
+      '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
+      '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">';
+
   /// Parses either a binary (`bplist00`) or XML Apple `.plist` payload into a
-  /// Dart object.
-  static Object parsePlistBytes(Uint8List bytes) {
+  /// Dart object, stripping any leading UTF-8 BOM and suppressing parser
+  /// stdout noise.
+  static Object parsePlistBytes(Uint8List bytes) => runZoned(() {
     if (bytes.length >= 6 &&
         bytes[0] == 0x62 &&
         bytes[1] == 0x70 &&
@@ -440,6 +435,13 @@ abstract final class SwiftBuildHelpers {
         bytes.buffer.asByteData(bytes.offsetInBytes, bytes.lengthInBytes),
       );
     }
-    return PropertyListSerialization.propertyListWithString(utf8.decode(bytes));
-  }
+    var xml = utf8.decode(bytes);
+    if (xml.startsWith('\uFEFF')) {
+      xml = xml.substring(1);
+    }
+    if (!xml.contains('<!DOCTYPE') && xml.contains('<plist')) {
+      xml = xml.replaceFirst('<plist', '$_plistDoctype\n<plist');
+    }
+    return PropertyListSerialization.propertyListWithString(xml);
+  }, zoneSpecification: ZoneSpecification(print: (_, _, _, _) {}));
 }
