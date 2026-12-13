@@ -297,8 +297,8 @@ Iterable<String> _words(String? value) => (value ?? '')
 // options such as response files, host plugins, output paths or linker flags.
 final _supportedClangFlag = RegExp(
   r'^-(?:D[A-Za-z_]\w*(?:=[^\s\x00]+)?|U[A-Za-z_]\w*|W[\w=-]+|w|'
-  r'std=[A-Za-z0-9+]+|f(?:no-)?(?:objc-arc|objc-weak|blocks|exceptions|'
-  r'objc-exceptions|rtti|modules|strict-aliasing|omit-frame-pointer)|'
+  'std=[A-Za-z0-9+]+|f(?:no-)?(?:objc-arc|objc-weak|blocks|exceptions|'
+  'objc-exceptions|rtti|modules|strict-aliasing|omit-frame-pointer)|'
   r'fvisibility=(?:hidden|default)|O[0-3sz])$',
 );
 
