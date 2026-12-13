@@ -424,15 +424,21 @@ OTHER_SWIFT_FLAGS[sdk=iphonesimulator*] = $(inherited) -D SIM_ONLY
       for (final hosts in [
         const ['NativeApp'],
         const ['NativeApp', 'MyExt'],
+        const ['CoreStatic'],
+        const ['NativeApp', 'MyExt', 'CoreStatic', 'MyKit'],
       ]) {
         final pods = ctx.join(root, 'Pods');
         final targets = StringBuffer();
         for (final host in hosts) {
           final name = 'Pods-$host';
+          final shared = host == 'MyExt' ? '' : '-lz -framework Security';
+          Directory(
+            ctx.join(pods, '${host}Search'),
+          ).createSync(recursive: true);
           targets.writeln('''
     $host = { isa = PBXNativeTarget; name = "$name"; buildConfigurationList = CFG_$host; };
     CFG_$host = { isa = XCConfigurationList; buildConfigurations = (DBG_$host); };
-    DBG_$host = { isa = XCBuildConfiguration; name = Debug; buildSettings = { OTHER_LDFLAGS = "-l$host"; }; };
+    DBG_$host = { isa = XCBuildConfiguration; name = Debug; buildSettings = { OTHER_LDFLAGS = "-l$host $shared"; FRAMEWORK_SEARCH_PATHS = "${host}Search"; }; };
 ''');
           File(ctx.join(pods, '$host.txt')).createSync(recursive: true);
           File(
@@ -465,7 +471,10 @@ OTHER_SWIFT_FLAGS[sdk=iphonesimulator*] = $(inherited) -D SIM_ONLY
         );
         final app = rebuilt.outputPath;
         final ext = ctx.join(app, 'PlugIns', 'MyExt.appex');
-        expect(File(ctx.join(app, 'NativeApp.txt')).existsSync(), isTrue);
+        expect(
+          File(ctx.join(app, 'NativeApp.txt')).existsSync(),
+          hosts.contains('NativeApp'),
+        );
         expect(File(ctx.join(ext, 'NativeApp.txt')).existsSync(), isFalse);
         expect(File(ctx.join(app, 'MyExt.txt')).existsSync(), isFalse);
         expect(
@@ -473,14 +482,43 @@ OTHER_SWIFT_FLAGS[sdk=iphonesimulator*] = $(inherited) -D SIM_ONLY
           hosts.contains('MyExt'),
         );
         final calls = harness.processHandler.invocations;
+        if (!hosts.contains('NativeApp')) {
+          expect(File(ctx.join(app, 'CoreStatic.txt')).existsSync(), isTrue);
+          final consumers = calls.where(
+            (i) => i.arguments.contains('-lCoreStatic'),
+          );
+          expect(consumers, hasLength(2));
+          for (final link in consumers) {
+            expect(link.arguments, contains('-lz'));
+            expect(link.arguments.join(' '), contains('CoreStaticSearch'));
+          }
+          continue;
+        }
         final appLink = calls.singleWhere(
           (i) => i.arguments.contains('-lNativeApp'),
         );
         expect(appLink.arguments, isNot(contains('-lMyExt')));
         expect(
           calls.where((i) => i.arguments.contains('-lMyExt')),
-          hasLength(hosts.length - 1),
+          hasLength(hosts.contains('MyExt') ? 1 : 0),
         );
+        if (hosts.contains('CoreStatic')) {
+          final kit = ctx.join(app, 'Frameworks', 'MyKit.framework');
+          expect(File(ctx.join(app, 'CoreStatic.txt')).existsSync(), isTrue);
+          expect(File(ctx.join(kit, 'CoreStatic.txt')).existsSync(), isTrue);
+          expect(File(ctx.join(kit, 'MyKit.txt')).existsSync(), isTrue);
+          expect(File(ctx.join(app, 'MyKit.txt')).existsSync(), isFalse);
+          final kitLink = calls.singleWhere(
+            (i) => i.arguments.contains('-lMyKit'),
+          );
+          for (final link in [appLink, kitLink]) {
+            for (final flag in ['-lCoreStatic', '-lz', 'Security']) {
+              expect(link.arguments.where((arg) => arg == flag), hasLength(1));
+            }
+            expect(link.arguments.join(' '), contains('CoreStaticSearch'));
+          }
+          expect(appLink.arguments.join(' '), isNot(contains('MyKitSearch')));
+        }
       }
     },
   );
