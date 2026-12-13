@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/flutter/models/internal/pubspec_asset_transformer.dart';
 
 /// One `flutter: assets:` entry: a bare path or `{path, flavors, platforms,
 /// transformers}`. A trailing `/` names a directory (non-recursive).
@@ -12,14 +13,14 @@ final class PubspecAsset {
     required this.path,
     this.flavors = const {},
     this.platforms = const {},
-    this.hasTransformers = false,
+    this.transformers = const [],
   });
 
   /// File or directory, relative to `pubspec.yaml`.
   final String path;
   final Set<String> flavors;
   final Set<String> platforms;
-  final bool hasTransformers;
+  final List<PubspecAssetTransformer> transformers;
 
   bool get isDirectory => path.endsWith('/');
 

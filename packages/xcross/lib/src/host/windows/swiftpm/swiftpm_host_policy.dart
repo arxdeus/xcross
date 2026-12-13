@@ -11,6 +11,7 @@ import 'package:xcross/src/shared/sdk/swift_environment_host.dart';
 import 'package:xcross/src/shared/swiftpm/build_plan.dart';
 import 'package:xcross/src/shared/swiftpm/host_policy.dart';
 import 'package:xcross/src/shared/swiftpm/manifest_compiler.dart';
+import 'package:xcross/src/shared/swiftpm/package_types.dart';
 
 @internal
 final class WindowsSwiftPmHostPolicy implements SwiftPmHostPolicy {
@@ -75,8 +76,15 @@ final class WindowsSwiftPmHostPolicy implements SwiftPmHostPolicy {
   bool get warmsImplicitModules => true;
 
   @override
-  Future<bool> repairBuildPlan(String scratchPath, String targetBuildDir) =>
-      repairs.repairWindowsGeneratedBuildFiles(scratchPath, targetBuildDir);
+  Future<bool> repairBuildPlan(
+    String scratchPath,
+    String targetBuildDir, {
+    SwiftPmBuildConfiguration configuration = SwiftPmBuildConfiguration.debug,
+  }) => repairs.repairWindowsGeneratedBuildFiles(
+    scratchPath,
+    targetBuildDir,
+    configuration: configuration,
+  );
 
   @override
   List<String> selectInteropTargets(

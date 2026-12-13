@@ -54,20 +54,26 @@ void main() {
   );
 
   test('named host strategies select exact archives and overlay plans', () {
-    expect(session.hosts.linuxX64.installationArtifacts('2.2.20'), [
+    expect(
+      session.hosts.linuxX64.hostArtifact('2.2.20'),
       'kotlin-native-prebuilt-2.2.20-linux-x86_64.tar.gz',
-      'kotlin-native-prebuilt-2.2.20-macos-x86_64.tar.gz',
-    ]);
+    );
     expect(
       session.hosts.windowsX64.hostArtifact('2.2.20'),
       'kotlin-native-prebuilt-2.2.20-windows-x86_64.zip',
     );
-    expect(session.hosts.macosArm64.installationArtifacts('2.2.20'), [
+    expect(
+      session.hosts.macosArm64.hostArtifact('2.2.20'),
       'kotlin-native-prebuilt-2.2.20-macos-aarch64.tar.gz',
-    ]);
-    expect(session.hosts.macosX64.installationArtifacts('2.2.20'), [
+    );
+    expect(
+      session.hosts.macosX64.hostArtifact('2.2.20'),
       'kotlin-native-prebuilt-2.2.20-macos-x86_64.tar.gz',
-    ]);
+    );
+    expect(session.hosts.linuxX64.requiresIosOverlay, isTrue);
+    expect(session.hosts.windowsX64.requiresIosOverlay, isTrue);
+    expect(session.hosts.macosArm64.requiresIosOverlay, isFalse);
+    expect(session.hosts.macosX64.requiresIosOverlay, isFalse);
   });
 
   for (final architecture in ['arm64', 'aarch64', ' ARM64 ']) {
@@ -148,11 +154,7 @@ void main() {
   test('host-bound target carries one consistent platform descriptor', () {
     final host = session.hosts.macosArm64;
     final iphone = IPhoneComposeTarget(IPhoneTarget(host.host), host);
-    final simulator = SimulatorComposeTarget(
-      SimulatorTarget(host.host),
-      host,
-      signing: FixtureSimulatorSigning(host.host),
-    );
+    final simulator = SimulatorComposeTarget(SimulatorTarget(host.host), host);
     expect(iphone.host, same(host.host));
     expect(simulator.host, same(host.host));
     expect(iphone.targetTriple, 'arm64-apple-ios15.0');
@@ -160,23 +162,9 @@ void main() {
     expect(iphone.gradleTarget, 'iosArm64');
     expect(simulator.gradleTarget, 'iosSimulatorArm64');
     expect(simulator.compilerRtName, 'libclang_rt.iossim.a');
-    expect(simulator.gradleArguments('/kn'), ['-Pkotlin.native.home=/kn']);
-    expect(iphone.gradleArguments('/kn'), isEmpty);
     expect(
       () => simulator.validateOutput(ipa: true),
       throwsA(isA<XcrossError>()),
-    );
-  });
-
-  test('simulator signer must belong to exact same host instance', () {
-    final host = session.hosts.macosArm64;
-    expect(
-      () => SimulatorComposeTarget(
-        SimulatorTarget(host.host),
-        host,
-        signing: FixtureSimulatorSigning(MacOSHost(architecture: 'arm64')),
-      ),
-      throwsArgumentError,
     );
   });
 

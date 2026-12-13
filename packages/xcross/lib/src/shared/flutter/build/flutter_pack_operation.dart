@@ -6,7 +6,7 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/flutter/build/flutter_packer.dart';
-import 'package:xcross/src/shared/flutter/build/pbxproj.dart';
+import 'package:xcross/src/shared/flutter/build/xcode_configuration.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
 import 'package:xcross/src/shared/models/pack_result.dart';
@@ -40,6 +40,7 @@ abstract final class FlutterPackOperation {
       artifactJunctionCapabilityResolver: () => runtime.plugins
           .resolveArtifactJunctionCapabilities(workspace: workspace),
     );
+    runtime.runner.log.logInfo('Version', packer.request.versions.describe());
     final bundleDir = runtime.host.fileSystem.directory(
       p.join(packer.outputDirectory, '${packer.appName}.app'),
     );

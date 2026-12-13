@@ -1,7 +1,8 @@
 # xcross GitLab CI/CD component
 
-Build and sign Flutter and Compose Multiplatform iOS apps on GitLab's Linux
-runners with [xcross](https://github.com/arxdeus/xcross). No Mac, no Xcode.
+Build and sign Flutter, Compose Multiplatform, and Swift/Xcode iOS apps on
+GitLab's Linux runners with [xcross](https://github.com/arxdeus/xcross). No Mac,
+no Xcode.
 
 The component adds one job that:
 
@@ -11,9 +12,8 @@ The component adds one job that:
 3. extracts the Darwin SDK from your Xcode `.xip` once and caches it,
 4. signs in with an App Store Connect API key and restores your saved signing
    identity,
-5. runs `xcross flutter build` or `xcross compose build`,
-6. uploads the `.ipa` / `.app` as a job artifact and exposes its path to later
-   jobs as `XCROSS_OUTPUT_*` variables (dotenv report).
+5. runs `xcross flutter build`, `xcross compose build`, or `xcross swift build`,
+6. uploads the `.ipa` / `.app` (including `build/xcross-ios-simulator/*.app` and `build/xcross-ios/simulator/*.app` for simulator builds) as a job artifact and exposes its path to later jobs as `XCROSS_OUTPUT_*` variables (dotenv report).
 
 ## Usage
 
@@ -66,6 +66,20 @@ include:
       working-directory: composeApp
 ```
 
+### Swift / Xcode
+
+```yaml
+include:
+  - component: $CI_SERVER_FQDN/arxdeus/xcross-ci/build@~latest
+    inputs:
+      image: ubuntu:24.04
+      framework: swift
+      project: MyApp.xcworkspace
+      scheme: MyApp
+```
+
+For simulator builds, pass `target-platform: simulator` and `ipa: false` (`ipa` defaults to `true`, and simulator builds only produce `.app` bundles at `build/xcross-ios/simulator/*.app` for Swift or `build/xcross-ios-simulator/*.app` for Flutter).
+
 ## CI/CD variables
 
 Set these under **Settings › CI/CD › Variables**, protected and masked:
@@ -105,12 +119,12 @@ It holds a private key.
 |---|---|---|
 | `job-name` | `xcross-ios` | Job name |
 | `stage` | `build` | Stage |
-| `image` | `ghcr.io/cirruslabs/flutter:stable` | Ubuntu 22.04/24.04 or Debian 12 based image with Flutter, or JDK 21 for Compose. Root or passwordless sudo |
+| `image` | `ghcr.io/cirruslabs/flutter:stable` | Ubuntu 22.04/24.04 or Debian 12 based image with Flutter, JDK 21 for Compose, or any Ubuntu/Debian base image for Swift (`toolchain: auto` installs Swift and LLVM). Root or passwordless sudo |
 | `working-directory` | `.` | Project directory |
-| `framework` | `auto` | `auto`, `flutter` or `compose` |
-| `mode` | `release` | Flutter `debug` / `profile` / `release`, Compose `debug` / `release` |
-| `ipa` | `true` | `.ipa` instead of `.app` |
-| `target-platform` | `iphone` | `iphone` or `simulator` |
+| `framework` | `auto` | `auto`, `flutter`, `compose` or `swift` |
+| `mode` | `release` | Flutter `debug` / `profile` / `release`, Compose and Swift `debug` / `release` |
+| `ipa` | `true` | `.ipa` instead of `.app`. Set `ipa: false` when `target-platform: simulator` (simulator builds only produce `.app` and fail with `ipa: true`) |
+| `target-platform` | `iphone` | `iphone` or `simulator` (set `ipa: false` with `simulator`; Compose is macOS-only, Swift works on Linux too) |
 | `sign` | `false` | Sign with a development profile |
 | `udid` | | Registered device to sign for, required with `sign` |
 | `export-method` | `development` | `app-store` signs for TestFlight and the App Store (needs `mode: release`), `ad-hoc` for every registered device. Both always sign an `.ipa` |
@@ -125,7 +139,8 @@ It holds a private key.
 | `signing-state` | `$XCROSS_CI_SIGNING_STATE` | base64 or a File variable |
 | `xcode-xip` | `$XCODE_XIP_URL` | URL or path |
 | `target`, `flavor`, `build-name`, `build-number`, `dart-defines`, `split-debug-info`, `obfuscate` | | Flutter options |
-| `bundle-id`, `app-name` | | Compose options |
+| `bundle-id`, `app-name` | | Compose and Swift options (bundle identifier and product name overrides) |
+| `project`, `scheme`, `product` | | Swift / Xcode options (`--project`, `--scheme`, `--product`) |
 | `xcross-version` | `latest` | Release tag |
 | `ci-ref` | | Ref to fetch `ci/xcross-ci.sh` from, default the release tag |
 | `swift-version` | `6.4.0` | The Darwin SDK is tied to it |
@@ -150,12 +165,13 @@ Later jobs that `needs` the build job get:
 
 | Variable | |
 |---|---|
-| `XCROSS_OUTPUT_PATH` | The `.ipa` or `.app` |
+| `XCROSS_OUTPUT_PATH` | The `.ipa` or `.app` (including `build/xcross-ios-simulator/*.app` and `build/xcross-ios/simulator/*.app` for simulator builds) |
 | `XCROSS_OUTPUT_IPA_PATH` / `XCROSS_OUTPUT_APP_PATH` | The same, by kind |
 | `XCROSS_OUTPUT_DSYM_PATH` | dSYM, profile and release |
 | `XCROSS_OUTPUT_SIGNED` | `true` or `false` |
 | `XCROSS_OUTPUT_BUNDLE_ID` | Bundle id it was signed as |
 | `XCROSS_OUTPUT_EXPORT_METHOD` | `development`, `app-store` or `ad-hoc` |
+| `XCROSS_OUTPUT_FRAMEWORK` | `flutter`, `compose` or `swift` |
 | `XCROSS_OUTPUT_UPLOAD_ID` | App Store Connect upload id, with `upload` |
 | `XCROSS_OUTPUT_XCROSS_VERSION` | xcross release used |
 

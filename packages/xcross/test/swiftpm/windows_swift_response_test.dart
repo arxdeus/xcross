@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/host/windows/swiftpm/windows_swift_plan_repair.dart';
+import 'package:xcross/src/shared/swiftpm/package_types.dart';
 
 import 'swiftpm_test_context.dart';
 
@@ -260,4 +261,84 @@ void main() {
       expect(File(invocation.last.substring(1)).existsSync(), isTrue);
     },
   );
+
+  test('repairs release.yaml and release plugin-tools-description.json when '
+      'configuration is release', () async {
+    final root = await Directory.systemTemp.createTemp('xcross-release-plan-');
+    addTearDown(() => root.delete(recursive: true));
+    final scratch = root.path;
+    final targetBuildDir = p.join(scratch, 'arm64-apple-ios', 'release');
+    Directory(targetBuildDir).createSync(recursive: true);
+
+    final include = p.join(targetBuildDir, 'App.build');
+    final interop = ['-Xcc', '-I', '-Xcc', include];
+    final releaseArgs = ['swiftc.exe', ...interop, '-D', 'R' * 29000];
+    final debugArgs = ['swiftc.exe', '-D', 'D' * 29000];
+    final releasePlan = File(p.join(scratch, 'release.yaml'))
+      ..writeAsStringSync('    args: ${jsonEncode(releaseArgs)}\n');
+    final debugPlan = File(p.join(scratch, 'debug.yaml'))
+      ..writeAsStringSync('    args: ${jsonEncode(debugArgs)}\n');
+
+    final hostTriple = switch (_windowsRuntime.runner.host.architecture) {
+      'arm64' => 'aarch64-unknown-windows-msvc',
+      'x64' => 'x86_64-unknown-windows-msvc',
+      _ => null,
+    };
+    File? releasePluginJson;
+    File? debugPluginJson;
+    if (hostTriple != null) {
+      releasePluginJson =
+          File(
+              p.join(
+                scratch,
+                hostTriple,
+                'release',
+                'plugin-tools-description.json',
+              ),
+            )
+            ..parent.createSync(recursive: true)
+            ..writeAsStringSync(r'{"path":"\\\\?\\C:\\?\\C:\\pkg"}');
+      debugPluginJson =
+          File(
+              p.join(
+                scratch,
+                hostTriple,
+                'debug',
+                'plugin-tools-description.json',
+              ),
+            )
+            ..parent.createSync(recursive: true)
+            ..writeAsStringSync(r'{"path":"\\\\?\\C:\\?\\C:\\pkg"}');
+    }
+
+    expect(
+      await _windowsRuntime.hostPolicy.repairBuildPlan(
+        scratch,
+        targetBuildDir,
+        configuration: SwiftPmBuildConfiguration.release,
+      ),
+      isTrue,
+    );
+
+    expect(
+      await debugPlan.readAsString(),
+      '    args: ${jsonEncode(debugArgs)}\n',
+    );
+    expect(await releasePlan.readAsString(), contains('@'));
+    expect(
+      _swiftPmRuntime.planReader.manifestCarriesInteropSearchPaths(
+        scratch,
+        interop,
+        configuration: SwiftPmBuildConfiguration.release,
+      ),
+      isTrue,
+    );
+    if (releasePluginJson != null && debugPluginJson != null) {
+      expect(await releasePluginJson.readAsString(), r'{"path":"C:\\pkg"}');
+      expect(
+        await debugPluginJson.readAsString(),
+        r'{"path":"\\\\?\\C:\\?\\C:\\pkg"}',
+      );
+    }
+  });
 }

@@ -150,6 +150,12 @@ Compiling Runner | | xcross's Objective-C `FlutterAppDelegate` shim, compiled wi
 Assemble | | Info.plist, icons, launch screen, entitlements, app extensions, then the `.app`.
 ```
 
+### Asset transformers
+
+xcross runs the `transformers` declared on Flutter assets and shaders, including those from dependencies. Each selected file and resolution variant goes through the listed packages in order. The bundle keeps the original asset key. For shaders, `impellerc` compiles the transformed source.
+
+Make sure each transformer package is available to `dart run` from the app root. xcross uses the selected Flutter SDK's Dart executable, forwards each step's `args` and sets `FLUTTER_BUILD_MODE` to `debug`, `profile` or `release`. If a step exits unsuccessfully or produces no output file, the build stops and reports the package, asset and tool output.
+
 <details>
 <summary>Engine artifacts and the Flutter SDK</summary>
 
@@ -158,6 +164,8 @@ Assemble | | Info.plist, icons, launch screen, entitlements, app extensions, the
 On Linux and Windows, iOS artifacts already in the SDK are reused only when the framework's engine revision matches the SDK engine. Mismatched ones are fetched into the xcross cache instead, so a stale `Flutter.framework` can no longer reject the kernel with `Invalid SDK hash`.
 
 flutter_tools runs inside an xcross-owned workspace that reads the Flutter SDK and engine artifacts without writing to them. A partial, stale or written-through workspace is rebuilt rather than reused. Read-only Flutter SDKs work.
+
+**Windows paths with spaces.** If `Building native assets` fails at `dart compile kernel` with a truncated path such as `'C:\Users\Example' is not recognized`, use Flutter **3.50.0 or later**. Flutter 3.47.x bundles a hook runner that invokes Dart through `cmd.exe`, which can strip the quotes around the cached Dart executable. Flutter 3.50.0 includes the [upstream fix](https://github.com/dart-lang/native/pull/3466). Select the updated SDK in xcross and rerun the build or install. You do not need to move the cache or use an 8.3 profile name.
 
 </details>
 

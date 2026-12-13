@@ -309,5 +309,9 @@ final class ComposeBuildCommand<T extends PlatformHostInterface>
             'external re-signer)',
       null => 'Wrote $finalPath',
     });
+    log.events?.event('artifact', {
+      'kind': options.ipa && isApp ? 'ipa' : result.kind.name,
+      'path': finalPath,
+    });
   }
 }

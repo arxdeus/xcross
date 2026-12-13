@@ -25,8 +25,5 @@ final class LinuxComposeHost<T extends LinuxHostInterface>
   bool supportsJavaArchitecture(String architecture) =>
       isX64Architecture(architecture);
   @override
-  List<String> installationArtifacts(String version) => [
-    hostArtifact(version),
-    'kotlin-native-prebuilt-$version-macos-x86_64.tar.gz',
-  ];
+  bool get requiresIosOverlay => true;
 }

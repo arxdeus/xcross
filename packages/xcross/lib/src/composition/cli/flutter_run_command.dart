@@ -22,6 +22,7 @@ import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.d
 import 'package:xcross/src/shared/models/pack_result.dart';
 import 'package:xcross/src/shared/runtime/xcross_runtime.dart';
 import 'package:xcross/src/target/iphone/device/core_device_launch_profile.dart';
+import 'package:xcross/src/target/iphone/device/device_precheck.dart';
 import 'package:xcross/src/target/iphone/device/device_run_operation.dart';
 import 'package:xcross/src/target/shared/runtime/build_features.dart';
 
@@ -38,6 +39,13 @@ typedef FlutterRunDevice =
       required String? selector,
       required DeviceSearchMode mode,
       required CoreDeviceLaunchProfile launchProfile,
+    });
+
+@internal
+typedef FlutterRunPrecheck =
+    Future<PrecheckedDevice?> Function({
+      required DeviceSearchMode mode,
+      String? selector,
     });
 
 /// Options for `xcross flutter run`.
@@ -98,7 +106,9 @@ final class FlutterRunCommand<T extends PlatformHostInterface>
   FlutterRunCommand(this.runtime, this.pymd, {required this.sockets})
     : features = composePhysicalFeatures(runtime),
       _packOverride = null,
-      _runDeviceOverride = null;
+      _runDeviceOverride = null,
+      _precheckOverride = null,
+      _deviceOperationOverride = null;
 
   /// Replaces the build and the device run, so tests can observe what the
   /// command hands to each without a Flutter SDK or a device.
@@ -108,10 +118,20 @@ final class FlutterRunCommand<T extends PlatformHostInterface>
     this.pymd, {
     required this.sockets,
     required FlutterRunPack pack,
-    required FlutterRunDevice runDevice,
+    FlutterRunDevice? runDevice,
+    FlutterRunPrecheck? precheck,
+    Future<DeviceRunOperation> Function()? deviceOperation,
   }) : features = composePhysicalFeatures(runtime),
        _packOverride = pack,
-       _runDeviceOverride = runDevice;
+       _runDeviceOverride = runDevice,
+       _precheckOverride =
+           precheck ?? (deviceOperation == null ? _noPrecheck : null),
+       _deviceOperationOverride = deviceOperation;
+
+  static Future<PrecheckedDevice?> _noPrecheck({
+    required DeviceSearchMode mode,
+    String? selector,
+  }) async => null;
   @override
   ArgParser populateOptions(ArgParser parser) =>
       _$populateFlutterRunArgsParser(parser);
@@ -126,6 +146,10 @@ final class FlutterRunCommand<T extends PlatformHostInterface>
   final DeviceSockets sockets;
   final FlutterRunPack? _packOverride;
   final FlutterRunDevice? _runDeviceOverride;
+  final FlutterRunPrecheck? _precheckOverride;
+  final Future<DeviceRunOperation> Function()? _deviceOperationOverride;
+  Future<DeviceRunOperation>? _operation;
+  PrecheckedDevice? _prechecked;
   static bool shouldUseCoreDevice(int? osMajor) =>
       osMajor == null || osMajor >= 17;
 
@@ -171,26 +195,40 @@ final class FlutterRunCommand<T extends PlatformHostInterface>
     launchProfile: launchProfile,
   );
 
+  Future<DeviceRunOperation> _deviceOperation() => _operation ??=
+      _deviceOperationOverride?.call() ??
+      DeviceRunOperation.resolve(
+        pymd,
+        sockets: sockets,
+        httpClients: runtime.signingHttpClients,
+        connector: runtime.vmConnector,
+        vmOutput: runtime.vmOutput,
+        hostServices: runtime.appleHostServices,
+        prompt: runtime.commandPrompt,
+      );
+
+  Future<PrecheckedDevice?> _precheckOnDevice({
+    required DeviceSearchMode mode,
+    String? selector,
+  }) => _deviceOperation().then(
+    (operation) => operation.precheck(selector: selector, mode: mode),
+  );
+
   Future<void> _runOnDevice({
     required PackResult pack,
     required String? selector,
     required DeviceSearchMode mode,
     required CoreDeviceLaunchProfile launchProfile,
   }) async {
-    final operation = await DeviceRunOperation.resolve(
-      pymd,
-      sockets: sockets,
-      httpClients: runtime.signingHttpClients,
-      connector: runtime.vmConnector,
-      vmOutput: runtime.vmOutput,
-      hostServices: runtime.appleHostServices,
-      prompt: runtime.commandPrompt,
-    );
+    final operation = await _deviceOperation();
+    final prechecked = _prechecked;
+    _prechecked = null;
     await operation.run(
       pack: pack,
       selector: selector,
       mode: mode,
       launchProfile: launchProfile,
+      prechecked: prechecked,
     );
   }
 
@@ -213,6 +251,11 @@ final class FlutterRunCommand<T extends PlatformHostInterface>
       flavor: options.flavor,
       buildMode: buildMode,
     );
+    final prechecked = await (_precheckOverride ?? _precheckOnDevice)(
+      selector: _deviceSelector,
+      mode: _searchMode,
+    );
+    _prechecked = prechecked;
     final pack = await _pack(buildOptions);
 
     final hotReload = buildMode.isPrecompiled

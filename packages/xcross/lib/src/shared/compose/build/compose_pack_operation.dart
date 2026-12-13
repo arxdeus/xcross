@@ -12,6 +12,7 @@ import 'package:darwin_sdk_kit/shared/sdk/darwin_sdk_repository.dart';
 import 'package:darwin_sdk_kit/shared/toolchain/darwin_toolchain_resolver.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/apple/build/command_line_spiller.dart';
 import 'package:xcross/src/shared/compose/build/compose_packer.dart';
 import 'package:xcross/src/shared/compose/compose_build_context.dart';
 import 'package:xcross/src/shared/compose/kmp_project_detector.dart';
@@ -50,6 +51,7 @@ final class ComposePackOperation<T extends PlatformHostInterface> {
     required DarwinSdkRepository<T> sdkRepository,
     required Log log,
     required Downloader downloader,
+    required CommandLineSpiller commandLineSpiller,
     String? cacheRoot,
     int processorCount = 1,
     ComposeSwiftPmBuilder<T>? swiftPmBuilder,
@@ -62,6 +64,7 @@ final class ComposePackOperation<T extends PlatformHostInterface> {
          downloader: downloader,
          cacheRoot: cacheRoot,
          processorCount: processorCount,
+         commandLineSpiller: commandLineSpiller,
        ),
        _currentDirectory = (() => target.host.paths.context.current),
        _detectProject = null,
@@ -77,6 +80,7 @@ final class ComposePackOperation<T extends PlatformHostInterface> {
     required Downloader downloader,
     required ComposeCurrentDirectory currentDirectory,
     required ComposePackProject packProject,
+    CommandLineSpiller? commandLineSpiller,
     String? cacheRoot,
     int processorCount = 1,
     ComposeDetectProject? detectProject,
@@ -89,6 +93,7 @@ final class ComposePackOperation<T extends PlatformHostInterface> {
          downloader: downloader,
          cacheRoot: cacheRoot,
          processorCount: processorCount,
+         commandLineSpiller: commandLineSpiller,
        ),
        _currentDirectory = currentDirectory,
        _detectProject = detectProject,
@@ -164,6 +169,7 @@ final class ComposePackOperation<T extends PlatformHostInterface> {
       sdkRepository: sdkRepository,
       cacheRoot: cacheRoot,
       processorCount: processorCount,
+      commandLineSpiller: context.commandLineSpiller,
       swiftPmBuilder: _swiftPmBuilder,
     ).pack();
     return packed;

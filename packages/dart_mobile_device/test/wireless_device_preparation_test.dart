@@ -207,6 +207,12 @@ final class WirelessFixtureFileSystem implements HostFileSystemInterface {
 @internal
 final class WirelessHostPolicy implements DeviceHostPolicy {
   @override
+  Map<String, String> get pymdEnvironment => const {};
+
+  @override
+  String get defaultDeviceServiceAddress => '127.0.0.1:27015';
+
+  @override
   String get preparationDeniedMessage => 'selected preparation denial';
 
   @override
@@ -214,6 +220,9 @@ final class WirelessHostPolicy implements DeviceHostPolicy {
 
   @override
   String describeTunnelFailure(List<String> recent) => 'selected failure';
+
+  @override
+  Future<String?> deviceServiceProblem(String? usbmuxAddress) async => null;
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -288,11 +297,15 @@ final class DeniedPreparationPrivileges implements HostPrivilegesInterface {
 
 @internal
 final class WirelessChild implements Process {
-  WirelessChild({this.body = ''}) {
+  WirelessChild({String body = '', String error = ''})
+    : this.bytes(utf8.encode(body), error: error);
+
+  WirelessChild.bytes(this.body, {this.error = ''}) {
     input.stream.listen((_) {});
     addTearDown(close);
   }
-  final String body;
+  final List<int> body;
+  final String error;
   final exited = Completer<int>();
   final input = StreamController<List<int>>();
   late final IOSink sink = IOSink(input.sink);
@@ -308,9 +321,9 @@ final class WirelessChild implements Process {
   @override
   IOSink get stdin => sink;
   @override
-  Stream<List<int>> get stdout => Stream.value(utf8.encode(body));
+  Stream<List<int>> get stdout => Stream.value(body);
   @override
-  Stream<List<int>> get stderr => const Stream.empty();
+  Stream<List<int>> get stderr => Stream.value(utf8.encode(error));
   @override
   bool kill([ProcessSignal signal = ProcessSignal.sigterm]) =>
       throw StateError('cleanup must use selected runner');

@@ -32,7 +32,7 @@ module Fastlane
         "Hash { api_key: Boolean, signing_state: Boolean }"
       end
 
-      # Shared with xcross_build.
+      # Shared with the build and upload actions.
       def self.auth_options
         [
           FastlaneCore::ConfigItem.new(key: :api_key, env_name: "XCROSS_API_KEY", type: Hash, optional: true, sensitive: true,

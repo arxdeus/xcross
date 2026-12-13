@@ -9,6 +9,7 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/swiftpm/artifact_filesystem.dart';
 import 'package:xcross/src/shared/swiftpm/errors.dart';
+import 'package:xcross/src/shared/swiftpm/package_types.dart';
 import 'package:xcross/src/shared/swiftpm/response_arguments.dart';
 import 'package:xcross/src/shared/swiftpm/response_file_reader.dart';
 
@@ -299,9 +300,12 @@ final class SwiftPmPlanReader {
 
   bool manifestCarriesInteropSearchPaths(
     String scratchPath,
-    List<String> interopArguments,
-  ) {
-    final manifest = fileSystem.file(p.join(scratchPath, 'debug.yaml'));
+    List<String> interopArguments, {
+    SwiftPmBuildConfiguration configuration = SwiftPmBuildConfiguration.debug,
+  }) {
+    final manifest = fileSystem.file(
+      p.join(scratchPath, configuration.manifestName),
+    );
     final String text;
     try {
       text = manifest.readAsStringSync();
@@ -340,7 +344,10 @@ final class SwiftPmPlanReader {
       if (entity is! Directory) continue;
       final name = p.basename(entity.path);
       if (!name.endsWith('.build')) continue;
-      final include = p.join(fileSystem.processPath(entity.path), 'include');
+      final include = p.join(
+        fileSystem.processPath(p.join(targetBuildDir, name)),
+        'include',
+      );
       final module = name.substring(0, name.length - '.build'.length);
       if (fileSystem.file(p.join(include, '$module-Swift.h')).existsSync()) {
         includes.add(include);

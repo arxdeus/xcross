@@ -2,8 +2,8 @@
 # xcross: https://github.com/arxdeus/xcross
 # SPDX-License-Identifier: AGPL-3.0-only
 
-# xcross GitLab CI/CD component: build and sign a Flutter or Compose
-# Multiplatform iOS app on a Linux runner. See ci/gitlab/README.md.
+# xcross GitLab CI/CD component: build and sign a Flutter, Compose
+# Multiplatform, or Swift/Xcode iOS app on a Linux runner. See ci/gitlab/README.md.
 spec:
   inputs:
     job-name:
@@ -14,18 +14,18 @@ spec:
       default: build
     image:
       description: >-
-        Ubuntu 22.04/24.04 or Debian 12 based image with Flutter (Flutter) or
-        JDK 21 (Compose) on PATH. Root or passwordless sudo.
+        Ubuntu 22.04/24.04 or Debian 12 based image (with Flutter for Flutter,
+        or JDK 21 for Compose). Root or passwordless sudo.
       default: ghcr.io/cirruslabs/flutter:stable
     working-directory:
       description: Project directory, relative to the repository root.
       default: .
     framework:
-      description: auto, flutter or compose.
+      description: auto, flutter, compose or swift.
       default: auto
-      options: [auto, flutter, compose]
+      options: [auto, flutter, compose, swift]
     mode:
-      description: Flutter debug, profile or release. Compose debug or release.
+      description: Flutter debug, profile or release. Compose and Swift debug or release.
       default: release
       options: [debug, profile, release]
     ipa:
@@ -33,7 +33,7 @@ spec:
       type: boolean
       default: true
     target-platform:
-      description: iphone or simulator (Flutter simulator builds are debug-only).
+      description: iphone or simulator (Flutter simulator builds are debug-only; Compose is macOS-only; Swift works on Linux too).
       default: iphone
       options: [iphone, simulator]
     sign:
@@ -113,10 +113,19 @@ spec:
       type: boolean
       default: false
     bundle-id:
-      description: Compose CFBundleIdentifier override.
+      description: Compose or Swift CFBundleIdentifier override.
       default: ''
     app-name:
-      description: Compose iOS product name override.
+      description: Compose or Swift iOS product name override.
+      default: ''
+    project:
+      description: Swift or Xcode container override (.xcodeproj, .xcworkspace, or Package.swift).
+      default: ''
+    scheme:
+      description: Xcode scheme override.
+      default: ''
+    product:
+      description: SwiftPM or Xcode product override.
       default: ''
     xcross-version:
       description: xcross release tag (v2.3.0) or latest.
@@ -186,6 +195,9 @@ spec:
     XCROSS_OBFUSCATE: '$[[ inputs.obfuscate ]]'
     XCROSS_BUNDLE_ID_OVERRIDE: $[[ inputs.bundle-id ]]
     XCROSS_APP_NAME: $[[ inputs.app-name ]]
+    XCROSS_SWIFT_PROJECT: $[[ inputs.project ]]
+    XCROSS_SCHEME: $[[ inputs.scheme ]]
+    XCROSS_PRODUCT: $[[ inputs.product ]]
     XCROSS_VERBOSE: '$[[ inputs.verbose ]]'
     XCROSS_EXTRA_ARGS: $[[ inputs.extra-args ]]
   cache:
@@ -264,5 +276,6 @@ spec:
       - $[[ inputs.working-directory ]]/build/xcross-ios/*.app
       - $[[ inputs.working-directory ]]/build/xcross-ios/*.dSYM
       - $[[ inputs.working-directory ]]/build/xcross-ios-simulator/*.app
+      - $[[ inputs.working-directory ]]/build/xcross-ios/simulator/*.app
     reports:
       dotenv: .xcross-ci/outputs.env

@@ -29,9 +29,16 @@ final class AscBuildUploadCreated extends AscBuildUploadEvent {
 }
 
 final class AscBuildUploadPartSent extends AscBuildUploadEvent {
-  const AscBuildUploadPartSent({required this.completed, required this.total});
+  const AscBuildUploadPartSent({
+    required this.completed,
+    required this.total,
+    this.bytesSent = 0,
+    this.totalBytes = 0,
+  });
   final int completed;
   final int total;
+  final int bytesSent;
+  final int totalBytes;
 }
 
 /// The file was committed (`uploaded: true`); Apple now processes it.
@@ -243,12 +250,16 @@ final class AscBuildUploader {
     }
 
     var completed = 0;
+    var bytesSent = 0;
     for (final operation in operations) {
       await _sendPart(ipa, operation, size);
+      bytesSent += operation.length;
       onEvent?.call(
         AscBuildUploadPartSent(
           completed: ++completed,
           total: operations.length,
+          bytesSent: bytesSent,
+          totalBytes: size,
         ),
       );
     }

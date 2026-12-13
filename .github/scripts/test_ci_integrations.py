@@ -32,6 +32,38 @@ def block(text, key):
     return match.group(1) if match else ""
 
 
+class WorkflowTest(unittest.TestCase):
+    workflow = (ROOT / ".github/workflows/ci-integrations.yml").read_text()
+    jobs = block(workflow, "jobs")
+
+    def test_smoke_defaults_off(self):
+        for trigger in ("workflow_call", "workflow_dispatch"):
+            self.assertRegex(self.workflow, rf"  {trigger}:\n    inputs:\n      end_to_end:\n"
+                             r"(?:        description: .*\n)?        type: boolean\n        default: false\n")
+
+    def test_release_driver_matrix(self):
+        driver = self.jobs.split("  driver:\n")[1].split("  action:\n")[0]
+        hosts = re.search(r"os: \[(.*?)\]", driver).group(1).split(", ")
+        self.assertCountEqual(hosts, ["ubuntu-24.04", "ubuntu-24.04-arm", "windows-2022", "windows-11-arm"])
+        self.assertIn("XCROSS_VERSION: latest", driver)
+        self.assertIn("XCROSS_VERIFY_ATTESTATION: 'true'", driver)
+        for command in ("install-xcross", "install-toolchain", "sdk-cache-key"):
+            self.assertIn(f"bash ci/xcross-ci.sh {command}", driver)
+
+    def test_unsigned_smoke_requires_opt_in(self):
+        checks, publish = self.jobs.split("  publish-gem:\n")
+        self.assertNotIn("secrets.", checks)
+        self.assertIn("if: startsWith(github.ref, 'refs/tags/v')", publish)
+        smoke = checks.split("  action:\n")[1]
+        self.assertIn("if: (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && inputs.end_to_end\n", smoke)
+        self.assertIn("uses: ./\n", smoke)
+        self.assertIn("sdk-cache-key: xcross-darwin-linux-x64", smoke)
+        self.assertIn('test "$CACHE_HIT" = true', smoke)
+        self.assertIn('test "$SIGNED" = false', smoke)
+        self.assertIn("bundle exec ruby -Ilib spec/unsigned_flutter_smoke.rb", smoke)
+        self.assertNotRegex(smoke, r"(?m)^ +(?:sign|upload|xcode-xip|app-store-connect-[\w-]+):")
+
+
 class ActionTest(unittest.TestCase):
     def test_every_input_is_forwarded(self):
         inputs = re.findall(r"^  ([a-z0-9-]+):\n", block(ACTION, "inputs"), re.M)
@@ -56,6 +88,22 @@ class ActionTest(unittest.TestCase):
         for ref in re.findall(r"uses: ([^\s]+)", ACTION):
             with self.subTest(uses=ref):
                 self.assertRegex(ref, r"@[0-9a-f]{40}$")
+
+    def test_swift_inputs_and_framework_lockstep(self):
+        inputs = block(ACTION, "inputs")
+        for name in ("project", "scheme", "product"):
+            with self.subTest(input=name):
+                self.assertRegex(inputs, rf"(?m)^  {name}:\n")
+        runs = ACTION.split("\nruns:", 1)[1]
+        for input_name, env_name in (
+            ("project", "XCROSS_SWIFT_PROJECT"),
+            ("scheme", "XCROSS_SCHEME"),
+            ("product", "XCROSS_PRODUCT"),
+        ):
+            self.assertRegex(runs, rf"{env_name}:\s+\$\{{\{{\s*inputs\.{input_name}\s*\}}\}}")
+            self.assertTrue(driver_reads(env_name))
+        self.assertIn("swift", re.search(r"^  framework:\n(?:    .*\n)+", inputs, re.M).group(0))
+        self.assertIn("swift", block(ACTION, "outputs"))
 
 
 class ComponentTest(unittest.TestCase):
@@ -86,6 +134,18 @@ class ComponentTest(unittest.TestCase):
                 self.assertNotIn("secrets", path)
                 self.assertFalse(path.rstrip("/").endswith("config/xcross"))
         self.assertIn("cleanup", body.split("after_script:", 1)[1])
+
+    def test_swift_inputs_and_framework_lockstep(self):
+        header, body = COMPONENT.split("\n---\n", 1)
+        self.assertRegex(header, r"options:\s*\[auto,\s*flutter,\s*compose,\s*swift\]")
+        for input_name, env_name in (
+            ("project", "XCROSS_SWIFT_PROJECT"),
+            ("scheme", "XCROSS_SCHEME"),
+            ("product", "XCROSS_PRODUCT"),
+        ):
+            self.assertRegex(header, rf"(?m)^    {input_name}:\n")
+            self.assertRegex(body, rf"{env_name}:\s+\$\[\[\s*inputs\.{input_name}\s*\]\]")
+            self.assertTrue(driver_reads(env_name))
 
 
 if __name__ == "__main__":

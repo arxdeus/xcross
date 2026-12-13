@@ -172,8 +172,12 @@ build/
 !**/lib/src/compose/build/
 !/packages/xcross/lib/src/shared/flutter/build/
 !/packages/xcross/lib/src/shared/compose/build/
+!/packages/xcross/lib/src/shared/apple/build/
+!/packages/xcross/lib/src/shared/swift_app/build/
 # ...and test/flutter/build/ mirrors it, same reason.
 !**/test/flutter/build/
+!**/test/apple/build/
+!**/test/swift_app/build/
 DerivedData/
 *.moved-aside
 *.pbxuser

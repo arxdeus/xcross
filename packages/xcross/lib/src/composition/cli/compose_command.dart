@@ -8,6 +8,7 @@ import 'package:dart_mobile_device/shared/network/device_sockets.dart';
 import 'package:dart_mobile_device/target/iphone/device/pymd/pymd.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/composition/cli/compose_build_command.dart';
+import 'package:xcross/src/composition/cli/compose_install_command.dart';
 import 'package:xcross/src/composition/cli/compose_run_command.dart';
 import 'package:xcross/src/composition/cli/compose_setup_command.dart';
 import 'package:xcross/src/shared/cli/compose/compose_clean_command.dart';
@@ -21,11 +22,13 @@ final class ComposeCommand<T extends PlatformHostInterface>
     Pymd pymd,
     DeviceSockets sockets, {
     ComposeBuildCommand? buildCommand,
+    ComposeInstallCommand? installCommand,
     ComposeRunCommand? runCommand,
     ComposeSetupCommand? setupCommand,
     Command<void>? doctorCommand,
   }) {
     addSubcommand(buildCommand ?? ComposeBuildCommand(runtime, pymd));
+    addSubcommand(installCommand ?? ComposeInstallCommand(runtime, pymd));
     addSubcommand(
       runCommand ?? ComposeRunCommand(runtime, pymd, sockets: sockets),
     );

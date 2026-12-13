@@ -111,13 +111,6 @@ module Fastlane
 
       # --------------------------------------------------------------- build
 
-      def self.detect_framework(project_dir)
-        return "flutter" if File.exist?(File.join(project_dir, "pubspec.yaml"))
-        gradle = %w[settings.gradle settings.gradle.kts build.gradle build.gradle.kts]
-        return "compose" if gradle.any? { |f| File.exist?(File.join(project_dir, f)) }
-        UI.user_error!("Could not detect the framework in #{project_dir}: no pubspec.yaml or Gradle build. Pass framework: 'flutter' or 'compose'.")
-      end
-
       def self.blank?(v)
         v.nil? || v.to_s.strip.empty?
       end
@@ -140,7 +133,8 @@ module Fastlane
         args = [xcross_bin(params)]
         args << "--verbose" if params[:verbose]
         args += [framework, "build"]
-        if framework == "flutter"
+        case framework
+        when "flutter"
           args << "--#{mode}"
           args += ["--target", params[:target]] unless blank?(params[:target])
           args += ["--flavor", params[:flavor]] unless blank?(params[:flavor])
@@ -152,12 +146,21 @@ module Fastlane
           args << "--obfuscate" if params[:obfuscate]
           args << "--no-tree-shake-icons" if params[:tree_shake_icons] == false
           args << "--no-pub" if params[:pub] == false
-        else
+        when "compose"
           args += ["--configuration", mode]
           args += ["--bundle-id", params[:bundle_id]] unless blank?(params[:bundle_id])
           args += ["--app-name", params[:app_name]] unless blank?(params[:app_name])
           args += ["--entry", params[:entry]] unless blank?(params[:entry])
           args += ["--ios-app-dir", params[:ios_app_dir]] unless blank?(params[:ios_app_dir])
+        when "swift"
+          args += ["--configuration", mode]
+          args += ["--project", params[:project]] unless blank?(params[:project])
+          args += ["--scheme", params[:scheme]] unless blank?(params[:scheme])
+          args += ["--product", params[:product]] unless blank?(params[:product])
+          args += ["--bundle-id", params[:bundle_id]] unless blank?(params[:bundle_id])
+          args += ["--app-name", params[:app_name]] unless blank?(params[:app_name])
+        else
+          UI.user_error!("Unsupported framework '#{framework}' (expected flutter, compose or swift)")
         end
         method = export_method(params)
         if distribution?(params)
@@ -179,8 +182,8 @@ module Fastlane
       end
 
       def self.validate_build!(params, framework, mode, platform)
-        unless %w[flutter compose].include?(framework)
-          UI.user_error!("framework must be auto, flutter or compose, got '#{framework}'")
+        unless %w[flutter compose swift].include?(framework)
+          UI.user_error!("Unsupported framework '#{framework}' (expected flutter, compose or swift)")
         end
         modes = framework == "flutter" ? %w[debug profile release] : %w[debug release]
         UI.user_error!("#{framework} configuration must be one of #{modes.join(', ')}, got '#{mode}'") unless modes.include?(mode)
@@ -203,15 +206,9 @@ module Fastlane
             UI.user_error!("sign: true needs udid (or device_id): CI has no attached device, and xcross signs a development profile for one registered device")
           end
         end
-        if params[:obfuscate] && blank?(params[:split_debug_info])
-          UI.user_error!("obfuscate requires split_debug_info")
-        end
-        flutter_only = %i[target flavor build_name build_number dart_defines dart_define_from_file split_debug_info obfuscate tree_shake_icons pub]
-        compose_only = %i[bundle_id app_name entry ios_app_dir]
-        wrong = framework == "flutter" ? compose_only : flutter_only
-        used = wrong.reject { |k| params[k].nil? || params[k] == [] || (k == :obfuscate && params[k] == false) }
-        UI.user_error!("Options #{used.join(', ')} do not apply to #{framework}") unless used.empty?
-        if params[:entry] && !%w[auto swift kotlin].include?(params[:entry].to_s)
+        if framework == "flutter"
+          UI.user_error!("obfuscate requires split_debug_info") if params[:obfuscate] && blank?(params[:split_debug_info])
+        elsif framework == "compose" && params[:entry] && !%w[auto swift kotlin].include?(params[:entry].to_s)
           UI.user_error!("entry must be auto, swift or kotlin")
         end
       end
@@ -281,9 +278,16 @@ module Fastlane
       # Only bundles written after `since`, so an earlier build's .ipa is
       # never reported or uploaded.
       def self.fallback_artifact(project_dir, ipa:, simulator: false, since: nil)
-        dir = File.join(project_dir, "build", simulator ? "xcross-ios-simulator" : "xcross-ios")
-        candidates = Dir.glob(File.join(dir, "**", ipa ? "*.ipa" : "*.app"))
-        candidates.reject! { |p| p.sub(dir, "").count("/") > 1 && p =~ /\.app\/.+\.app\z/ }
+        dirs = if simulator
+                 [File.join(project_dir, "build", "xcross-ios-simulator"),
+                  File.join(project_dir, "build", "xcross-ios", "simulator")]
+               else
+                 [File.join(project_dir, "build", "xcross-ios")]
+               end
+        candidates = dirs.flat_map do |dir|
+          found = Dir.glob(File.join(dir, "**", ipa ? "*.ipa" : "*.app"))
+          found.reject { |p| p.sub(dir, "").count("/") > 1 && p =~ /\.app\/.+\.app\z/ }
+        end
         candidates.select! { |p| File.mtime(p) >= since } if since
         candidates.max_by { |p| File.mtime(p) }
       end

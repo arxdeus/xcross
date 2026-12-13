@@ -10,8 +10,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
-import 'package:xcross/src/shared/flutter/build/ios_bundle_resources.dart';
-import 'package:xcross/src/shared/flutter/project/pbx_project_reader.dart';
+import 'package:xcross/src/shared/apple/xcodeproj/ios_bundle_resources.dart';
+import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
 import 'package:xcross/src/shared/swiftpm/recursive_directory_copy.dart';
 
 import '../../host_operations_fixtures.dart';
@@ -69,6 +69,21 @@ void main() {
       Directory(p.join(bundle.path, 'Assets.xcassets')).existsSync(),
       isFalse,
     );
+  });
+
+  test('warns when an application target resource is missing', () async {
+    _writeProject(project, appRefs: ['SERVICE_CONFIG']);
+    final warnings = <String>[];
+
+    await testIPhoneRuntime().resources.stage(
+      projectRoot: project.path,
+      bundleDir: bundle.path,
+      warn: warnings.add,
+    );
+
+    expect(warnings, [
+      'Skipping missing bundle resources: ServiceConfig.plist',
+    ]);
   });
 
   test('reads the app icon name from the build configuration', () async {

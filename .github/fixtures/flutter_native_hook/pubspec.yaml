@@ -1,0 +1,11 @@
+name: windows_native_hook
+publish_to: none
+version: 1.0.0+1
+environment:
+  sdk: ^3.14.0
+dependencies:
+  flutter:
+    sdk: flutter
+  hooks: 2.2.0
+  code_assets: 2.1.0
+  native_toolchain_c: 0.19.4

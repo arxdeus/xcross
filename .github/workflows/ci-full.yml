@@ -1,0 +1,60 @@
+name: Full CI
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+jobs:
+  integration:
+    name: Integration
+    if: github.ref == 'refs/heads/main' && github.ref_protected
+    uses: ./.github/workflows/integration.yml
+    with:
+      check_compose_rebuild: true
+
+  architecture:
+    name: Architecture
+    if: github.ref == 'refs/heads/main' && github.ref_protected
+    uses: ./.github/workflows/architecture.yml
+
+  unit:
+    name: Unit
+    if: github.ref == 'refs/heads/main' && github.ref_protected
+    uses: ./.github/workflows/unit-tests.yml
+
+  nix:
+    name: Nix
+    if: github.ref == 'refs/heads/main' && github.ref_protected
+    uses: ./.github/workflows/nix.yml
+
+  ci-integrations:
+    name: CI integrations
+    if: github.ref == 'refs/heads/main' && github.ref_protected
+    uses: ./.github/workflows/ci-integrations.yml
+    with:
+      end_to_end: true
+
+  verdict:
+    name: Full CI verdict
+    if: always()
+    needs: [integration, architecture, unit, nix, ci-integrations]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require protected main and every suite
+        env:
+          PASSED: >-
+            ${{ github.ref == 'refs/heads/main' && github.ref_protected &&
+                needs.integration.result == 'success' &&
+                needs.integration.outputs.verified == 'true' &&
+                needs.architecture.result == 'success' &&
+                needs.unit.result == 'success' &&
+                needs.nix.result == 'success' &&
+                needs.ci-integrations.result == 'success' }}
+        run: test "$PASSED" = true

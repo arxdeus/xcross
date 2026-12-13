@@ -37,15 +37,13 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
   String _buildDirectory(String name) =>
       runtime.policy.buildDirectory(projectRoot, name);
   @override
-  @override
   Future<FlutterCompiledArtifacts> compile() async {
     final flutterRoot = context.flutterRoot;
     final deploymentTarget = context.deploymentTarget;
-    final appFramework = await _buildAppFramework(
-      flutterRoot,
-      deploymentTarget: deploymentTarget,
-    );
-    final nativeAssets = await runtime.runner.log.logStep(
+    // Both Flutter assemble targets also run asset transformers. Let the
+    // first transformed asset request that same build, without changing
+    // when it runs for projects with no transformers.
+    late final nativeBuild = runtime.runner.log.logStep(
       'Building native assets',
       () => IosNativeAssetsBuilder(
         nativeAssetFrameworks: runtime.nativeAssetFrameworks,
@@ -62,6 +60,13 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
         debugSymbols: runtime.debugSymbols,
       ).build(),
     );
+    final appFramework = await _buildAppFramework(
+      flutterRoot,
+      deploymentTarget: deploymentTarget,
+      assembleAssets: () async =>
+          runtime.host.paths.context.dirname((await nativeBuild).manifestPath),
+    );
+    final nativeAssets = await nativeBuild;
     runtime.notices.copy(
       sourceFlutterAssetsDirectory: runtime.host.paths.context.dirname(
         nativeAssets.manifestPath,
@@ -99,6 +104,7 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
   Future<String> _buildAppFramework(
     String flutterRoot, {
     required IosDeploymentTarget deploymentTarget,
+    required Future<String> Function() assembleAssets,
   }) async {
     final assembleOut = _buildDirectory(
       options.buildMode.intermediatesDirectory,
@@ -111,6 +117,7 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
     final snapshotter = aotSnapshotter();
     final debugBundle = await FlutterDebugBundler(
       runtime: runtime,
+      assembleAssets: assembleAssets,
       assets: FlutterAssetsCompiler(
         paths: runtime.host.paths.context,
         fileSystem: runtime.host.fileSystem,

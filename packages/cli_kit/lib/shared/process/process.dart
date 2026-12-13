@@ -181,6 +181,28 @@ final class ProcessRunner<T extends PlatformHostInterface> {
         timeout: timeout,
       );
     }
+    if (log.events != null && (captureAndEcho || inheritStdio)) {
+      final forward = !captureAndEcho && forwardStdin;
+      if (log.activeStep case final step?) {
+        return _runWithTail(
+          executable,
+          arguments,
+          workingDirectory: workingDirectory,
+          environment: environment,
+          tail: step,
+          forwardStdin: forward,
+          timeout: timeout,
+        );
+      }
+      return _runCapturedToLogOutput(
+        executable,
+        arguments,
+        workingDirectory: workingDirectory,
+        environment: environment,
+        forwardStdin: forward,
+        timeout: timeout,
+      );
+    }
     if (captureAndEcho) {
       return _runCapturedStreaming(
         executable,
@@ -343,6 +365,74 @@ final class ProcessRunner<T extends PlatformHostInterface> {
     captured.write(chunk);
     echo.write(chunk);
   });
+
+  Future<void> _runCapturedToLogOutput(
+    String executable,
+    List<String> arguments, {
+    String? workingDirectory,
+    Map<String, String>? environment,
+    bool forwardStdin = false,
+    Duration? timeout,
+  }) async {
+    final process = await start(
+      executable,
+      arguments,
+      workingDirectory: workingDirectory,
+      environment: environment,
+    );
+    final captured = StringBuffer();
+    final drained = Future.wait([
+      _captureToLogLines(process.stdout, captured, log.output.stdout),
+      _captureToLogLines(process.stderr, captured, log.output.stderr),
+    ]);
+    unawaited(process.stdin.done.catchError((Object _) {}));
+    StreamSubscription<List<int>>? input;
+    if (forwardStdin) {
+      input = _forwardStdinTo(process, label: executable);
+    } else {
+      try {
+        await process.stdin.close();
+      } on Object catch (_) {}
+    }
+    try {
+      final code = await executor.awaitExitWithin(
+        process,
+        timeout,
+        executable,
+        arguments,
+      );
+      await input?.cancel();
+      input = null;
+      await drained;
+      if (code != 0) {
+        throw _commandFailed(executable, arguments, code, output: '$captured');
+      }
+    } finally {
+      await input?.cancel();
+      unawaited(process.stdin.close().catchError((Object _) {}));
+    }
+  }
+
+  Future<void> _captureToLogLines(
+    Stream<List<int>> source,
+    StringBuffer captured,
+    void Function(String line) writeLine,
+  ) async {
+    var partial = '';
+    await for (final chunk in source.transform(
+      const Utf8Decoder(allowMalformed: true),
+    )) {
+      captured.write(chunk);
+      final text =
+          partial + chunk.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+      final lines = text.split('\n');
+      partial = lines.removeLast();
+      for (final line in lines) {
+        writeLine(line);
+      }
+    }
+    if (partial.isNotEmpty) writeLine(partial);
+  }
 
   Future<void> _runWithTail(
     String executable,

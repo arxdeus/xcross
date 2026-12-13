@@ -26,7 +26,6 @@ import 'package:xcross/src/composition/cli/runner.dart';
 import 'package:xcross/src/composition/ios_target.dart';
 import 'package:xcross/src/composition/xcross_application.dart';
 import 'package:xcross/src/composition/xcross_runtime.dart';
-import 'package:xcross/src/host/macos/target/simulator/runtime/compose_simulator_capability.dart';
 import 'package:xcross/src/shared/cli/basic/auth_command.dart';
 import 'package:xcross/src/shared/cli/basic/completion_command.dart';
 import 'package:xcross/src/shared/cli/basic/doctor_environment_checks.dart';
@@ -34,7 +33,6 @@ import 'package:xcross/src/shared/cli/basic/doctor_models.dart';
 import 'package:xcross/src/shared/cli/basic/update_command.dart';
 import 'package:xcross/src/shared/cli/command_prompt.dart';
 import 'package:xcross/src/shared/cli/flutter/subcommands/dap_command.dart';
-import 'package:xcross/src/shared/compose/compose_simulator_signing.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/flutter/hot_reload/vm_service_output.dart';
 import 'package:xcross/src/shared/runtime/xcross_runtime.dart';
@@ -146,14 +144,6 @@ void main() {
     },
   );
 
-  test('macOS simulator capability retains the selected signing port', () {
-    final signing = RecordingSimulatorSigning(MacOSHost());
-    final capability = MacOSComposeSimulatorCapability(signing);
-    expect(capability.host, same(signing.host));
-    expect(capability.requireSigning(), same(signing));
-    expect(signing.calls, 0);
-  });
-
   test(
     'doctor fails tool resolution before authentication or discovery',
     () async {
@@ -204,7 +194,7 @@ void main() {
   });
 
   test(
-    'non-macOS simulator diagnostic precedes unsupported ARM64 host resolution',
+    'unsupported ARM64 Linux host diagnostic fires for simulator compose target',
     () {
       final runtime = testRuntime(architecture: 'arm64');
       final simulator = composeBuildFeatures('simulator', runtime);
@@ -215,7 +205,7 @@ void main() {
           isA<XcrossError>().having(
             (error) => error.message,
             'message',
-            contains('only on macOS'),
+            contains('ARM64'),
           ),
         ),
       );
@@ -308,6 +298,7 @@ void main() {
         testApplication(),
         configTerminal: TestTerminal(),
       );
+      expect(runner.commands.keys, contains('inspect'));
       const arguments = [
         '--verbose',
         'flutter',
@@ -321,8 +312,53 @@ void main() {
       expect(dap.rest, ['--machine']);
       expect(XcrossCli.ownsMachineStdout(arguments, runner), isTrue);
       expect(
+        XcrossCli.ownsMachineStdout([
+          'inspect',
+          'devices',
+          '--watch',
+          '--json',
+        ], runner),
+        isTrue,
+      );
+      expect(
+        XcrossCli.ownsMachineStdout(['inspect', 'devices', '--watch'], runner),
+        isFalse,
+      );
+      expect(
         XcrossCli.ownsMachineStdout(['--verbose', 'completion'], runner),
         isTrue,
+      );
+      expect(
+        XcrossCli.ownsMachineStdout(['inspect', 'logs', '--json'], runner),
+        isTrue,
+      );
+      expect(
+        XcrossCli.ownsMachineStdout([
+          'inspect',
+          'crash',
+          'list',
+          '--json',
+        ], runner),
+        isTrue,
+      );
+      expect(
+        XcrossCli.ownsMachineStdout([
+          'inspect',
+          'crash',
+          'pull',
+          '--latest',
+        ], runner),
+        isFalse,
+      );
+      expect(
+        XcrossCli.ownsMachineStdout([
+          'inspect',
+          '--json',
+          'crash',
+          'pull',
+          '--latest',
+        ], runner),
+        isFalse,
       );
       expect(
         XcrossCli.ownsMachineStdout(['--verbose', 'flutter', 'doctor'], runner),
@@ -402,11 +438,7 @@ void main() {
         expect(physical.composeOperation.context.runner.host, same(host));
         final simulator = await context.createBuildFeatures('simulator');
         expect(simulator.flutterRuntime.host, same(host));
-        if (name == 'macos') {
-          expect(simulator.composeOperation.context.runner.host, same(host));
-        } else {
-          expect(() => simulator.composeOperation, throwsA(isA<XcrossError>()));
-        }
+        expect(simulator.composeOperation.context.runner.host, same(host));
         expect(
           (await context.createCommandRunner(
             configTerminal: TestTerminal(),
@@ -457,7 +489,7 @@ void main() {
       expect(physical.composeOperation.context.runner.host, same(host));
       final simulator = await context.createBuildFeatures('simulator');
       expect(simulator.flutterRuntime.host, same(host));
-      expect(() => simulator.composeOperation, throwsA(isA<XcrossError>()));
+      expect(simulator.composeOperation.context.runner.host, same(host));
       final commands = await context.createCommandRunner(
         configTerminal: TestTerminal(),
       );
@@ -544,17 +576,15 @@ void main() {
     expect(simulator.target.buildPlatform.sdkName, 'iphonesimulator');
   });
 
-  test(
-    'Linux simulator Flutter artifact runtime is not rejected with Compose',
-    () {
-      final features = composeBuildFeatures('simulator', testRuntime());
-      expect(
-        features.flutterRuntime.target.buildPlatform.sdkName,
-        'iphonesimulator',
-      );
-      expect(() => features.composeOperation, throwsA(isA<XcrossError>()));
-    },
-  );
+  test('Linux x64 simulator Compose and Flutter targets both resolve', () {
+    final runtime = testRuntime();
+    final features = composeBuildFeatures('simulator', runtime);
+    expect(
+      features.flutterRuntime.target.buildPlatform.sdkName,
+      'iphonesimulator',
+    );
+    expect(features.composeOperation.context.runner.host, same(runtime.host));
+  });
 
   test(
     'unsupported Compose architecture does not poison Flutter or CLI startup',
@@ -680,7 +710,6 @@ XcrossRuntime<LinuxHostInterface> copyRuntime(
   flutter: runtime.flutter,
   swiftPm: runtime.swiftPm,
   composeHostProvider: runtime.composeHostProvider,
-  composeSimulatorCapability: runtime.composeSimulatorCapability,
   executable: runtime.executable,
   operations: runtime.operations,
   appleHostServices: runtime.appleHostServices,
@@ -720,19 +749,6 @@ final class RecordingGuardPrompt implements CommandPrompt {
     messages.add('secret:$prompt:$valueName');
     if (secretError case final error?) throw error;
     return answers.isEmpty ? null : answers.removeAt(0);
-  }
-}
-
-@internal
-final class RecordingSimulatorSigning
-    implements ComposeSimulatorSigning<MacOSHostInterface> {
-  RecordingSimulatorSigning(this.host);
-  @override
-  final MacOSHostInterface host;
-  int calls = 0;
-  @override
-  Future<void> signBundle(String appPath) async {
-    calls++;
   }
 }
 

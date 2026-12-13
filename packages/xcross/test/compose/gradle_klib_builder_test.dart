@@ -216,6 +216,7 @@ void main() {
       expect(calls.single.arguments, [
         ':a:b:dumpIosDeps',
         '-Pkotlin.native.enableKlibsCrossCompilation=true',
+        '-Pkotlin.native.home=${fixture.kotlinHome}',
         '-Pxcross.depsOut=${p.join(p.dirname(calls.single.initScriptPath), 'iosDeps.txt')}',
         '--init-script',
         calls.single.initScriptPath,
@@ -597,6 +598,85 @@ void main() {
       expect(File(depsCall!.depsOutPath).existsSync(), isFalse);
     },
   );
+
+  test(
+    'passes kotlin.native.home once alongside KONAN_DATA_DIR for device and simulator targets',
+    () async {
+      final targets = [
+        fixtureIPhoneTargetFor(session.hosts.linuxX64),
+        fixtureIPhoneTargetFor(session.hosts.windowsX64),
+        fixtureIPhoneTargetFor(session.hosts.macosArm64),
+        fixtureSimulatorTargetFor(session.hosts.macosArm64),
+      ];
+
+      for (final target in targets) {
+        final fixture =
+            ComposeFixture.create(session, moduleName: 'shared', target: target)
+              ..createWrapper()
+              ..createModuleKlib();
+        addTearDown(fixture.dispose);
+
+        ComposeCall? call;
+        await GradleKlibBuilder.withSeams(
+          fixture.toolchain.runner,
+          runChecked:
+              (executable, arguments, {workingDirectory, environment}) async {
+                call = ComposeCall(
+                  executable,
+                  arguments,
+                  workingDirectory,
+                  environment,
+                );
+                File(environment!['XCROSS_DEPS_OUT']!).writeAsStringSync('');
+              },
+        ).build(project: fixture.project, toolchain: fixture.toolchain);
+
+        expect(call, isNotNull);
+        final kotlinHomeArgs = call!.arguments
+            .where((arg) => arg.startsWith('-Pkotlin.native.home='))
+            .toList();
+        expect(kotlinHomeArgs, ['-Pkotlin.native.home=${fixture.kotlinHome}']);
+        expect(
+          call!.environment!['KONAN_DATA_DIR'],
+          fixture.toolchain.konanCache,
+        );
+      }
+    },
+  );
+
+  test('omits kotlin.native.home when toolchain kotlinHome is empty', () async {
+    final fixture =
+        ComposeFixture.create(
+            session,
+            moduleName: 'shared',
+            target: fixtureIPhoneTargetFor(session.hosts.linuxX64),
+            kotlinHome: '',
+          )
+          ..createWrapper()
+          ..createModuleKlib();
+    addTearDown(fixture.dispose);
+
+    ComposeCall? call;
+    await GradleKlibBuilder.withSeams(
+      fixture.toolchain.runner,
+      runChecked:
+          (executable, arguments, {workingDirectory, environment}) async {
+            call = ComposeCall(
+              executable,
+              arguments,
+              workingDirectory,
+              environment,
+            );
+            File(environment!['XCROSS_DEPS_OUT']!).writeAsStringSync('');
+          },
+    ).build(project: fixture.project, toolchain: fixture.toolchain);
+
+    expect(call, isNotNull);
+    expect(
+      call!.arguments.where((arg) => arg.startsWith('-Pkotlin.native.home=')),
+      isEmpty,
+    );
+  });
 }
 
 @internal
@@ -606,16 +686,18 @@ final class ComposeFixture {
     this.temp,
     this.root,
     this.moduleName,
-    this.target,
-  ) : modulePath = p.joinAll([root, ...moduleName.split(':')]),
-      kotlinHome = p.join(root, 'kotlinc'),
-      javaHome = p.join(root, 'jdk');
+    this.target, {
+    String? kotlinHome,
+  }) : modulePath = p.joinAll([root, ...moduleName.split(':')]),
+       kotlinHome = kotlinHome ?? p.join(root, 'kotlinc'),
+       javaHome = p.join(root, 'jdk');
   final ComposeTestSession session;
 
   static ComposeFixture create(
     ComposeTestSession session, {
     required String moduleName,
     required ComposeTarget<PlatformHostInterface> target,
+    String? kotlinHome,
   }) {
     final temp = Directory.systemTemp.createTempSync(
       'xcross_gradle_builder_test_',
@@ -626,6 +708,7 @@ final class ComposeFixture {
       temp.path,
       moduleName,
       target,
+      kotlinHome: kotlinHome,
     );
     Directory(fixture.modulePath).createSync(recursive: true);
     return fixture;

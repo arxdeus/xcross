@@ -6,27 +6,15 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:darwin_sdk_kit/target/shared/ios_target.dart';
 import 'package:meta/meta.dart';
-import 'package:path/path.dart' as p;
-import 'package:xcross/src/shared/compose/compose_host.dart';
-import 'package:xcross/src/shared/compose/compose_simulator_signing.dart';
+import 'package:xcross/src/shared/apple/bundle/adhoc_bundle_signer.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/target/shared/compose/compose_target.dart';
 
 @internal
 final class SimulatorComposeTarget<T extends PlatformHostInterface>
     extends BaseComposeTarget<T> {
-  SimulatorComposeTarget(
-    SimulatorTargetInterface<T> target,
-    ComposeHost<T> host, {
-    required this.signing,
-  }) : super(target, host) {
-    if (!identical(target.host, signing.host)) {
-      throw ArgumentError(
-        'Simulator signing capability belongs to another host.',
-      );
-    }
-  }
-  final ComposeSimulatorSigning<T> signing;
+  SimulatorComposeTarget(SimulatorTargetInterface<T> super.target, super.host);
+
   @override
   String get konanTarget => 'ios_simulator_arm64';
   @override
@@ -36,19 +24,22 @@ final class SimulatorComposeTarget<T extends PlatformHostInterface>
   @override
   String get compilerRtName => 'libclang_rt.iossim.a';
   @override
-  String runnerDirectory(String root, String language) => p.join(
+  bool get embedsEntitlements => false;
+  @override
+  String runnerDirectory(String root, String language) =>
+      host.paths.context.join(
+        root,
+        'build',
+        outputDirectory,
+        language == 'swift' ? 'swift-runner' : 'runner',
+      );
+  @override
+  String generatedRunnerDirectory(String root) => host.paths.context.join(
     root,
     'build',
     outputDirectory,
-    language == 'swift' ? 'swift-runner' : 'runner',
+    'generated-runner',
   );
-  @override
-  String generatedRunnerDirectory(String root) =>
-      p.join(root, 'build', outputDirectory, 'generated-runner');
-  @override
-  List<String> gradleArguments(String kotlinHome) => [
-    '-Pkotlin.native.home=$kotlinHome',
-  ];
   @override
   Iterable<String> resourceCandidates(
     String modulePath,
@@ -62,6 +53,15 @@ final class SimulatorComposeTarget<T extends PlatformHostInterface>
   }
 
   @override
-  Future<void> finishBundle(String appPath, ProcessRunner<T> runner) =>
-      signing.signBundle(appPath);
+  Future<void> finishBundle(String appPath, ProcessRunner<T> runner) {
+    final paths = host.paths.context;
+    return AdHocBundleSigner(
+      fileSystem: host.fileSystem,
+      paths: paths,
+      log: runner.log,
+    ).signAppBundle(
+      appPath,
+      fallbackBundleId: paths.basenameWithoutExtension(appPath),
+    );
+  }
 }

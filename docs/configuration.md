@@ -162,6 +162,22 @@ ios_app_dir: app/iosApp        # Compose
 | `bundle_id`        | `original` or `prefixed`. Saved on the first device run. See [App ID on first device run](cli.md#app-id-on-first-device-run)                                                                                                                                               |
 | `roots.flutterSdk` | Per-project Flutter SDK. Relative paths resolve against the project and symlinks are followed. Use it for FVM (`.fvm/flutter_sdk`) or puro (an absolute env path), which xcross does not detect in the next release (after 2.1.3) (2.1.3 still detects `.fvm/flutter_sdk`) |
 | `ios_app_dir`      | Compose, in the next release (after 2.1.3): the iOS app folder, relative to the project root. Same as `--ios-app-dir`. A configured folder that does not exist fails the build                                                                                             |
+| `swift.*`          | Swift / Xcode app manifest section (`org_id`, `bundle_id`, `product`, `project`, `scheme`, `info_path`, `entitlements_path`, `icon_path`, `resources`, `skip_lsp`, `extensions`). See [Swift projects](#swift-projects)                                                    |
+
+### Swift projects
+
+For SwiftPM and Xcode projects (`xcross swift`), Swift-specific configuration lives under the `swift:` mapping inside `xcross_project.yaml`, separate from the top-level `bundle_id: original|prefixed` registration choice:
+
+```yaml tab="xcross_project.yaml"
+bundle_id: original          # top-level: xcross App ID registration choice (original | prefixed)
+swift:
+  org_id: com.acme           # or bundle_id: com.acme.MyApp
+  product: MyApp
+```
+
+- Top-level `bundle_id` is `original` or `prefixed`; `swift.bundle_id` is the app identifier string (for example `com.acme.MyApp`).
+- Unknown keys under `swift:` fail fast. Supported keys: `org_id`, `bundle_id`, `product`, `project`, `scheme`, `info_path`, `entitlements_path`, `icon_path`, `resources`, `skip_lsp`, and `extensions` (`product`, `bundle_id`, `info_path`, `entitlements_path`, `resources`).
+- The `swift:` section is optional for SwiftPM packages and not needed at all for standalone `.xcodeproj` / `.xcworkspace` projects. See [Swift and Xcode apps](swift.md#swiftpm-apps).
 
 ## Variables
 

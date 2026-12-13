@@ -172,13 +172,28 @@ final class AssetColor {
 @internal
 @immutable
 final class ImageSetAsset {
-  const ImageSetAsset({required this.name, required this.images});
+  const ImageSetAsset({
+    required this.name,
+    required this.images,
+    this.preservesVectorRepresentation = false,
+    this.templateRenderingIntent,
+  });
 
   /// Asset name: the directory name without `.imageset` (namespaced folders
   /// prefix it with `Folder/`).
   final String name;
   final List<ImageSetEntry> images;
+
+  /// `properties.preserves-vector-representation`.
+  final bool preservesVectorRepresentation;
+
+  /// `properties.template-rendering-intent`, null when unset (automatic).
+  final TemplateRenderingIntent? templateRenderingIntent;
 }
+
+/// How UIKit tints an image set (`template-rendering-intent`).
+@internal
+enum TemplateRenderingIntent { original, template }
 
 /// One file slot of an `.imageset`. Slots without a file are dropped by the
 /// reader, so [filePath] always names an existing file.
@@ -190,12 +205,17 @@ final class ImageSetEntry {
     this.scale = 1,
     this.idiom = AssetIdiom.universal,
     this.appearance = AssetAppearance.any,
+    this.singleScale = false,
   });
 
   final String filePath;
 
   /// 1, 2 or 3. A single-scale (vector/PDF style) entry is reported as 1.
   final int scale;
+
+  /// Whether the slot has no `scale` (Xcode's "Single Scale"): a vector
+  /// file there is rasterized at every scale, like `actool` does.
+  final bool singleScale;
   final AssetIdiom idiom;
   final AssetAppearance appearance;
 }

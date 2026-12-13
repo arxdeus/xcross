@@ -20,8 +20,6 @@ final class ComposeSetupOptions<T extends PlatformHostInterface> {
     required this.cacheRoot,
     required this.kotlinHome,
     required this.konanCache,
-    required this.hostArchiveUrl,
-    required this.overlayArchiveUrl,
     this.environment = const {},
   });
 
@@ -33,9 +31,18 @@ final class ComposeSetupOptions<T extends PlatformHostInterface> {
   final String cacheRoot;
   final String kotlinHome;
   final String konanCache;
-  final String hostArchiveUrl;
-  final String? overlayArchiveUrl;
   final Map<String, String> environment;
+
+  String archiveUrl(String artifact) =>
+      '$kotlinNativeMavenBase/$version/$artifact';
+  String githubArchiveUrl(String artifact) =>
+      'https://github.com/JetBrains/kotlin/releases/download/v${Uri.encodeComponent(version)}/${Uri.encodeComponent(artifact)}';
+  String get hostArchiveUrl => archiveUrl(host.hostArtifact(version));
+
+  // Only ios_arm64 target files are copied, never the macOS host binaries.
+  String? get overlayArtifact => host.requiresIosOverlay
+      ? 'kotlin-native-prebuilt-$version-macos-aarch64.tar.gz'
+      : null;
 
   static ComposeSetupOptions<T> resolve<T extends PlatformHostInterface>({
     required Map<String, String> env,
@@ -65,13 +72,6 @@ final class ComposeSetupOptions<T extends PlatformHostInterface> {
         'kotlin-native-prebuilt-${host.classifier}-$version',
       ),
       konanCache: p.join(cacheRoot, 'cache'),
-      hostArchiveUrl:
-          '$kotlinNativeMavenBase/$version/${host.hostArtifact(version)}',
-      overlayArchiveUrl: host
-          .installationArtifacts(version)
-          .skip(1)
-          .map((artifact) => '$kotlinNativeMavenBase/$version/$artifact')
-          .firstOrNull,
     );
   }
 

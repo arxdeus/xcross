@@ -241,6 +241,36 @@ environment:
       expect(runtime.isConfigured, isTrue);
     },
   );
+
+  test('configuredPath exposes only configured environment.PATH entries', () {
+    final legacy = XcrossRuntimeConfig(
+      config: null,
+      configPath: null,
+      processEnvironment: const {'PATH': '/usr/bin'},
+      childEnvironment: const {'PATH': '/usr/bin'},
+    );
+    expect(legacy.configuredPath, isEmpty);
+
+    final withoutPath = XcrossRuntimeConfig(
+      config: XcrossConfig(environment: const {'CC': '/usr/bin/clang'}),
+      configPath: '/config.yaml',
+      processEnvironment: const {'PATH': '/usr/bin'},
+      childEnvironment: const {'PATH': '/usr/bin'},
+    );
+    expect(withoutPath.configuredPath, isEmpty);
+
+    final withPath = XcrossRuntimeConfig(
+      config: XcrossConfig(
+        environment: const {
+          'PATH': ['/swift/bin', '/llvm/bin'],
+        },
+      ),
+      configPath: '/config.yaml',
+      processEnvironment: const {'PATH': '/usr/bin'},
+      childEnvironment: const {'PATH': '/swift/bin:/llvm/bin:/usr/bin'},
+    );
+    expect(withPath.configuredPath, ['/swift/bin', '/llvm/bin']);
+  });
 }
 
 @internal

@@ -31,19 +31,29 @@ describe Fastlane::Helper::XcrossHelper do
                             --entry swift --ios-app-dir iosApp --ipa --target-platform iphone --export-method development --sign -u 0000-1])
     end
 
+    it "builds a swift command with project, scheme, product, bundle_id and app_name" do
+      args = h.build_args({ configuration: "debug", ipa: false, sign: true, device_id: "iPhone", project: "App.xcodeproj",
+                            scheme: "AppScheme", product: "AppProduct", bundle_id: "com.x.swift", app_name: "SwiftApp",
+                            target_platform: "iphone", verbose: true, extra_args: ["--extra"] }, "swift")
+      expect(args).to eq(%w[xcross --verbose swift build --configuration debug --project App.xcodeproj
+                            --scheme AppScheme --product AppProduct --bundle-id com.x.swift --app-name SwiftApp
+                            --target-platform iphone --export-method development --sign -d iPhone --extra])
+    end
+
     it "uses XCROSS_PATH from env" do
       ENV["XCROSS_PATH"] = "/env/xcross"
       expect(h.build_args({ configuration: "release" }, "compose").first).to eq("/env/xcross")
     end
 
-    it "validates modes, signing and option scope" do
+    it "validates modes, signing and framework-specific values" do
       expect { h.build_args({ configuration: "profile" }, "compose") }.to raise_error(err, /debug, release/)
+      expect { h.build_args({ configuration: "profile" }, "swift") }.to raise_error(err, /debug, release/)
+      expect { h.build_args({}, "unknown") }.to raise_error(err, /Unsupported framework/)
       expect { h.build_args({ configuration: "release", sign: true }, "flutter") }.to raise_error(err, /udid/)
       expect { h.build_args({ configuration: "debug", sign: true, udid: "u", target_platform: "simulator" }, "flutter") }
         .to raise_error(err, /simulator/)
       expect { h.build_args({ configuration: "release", obfuscate: true }, "flutter") }.to raise_error(err, /split_debug_info/)
-      expect { h.build_args({ configuration: "release", flavor: "x" }, "compose") }.to raise_error(err, /flavor/)
-      expect { h.build_args({ configuration: "release", bundle_id: "x" }, "flutter") }.to raise_error(err, /bundle_id/)
+      expect { h.build_args({ entry: "objc" }, "compose") }.to raise_error(err, /entry/)
     end
   end
 
@@ -52,18 +62,6 @@ describe Fastlane::Helper::XcrossHelper do
       expect(h.build_env(bundle_id_mode: "original", app_group: "group.x", offline: true))
         .to eq("XCROSS_BUNDLE_ID" => "original", "XCROSS_APP_GROUP" => "group.x", "XCROSS_OFFLINE" => "1")
       expect { h.build_env(bundle_id_mode: "nope") }.to raise_error(err)
-    end
-  end
-
-  describe ".detect_framework" do
-    it "detects flutter and compose" do
-      Dir.mktmpdir do |d|
-        expect { h.detect_framework(d) }.to raise_error(err)
-        File.write(File.join(d, "settings.gradle.kts"), "")
-        expect(h.detect_framework(d)).to eq("compose")
-        File.write(File.join(d, "pubspec.yaml"), "")
-        expect(h.detect_framework(d)).to eq("flutter")
-      end
     end
   end
 

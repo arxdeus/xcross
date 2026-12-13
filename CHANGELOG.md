@@ -1,3 +1,18 @@
+## 2.3.0
+
+- Build, sign, install and run native SwiftPM and Xcode iOS apps on Windows and Linux with `xcross swift`. Start a SwiftUI app with `xcross swift new MyApp` or build an existing project with `xcross swift build`.
+- Use `xcross inspect` to check a bundle's signing, entitlements and binaries, inspect project settings, list connected devices, stream device logs and retrieve crash reports.
+- `xcross upload` shows confirmed upload progress, transfer speed and elapsed time. It displays App Store Connect processing separately, wraps warnings and prints the TestFlight link on its own line.
+- Fix App Store Connect error 90125 for generated iOS static framework stubs, including Sentry, by emitting the encryption information expected for an empty device binary.
+- **Breaking for fastlane:** Replace `xcross_build` with `xcross_flutter_build` or `xcross_compose_build` and remove the `framework` option. Use `xcross_swift_build` for native Swift projects.
+- Windows setup now checks that the linker can target iOS. Device names are decoded as UTF-8, and `xcross tunnel` distinguishes disabled Developer Mode from a USB disconnect.
+- Compose apps preserve their `CFBundleDisplayName` and `UILaunchScreen` settings. Flutter builds summarize bundle warnings and give clearer diagnostics for Windows paths with spaces.
+- Flutter builds now run asset transformers declared by the app and its dependencies. Transformer chains apply to individual files, directory entries and resolution variants. Shader transformers run before `impellerc`.
+- If Maven Central rate-limits a Kotlin/Native download (HTTP 429), `xcross compose` now tries the same archive from JetBrains' official GitHub release.
+- On Windows and Linux, `xcross compose setup` now downloads the iOS libraries directly from the Apple Silicon archive for every Kotlin version, including 2.5.0. Run setup again to refresh caches built with the Intel Mac archive. ([#275](https://github.com/arxdeus/xcross/issues/275))
+- Add `xcross compose install` to build (default: `--configuration release`), sign, and install a persistent Compose Multiplatform iOS app onto a connected device without launching a CoreDevice debugger session or requiring `xcross tunnel` over USB. Accepts `--configuration debug` or `--app <path.app>` to sign and install a prebuilt bundle.
+- Image sets and app icons in `Assets.xcassets` can use SVG, PDF, HEIC, HEIF and AVIF files. The native asset catalog compiler decodes them in pure Dart on any host. SVG and the first page of a PDF are rasterized at 1x, 2x and 3x from their point size, like `actool` does for a single-scale vector slot, and the document is stored too. PDF text with embedded fonts is drawn. Features xcross cannot draw, such as SVG `<text>`, animation or PDF text in fonts that are not embedded, are left out with one warning per file and feature. HEIC and AVIF are decoded instead of being left out of `Assets.car`. `actool` itself silently drops AVIF images. PNG, JPEG and HEIC images with an embedded ICC profile, such as Display P3 iPhone photos, Adobe RGB or gray, are converted to sRGB the way `actool` does instead of showing washed-out or oversaturated colors. Corrupt, oversized (more than 16384 px on a side or 64 megapixels) or malicious files only drop themselves with a warning. The decoders live in the new `image_codec` package, which any Dart program can use. ([#218](https://github.com/arxdeus/xcross/issues/218))
+
 ## 2.2.2
 
 - The GitHub Action (`uses: arxdeus/xcross@v2`) is listed on GitHub Marketplace as [xcross iOS build](https://github.com/marketplace/actions/xcross-ios-build). Its description is shortened to fit the Marketplace limit. Inputs, outputs and behavior are unchanged.

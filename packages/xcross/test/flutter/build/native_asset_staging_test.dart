@@ -12,8 +12,8 @@ import 'package:xcross/src/shared/errors/build_error.dart';
 import 'package:xcross/src/shared/flutter/build/internal/native_asset_frameworks.dart';
 import 'package:xcross/src/shared/swiftpm/recursive_directory_copy.dart';
 
+import '../../apple/mach_o_linkedit_aligner_test.dart';
 import '../../host_operations_fixtures.dart';
-import 'macho_linkedit_aligner_test.dart';
 import 'support/native_asset_framework_fixtures.dart';
 
 void main() {

@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/swiftpm/artifact_filesystem.dart';
+import 'package:xcross/src/shared/swiftpm/package_types.dart';
 
 @internal
 final class SwiftPmManifestTargetAlias {
@@ -27,9 +28,13 @@ final class SwiftPmManifestTargetAlias {
     required String target,
     required List<String> extra,
     required Future<void> Function() build,
+    SwiftPmBuildConfiguration? configuration,
   }) async {
     final manifest = fileSystem.file(
-      p.join(scratchPath, '${p.basename(targetBuildDir)}.yaml'),
+      p.join(
+        scratchPath,
+        configuration?.manifestName ?? '${p.basename(targetBuildDir)}.yaml',
+      ),
     );
     final String text;
     try {

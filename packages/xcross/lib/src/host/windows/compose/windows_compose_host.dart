@@ -34,10 +34,7 @@ final class WindowsComposeHost<T extends WindowsHostInterface>
   String hostArtifact(String version) =>
       'kotlin-native-prebuilt-$version-$classifier.zip';
   @override
-  List<String> installationArtifacts(String version) => [
-    hostArtifact(version),
-    'kotlin-native-prebuilt-$version-macos-x86_64.tar.gz',
-  ];
+  bool get requiresIosOverlay => true;
   @override
   String konancExecutable(String home) => p.join(home, 'bin', 'konanc.bat');
   @override

@@ -17,6 +17,14 @@ final class DownloadNotFoundError extends CliError {
   final int statusCode;
 }
 
+/// The last attempt was rate-limited (HTTP 429).
+final class DownloadRateLimitError extends CliError {
+  DownloadRateLimitError(this.url, int attempts)
+    : super('download failed after $attempts attempts: HTTP 429 for $url');
+
+  final String url;
+}
+
 final class Downloader {
   Downloader({required HttpClient Function() createClient, required this.log})
     : _createClient = createClient;
@@ -41,12 +49,18 @@ final class Downloader {
           if (response.statusCode == 404 || response.statusCode == 410) {
             throw DownloadNotFoundError(url, response.statusCode);
           }
+          if (response.statusCode == HttpStatus.tooManyRequests &&
+              attempt == maxAttempts) {
+            throw DownloadRateLimitError(url, maxAttempts);
+          }
           throw CliError(
             'download failed: HTTP ${response.statusCode} for $url',
           );
         }
         return response;
       } on DownloadNotFoundError {
+        rethrow;
+      } on DownloadRateLimitError {
         rethrow;
       } on Object catch (e) {
         lastError = e;

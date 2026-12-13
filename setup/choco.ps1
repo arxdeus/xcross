@@ -148,6 +148,51 @@ function Find-LlvmBin {
   return $null
 }
 
+# Keep this probe in sync across the standalone Windows setup scripts and
+# with DarwinToolchainResolver. No clang or Darwin SDK is needed to run it.
+function Find-IosLinker([string]$RequiredBin) {
+  $candidates = if ($RequiredBin) {
+    Join-Path $RequiredBin 'ld64.lld.exe'
+  } else {
+    foreach ($root in @($env:ProgramW6432, $env:ProgramFiles, ${env:ProgramFiles(x86)})) {
+      if ($root) { Join-Path $root 'LLVM\bin\ld64.lld.exe' }
+    }
+    if ($env:LOCALAPPDATA) {
+      Join-Path $env:LOCALAPPDATA 'Programs\LLVM\bin\ld64.lld.exe'
+    }
+    Get-Command ld64.lld -CommandType Application -All -ErrorAction SilentlyContinue |
+      ForEach-Object { $_.Source }
+  }
+  $candidates = @($candidates | Select-Object -Unique | Where-Object {
+    Test-Path -LiteralPath $_ -PathType Leaf
+  })
+  if (-not $candidates.Count) { return }
+
+  # Empty arm64 Mach-O object with LC_BUILD_VERSION for iOS 13.
+  $words = @(0xfeedfacfL, 0x0100000c, 0, 1, 1, 24, 0, 0,
+    0x32, 24, 2, 0x000d0000, 0x000d0000, 0)
+  $bytes = [byte[]]@($words | ForEach-Object { [BitConverter]::GetBytes([uint32]$_) })
+  $dir = Join-Path ([IO.Path]::GetTempPath()) ("xcross-ld64-probe-" + [guid]::NewGuid())
+  try {
+    New-Item -ItemType Directory -Path $dir | Out-Null
+    $object = Join-Path $dir 'probe.o'
+    [IO.File]::WriteAllBytes($object, $bytes)
+    foreach ($lld in $candidates) {
+      Remove-Item -LiteralPath "$object.dylib" -Force -ErrorAction SilentlyContinue
+      $probe = Invoke-Probe $lld @(
+        '-arch', 'arm64', '-platform_version', 'ios', '13.0', '13.0',
+        '-dylib', '-o', "$object.dylib", $object
+      )
+      if ($probe.Code -ne 0 -or -not (Test-Path -LiteralPath "$object.dylib" -PathType Leaf)) { continue }
+      $version = Invoke-Probe $lld @('--version')
+      if ($version.Output -match '\bLLD (\d+)\.' -and [int]$Matches[1] -lt $MinLld) { continue }
+      return $lld
+    }
+  } finally {
+    Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+  }
+}
+
 # The Microsoft Store "python.exe" alias is a stub that only opens the Store.
 function Find-Python {
   foreach ($candidate in @(
@@ -312,7 +357,7 @@ if (-not $swiftVersion -or $swiftVersion -lt $MinSwift) {
 $llvmBin = Find-LlvmBin
 if ($llvmBin) { Add-UserPath $llvmBin }
 $clangMajor = Get-ToolMajor 'clang' 'clang version (\d+)'
-if (-not $clangMajor -or $clangMajor -lt $MinClang -or -not (Get-Command ld64.lld -ErrorAction SilentlyContinue)) {
+if (-not $clangMajor -or $clangMajor -lt $MinClang -or -not (Find-IosLinker)) {
   if (Install-Choco -Id 'llvm' -Name 'LLVM' `
       -What "clang/clang++ $MinClang+, llvm-ar and ld64.lld for compiling and linking iOS binaries") {
     $llvmBin = Find-LlvmBin
@@ -350,14 +395,10 @@ if ($python) {
 
 # Tell xcross where the tools landed so it can record them in its config,
 # even when PATH changes only reach new terminals.
+$iosLinker = Find-IosLinker
 if ($env:XCROSS_SETUP_RESULT) {
   $resultLines = @()
-  $resultLlvm = Get-Variable -Name llvmBin -ValueOnly -ErrorAction SilentlyContinue
-  if (-not ($resultLlvm -and (Test-Path (Join-Path $resultLlvm 'ld64.lld.exe')))) {
-    $ld = Get-Command ld64.lld -ErrorAction SilentlyContinue
-    $resultLlvm = if ($ld) { Split-Path -Parent $ld.Source } else { $null }
-  }
-  if ($resultLlvm) { $resultLines += "llvm=$resultLlvm" }
+  if ($iosLinker) { $resultLines += "llvm=$(Split-Path -Parent $iosLinker)" }
   $resultSwift = Get-Command swift -ErrorAction SilentlyContinue
   if ($resultSwift) { $resultLines += "swift=$(Split-Path -Parent $resultSwift.Source)" }
   if ($resultLines) {
@@ -376,11 +417,8 @@ $clangMajor = Get-ToolMajor 'clang' 'clang version (\d+)'
 if (-not $clangMajor -or $clangMajor -lt $MinClang) {
   $problems += "clang on PATH is $(if ($clangMajor) { $clangMajor } else { 'missing' }); Clang $MinClang+ is required ($($Hint.Llvm))"
 }
-$lldMajor = Get-ToolMajor 'ld64.lld' 'LLD (\d+)\.'
-if (-not $lldMajor) {
-  $problems += "ld64.lld is not on PATH ($($Hint.Llvm), then add LLVM's bin directory to PATH)"
-} elseif ($lldMajor -lt $MinLld) {
-  $problems += "ld64.lld is LLD $lldMajor; $MinLld or newer is required for Objective-C plugins"
+if (-not $iosLinker) {
+  $problems += "No ld64.lld $MinLld+ that can link for iOS ($($Hint.Llvm), then add LLVM's bin directory to PATH)"
 }
 if (-not (Get-Command llvm-ar -ErrorAction SilentlyContinue)) {
   $problems += 'llvm-ar is not on PATH'
