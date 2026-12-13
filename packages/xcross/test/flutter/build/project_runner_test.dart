@@ -1206,6 +1206,7 @@ void main() {
         final clangCalls = invocations
             .where((c) => c.label == 'clang')
             .toList();
+        expect(clangCalls.map((c) => c.args), everyElement(contains('-g')));
         expect(clangCalls.every((c) => !c.args.contains('-DDEBUG=1')), isTrue);
       },
     );

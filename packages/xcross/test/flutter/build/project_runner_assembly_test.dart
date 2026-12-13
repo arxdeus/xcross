@@ -239,6 +239,13 @@ void main() {
             resolveClang: (_) async => '/bin/clang',
             resolveLd64Lld: () async => '/bin/ld64.lld',
             locateSwiftc: () async => '/bin/swiftc',
+            extractSymbols: (binary, dsym) async {
+              expect(File(binary).readAsStringSync(), 'runner-bin');
+              invocations.add((label: 'dsymutil', args: [binary, dsym]));
+              Directory(dsym).createSync();
+              return true;
+            },
+            locateStrip: () async => '/bin/llvm-strip',
             runChecked: (executable, arguments, {required label}) async {
               invocations.add((label: label, args: arguments));
               final outIndex = arguments.indexOf('-o');
@@ -285,7 +292,34 @@ void main() {
           ProjectRunnerBuilder.sceneDelegateClass,
         );
         expect(File(linked.runner.runnerBinary).existsSync(), isTrue);
-        final swiftCall = invocations.singleWhere((c) => c.label == 'swiftc');
+        final binary = linked.runner.runnerBinary;
+        final dsym = p.join(
+          runtime.policy.outputDirectory(project.path),
+          'fixture.app.dSYM',
+        );
+        expect(invocations[invocations.length - 2].args, [binary, dsym]);
+        expect(invocations.last.label, 'llvm-strip');
+        expect(invocations.last.args, ['-S', binary, '-o', binary]);
+        final swiftCall = invocations.singleWhere(
+          (c) =>
+              c.args.contains('-c') && c.args.any((a) => a.endsWith('.swift')),
+        );
+        final object = p.join(p.dirname(binary), 'obj', 'swift_AppDelegate.o');
+        expect(swiftCall.args, containsAllInOrder(['-o', object]));
+        expect(swiftCall.args, containsAll(['-O', '-g']));
+        final link = invocations.singleWhere((c) => c.label == 'swiftc');
+        expect(
+          link.args,
+          containsAllInOrder([
+            '-use-ld=/bin/ld64.lld',
+            '-Xlinker',
+            '-rpath',
+            '-Xlinker',
+            '@executable_path/Frameworks',
+            object,
+          ]),
+        );
+        expect(link.args.any((a) => a.endsWith('.swift')), isFalse);
         expect(swiftCall.args, containsAllInOrder(['-F', '/plugins/debug']));
         expect(
           swiftCall.args,
@@ -297,19 +331,15 @@ void main() {
         // Release build omits DEBUG defines.
         expect(swiftCall.args, isNot(contains('-DDEBUG=1')));
         expect(
-          swiftCall.args,
+          link.args,
           containsAll([
-            '-O',
             '-dead_strip',
             '-ObjC',
             '/plugins/libFlutterPluginsGenerated.a',
             '-lsqlite3',
           ]),
         );
-        expect(
-          swiftCall.args,
-          containsAllInOrder(['-framework', 'CoreMotion']),
-        );
+        expect(link.args, containsAllInOrder(['-framework', 'CoreMotion']));
       },
     );
 
@@ -356,6 +386,8 @@ void main() {
             resolveClang: (_) async => '/bin/clang',
             resolveLd64Lld: () async => '/bin/ld64.lld',
             locateSwiftc: () async => '/bin/swiftc',
+            extractSymbols: (_, _) async => false,
+            locateStrip: () async => '/bin/llvm-strip',
             runChecked: (_, args, {required label}) async {
               File(args[args.indexOf('-o') + 1])
                 ..parent.createSync(recursive: true)
@@ -479,6 +511,12 @@ void main() {
           flutterRoot: flutterRoot.path,
         );
 
+        final stale = Directory(
+          p.join(
+            runtime.policy.outputDirectory(project.path),
+            'fixture.app.dSYM',
+          ),
+        )..createSync(recursive: true);
         var projectBuilderCalled = false;
         var shimCalled = false;
         final linker = FlutterArtifactLinker(
@@ -512,6 +550,7 @@ void main() {
 
         final linked = await linker.link(compiledArtifacts());
         expect(projectBuilderCalled, isFalse);
+        expect(stale.existsSync(), isFalse);
         expect(shimCalled, isTrue);
         expect(linked.runner.sceneDelegateClass, isNull);
         expect(

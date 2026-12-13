@@ -18,6 +18,7 @@ import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/extensions/app_extension_resources.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
+import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
@@ -228,6 +229,17 @@ final class FlutterArtifactLinker<T extends PlatformHostInterface>
         return binary;
       },
     ).build(usesMainStoryboard: () => mainStoryboard != null);
+    final dsym = runtime.host.fileSystem.directory(
+      runtime.host.paths.context.join(
+        runtime.policy.outputDirectory(projectRoot),
+        '${context.appName}.app.dSYM',
+      ),
+    );
+    if (dsym.existsSync()) await dsym.delete(recursive: true);
+    if (projectRunner != null &&
+        options.buildMode == FlutterBuildMode.release) {
+      await projectRunnerBuilder.extractAndStrip(projectRunner, dsym.path);
+    }
     final runnerBinary =
         projectRunner ??
         await (_buildRunnerShim ?? RunnerShim(runtime).buildRunnerBinary)(

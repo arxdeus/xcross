@@ -208,6 +208,8 @@ final class ProjectRunner {
 final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
   ProjectRunnerBuilder(this.runtime)
     : _runChecked = null,
+      _extractSymbols = null,
+      _locateStrip = null,
       _locateSwiftc = null,
       _resolveClang = null,
       _resolveLd64Lld = null;
@@ -216,16 +218,22 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
   ProjectRunnerBuilder.withSeams(
     this.runtime, {
     required ProjectRunnerRunChecked runChecked,
+    Future<bool> Function(String, String)? extractSymbols,
+    Future<String?> Function()? locateStrip,
     Future<String> Function()? locateSwiftc,
     Future<String> Function(String iosSdk)? resolveClang,
     Future<String> Function()? resolveLd64Lld,
   }) : _runChecked = runChecked,
+       _extractSymbols = extractSymbols,
+       _locateStrip = locateStrip,
        _locateSwiftc = locateSwiftc,
        _resolveClang = resolveClang,
        _resolveLd64Lld = resolveLd64Lld;
 
   final FlutterBuildRuntime<T> runtime;
   final ProjectRunnerRunChecked? _runChecked;
+  final Future<bool> Function(String, String)? _extractSymbols;
+  final Future<String?> Function()? _locateStrip;
   final Future<String> Function()? _locateSwiftc;
   final Future<String> Function(String iosSdk)? _resolveClang;
   final Future<String> Function()? _resolveLd64Lld;
@@ -257,6 +265,7 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
     final subframeworks = darwinSubframeworksDir(iosSdk);
     final sdkVersion = darwinSdkVersion(iosSdk) ?? defaultDarwinSdkVersion;
     final isDebug = buildMode == FlutterBuildMode.debug;
+    final isRelease = buildMode == FlutterBuildMode.release;
     final pluginFrameworkSearchPaths = {
       for (final framework in pluginFrameworkPaths) p.dirname(framework),
     }.toList();
@@ -364,7 +373,11 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
             : NativeBuildConfiguration.release,
         intermediatesDir: outputDir,
         outputBinaryPath: outputPath,
-        swiftCompilationMode: SwiftCompilationMode.combinedCompileAndLink,
+        swiftCompilationMode: isRelease
+            ? SwiftCompilationMode.twoStep
+            : SwiftCompilationMode.combinedCompileAndLink,
+        otherCFlags: [if (isRelease) '-g'],
+        otherSwiftFlags: [if (isRelease) '-g'],
         linkerMode: hasSwift
             ? NativeLinkerMode.driver
             : NativeLinkerMode.directLd64Lld,
@@ -420,6 +433,23 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
     }
     runtime.runner.makeExecutable(outputPath);
     return outputPath;
+  }
+
+  Future<void> extractAndStrip(String binary, String dsym) async {
+    await runtime.host.fileSystem
+        .directory(dsym)
+        .parent
+        .create(recursive: true);
+    await (_extractSymbols ?? runtime.debugSymbols.extract)(binary, dsym);
+    final strip =
+        await (_locateStrip?.call() ??
+            runtime.toolchain.locateLlvmTool('llvm-strip'));
+    if (strip == null) {
+      throw FlutterBuildError(
+        'Install LLVM to remove build paths from the Release Runner with llvm-strip.',
+      );
+    }
+    await _run(strip, ['-S', binary, '-o', binary], label: 'llvm-strip');
   }
 
   Future<void> _run(
