@@ -272,6 +272,28 @@ void main() {
     expect(Directory(p.join(tmp.path, 'App')).listSync(), hasLength(1));
   });
 
+  test('stub UUID tracks encoded build metadata reproducibly', () {
+    List<int> uuid(String minimum, String sdk) {
+      final bytes = StaticFrameworkStubs.stubDylib(
+        installName: '@rpath/Kit.framework/Kit',
+        platform: StaticFrameworkStubs.platformIos,
+        minimumOs: minimum,
+        sdk: sdk,
+      );
+      final macho = MachOFile.parse(bytes, invalid: (m) => throw StateError(m));
+      final command = macho.commands.singleWhere((c) => c.type == 0x1b);
+      return bytes.sublist(command.offset + 8, command.offset + command.size);
+    }
+
+    final original = uuid('15.0', '26.5');
+    expect(original, hasLength(16));
+    expect(original[6] >> 4, 3);
+    expect(original[8] >> 6, 2);
+    expect(uuid('15', '26.5.0'), original);
+    expect(uuid('16', '26.5'), isNot(equals(original)));
+    expect(uuid('15', '26.6'), isNot(equals(original)));
+  });
+
   test('sdkVersionOf reads the SDK name suffix', () {
     expect(StaticFrameworkStubs.sdkVersionOf('iphoneos26.5'), '26.5');
     expect(StaticFrameworkStubs.sdkVersionOf('iphonesimulator'), isNull);

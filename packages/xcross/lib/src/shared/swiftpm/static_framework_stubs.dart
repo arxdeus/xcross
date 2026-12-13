@@ -602,11 +602,8 @@ final class StaticFrameworkStubs {
     if (!modern) {
       command(0xd, dylib(installName, 0x10000, 0x10000)); // LC_ID_DYLIB
     }
-    final digest = sha256.convert(utf8.encode('$installName\u0000$platform'));
-    final uuid = Uint8List.fromList(digest.bytes.sublist(0, 16));
-    uuid[6] = (uuid[6] & 0x0f) | 0x30;
-    uuid[8] = (uuid[8] & 0x3f) | 0x80;
-    command(0x1b, uuid); // LC_UUID
+    final uuidOffset = 32 + commands.length + 8;
+    command(0x1b, Uint8List(16));
     command(
       0x32, // LC_BUILD_VERSION
       words([platform, minimum, encodeVersion(sdk), 0]),
@@ -635,6 +632,11 @@ final class StaticFrameworkStubs {
       ..setRange(32, 32 + loadCommands.length, loadCommands);
     if (modern) file.setRange(_pageSize, exportsOffset, fixups);
     file[symbolsOffset] = 0x20;
+    final digest = sha256.convert(file);
+    final uuid = Uint8List.sublistView(file, uuidOffset, uuidOffset + 16)
+      ..setRange(0, 16, digest.bytes);
+    uuid[6] = (uuid[6] & 0x0f) | 0x30;
+    uuid[8] = (uuid[8] & 0x3f) | 0x80;
     return file;
   }
 }
