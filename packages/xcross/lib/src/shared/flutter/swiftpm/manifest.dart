@@ -157,6 +157,7 @@ $targetDependencies            ]
   /// but need no module import or registration call.
   String registrantSource(
     List<IosPlugin> plugins, {
+    String registrantSymbol = GeneratedPluginsConstants.registrantSymbol,
     bool verbose = false,
     Map<String, String> stagedPackageDirs = const {},
   }) {
@@ -232,7 +233,7 @@ import Flutter
 import UIKit
 $imports
 @MainActor
-@_cdecl("${GeneratedPluginsConstants.registrantSymbol}")
+@_cdecl("$registrantSymbol")
 internal func xcrossRegisterGeneratedPlugins(_ registry: FlutterPluginRegistry) {
 $diagnosticsStart$registrations$diagnosticsEnd}
 ''';

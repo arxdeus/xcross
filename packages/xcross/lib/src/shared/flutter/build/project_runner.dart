@@ -22,6 +22,7 @@ import 'package:xcross/src/shared/flutter/build/project_runner_sources.dart';
 import 'package:xcross/src/shared/flutter/constants.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
+import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/swiftpm/dynamic_product.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
@@ -257,6 +258,7 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
     required IosDeploymentTarget deploymentTarget,
     bool useMainStoryboard = false,
     FlutterBuildMode buildMode = FlutterBuildMode.debug,
+    FlutterPodArtifacts? pods,
     String? pluginsLibrary,
     List<String> pluginLinkArguments = const [],
     List<SwiftPmDynamicProduct> pluginProducts = const [],
@@ -299,6 +301,7 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
         .writeAsString(
           supportSource(
             hasPlugins: pluginsLibrary != null,
+            hasPods: pods?.registrant != null,
             useMainStoryboard: useMainStoryboard,
           ),
         );
@@ -462,17 +465,19 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
         cxxFiles: cxxFiles,
         bridgingHeader: sources.bridgingHeader,
         parseAsLibrary: !sources.hasSwiftMainFile,
-        modulesEnabled: false,
+        modulesEnabled: pods != null,
         headerSearchPaths: [
           p.join(flutterSlice, 'Flutter.framework', 'Headers'),
           ...includeDirectories,
+          ...?pods?.products.headerPaths,
         ],
         frameworkSearchPaths: [
           subframeworks,
           flutterSlice,
           ...pluginFrameworkSearchPaths,
+          ...?pods?.products.frameworkPaths,
         ],
-        swiftIncludePaths: [?pluginModulesDir],
+        swiftIncludePaths: [?pluginModulesDir, ?pods?.products.modulesDir],
         moduleMapFiles: pluginModuleMapFiles,
         preprocessorDefinitions: [if (isDebug) 'DEBUG=1'],
         swiftConditions: [if (isDebug) 'DEBUG'],
@@ -481,9 +486,14 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
             : const ['Flutter', 'Foundation', 'UIKit'],
         linkedLibraries: hasSwift ? const [] : const ['objc', 'c'],
         neededFrameworks: nativeAssetFrameworks,
-        linkerInputPaths: [if (!loadObjects) ?pluginsLibrary],
+        linkerInputPaths: [
+          if (!loadObjects) ?pluginsLibrary,
+          ?pods?.registrant,
+          ...?pods?.products.libraries,
+        ],
         otherLdFlags: flags,
-        linkObjcFlag: sources.linkObjc || (staticPlugins && !loadObjects),
+        linkObjcFlag:
+            pods != null || sources.linkObjc || (staticPlugins && !loadObjects),
         forceLinkCpp: sources.usesCpp,
         deadStrip: strip,
         emitMinimumVersionFlagToClang: true,
@@ -818,6 +828,7 @@ NS_ASSUME_NONNULL_END
   @visibleForTesting
   static String supportSource({
     required bool hasPlugins,
+    bool hasPods = false,
     bool useMainStoryboard = false,
   }) {
     final registrant =
@@ -827,10 +838,10 @@ NS_ASSUME_NONNULL_END
 #import <Flutter/Flutter.h>
 #import "GeneratedPluginRegistrant.h"
 
-${hasPlugins ? 'extern void ${GeneratedPluginsConstants.registrantSymbol}(NSObject<FlutterPluginRegistry>* registry);\n' : ''}
+${hasPods ? 'extern void ${GeneratedPluginsConstants.podRegistrantSymbol}(NSObject<FlutterPluginRegistry>* registry);\n' : ''}${hasPlugins ? 'extern void ${GeneratedPluginsConstants.registrantSymbol}(NSObject<FlutterPluginRegistry>* registry);\n' : ''}
 @implementation GeneratedPluginRegistrant
 + (void)registerWithRegistry:(NSObject<FlutterPluginRegistry>*)registry {
-${hasPlugins ? '  ${GeneratedPluginsConstants.registrantSymbol}(registry);\n' : ''}}
+${hasPlugins ? '  ${GeneratedPluginsConstants.registrantSymbol}(registry);\n' : ''}${hasPods ? '  ${GeneratedPluginsConstants.podRegistrantSymbol}(registry);\n' : ''}}
 @end
 
 ''';

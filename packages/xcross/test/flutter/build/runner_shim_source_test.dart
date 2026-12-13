@@ -3,9 +3,38 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import 'package:test/test.dart';
+import 'package:xcross/src/shared/flutter/build/project_runner.dart';
 import 'package:xcross/src/shared/flutter/build/runner_shim.dart';
 
 void main() {
+  for (final swiftPm in [false, true]) {
+    test(
+      'registers installed Pods once in both Runner modes, SwiftPM=$swiftPm',
+      () {
+        final outputs = [
+          RunnerShim.runnerObjcSource(
+            hasPlugins: swiftPm,
+            hasPods: true,
+            verbose: false,
+          ),
+          ProjectRunnerBuilder.supportSource(
+            hasPlugins: swiftPm,
+            hasPods: true,
+          ),
+        ];
+        for (final source in outputs) {
+          expect(
+            'XcrossRegisterInstalledPods('.allMatches(source),
+            hasLength(2),
+          );
+          expect(
+            'XcrossRegisterGeneratedPlugins('.allMatches(source),
+            hasLength(swiftPm ? 2 : 0),
+          );
+        }
+      },
+    );
+  }
   test('always records the first rendered Flutter frame', () {
     final source = RunnerShim.runnerObjcSource(
       hasPlugins: true,

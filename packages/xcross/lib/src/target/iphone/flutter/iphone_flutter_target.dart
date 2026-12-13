@@ -6,6 +6,7 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:darwin_sdk_kit/target/shared/ios_target.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/platform/xcode_build_metadata.dart';
+import 'package:xcross/src/target/iphone/swift_app/iphone_swift_app_target.dart';
 import 'package:xcross/src/target/iphone/swiftpm/iphone_swiftpm_target.dart';
 import 'package:xcross/src/target/shared/flutter/flutter_target_build_policy.dart';
 import 'package:xcross/src/target/shared/flutter/ios_plist_metadata.dart';
@@ -14,6 +15,9 @@ import 'package:xcross/src/target/shared/flutter/ios_plist_metadata.dart';
 final class IPhoneFlutterTarget<T extends PlatformHostInterface>
     implements FlutterTargetBuildPolicy<T> {
   const IPhoneFlutterTarget(this.target);
+
+  @override
+  IPhoneSwiftAppTarget<T> get swiftAppTarget => IPhoneSwiftAppTarget(target);
 
   /// The SwiftPM half of this policy, the single source of the workspace
   /// suffix (part of the SwiftPM cache key), slices and artifact store.

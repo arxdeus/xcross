@@ -67,9 +67,18 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
         runner: linked.runner,
         pluginLibraries: linked.compiled.plugins?.dylibPaths ?? const [],
         pluginProducts: linked.compiled.plugins?.dynamicProducts ?? const [],
-        pluginFrameworks: linked.compiled.plugins?.frameworkPaths ?? const [],
-        resourceBundles: linked.compiled.plugins?.resourceBundles ?? const [],
-        podResources: linked.compiled.plugins?.podResources ?? const [],
+        pluginFrameworks: [
+          ...?linked.compiled.plugins?.frameworkPaths,
+          ...?linked.compiled.pods?.products.embedFrameworks,
+        ],
+        resourceBundles: [
+          ...?linked.compiled.plugins?.resourceBundles,
+          ...?linked.compiled.pods?.bundles,
+        ],
+        podResources: [
+          ...?linked.compiled.plugins?.podResources,
+          ...?linked.compiled.pods?.resources,
+        ],
         nativeAssetFrameworks: linked.compiled.nativeAssets.frameworks,
         deploymentTarget: context.deploymentTarget,
         extensions: linked.extensions,

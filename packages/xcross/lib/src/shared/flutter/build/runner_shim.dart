@@ -12,6 +12,7 @@ import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
 import 'package:xcross/src/shared/flutter/constants.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
+import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 
 /// Embeds the ObjC Runner.m source, compiles it with clang, and links it with
@@ -20,7 +21,8 @@ import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 /// This is the cross-platform equivalent of the Xcode-built Runner.
 @internal
 final class RunnerShim<T extends PlatformHostInterface> {
-  RunnerShim(this.runtime);
+  RunnerShim(this.runtime, {this.pods});
+  final FlutterPodArtifacts? pods;
   final FlutterBuildRuntime<T> runtime;
 
   /// Compile and link the Runner binary.
@@ -68,6 +70,7 @@ final class RunnerShim<T extends PlatformHostInterface> {
         .writeAsString(
           runnerObjcSource(
             hasPlugins: pluginsLibrary != null,
+            hasPods: pods?.registrant != null,
             verbose: verbose,
           ),
         );
@@ -127,16 +130,24 @@ final class RunnerShim<T extends PlatformHostInterface> {
         headerSearchPaths: [
           p.join(flutterSlice, 'Flutter.framework', 'Headers'),
         ],
-        frameworkSearchPaths: [subframeworks, flutterSlice],
+        frameworkSearchPaths: [
+          subframeworks,
+          flutterSlice,
+          ...?pods?.products.frameworkPaths,
+        ],
         linkedFrameworks: const ['Flutter', 'UIKit', 'Foundation'],
         linkedLibraries: const ['objc', 'c'],
         neededFrameworks: nativeAssetFrameworks,
-        linkerInputPaths: [?pluginsLibrary],
+        linkerInputPaths: [
+          ?pluginsLibrary,
+          ?pods?.registrant,
+          ...?pods?.products.libraries,
+        ],
         otherLdFlags: [
           for (final flag in pluginLinkArguments)
             if (flag != '-Xlinker') flag,
         ],
-        linkObjcFlag: pluginsLibrary?.endsWith('.a') ?? false,
+        linkObjcFlag: pods != null || (pluginsLibrary?.endsWith('.a') ?? false),
         deadStrip: false,
         emitMinimumVersionFlagToClang: true,
         emitExplicitClangLanguage: false,
@@ -285,12 +296,13 @@ final class RunnerShim<T extends PlatformHostInterface> {
   static String runnerObjcSource({
     required bool hasPlugins,
     required bool verbose,
+    bool hasPods = false,
   }) =>
       '''
 #import <UIKit/UIKit.h>
 #import <Flutter/Flutter.h>
 
-${hasPlugins ? _pluginsExternDeclaration : _emptyPluginRegistrantStub}
+${hasPods ? 'extern void ${GeneratedPluginsConstants.podRegistrantSymbol}(NSObject<FlutterPluginRegistry>* registry);\n' : ''}${hasPlugins ? _pluginsExternDeclaration : _emptyPluginRegistrantStub}
 @interface SceneDelegate : FlutterSceneDelegate
 @end
 
@@ -322,7 +334,8 @@ ${hasPlugins ? _pluginsExternDeclaration : _emptyPluginRegistrantStub}
 - (void)didInitializeImplicitFlutterEngine:(NSObject<FlutterImplicitEngineBridge>*)engineBridge {
   ${verbose ? 'NSLog(@"[xcross] Flutter engine initialized; registering plugins");' : ''}
   ${hasPlugins ? '${GeneratedPluginsConstants.registrantSymbol}(engineBridge.pluginRegistry);' : '[GeneratedPluginRegistrant registerWithRegistry:engineBridge.pluginRegistry];'}
-  ${verbose && !hasPlugins ? 'NSLog(@"[xcross] plugin registration summary: 0 attempted, 0 registered, 0 failed");' : ''}
+  ${hasPods ? '${GeneratedPluginsConstants.podRegistrantSymbol}(engineBridge.pluginRegistry);' : ''}
+  ${verbose && !hasPlugins && !hasPods ? 'NSLog(@"[xcross] plugin registration summary: 0 attempted, 0 registered, 0 failed");' : ''}
   ${verbose ? 'NSLog(@"[xcross] plugin registration completed");' : ''}
 }
 @end

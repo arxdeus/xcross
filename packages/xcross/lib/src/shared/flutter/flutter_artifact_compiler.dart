@@ -9,6 +9,7 @@ import 'package:xcross/src/shared/flutter/build/flutter_aot_snapshotter.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_debug_bundler.dart';
 import 'package:xcross/src/shared/flutter/build/ios_native_assets.dart';
 import 'package:xcross/src/shared/flutter/build/ios_plugins.dart';
+import 'package:xcross/src/shared/flutter/cocoapods/installed_pods.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/flutter_assets_compiler.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
@@ -88,15 +89,20 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
               )
               .path,
         );
+    // The app build fetches the selected engine slice. Flutter's podhelper
+    // needs that slice when the Podfile runs its post_install hook.
+    final pods = await buildFlutterPods(context);
     final pluginsBuild = await _buildPlugins(
       flutterRoot,
       deploymentTarget: deploymentTarget,
+      pods: pods,
       verbose: runtime.runner.log.isVerbose,
     );
     return FlutterCompiledArtifacts(
       appFramework: appFramework,
       nativeAssets: nativeAssets,
       plugins: pluginsBuild,
+      pods: pods,
     );
   }
 
@@ -180,6 +186,7 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
   Future<SwiftPmBuildResult?> _buildPlugins(
     String flutterRoot, {
     required IosDeploymentTarget deploymentTarget,
+    required FlutterPodArtifacts? pods,
     required bool verbose,
   }) async {
     final plugins = await PluginDiscovery(
@@ -187,6 +194,14 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
     ).discover(projectRoot);
     final nativePlugins = <IosPlugin>[];
     for (final plugin in plugins) {
+      if (pods != null) {
+        if (pods.products.modules.containsKey(plugin.name)) continue;
+        if (!plugin.usesSwiftPackageManager && plugin.usesCocoaPods) {
+          throw FlutterBuildError(
+            'Plugin "${plugin.name}" was not installed by ios/Podfile. Check flutter_install_all_ios_pods in the app target.',
+          );
+        }
+      }
       final dir = plugin.platformDirectoryName;
       if (plugin.usesSwiftPackageManager || plugin.usesCocoaPods) {
         nativePlugins.add(plugin);

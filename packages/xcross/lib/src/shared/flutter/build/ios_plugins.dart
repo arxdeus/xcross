@@ -128,6 +128,15 @@ final class IosPlugin {
         stagedPackage,
     ];
     final scanner = PluginClassAvailabilityScanner(pluginClass);
+    if (podModule != null && generatedPackage == null) {
+      final root = fileSystem.directory(p.dirname(podspecPath));
+      if (root.existsSync()) {
+        for (final file in _filesWithExtensions(root, const {'.swift', '.h'})) {
+          scanner.scan(file);
+        }
+      }
+      return scanner.requiredVersion;
+    }
     for (final file in _availabilityDeclarationFiles(
       packageDirectories,
       policy,

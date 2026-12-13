@@ -2750,6 +2750,28 @@ let package = Package(targets: [
       expect(source, isNot(contains('[xcross] registering plugin')));
     });
 
+    test('installed pod uses its real module, symbol and iOS availability', () {
+      final base = makePlugin('legacy', pluginClass: 'LegacyPlugin');
+      final plugin = IosPlugin(
+        name: base.name,
+        packageRoot: base.packageRoot,
+        fileSystem: base.fileSystem,
+        podModule: 'LegacyModule',
+      );
+      final source = File(
+        p.join(base.packageRoot, 'ios', 'Classes', 'LegacyPlugin.swift'),
+      )..createSync(recursive: true);
+      source.writeAsStringSync(
+        '@available(iOS 17.0, *)\npublic class LegacyPlugin: NSObject, FlutterPlugin {}',
+      );
+      final registrant = _plugins.staging.manifest.registrantSource([
+        plugin,
+      ], registrantSymbol: 'XcrossRegisterInstalledPods');
+      expect(registrant, contains('import LegacyModule'));
+      expect(registrant, contains('@_cdecl("XcrossRegisterInstalledPods")'));
+      expect(registrant, contains('if #available(iOS 17.0, *) {'));
+    });
+
     test('guards an explicitly newer Swift plugin class at runtime', () {
       final plugin = makePlugin('new_plugin', pluginClass: 'NewPlugin');
       final source = File(

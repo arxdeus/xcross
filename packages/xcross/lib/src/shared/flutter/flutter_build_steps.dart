@@ -6,6 +6,7 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/info_plist/info_plist_context.dart';
 import 'package:xcross/src/shared/apple/info_plist/info_plist_pipeline.dart';
+import 'package:xcross/src/shared/cocoapods/pod_products.dart';
 import 'package:xcross/src/shared/flutter/build/app_extension_builder.dart';
 import 'package:xcross/src/shared/flutter/build/build_warnings.dart';
 import 'package:xcross/src/shared/flutter/build/internal/runner_binary.dart';
@@ -19,6 +20,7 @@ import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.d
 import 'package:xcross/src/shared/flutter/models/pubspec_info.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
+import 'package:xcross/src/shared/swiftpm/resource_manifest.dart';
 
 @internal
 final class FlutterBuildRequest<T extends PlatformHostInterface> {
@@ -173,15 +175,31 @@ final class FlutterBuildContext<T extends PlatformHostInterface> {
 }
 
 @internal
+final class FlutterPodArtifacts {
+  const FlutterPodArtifacts({
+    required this.products,
+    required this.registrant,
+    required this.bundles,
+    required this.resources,
+  });
+  final PodProducts products;
+  final String? registrant;
+  final List<SwiftPmResourceBundle> bundles;
+  final List<SwiftPmBundleResource> resources;
+}
+
+@internal
 final class FlutterCompiledArtifacts {
   const FlutterCompiledArtifacts({
     required this.appFramework,
     required this.nativeAssets,
     this.plugins,
+    this.pods,
   });
   final String appFramework;
   final IosNativeAssetsBuildResult nativeAssets;
   final SwiftPmBuildResult? plugins;
+  final FlutterPodArtifacts? pods;
 }
 
 @internal

@@ -56,12 +56,15 @@ final class IosDeploymentTargetResolver {
   }
 
   Iterable<String> _pluginPackageFloors(String projectRoot) sync* {
+    final podfile = fileSystem.file(paths.join(projectRoot, 'ios', 'Podfile'));
     for (final plugin in PluginDiscovery(
       fileSystem,
     ).discoverSync(projectRoot)) {
       final manifest = fileSystem.file(plugin.swiftPackageManifest);
       if (!manifest.existsSync()) {
-        if (plugin.usesCocoaPods) {
+        // The real installer evaluates even dynamic podspecs and enforces
+        // platform constraints. Do not feed them to the standalone parser.
+        if (!podfile.existsSync() && plugin.usesCocoaPods) {
           final file = fileSystem.file(plugin.podspecPath);
           final spec = parsePodSpec(file.readAsStringSync(), path: file.path);
           if (_normalize(spec.deploymentTarget) case final String floor) {
