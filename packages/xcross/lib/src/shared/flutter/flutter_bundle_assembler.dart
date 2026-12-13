@@ -28,6 +28,7 @@ import 'package:xcross/src/shared/artifact/embedded_extension.dart';
 import 'package:xcross/src/shared/flutter/build/app_extension_builder.dart';
 import 'package:xcross/src/shared/flutter/build/build_warnings.dart';
 import 'package:xcross/src/shared/flutter/build/internal/aot_symbol_table.dart';
+import 'package:xcross/src/shared/flutter/build/internal/native_asset_linkage.dart';
 import 'package:xcross/src/shared/flutter/build/internal/runner_binary.dart';
 import 'package:xcross/src/shared/flutter/build/ios_bundle_versions.dart';
 import 'package:xcross/src/shared/flutter/build/xcode_configuration.dart';
@@ -209,7 +210,10 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
               final binary = fileSystem.file(path);
               if (!binary.existsSync()) continue;
               final bytes = await binary.readAsBytes();
-              if (emitDefaultSourceVersion(bytes)) {
+              final reordered =
+                  pluginProducts.any((product) => product.promoted) &&
+                  orderSwiftPmRuntimeDylibs(bytes);
+              if (emitDefaultSourceVersion(bytes) || reordered) {
                 await binary.writeAsBytes(bytes);
               }
             }

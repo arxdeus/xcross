@@ -72,6 +72,7 @@ final class DyldBindStream {
     required bool lazy,
     required bool weak,
     void Function(String symbol, int ordinal, int opcodeOffset)? onBind,
+    void Function(int ordinal, int offset, int width)? onOrdinal,
   }) {
     String? symbol;
     var hasSegment = false;
@@ -96,6 +97,7 @@ final class DyldBindStream {
       switch (byte) {
         case >= 0x10 && <= 0x1f || 0x30 || 0x3d || 0x3e || 0x3f:
           ordinal = byte < 0x20 ? byte & 15 : 0;
+          if (ordinal != 0) onOrdinal?.call(ordinal, cursor - 1, 0);
         case 0x20:
           final start = cursor;
           _skipLeb();
@@ -104,6 +106,7 @@ final class DyldBindStream {
             2 => (bytes[start] & 0x7f) | (bytes[start + 1] << 7),
             _ => throw const FormatException(),
           };
+          if (ordinal != 0) onOrdinal?.call(ordinal, start, cursor - start);
         case 0x40 || 0x41 || 0x48:
           if (lazy && symbol != null) throw const FormatException();
           opcodeOffset = cursor - 1;

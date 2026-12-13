@@ -20,6 +20,7 @@ import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
+import 'package:xcross/src/shared/swiftpm/dynamic_product.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
 
@@ -71,6 +72,7 @@ final class FlutterArtifactLinker<T extends PlatformHostInterface>
       deploymentTarget: deploymentTarget,
       pluginsLibrary: compiled.plugins?.libraryPath,
       pluginLinkArguments: compiled.plugins?.staticLinkArguments ?? const [],
+      pluginProducts: compiled.plugins?.dynamicProducts ?? const [],
       pluginModulesDir: compiled.plugins?.modulesDir,
       pluginFrameworkPaths: compiled.plugins?.frameworkPaths ?? const [],
       pluginModuleMapFiles: compiled.plugins?.moduleMapFiles ?? const [],
@@ -181,6 +183,7 @@ final class FlutterArtifactLinker<T extends PlatformHostInterface>
     required bool verbose,
     String? pluginsLibrary,
     List<String> pluginLinkArguments = const [],
+    List<SwiftPmDynamicProduct> pluginProducts = const [],
     String? pluginModulesDir,
     List<String> pluginFrameworkPaths = const [],
     List<String> pluginModuleMapFiles = const [],
@@ -220,6 +223,7 @@ final class FlutterArtifactLinker<T extends PlatformHostInterface>
           buildMode: options.buildMode,
           pluginsLibrary: pluginsLibrary,
           pluginLinkArguments: pluginLinkArguments,
+          pluginProducts: pluginProducts,
           pluginModulesDir: pluginModulesDir,
           pluginFrameworkPaths: pluginFrameworkPaths,
           pluginModuleMapFiles: pluginModuleMapFiles,

@@ -23,6 +23,7 @@ import 'package:xcross/src/shared/flutter/constants.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
+import 'package:xcross/src/shared/swiftpm/dynamic_product.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 
 /// Builds the Runner from [ProjectRunnerSources] and returns its path.
@@ -258,6 +259,7 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
     FlutterBuildMode buildMode = FlutterBuildMode.debug,
     String? pluginsLibrary,
     List<String> pluginLinkArguments = const [],
+    List<SwiftPmDynamicProduct> pluginProducts = const [],
     String? pluginModulesDir,
     List<String> pluginFrameworkPaths = const [],
     List<String> pluginModuleMapFiles = const [],
@@ -383,12 +385,48 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
     final staticPlugins =
         pluginsLibrary != null && pluginsLibrary.endsWith('.a');
     final loadObjects = staticPlugins && sources.deadCodeStripping == false;
+    final productsByFlag = {
+      for (final product in pluginProducts) '-l${product.productName}': product,
+    };
+    final orderedProducts = <String>{
+      for (final promoted in [true, false])
+        for (final flag in pluginLinkArguments)
+          if (productsByFlag[flag]?.promoted == promoted) flag,
+    };
+    final orderedLink =
+        isRelease &&
+        hasSwift &&
+        loadObjects &&
+        deploymentTarget.linkerPlatform == 'ios' &&
+        nativeAssetFrameworks.isEmpty &&
+        sources.chainedFixups != true &&
+        (sources.chainedFixups == false ||
+            pluginLinkArguments.contains('-no_fixup_chains')) &&
+        pluginProducts.any((product) => product.promoted) &&
+        orderedProducts.length == pluginProducts.length &&
+        !pluginLinkArguments.contains('-Xlinker') &&
+        !pluginLinkArguments.contains('-l');
+    final orderedInputs = <String>[
+      if (orderedLink) ...[
+        if (pluginLinkArguments.contains('-lc++') ||
+            sources.usesCpp ||
+            cxxFiles.isNotEmpty ||
+            objcxxFiles.isNotEmpty)
+          '-lc++',
+        ...orderedProducts,
+        '-framework',
+        'Foundation',
+        '-lobjc',
+      ],
+    ];
     final flags = <String>[
       if (loadObjects) ...['-force_load', pluginsLibrary],
       if (sources.chainedFixups case final chained?)
         if (chained) '-fixup_chains' else '-no_fixup_chains',
       for (final flag in pluginLinkArguments)
-        if ((hasSwift || flag != '-Xlinker') &&
+        if (!(orderedLink &&
+                (orderedProducts.contains(flag) || flag == '-lc++')) &&
+            (hasSwift || flag != '-Xlinker') &&
             (sources.chainedFixups == null || flag != '-no_fixup_chains'))
           flag,
     ];
@@ -416,6 +454,7 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
             ? NativeLinkerMode.driver
             : NativeLinkerMode.directLd64Lld,
         useObjectRuntimeAutolinking: isRelease && loadObjects,
+        orderedRuntimeInputs: orderedInputs,
         swiftFiles: swiftFiles,
         objcFiles: objcFiles,
         objcxxFiles: objcxxFiles,
@@ -437,7 +476,9 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
         moduleMapFiles: pluginModuleMapFiles,
         preprocessorDefinitions: [if (isDebug) 'DEBUG=1'],
         swiftConditions: [if (isDebug) 'DEBUG'],
-        linkedFrameworks: const ['Flutter', 'Foundation', 'UIKit'],
+        linkedFrameworks: orderedLink
+            ? const []
+            : const ['Flutter', 'Foundation', 'UIKit'],
         linkedLibraries: hasSwift ? const [] : const ['objc', 'c'],
         neededFrameworks: nativeAssetFrameworks,
         linkerInputPaths: [if (!loadObjects) ?pluginsLibrary],
@@ -483,7 +524,8 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
           }
         },
       );
-      if (changed > 0) await executable.writeAsBytes(bytes);
+      final reordered = orderedLink && orderFlutterRunnerDylibs(bytes);
+      if (changed > 0 || reordered) await executable.writeAsBytes(bytes);
     }
     runtime.runner.makeExecutable(outputPath);
     return outputPath;

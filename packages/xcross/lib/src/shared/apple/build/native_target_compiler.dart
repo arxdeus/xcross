@@ -90,6 +90,7 @@ final class NativeTargetRequest {
     this.otherCxxFlags = const [],
     this.otherSwiftFlags = const [],
     this.useObjectRuntimeAutolinking = false,
+    this.orderedRuntimeInputs = const [],
     this.otherLdFlags = const [],
     this.trailingPreSourceSwiftFlags = const [],
     this.linkedLibraries = const [],
@@ -160,6 +161,7 @@ final class NativeTargetRequest {
   final List<String> otherCxxFlags;
   final List<String> otherSwiftFlags;
   final bool useObjectRuntimeAutolinking;
+  final List<String> orderedRuntimeInputs;
   final List<String> otherLdFlags;
   final List<String> trailingPreSourceSwiftFlags;
   final List<String> linkedLibraries;
@@ -1269,7 +1271,14 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
       if (request.useObjectRuntimeAutolinking &&
           request.swiftFiles.isNotEmpty &&
           request.swiftCompilationMode == SwiftCompilationMode.twoStep) {
-        args.addAll(['-runtime-compatibility-version', 'none', '-lSystem']);
+        args.addAll(['-runtime-compatibility-version', 'none']);
+        if (request.orderedRuntimeInputs.isEmpty) {
+          args.add('-lSystem');
+        } else {
+          for (final input in [...request.orderedRuntimeInputs, '-lSystem']) {
+            args.addAll(['-Xlinker', input]);
+          }
+        }
       }
       if (request.productKind == NativeTargetProductKind.framework ||
           request.productKind == NativeTargetProductKind.dynamicLibrary) {
@@ -1562,7 +1571,8 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
         return true;
       }
     }
-    return request.otherLdFlags.any((f) => f == '-lc++');
+    return request.orderedRuntimeInputs.contains('-lc++') ||
+        request.otherLdFlags.contains('-lc++');
   }
 
   static List<String> _normalizeLinkerFlags(

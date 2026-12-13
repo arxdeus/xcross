@@ -21,6 +21,7 @@ import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
 import 'package:xcross/src/shared/flutter/flutter_bundle_assembler.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
+import 'package:xcross/src/shared/swiftpm/dynamic_product.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
 
 import '../../apple/support/flutter_main_storyboard.dart';
@@ -382,6 +383,53 @@ void main() {
           containsAllInOrder(['-Xlinker', '-force_load', '-Xlinker', archive]),
         );
         expect(relink.where((a) => a == archive), hasLength(1));
+        invocations.clear();
+        await linker.link(
+          compiledArtifacts(
+            plugins: const SwiftPmBuildResult(
+              libraryPath: archive,
+              modulesDir: '/plugins/Modules',
+              staticLinkArguments: [
+                '-lc++',
+                '-lPlugin',
+                '-lShared',
+                '-no_fixup_chains',
+              ],
+              dynamicProducts: [
+                SwiftPmDynamicProduct(
+                  libraryPath: '/plugins/libPlugin.dylib',
+                  packageIdentity: 'plugin',
+                ),
+                SwiftPmDynamicProduct(
+                  libraryPath: '/plugins/libShared.dylib',
+                  packageIdentity: 'shared',
+                  promoted: true,
+                ),
+              ],
+              dylibPaths: [],
+            ),
+          ),
+        );
+        final ordered = invocations
+            .singleWhere((c) => c.label == 'swiftc')
+            .args;
+        expect(
+          ordered,
+          containsAllInOrder([
+            '-lc++',
+            '-lShared',
+            '-lPlugin',
+            '-framework',
+            'Foundation',
+            '-lobjc',
+            '-lSystem',
+            '-force_load',
+            archive,
+          ]),
+        );
+        for (final flag in ['-lc++', '-lShared', '-lPlugin', '-lSystem']) {
+          expect(ordered.where((arg) => arg == flag), hasLength(1));
+        }
         expect(relink, contains('-no_fixup_chains'));
         expect(
           invocations.any((c) => c.args.contains('-fvisibility=hidden')),
