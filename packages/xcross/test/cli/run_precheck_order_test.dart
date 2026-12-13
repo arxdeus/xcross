@@ -51,6 +51,14 @@ final class RecordingDeviceBackend implements DeviceBackend {
     required String bundleId,
     String? projectRoot,
   }) async => bundleId;
+
+  @override
+  Future<String> signForDevices(
+    String appPath, {
+    required List<String> deviceUdids,
+    required String bundleId,
+    String? projectRoot,
+  }) async => bundleId;
 }
 
 void main() {

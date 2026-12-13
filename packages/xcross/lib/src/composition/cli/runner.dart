@@ -15,6 +15,7 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/tui/tui.dart';
 import 'package:completion/completion.dart';
 import 'package:dart_mobile_device/host/shared/usbmux_listen.dart';
+import 'package:dart_mobile_device/shared/device/models/device.dart';
 import 'package:dart_mobile_device/shared/errors/errors.dart';
 import 'package:dart_mobile_device/target/iphone/device/device_prepare.dart';
 import 'package:dart_mobile_device/target/iphone/device/pymd/pymd_devices.dart';
@@ -58,8 +59,8 @@ import 'package:xcross/src/target/iphone/cli/basic/diagnostics/crashes_command.d
 import 'package:xcross/src/target/iphone/cli/basic/diagnostics/logs_command.dart';
 import 'package:xcross/src/target/iphone/cli/basic/tunnel_command.dart';
 import 'package:xcross/src/target/iphone/device/device_install_operation.dart';
-import 'package:xcross/src/target/iphone/device/diagnostics/device_log_backend.dart';
 import 'package:xcross/src/target/iphone/device/device_run_operation.dart';
+import 'package:xcross/src/target/iphone/device/diagnostics/device_log_backend.dart';
 
 /// Namespace for building and running the xcross CLI.
 @internal
@@ -257,7 +258,7 @@ abstract final class XcrossCli {
                 hostServices: runtime.appleHostServices,
                 prompt: runtime.commandPrompt,
               );
-              return await operation.backend.signForDevices(
+              return operation.backend.signForDevices(
                 appPath,
                 deviceUdids: deviceUdids,
                 bundleId: bundleId,
