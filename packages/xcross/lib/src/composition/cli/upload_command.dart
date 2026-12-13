@@ -15,6 +15,7 @@ import 'package:apple_developer_kit/shared/grandslam/grandslam_session_store.dar
 import 'package:archive/archive_io.dart';
 import 'package:build_cli_annotations/build_cli_annotations.dart';
 import 'package:cli_kit/shared/logging/logging.dart';
+import 'package:cli_kit/shared/progress/progress.dart';
 import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
 import 'package:propertylistserialization/propertylistserialization.dart';
@@ -161,14 +162,28 @@ final class UploadCommand extends ParsedCommand<UploadArgs, void> {
     }
 
     final info = inspectIpa(ipa.path);
-    log.logInfo('App', '${info.appName} (${info.bundleId})');
-    log.logInfo('Version', '${info.version} (${info.buildNumber})');
+    final size = await ipa.length();
+    final fileName = hostServices.host.paths.context.basename(ipa.path);
+    final build = '${info.version} (${info.buildNumber})';
+    final ansi = log.ansi;
+    if (log.events == null) {
+      log.logStatus(
+        '${log.glyph.upload}${ansi.emphasized('App Store Connect')}',
+      );
+    }
+    log.logInfo('App', '${ansi.emphasized(info.appName)}  ${log.dim(build)}');
+    log.logInfo('Bundle ID', info.bundleId);
+    log.logInfo(
+      'Archive',
+      '$fileName  ${log.dim(ProgressBar.formatBytes(size))}',
+    );
     for (final warning in info.warnings) {
-      log.logWarn(warning);
+      log.logWarn(_wrap(warning));
     }
     for (final note in info.notes) {
-      log.logInfo(note);
+      log.logInfo(_wrap(note));
     }
+    if (ansi.useAnsi) log.logStatus('');
 
     final credentials = await _loadCredentials();
     final client = createHttpClient();
@@ -177,7 +192,7 @@ final class UploadCommand extends ParsedCommand<UploadArgs, void> {
       final appId =
           appIdOption ??
           await log.logStep(
-            'Looking up ${info.bundleId} in App Store Connect',
+            'Look up app',
             () => uploader.findAppId(info.bundleId),
           );
       if (appId == null) {
@@ -196,7 +211,7 @@ final class UploadCommand extends ParsedCommand<UploadArgs, void> {
         return;
       }
 
-      Step? step;
+      final progress = UploadProgress(log, size, wait: options.wait);
       final AscBuildUploadResult result;
       try {
         result = await uploader.upload(
@@ -206,58 +221,64 @@ final class UploadCommand extends ParsedCommand<UploadArgs, void> {
           buildNumber: info.buildNumber,
           wait: options.wait,
           timeout: Duration(minutes: options.timeout),
-          onEvent: (event) {
-            switch (event) {
-              case AscBuildUploadCreated(:final uploadId):
-                log.logInfo('Upload id', uploadId);
-                step = log.beginStep(
-                  'Uploading ${hostServices.host.paths.context.basename(ipa.path)}',
-                );
-              case AscBuildUploadPartSent(:final completed, :final total):
-                step?.log('part $completed/$total sent');
-              case AscBuildUploadCommitted():
-                step?.done();
-                step = options.wait
-                    ? log.beginStep(
-                        'Waiting for App Store Connect upload processing',
-                      )
-                    : null;
-              case AscBuildUploadPolled(:final state):
-                step?.log(state);
-            }
-          },
+          onEvent: progress.handle,
         );
-        step?.done();
-      } on Object {
-        step?.fail();
-        rethrow;
+        progress.done();
+      } catch (error, stack) {
+        try {
+          progress.fail();
+        } finally {
+          Error.throwWithStackTrace(error, stack);
+        }
       }
 
       for (final warning in result.warnings) {
-        log.logWarn('App Store Connect: $warning');
+        log.logWarn(_wrap('App Store Connect: $warning'));
       }
       for (final note in result.infos) {
-        log.logInfo('App Store Connect: $note');
+        log.logInfo(_wrap('App Store Connect: $note'));
       }
+      if (ansi.useAnsi) log.logStatus('');
       log.logDone(
-        options.wait
-            ? 'Build ${info.version} (${info.buildNumber}) upload complete'
-            : 'Build ${info.version} (${info.buildNumber}) uploaded, '
-                  'App Store Connect upload state: ${result.state}',
-        'upload ${result.uploadId}',
+        ansi.emphasized(
+          options.wait
+              ? 'Build $build upload complete'
+              : 'Build $build uploaded',
+        ),
       );
+      if (!options.wait) log.logInfo('Upload state', result.state);
+      final url =
+          'https://appstoreconnect.apple.com/apps/$appId/testflight/ios';
       log.logInfo(
-        'TestFlight (build processing and availability are separate)',
-        'https://appstoreconnect.apple.com/apps/$appId/testflight/ios',
+        _wrap('TestFlight (build processing and availability are separate)'),
       );
+      log.logStatus('${ansi.cyan}$url${ansi.none}');
     } on AscBuildUploadFailed catch (error) {
       for (final warning in error.warnings) {
-        log.logWarn('App Store Connect: $warning');
+        log.logWarn(_wrap('App Store Connect: $warning'));
       }
       rethrow;
     } finally {
       client.close();
     }
+  }
+
+  String _wrap(String text) {
+    if (!log.ansi.useAnsi || log.events != null) return text;
+    final width = (log.output.terminalColumns - 4).clamp(16, 88);
+    final lines = <String>[];
+    for (final paragraph in text.split('\n')) {
+      var line = '';
+      for (final word in paragraph.split(RegExp(r'\s+'))) {
+        if (line.isNotEmpty && line.length + word.length + 1 > width) {
+          lines.add(line);
+          line = '';
+        }
+        line = line.isEmpty ? word : '$line $word';
+      }
+      lines.add(line);
+    }
+    return lines.join('\n   ');
   }
 
   Future<AscCredentials> _loadCredentials() async {
@@ -437,5 +458,65 @@ final class UploadCommand extends ParsedCommand<UploadArgs, void> {
       return bundleId.startsWith(pattern.substring(0, pattern.length - 1));
     }
     return pattern == bundleId;
+  }
+}
+
+@internal
+final class UploadProgress {
+  UploadProgress(this.log, this.size, {required this.wait})
+    : _step = log.beginStep('Prepare upload', showElapsed: true);
+
+  final Log log;
+  final int size;
+  final bool wait;
+  Step? _step;
+  ProgressBar? _transfer;
+  String? _state;
+
+  void handle(AscBuildUploadEvent event) {
+    switch (event) {
+      case AscBuildUploadCreated(:final uploadId):
+        _step?.done();
+        _step = null;
+        log.logInfo('Upload id', uploadId);
+        final bar = ProgressBar(
+          'Upload IPA',
+          log: log,
+          total: size,
+          glyph: log.glyph.upload,
+          showElapsed: true,
+        );
+        _transfer = bar;
+        bar.update(0);
+      case AscBuildUploadPartSent(:final bytesSent, :final totalBytes):
+        final bar = _transfer!;
+        bar.total = totalBytes;
+        bar.update(bytesSent);
+        if (bytesSent == totalBytes) {
+          bar.finish();
+          _transfer = null;
+          _step = log.beginStep('Commit upload', showElapsed: true);
+        }
+      case AscBuildUploadCommitted():
+        _step?.done();
+        _step = wait
+            ? log.beginStep('Processing upload', showElapsed: true)
+            : null;
+      case AscBuildUploadPolled(:final state):
+        if (_state != state &&
+            (log.events != null ||
+                log.isVerbose ||
+                state != 'COMPLETE' && state != 'FAILED')) {
+          _step?.log('$state\n');
+        }
+        _state = state;
+    }
+  }
+
+  void done() => _step?.done('Upload processed');
+
+  void fail() {
+    _transfer?.fail('IPA transfer failed');
+    _step?.fail();
   }
 }
