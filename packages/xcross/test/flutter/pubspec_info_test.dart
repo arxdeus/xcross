@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:standard_message_codec/standard_message_codec.dart';
 import 'package:test/test.dart';
+import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/flutter_assets_compiler.dart';
 import 'package:xcross/src/shared/flutter/models/pubspec_info.dart';
 
@@ -104,8 +105,68 @@ flutter:
     expect(shaders[1].appliesTo(flavor: 'dark', platform: 'ios'), isTrue);
     expect(shaders[1].appliesTo(flavor: null, platform: 'ios'), isFalse);
     expect(shaders[1].appliesTo(flavor: 'dark', platform: 'web'), isFalse);
-    expect(shaders[2].hasTransformers, isTrue);
+    expect(shaders[0].transformers, isEmpty);
+    expect(shaders[1].transformers, isEmpty);
+    expect(shaders[2].transformers.single.package, 'shader_minifier');
+    expect(shaders[2].transformers.single.args, isEmpty);
   });
+
+  test(testOn: '!windows', 'preserves transformer and argument order', () {
+    File(p.join(tmp.path, 'pubspec.yaml')).writeAsStringSync('''
+name: demo
+flutter:
+  assets:
+    - path: data/
+      transformers:
+        - package: normalize
+          args: [--flag, value, --flag, '']
+        - package: encode
+        - package: normalize
+          args: [--final]
+    - path: plain.txt
+      transformers: []
+''');
+    final assets = testIPhoneRuntime().pubspecs.loadSync(tmp.path).assetEntries;
+    final steps = assets.first.transformers;
+    expect(steps.map((step) => step.package), [
+      'normalize',
+      'encode',
+      'normalize',
+    ]);
+    expect(steps.first.args, ['--flag', 'value', '--flag', '']);
+    expect(steps[1].args, isEmpty);
+    expect(steps.last.args, ['--final']);
+    expect(assets.last.transformers, isEmpty);
+  });
+
+  for (final section in ['assets', 'shaders']) {
+    test(testOn: '!windows', 'rejects malformed transformers in $section', () {
+      final reader = testIPhoneRuntime().pubspecs;
+      for (final declaration in [
+        '{package: demo}',
+        '[null]',
+        '[demo]',
+        '[{}]',
+        '[{package: ""}]',
+        '[{package: 1}]',
+        '[{package: demo, args: --flag}]',
+        '[{package: demo, args: [--flag, 1]}]',
+      ]) {
+        File(p.join(tmp.path, 'pubspec.yaml')).writeAsStringSync('''
+name: demo
+flutter:
+  $section:
+    - path: example.frag
+      transformers: $declaration
+''');
+        expect(
+          () => reader.loadSync(tmp.path),
+          throwsA(isA<FlutterBuildError>()),
+          reason: declaration,
+        );
+      }
+    });
+  }
 
   test('derives build name and number from a semantic version only', () {
     const cases = <String?, (String?, String?)>{

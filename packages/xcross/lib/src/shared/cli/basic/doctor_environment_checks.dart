@@ -18,6 +18,7 @@ import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/cli/basic/doctor_models.dart';
 import 'package:xcross/src/shared/sdk/xcode_swift_requirement.dart';
+import 'package:xcross/src/shared/toolchain/path_linker_guard.dart';
 
 @internal
 final class DoctorEnvironmentChecks<T extends PlatformHostInterface> {
@@ -35,6 +36,7 @@ final class DoctorEnvironmentChecks<T extends PlatformHostInterface> {
     this.minimumSwift,
     this.swiftInstallGuidance,
     this.swiftEnvironmentChecks,
+    this.configuredPath = const [],
   });
   final http.Client Function() createAppleHttpClient;
   final T hostPlatform;
@@ -49,6 +51,7 @@ final class DoctorEnvironmentChecks<T extends PlatformHostInterface> {
   final Future<List<DoctorCheck>> Function()? swiftEnvironmentChecks;
   final (int, int)? minimumSwift;
   final String? swiftInstallGuidance;
+  final List<String> configuredPath;
 
   static const _requiredTools = ['swift', 'clang++', 'llvm-ar'];
 
@@ -69,6 +72,7 @@ final class DoctorEnvironmentChecks<T extends PlatformHostInterface> {
     checks.addAll(await _swiftEnvironment());
     checks.add(await _iosClang());
     checks.add(await iosLinker());
+    checks.addAll(await configuredPathLinkers());
     checks.add(await darwinSdk());
     return checks;
   }
@@ -125,6 +129,34 @@ final class DoctorEnvironmentChecks<T extends PlatformHostInterface> {
       extra == null ? 'Ready' : 'Ready ($extra)',
       path: path,
     );
+  }
+
+  /// Warns when a configured `environment.PATH` entry contains an `ld64.lld`
+  /// that cannot link for iOS or has the repairable selector-stub defect.
+  Future<List<DoctorCheck>> configuredPathLinkers() async => [
+    for (final problem in await PathLinkerGuard(
+      toolchain,
+    ).configuredProblems(configuredPath))
+      DoctorCheck.warning(
+        'Configured PATH',
+        _configuredPathLinkerMessage(problem),
+        path: problem.entry,
+      ),
+  ];
+
+  static String _configuredPathLinkerMessage(
+    ConfiguredPathLinkerProblem problem,
+  ) {
+    final reason = problem.reason.trim();
+    return switch (problem.kind) {
+      PathLinkerProblemKind.cannotLinkIos =>
+        '[toolchain.path_linker_unusable] [${problem.entry}] '
+            'ld64.lld cannot link iOS: '
+            '${reason.endsWith('.') ? reason : '$reason.'} '
+            'Remove it from environment.PATH in your xcross config.',
+      PathLinkerProblemKind.selectorStubDefect =>
+        '[toolchain.path_linker_unusable] [${problem.entry}] $reason',
+    };
   }
 
   /// `LLD <major>.<minor>`, so a healthy linker still reports which one it

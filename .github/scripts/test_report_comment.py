@@ -65,14 +65,14 @@ class ReportCommentTests(unittest.TestCase):
         body = outdated_body(f"{MARKER}\n## Report\n<img src=x>", "a newer report")
         self.assertIn("## Report\n<img src=x>\n\n</details>", body)
 
-    def test_check_comment_is_deleted_only_after_the_gate_accepts_it(self):
+    def test_check_comment_remains_as_an_approval_record(self):
         action = (ROOT / ".github/actions/integration-gate/action.yml").read_text()
-        step = action.split("- name: Delete the /check comment\n", 1)[1]
-        self.assertIn("if: github.event_name == 'issue_comment' && steps.gate.outputs.run == 'true'", step)
-        self.assertIn('gh api -X DELETE "repos/${GITHUB_REPOSITORY}/issues/comments/${COMMENT_ID}"', step)
+        self.assertNotIn('DELETE', action)
+        self.assertIn('github.event.comment.user.id', action)
         workflow = (ROOT / ".github/workflows/integration.yml").read_text()
         gate = workflow.split("\n  gate:\n", 1)[1].split("\n  flutter-build:\n", 1)[0]
-        self.assertIn("pull-requests: write", gate)
+        self.assertIn("pull-requests: read", gate)
+        self.assertNotIn(': write', gate)
 
 
 if __name__ == "__main__":

@@ -194,6 +194,168 @@ void main() {
     },
   );
 
+  group('CFBundleDisplayName (#216)', () {
+    Map<Object?, Object?> build(KmpProject project) => ComposeInfoPlist(
+      session.fixtureRunner.host.fileSystem,
+      session.fixtureLog,
+    ).build(project: project, target: const IPhoneBuildPlatform());
+
+    test(
+      'preserves CFBundleDisplayName from iosApp/iosApp/Info.plist when no --app-name is passed',
+      () {
+        final parent = Directory.systemTemp.createTempSync(
+          'xcross_display_name_test_',
+        );
+        addTearDown(() => parent.deleteSync(recursive: true));
+        final root = Directory(p.join(parent.path, 'My application'))
+          ..createSync(recursive: true);
+        File(p.join(root.path, 'settings.gradle.kts')).writeAsStringSync('''
+rootProject.name = "My application"
+include(":shared")
+''');
+        final shared = Directory(p.join(root.path, 'shared'))..createSync();
+        File(p.join(shared.path, 'build.gradle.kts')).writeAsStringSync('''
+kotlin {
+  iosArm64 {
+    binaries.framework {
+      baseName = "Shared"
+    }
+  }
+}
+''');
+        final iosApp = Directory(p.join(root.path, 'iosApp', 'iosApp'))
+          ..createSync(recursive: true);
+        File(p.join(iosApp.path, 'iOSApp.swift')).writeAsStringSync('''
+import SwiftUI
+@main
+struct iOSApp: App {
+  var body: some Scene { WindowGroup { EmptyView() } }
+}
+''');
+        File(p.join(iosApp.path, 'Info.plist')).writeAsStringSync(r'''
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleDisplayName</key><string>Rushr</string>
+<key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
+</dict></plist>
+''');
+
+        final project = session.detectKmpProject(root.path);
+        final plist = build(project);
+
+        expect(project.appName, 'My application');
+        expect(project.appNameOverridden, isFalse);
+        expect(plist['CFBundleDisplayName'], 'Rushr');
+        expect(plist['CFBundleName'], 'My application');
+
+        final overridden = session.detectKmpProject(
+          root.path,
+          appName: 'CustomApp',
+        );
+        final overriddenPlist = build(overridden);
+
+        expect(overridden.appName, 'CustomApp');
+        expect(overridden.appNameOverridden, isTrue);
+        expect(overriddenPlist['CFBundleDisplayName'], 'CustomApp');
+        expect(overriddenPlist['CFBundleName'], 'CustomApp');
+      },
+    );
+
+    test('preserves CFBundleDisplayName after build setting expansion', () {
+      final fixture = ComposeFixture.create()
+        ..writePlist(
+          r'<key>CFBundleDisplayName</key><string>$(APP_DISPLAY_NAME)</string>'
+          r'<key>CFBundleName</key><string>$(PRODUCT_NAME)</string>',
+        );
+      addTearDown(fixture.dispose);
+      final project = KmpProject(
+        root: fixture.root,
+        modulePath: p.join(fixture.root, 'shared'),
+        moduleName: 'shared',
+        baseName: 'Shared',
+        entryKind: KmpEntryKind.swiftApp,
+        bundleId: 'dev.example.shared',
+        appName: 'My application',
+        iosConfig: const IosAppConfig(
+          productName: 'My application',
+          bundleId: 'dev.example.shared',
+          marketingVersion: '2.0',
+          currentProjectVersion: '8',
+          buildSettings: {'APP_DISPLAY_NAME': 'Rushr'},
+        ),
+      );
+
+      final plist = build(project);
+
+      expect(plist['CFBundleDisplayName'], 'Rushr');
+      expect(plist['CFBundleName'], 'My application');
+    });
+
+    test(
+      'explicit --app-name overrides both CFBundleDisplayName and literal CFBundleName',
+      () {
+        final fixture = ComposeFixture.create()
+          ..writePlist(
+            '<key>CFBundleDisplayName</key><string>Rushr</string>'
+            '<key>CFBundleName</key><string>LiteralBundleName</string>',
+          );
+        addTearDown(fixture.dispose);
+        final project = KmpProject(
+          root: fixture.root,
+          modulePath: p.join(fixture.root, 'shared'),
+          moduleName: 'shared',
+          baseName: 'Shared',
+          entryKind: KmpEntryKind.swiftApp,
+          bundleId: 'dev.example.shared',
+          appName: 'OverrideApp',
+          appNameOverridden: true,
+          iosConfig: const IosAppConfig(
+            productName: 'My application',
+            bundleId: 'dev.example.shared',
+            marketingVersion: '2.0',
+            currentProjectVersion: '8',
+          ),
+        );
+
+        final plist = build(project);
+
+        expect(plist['CFBundleDisplayName'], 'OverrideApp');
+        expect(plist['CFBundleName'], 'OverrideApp');
+      },
+    );
+
+    test(
+      'falls back to PRODUCT_NAME when CFBundleDisplayName is missing or empty',
+      () {
+        final missing = ComposeFixture.create()
+          ..writePlist(
+            r'<key>CFBundleName</key><string>$(PRODUCT_NAME)</string>',
+          );
+        addTearDown(missing.dispose);
+        expect(build(missing.project)['CFBundleDisplayName'], 'Example');
+
+        final empty = ComposeFixture.create()
+          ..writePlist('<key>CFBundleDisplayName</key><string></string>');
+        addTearDown(empty.dispose);
+        expect(build(empty.project)['CFBundleDisplayName'], 'Example');
+
+        final whitespace = ComposeFixture.create()
+          ..writePlist('<key>CFBundleDisplayName</key><string>   </string>');
+        addTearDown(whitespace.dispose);
+        expect(build(whitespace.project)['CFBundleDisplayName'], 'Example');
+
+        final undefinedVar = ComposeFixture.create()
+          ..writePlist(
+            '<key>CFBundleDisplayName</key>'
+            r'<string>$(UNDEFINED_DISPLAY_NAME)</string>',
+          );
+        addTearDown(undefinedVar.dispose);
+        expect(build(undefinedVar.project)['CFBundleDisplayName'], 'Example');
+      },
+    );
+  });
+
   group('UILaunchScreen (#217)', () {
     Map<Object?, Object?> build(KmpProject project) => ComposeInfoPlist(
       session.fixtureRunner.host.fileSystem,

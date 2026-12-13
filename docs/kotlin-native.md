@@ -4,10 +4,10 @@ description: How xcross downloads, patches, caches and runs Kotlin/Native so Com
 label: Kotlin/Native
 ---
 
-Kotlin/Native only builds iOS code on a Mac out of the box. xcross downloads the official compiler from Maven Central, adds the iOS platform libraries, patches three compiler classes, and points it at the [Darwin SDK](darwin-sdk.md) instead of Xcode.
+Kotlin/Native only builds iOS code on a Mac out of the box. xcross downloads the official compiler, adds the iOS platform libraries, patches three compiler classes, and points it at the [Darwin SDK](darwin-sdk.md) instead of Xcode.
 
 ```flow
-download | Maven Central | `kotlin-native-prebuilt`
+download | Maven Central or JetBrains GitHub Releases | `kotlin-native-prebuilt`
 layers | iOS overlay | `ios_arm64` from the macOS archive
 wrench | Patch | enable Apple targets
 zap | Warm-up | compile `hello.kt` once
@@ -47,7 +47,7 @@ xcross uses the Kotlin version of your project, first match wins:
 Default | | `2.2.20`.
 ```
 
-There are no pinned per-version digests. Any Kotlin release on Maven Central installs without an xcross update, and existing installs stay valid.
+xcross requests each Kotlin/Native archive from Maven Central first. If retries end in HTTP 429 (Too Many Requests), it downloads the same filename from the matching `JetBrains/kotlin` GitHub release. This applies to both the host compiler and the iOS overlay, not Gradle dependencies. A missing Maven archive (HTTP 404 or 410) still fails immediately.
 
 ## Where it lives
 
@@ -67,15 +67,17 @@ There are no pinned per-version digests. Any Kotlin release on Maven Central ins
 ## How install works
 
 ```flow vertical
+download | macOS overlay | `kotlin-native-prebuilt-<version>-macos-aarch64.tar.gz` on Linux and Windows
 download | Host archive | `kotlin-native-prebuilt-<version>-<host>.zip` or `.tar.gz`
-download | macOS overlay | `kotlin-native-prebuilt-<version>-macos-x86_64.tar.gz` on Linux and Windows
+zap | Warm-up | `fun main() { println("hello") }` with `konanc`
 layers | Merge | `konan/targets/ios_arm64` and `klib/platform/ios_arm64` copied in
 wrench | Patch the compiler JAR | `kotlin-native-compiler-embeddable.jar`
-zap | Warm-up | `fun main() { println("hello") }` with `konanc`
 check | Marker | `.xcross-compose-toolchain-complete`
 ```
 
-Everything is staged in temporary folders and moved into place at the end, so an interrupted install never leaves a half-ready compiler. Missing archives are detected before the other large archive downloads.
+Linux and Windows use their own Kotlin/Native compiler. They copy only the `ios_arm64` files from the Apple Silicon archive for the same Kotlin version. Native macOS installs use only the matching host archive.
+
+Everything is staged in temporary folders and moved into place at the end, so an interrupted install never leaves a half-ready compiler. The completion marker records the archive actually used.
 
 <details>
 <summary>The class patches</summary>
@@ -170,7 +172,7 @@ JetBrains has not published that archive on Maven Central. Check the Kotlin vers
 <details>
 <summary>Kotlin X is not supported by xcross on linux-x86_64 hosts</summary>
 
-The `macos-x86_64` archive for that version is missing, and Linux and Windows hosts need its `ios_arm64` platform libraries. Some pre-releases ship without it. Use a Kotlin version that publishes it, such as `2.2.20`.
+The Apple Silicon archive is missing for that Kotlin version. Linux and Windows need its `ios_arm64` platform libraries. Check the version or use a release that publishes `macos-aarch64`, such as `2.2.20`.
 
 </details>
 

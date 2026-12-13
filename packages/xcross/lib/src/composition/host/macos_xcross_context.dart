@@ -32,8 +32,6 @@ import 'package:xcross/src/composition/xcross_host_context.dart';
 import 'package:xcross/src/host/macos/flutter/native_host_tools.dart';
 import 'package:xcross/src/host/macos/runtime/compose_host_provider.dart';
 import 'package:xcross/src/host/macos/swiftpm/swiftpm_host_policy.dart';
-import 'package:xcross/src/host/macos/target/simulator/compose/macos_compose_simulator_signing.dart';
-import 'package:xcross/src/host/macos/target/simulator/runtime/compose_simulator_capability.dart';
 import 'package:xcross/src/host/macos/xcrun/native_xcrun.dart';
 import 'package:xcross/src/host/shared/config/posix_config_host.dart';
 import 'package:xcross/src/host/shared/flutter/apple_tool_shim_renderer_posix.dart';
@@ -197,6 +195,7 @@ final class MacOSXcrossHostContext
       toolchain: toolchain,
       localHttp: localHttp,
       installer: installer,
+      operations: operations,
       resolution: resolution,
       config: config,
     );
@@ -261,6 +260,7 @@ final class MacOSXcrossHostContext
     required DarwinToolchainResolver<MacOSHostInterface> toolchain,
     required LocalHttp<MacOSHostInterface> localHttp,
     required SdkInstall<MacOSHostInterface> installer,
+    required HostOperations operations,
     required FlutterResolutionConfiguration resolution,
     required XcrossRuntimeConfig config,
   }) {
@@ -323,6 +323,7 @@ final class MacOSXcrossHostContext
       renderer: PosixAppleToolShimRenderer(host),
       sdkPolicy: PosixFlutterSdkPolicy(),
       resolution: resolution,
+      commandLineSpiller: operations.commandLineSpiller,
       aotCompilers: composeIosAotCompilerLocator(
         runner: runner,
         downloader: downloader,
@@ -379,9 +380,6 @@ final class MacOSXcrossHostContext
       flutter: flutter,
       swiftPm: flutter.swiftPm,
       composeHostProvider: MacOSComposeHostProvider(host),
-      composeSimulatorCapability: MacOSComposeSimulatorCapability(
-        MacOSComposeSimulatorSigning(runner),
-      ),
       executable: resolvedExecutable,
       operations: operations,
       appleHostServices: createMacOSAppleHostServices(

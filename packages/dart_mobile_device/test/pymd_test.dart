@@ -10,6 +10,7 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:cli_kit/shared/process/process_models.dart';
 import 'package:dart_mobile_device/host/macos/macos_device_host.dart';
+import 'package:dart_mobile_device/shared/errors/errors.dart';
 import 'package:dart_mobile_device/src/target/iphone/device/pymd/pymd_launch_command.dart';
 import 'package:dart_mobile_device/target/iphone/device/pymd/pymd.dart';
 import 'package:meta/meta.dart';
@@ -91,6 +92,47 @@ void main() {
       r"""com.example.app '' 'two words' 'it'\''s' '"quoted"' 'C:\path' '$HOME'""",
     ]);
   });
+
+  test(
+    'launchDetached omits --suspended and returns the launched pid',
+    () async {
+      final processes = PymdLaunchProcesses();
+      final runner = ProcessRunner(
+        MacOSHost(processes: processes),
+        configuration: ProcessConfiguration(
+          normalizedTools: const {'pymobiledevice3': '/fixture/pymd'},
+          effectiveChildEnvironment: const {},
+        ),
+        log: testLog(),
+        stdinStream: const Stream.empty(),
+        stdoutSink: testSink(),
+        stderrSink: testSink(),
+      );
+      final pymd = Pymd(
+        runner,
+        console: TestDeviceConsole(),
+        localHttp: testLocalHttp(),
+        privileges: PosixPrivileges(runner),
+        hostPolicy: MacOSDeviceHost(runner),
+      );
+      final pid = await pymd.launchDetached(
+        deviceArgs: ['--rsd', 'fd00::1', '1234'],
+        bundleId: 'com.example.app',
+      );
+      expect(pid, 12345);
+      expect(processes.arguments, [
+        'developer',
+        'dvt',
+        'launch',
+        '--rsd',
+        'fd00::1',
+        '1234',
+        '--kill-existing',
+        '--',
+        'com.example.app',
+      ]);
+    },
+  );
 
   final runner = ProcessRunner(
     stdinStream: const Stream.empty(),
@@ -191,6 +233,30 @@ void main() {
       expect(tunneld.invocation.executable, venvPython.path);
       expect(tunneld.invocation.prefixArgs, ['-m', 'pymobiledevice3']);
       expect(system.path, isNot(tunneld.invocation.executable));
+    });
+
+    test(
+      'resolve tries the next Python when the first lacks pymobiledevice3',
+      () async {
+        final python3 = touch('usr/bin/python3');
+        final python = touch('usr/bin/python');
+        final pymd = pymdFor({python.path});
+
+        final invocation = await pymd.resolve();
+
+        expect(invocation.executable, python.path);
+        expect(invocation.prefixArgs, ['-m', 'pymobiledevice3']);
+        expect(python3.path, isNot(invocation.executable));
+      },
+    );
+
+    test('resolve fails when no Python can import pymobiledevice3', () async {
+      touch('usr/bin/python3');
+      touch('usr/bin/python');
+      touch('usr/bin/py');
+      final pymd = pymdFor({});
+
+      await expectLater(pymd.resolve(), throwsA(isA<TunnelError>()));
     });
 
     test('finds the shebang interpreter of a non-venv CLI', () async {
@@ -297,6 +363,14 @@ void main() {
         final usbmuxdExists = File('/var/run/usbmuxd').existsSync();
         expect(result, usbmuxdExists ? '/var/run/usbmuxd' : isNull);
       }
+    });
+
+    test('usbmux listener uses the resolved address or host default', () {
+      expect(
+        pymd.usbmuxListenAddress(),
+        pymd.resolvedUsbmuxAddress() ??
+            pymd.hostPolicy.defaultDeviceServiceAddress,
+      );
     });
   });
 }

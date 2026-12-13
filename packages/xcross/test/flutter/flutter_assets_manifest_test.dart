@@ -5,13 +5,17 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:cli_kit/composition/native_host.dart';
+import 'package:cli_kit/shared/process/process.dart';
+import 'package:cli_kit/shared/process/process_models.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
-import 'package:xcross/src/shared/errors/build_error.dart';
+import 'package:xcross/src/shared/flutter/build/flutter_asset_transformer.dart';
 import 'package:xcross/src/shared/flutter/flutter_assets_compiler.dart';
+import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/flutter/project/pubspec_info_reader.dart';
 
-import '../apple/support/native_test_file_system.dart';
+import 'flutter_test_log.dart';
 
 void main() {
   /// `AssetManifest.bin` written by `flutter build bundle` (Flutter 3.47) for
@@ -25,10 +29,12 @@ void main() {
 
   late Directory tmp;
   late String app;
+  late String out;
 
   setUp(() {
     tmp = Directory.systemTemp.createTempSync('xcross_assets_manifest_');
     app = p.join(tmp.path, 'app');
+    out = p.join(tmp.path, 'out');
   });
   tearDown(() => tmp.deleteSync(recursive: true));
 
@@ -36,15 +42,20 @@ void main() {
     ..createSync(recursive: true)
     ..writeAsStringSync(contents);
 
-  void writeProject({String appAssets = ''}) {
+  void writeProject({
+    String appAssets = '',
+    String depAssets = '    - assets/',
+  }) {
     final dep = p.join(tmp.path, 'dep');
     write(p.join(dep, 'assets', 'a.json'), 'd');
     write(p.join(dep, 'assets', '2.0x', 'a.json'), 'd2');
     write(p.join(dep, 'pubspec.yaml'), '''
 name: dep
+environment:
+  sdk: ^3.0.0
 flutter:
   assets:
-    - assets/
+$depAssets
 ''');
     write(p.join(app, 'assets', 'img', 'x.png'), 'i');
     write(p.join(app, 'assets', 'img', '3.0x', 'x.png'), 'i3');
@@ -52,6 +63,8 @@ flutter:
     write(p.join(app, 'assets', 'web.txt'), 'w');
     write(p.join(app, 'pubspec.yaml'), '''
 name: app
+environment:
+  sdk: ^3.0.0
 dependencies:
   dep:
     path: ../dep
@@ -92,31 +105,52 @@ $appAssets''');
     );
   }
 
-  Future<(Map<String, List<String>>, String)> bundle() async {
+  Future<Map<String, List<String>>> bundle({
+    Future<String> Function()? assembleAssets,
+  }) async {
     // The host's own file system and path style, so the test also runs on
     // Windows (the iPhone test runtime is a Linux host).
-    const fileSystem = NativeTestFileSystem();
+    final host = detectPlatformHost();
     final compiler = FlutterAssetsCompiler(
-      fileSystem: fileSystem,
-      paths: p.context,
+      fileSystem: host.fileSystem,
+      paths: host.paths.context,
       projectRoot: app,
       flutterRoot: p.join(tmp.path, 'flutter'),
     );
-    final out = p.join(tmp.path, 'out');
     Directory(out).createSync();
     final manifest = await compiler.copyPubspecAssets(
       out,
-      PubspecInfoReader(fileSystem, p.context).loadSync(app),
+      PubspecInfoReader(host.fileSystem, host.paths.context).loadSync(app),
+      transformer: FlutterAssetTransformer(
+        runner: ProcessRunner(
+          host,
+          log: testFlutterLog(),
+          configuration: ProcessConfiguration(
+            normalizedTools: const {},
+            effectiveChildEnvironment: {
+              ...host.environment.values,
+              'PUB_CACHE': p.join(tmp.path, 'pub-cache'),
+            },
+          ),
+          stdinStream: const Stream<List<int>>.empty(),
+          stdoutSink: stdout,
+          stderrSink: stderr,
+        ),
+        dart: Platform.resolvedExecutable,
+        buildMode: FlutterBuildMode.release,
+        projectRoot: app,
+        assembleAssets: assembleAssets,
+      ),
     );
     compiler.writeManifests(out, manifest, const []);
-    return (manifest, out);
+    return manifest;
   }
 
   test(
     'bundles dependency assets, variants and filters like flutter_tools',
     () async {
       writeProject();
-      final (manifest, out) = await bundle();
+      final manifest = await bundle();
 
       expect(manifest, {
         'assets/img/x.png': ['assets/img/x.png', 'assets/img/3.0x/x.png'],
@@ -159,23 +193,138 @@ $appAssets''');
     expect(FlutterAssetsCompiler.devicePixelRatio('b.png'), isNull);
   });
 
-  test('refuses asset transformers instead of skipping them', () async {
-    writeProject(
-      appAssets: '''
-    - path: assets/web.txt
+  test(
+    'reuses one Flutter assembly for transformed dependency variants',
+    () async {
+      writeProject(
+        depAssets: '''
+    - path: assets/
       transformers:
-        - package: vector_graphics_compiler
+        - package: must_not_run''',
+      );
+      final assembled = p.join(tmp.path, 'assembled');
+      final assets = p.join(assembled, 'packages', 'dep', 'assets');
+      write(p.join(assets, 'a.json'), 'transformed');
+      write(p.join(assets, '2.0x', 'a.json'), 'scaled');
+      File(fixture).copySync(p.join(assembled, 'AssetManifest.bin'));
+      var calls = 0;
+      await bundle(
+        assembleAssets: () async {
+          calls++;
+          return assembled;
+        },
+      );
+      expect(calls, 1);
+      final output = p.join(out, 'packages', 'dep', 'assets');
+      expect(File(p.join(output, 'a.json')).readAsStringSync(), 'transformed');
+      expect(
+        File(p.join(output, '2.0x', 'a.json')).readAsStringSync(),
+        'scaled',
+      );
+    },
+  );
+
+  test(
+    'chains transformers and transforms dependency directory variants',
+    () async {
+      final dep = p.join(tmp.path, 'dep');
+      write(p.join(dep, 'bin', 'dep.dart'), r'''
+import 'dart:io';
+
+void main(List<String> args) {
+  if (!args[0].startsWith('--input=') || !args[1].startsWith('--output=')) {
+    throw ArgumentError('Expected input and output flags');
+  }
+  final input = File(args[0].substring('--input='.length));
+  final output = File(args[1].substring('--output='.length));
+  final extension = args.last == 'variant' ? '.json' : '.txt';
+  if (!input.path.endsWith(extension) || !output.path.endsWith(extension)) {
+    throw ArgumentError('Missing file extension');
+  }
+  if (!File('assets/selected.txt').existsSync()) throw StateError('Not in app');
+  final mode = Platform.environment['FLUTTER_BUILD_MODE'];
+  output.writeAsStringSync('${input.readAsStringSync()}|${args.skip(2).join(':')}@$mode');
+}
+''');
+      write(p.join(app, 'assets', 'filtered.txt'), 'filtered');
+      write(p.join(app, 'assets', 'selected.txt'), 'original');
+      write(p.join(dep, 'lib', 'art', 'label.txt'), 'label');
+      write(p.join(dep, 'lib', 'art', '2.0x', 'label.txt'), 'larger');
+      writeProject(
+        appAssets: '''
+    - path: assets/selected.txt
+      transformers:
+        - package: dep
+          args: ['first stage', 'one']
+        - package: dep
+          args: ['second']
+    - path: assets/filtered.txt
+      platforms: [web]
+      transformers:
+        - package: must_not_run
+    - path: packages/dep/art/
+      transformers:
+        - package: dep
+          args: [directory]
+    - path: packages/dep/art/2.0x/label.txt
+      transformers:
+        - package: dep
+          args: [explicit]
 ''',
-    );
-    await expectLater(
-      bundle(),
-      throwsA(
-        isA<XcrossBuildError>().having(
-          (e) => e.message,
-          'message',
-          contains('transformers'),
-        ),
-      ),
-    );
-  });
+        depAssets: '''
+    - path: assets/
+      platforms: [ios]
+      transformers:
+        - package: dep
+          args: ['variant']''',
+      );
+      // Stale output absent from the manifest, and an Android assembly's
+      // matching key for an iOS-specific declaration, must both be ignored.
+      final assembled = p.join(tmp.path, 'assembled');
+      write(p.join(assembled, 'assets', 'selected.txt'), 'stale');
+      write(
+        p.join(assembled, 'packages', 'dep', 'assets', 'a.json'),
+        'android',
+      );
+      File(fixture).copySync(p.join(assembled, 'AssetManifest.bin'));
+      final manifest = await bundle(assembleAssets: () async => assembled);
+      expect(manifest, {
+        'packages/dep/art/label.txt': [
+          'packages/dep/art/label.txt',
+          'packages/dep/art/2.0x/label.txt',
+        ],
+        'packages/dep/art/2.0x/label.txt': ['packages/dep/art/2.0x/label.txt'],
+        'assets/selected.txt': ['assets/selected.txt'],
+        'assets/img/x.png': ['assets/img/x.png', 'assets/img/3.0x/x.png'],
+        'packages/dep/assets/a.json': [
+          'packages/dep/assets/a.json',
+          'packages/dep/assets/2.0x/a.json',
+        ],
+      });
+      String read(String root, String key) =>
+          File(p.joinAll([root, ...p.url.split(key)])).readAsStringSync();
+      expect(
+        read(out, 'assets/selected.txt'),
+        'original|first stage:one@release|second@release',
+      );
+      expect(read(out, 'assets/img/x.png'), 'i');
+      expect(
+        read(out, 'packages/dep/art/label.txt'),
+        'label|directory@release',
+      );
+      expect(
+        read(out, 'packages/dep/art/2.0x/label.txt'),
+        'larger|explicit@release',
+      );
+      expect(read(out, 'packages/dep/assets/a.json'), 'd|variant@release');
+      expect(
+        read(out, 'packages/dep/assets/2.0x/a.json'),
+        'd2|variant@release',
+      );
+      expect(read(app, 'assets/selected.txt'), 'original');
+      expect(read(dep, 'assets/a.json'), 'd');
+      expect(read(dep, 'assets/2.0x/a.json'), 'd2');
+      expect(File(p.join(out, 'assets', 'filtered.txt')).existsSync(), isFalse);
+    },
+  );
 }

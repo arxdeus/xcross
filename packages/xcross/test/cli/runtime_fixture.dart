@@ -9,6 +9,7 @@ import 'dart:io';
 import 'package:apple_developer_kit/shared/http/apple_http_client.dart';
 import 'package:cli_kit/host/linux/linux_host.dart';
 import 'package:cli_kit/shared/download/download.dart';
+import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:cli_kit/shared/tui/tui.dart';
@@ -38,29 +39,31 @@ XcrossApplication<LinuxHostInterface> testApplication({
   int processorCount = 1,
   String architecture = 'x64',
   HostFileSystemInterface? fileSystem,
+  Log? log,
+  bool outputHasTerminal = false,
 }) {
   final host = LinuxHost(
     environment: environment,
     architecture: architecture,
     fileSystem: fileSystem,
   );
-  final log = testLog();
+  final resolvedLog = log ?? testLog();
   final context = LinuxXcrossHostContext(
     host,
     abi: Abi.linuxX64,
     commandPrompt: commandPrompt ?? TestCommandPrompt(),
     releaseLookup: const ReleaseLookup(createClient: HttpClient.new),
-    outputHasTerminal: false,
+    outputHasTerminal: outputHasTerminal,
     createHttpClient: http.Client.new,
     executable: '/test/xcross',
-    log: log,
+    log: resolvedLog,
     stdinStream: const Stream.empty(),
     stdoutSink: testByteSink(),
     stderrSink: testByteSink(),
     processorCount: processorCount,
     deviceConsole: TestDeviceConsole(),
     deviceSockets: const TestDeviceSockets(),
-    downloader: Downloader(createClient: HttpClient.new, log: log),
+    downloader: Downloader(createClient: HttpClient.new, log: resolvedLog),
     createAppleHttpClient: AppleHttpClientFactory(
       createSecurityContext: () => SecurityContext(withTrustedRoots: true),
       createHttpClient: (context) => HttpClient(context: context),
@@ -77,13 +80,13 @@ XcrossApplication<LinuxHostInterface> testApplication({
   );
   final runner = ProcessRunner(
     host,
-    log: log,
+    log: resolvedLog,
     stdinStream: const Stream.empty(),
     stdoutSink: testByteSink(),
     stderrSink: testByteSink(),
     configuration: config.processConfiguration,
   );
-  final repository = DarwinSdkRepository(host, log: log);
+  final repository = DarwinSdkRepository(host, log: resolvedLog);
   return context.bind(
     config,
     runner,

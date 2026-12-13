@@ -73,6 +73,21 @@
       children:
         - hash: compiler-caches
           label: Compiler caches
+- title: Swift & Xcode
+  items:
+    - slug: swift
+      label: Overview
+      children:
+        - hash: host-setup
+          label: Host setup
+        - hash: native-xcode-projects
+          label: Native Xcode projects
+        - hash: swiftpm-apps
+          label: SwiftPM apps
+        - hash: watch-mode
+          label: Watch mode
+        - hash: limits-and-workarounds
+          label: Limits
 - title: Devices
   items:
     - slug: devices
@@ -171,8 +186,14 @@
           label: flutter
         - hash: compose
           label: compose
+        - hash: swift
+          label: swift
         - hash: tunnel
           label: tunnel
+        - hash: install
+          label: install
+        - hash: inspect
+          label: inspect
     - slug: configuration
       label: Configuration
       children:
@@ -184,6 +205,8 @@
           label: Recipes
     - slug: environment-variables
       label: Environment variables
+    - slug: cli-events
+      label: Machine-readable events
     - slug: caching
       label: Caching
       children:

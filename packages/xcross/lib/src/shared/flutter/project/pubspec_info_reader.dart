@@ -7,6 +7,7 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/models/internal/pubspec_asset.dart';
+import 'package:xcross/src/shared/flutter/models/internal/pubspec_asset_transformer.dart';
 import 'package:xcross/src/shared/flutter/models/internal/pubspec_font.dart';
 import 'package:xcross/src/shared/flutter/models/internal/pubspec_shader.dart';
 import 'package:xcross/src/shared/flutter/models/pubspec_info.dart';
@@ -70,7 +71,7 @@ final class PubspecInfoReader {
               path: path,
               flavors: _strings(entry['flavors']),
               platforms: _strings(entry['platforms']),
-              hasTransformers: entry['transformers'] != null,
+              transformers: _parseTransformers(entry['transformers'], path),
             ),
     ];
   }
@@ -109,9 +110,40 @@ final class PubspecInfoReader {
               path: path,
               flavors: _strings(entry['flavors']),
               platforms: _strings(entry['platforms']),
-              hasTransformers: entry['transformers'] != null,
+              transformers: _parseTransformers(entry['transformers'], path),
             ),
     ];
+  }
+
+  static List<PubspecAssetTransformer> _parseTransformers(
+    Object? node,
+    String path,
+  ) {
+    if (node == null) return const [];
+    final context = 'pubspec.yaml: transformers for "$path"';
+    if (node is! YamlList) {
+      throw FlutterBuildError('$context must be a list');
+    }
+    final transformers = <PubspecAssetTransformer>[];
+    for (final entry in node) {
+      if (entry is! YamlMap) {
+        throw FlutterBuildError('$context: expected a map');
+      }
+      final package = entry['package'];
+      if (package is! String || package.isEmpty) {
+        throw FlutterBuildError('$context: package must be a nonempty string');
+      }
+      final args = entry['args'] ?? const <String>[];
+      if (args is! List || args.any((arg) => arg is! String)) {
+        throw FlutterBuildError(
+          '$context: args for "$package" must be a list of strings',
+        );
+      }
+      transformers.add(
+        PubspecAssetTransformer(package: package, args: args.cast<String>()),
+      );
+    }
+    return transformers;
   }
 
   static Set<String> _strings(Object? node) => {

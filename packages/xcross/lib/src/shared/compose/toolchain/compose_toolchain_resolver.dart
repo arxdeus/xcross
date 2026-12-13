@@ -259,6 +259,7 @@ final class ComposeToolchainResolver<T extends PlatformHostInterface> {
       force:
           force ||
           runner.host.fileSystem.directory(options.kotlinHome).existsSync(),
+      konanTarget: target.konanTarget,
     );
     final installed = await resolve(
       environment: environment,
@@ -295,7 +296,10 @@ final class ComposeToolchainResolver<T extends PlatformHostInterface> {
 
     final konancExecutable = host.konancExecutable(options.kotlinHome);
     var before = problems.length;
-    final kotlinComplete = ComposeToolchainInstaller.isComplete(options);
+    final kotlinComplete = ComposeToolchainInstaller.isComplete(
+      options,
+      konanTarget: target.konanTarget,
+    );
     if (!kotlinComplete) {
       problems.add(
         'Missing complete Kotlin/Native compiler cache at ${options.kotlinHome}. Run `xcross compose setup` or allow toolchain installation.',

@@ -4,14 +4,12 @@
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
-import 'package:darwin_sdk_kit/shared/tbd/tbd_linker_diagnostic.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
-import 'package:xcross/src/shared/apple/lld_linker_version.dart';
+import 'package:xcross/src/shared/apple/build/command_line_spiller.dart';
+import 'package:xcross/src/shared/apple/build/native_target_compiler.dart';
 import 'package:xcross/src/shared/compose/build/compose_info_plist.dart';
-import 'package:xcross/src/shared/compose/build/mach_o_validator.dart';
 import 'package:xcross/src/shared/compose/build/process_invocation.dart';
-import 'package:xcross/src/shared/compose/build/swift_runner_builder.dart';
 import 'package:xcross/src/shared/compose/compose_ios_constants.dart';
 import 'package:xcross/src/shared/compose/project/kmp_project.dart';
 import 'package:xcross/src/shared/compose/toolchain/compose_toolchain.dart';
@@ -25,19 +23,22 @@ typedef ComposeRunChecked =
       String? workingDirectory,
     });
 
-const _iosMinimumVersion = composeMinimumIosVersion;
-
 @internal
 final class ObjcRunnerBuilder<T extends PlatformHostInterface> {
-  ObjcRunnerBuilder(this.runner) : _runChecked = runner.runTool;
+  ObjcRunnerBuilder(this.runner, {CommandLineSpiller? commandLineSpiller})
+    : _runChecked = runner.runTool,
+      _commandLineSpiller = commandLineSpiller;
 
   const ObjcRunnerBuilder.withSeams(
     this.runner, {
     required ComposeRunChecked runChecked,
-  }) : _runChecked = runChecked;
+    CommandLineSpiller? commandLineSpiller,
+  }) : _runChecked = runChecked,
+       _commandLineSpiller = commandLineSpiller;
 
   final ProcessRunner<T> runner;
   final ComposeRunChecked _runChecked;
+  final CommandLineSpiller? _commandLineSpiller;
 
   Future<String> build({
     required KmpProject project,
@@ -45,10 +46,13 @@ final class ObjcRunnerBuilder<T extends PlatformHostInterface> {
     required ComposeToolchain<T> toolchain,
   }) async {
     _validateFramework(project, frameworkPath, runner.host.fileSystem);
-    final iphoneSdk = _iphoneSdk(toolchain);
+    final nativeToolchain = toolchain.toNativeToolchain(
+      commandLineSpiller: _commandLineSpiller,
+    );
+    final files = runner.host.fileSystem;
     final frameworkParent = p.dirname(frameworkPath);
     final buildDir = toolchain.target.runnerDirectory(project.root, 'objc');
-    final runnerBuildDir = runner.host.fileSystem.directory(buildDir);
+    final runnerBuildDir = files.directory(buildDir);
     if (runnerBuildDir.existsSync()) {
       await runnerBuildDir.delete(recursive: true);
     }
@@ -57,111 +61,71 @@ final class ObjcRunnerBuilder<T extends PlatformHostInterface> {
     final generatedDir = toolchain.target.generatedRunnerDirectory(
       project.root,
     );
-    await runner.host.fileSystem
-        .directory(generatedDir)
-        .create(recursive: true);
+    await files.directory(generatedDir).create(recursive: true);
     final sourcePath = p.join(generatedDir, 'main.m');
-    await runner.host.fileSystem
-        .file(sourcePath)
-        .writeAsString(_source(project));
-
-    final objectPath = p.join(buildDir, 'main.o');
-    final clang = ProcessInvocation.forHost(toolchain.host, toolchain.clang, [
-      '-target',
-      toolchain.target.targetTriple,
-      '-isysroot',
-      iphoneSdk,
-      '-F',
-      p.join(iphoneSdk, 'System', 'Library', 'Frameworks'),
-      '-F',
-      p.join(iphoneSdk, 'System', 'Library', 'SubFrameworks'),
-      '-F',
-      frameworkParent,
-      '-I',
-      p.join(frameworkPath, 'Headers'),
-      '-fobjc-arc',
-      lldCompatibleLinkerVersionFlag,
-      toolchain.target.buildPlatform.minimumVersionFlag(_iosMinimumVersion),
-      '-c',
-      sourcePath,
-      '-o',
-      objectPath,
-    ]);
-    await _runChecked(
-      clang.executable,
-      clang.arguments,
-      workingDirectory: project.root,
-    );
-    if (!runner.host.fileSystem.file(objectPath).existsSync()) {
-      throw XcrossError('ObjC runner object was not produced: $objectPath');
-    }
+    await files.file(sourcePath).writeAsString(_source(project));
 
     final runnerPath = p.join(buildDir, 'Runner');
-    final ld = ProcessInvocation.forHost(toolchain.host, toolchain.ld64Lld, [
-      '-arch',
-      'arm64',
-      '-platform_version',
-      toolchain.target.linkerPlatform,
-      _iosMinimumVersion,
-      toolchain.target.sdkVersion(iphoneSdk) ?? composeDefaultSdkVersion,
-      '-syslibroot',
-      iphoneSdk,
-      '-o',
-      runnerPath,
-      objectPath,
-      '-F',
-      frameworkParent,
-      '-F',
-      p.join(iphoneSdk, 'System', 'Library', 'Frameworks'),
-      '-F',
-      p.join(iphoneSdk, 'System', 'Library', 'SubFrameworks'),
-      '-framework',
-      project.baseName,
-      '-framework',
-      'UIKit',
-      '-framework',
-      'Foundation',
-      // Where the Swift runtime lives, for a KMP framework (or one of its
-      // dependencies) that contains Swift code and autolinks `-lswiftCore`
-      // and the `-lswiftCompatibility*` archives. swiftc adds both for the
-      // Swift runner. The SDK has the runtime's text stubs, and the
-      // toolchain has the compatibility archives. Without Swift objects the
-      // paths are never searched, so the output is unchanged (#180).
-      '-L',
-      p.join(iphoneSdk, 'usr', 'lib', 'swift'),
-      '-L',
-      p.join(
-        swiftResourceDir(toolchain.darwinSdkBundle),
-        toolchain.target.buildPlatform.sdkName,
-      ),
-      '-lobjc',
-      '-lc',
-      // Apple clang's driver links compiler-rt implicitly; ld64.lld does not.
-      // Skia in Compose calls `__isPlatformVersionAtLeast` from it.
-      if (compilerRtIos(
-            toolchain.darwinSdkBundle,
-            libraryName: toolchain.target.compilerRtName,
-            files: runner.host.fileSystem,
-          )
-          case final String rt)
-        rt,
-      '-dead_strip',
-      '-rpath',
-      '@executable_path/Frameworks',
-    ]);
-    // An SDK whose text stubs still declare an architecture this linker
-    // cannot parse fails here naming a framework, not the cause.
-    await TbdLinkerDiagnostic.explainFailures(
-      bundle: toolchain.darwinSdkBundle,
-      wrap: XcrossError.new,
-      () => _runChecked(
-        ld.executable,
-        ld.arguments,
+    final sdkFrameworks = p.join(
+      nativeToolchain.sdkPath,
+      'System',
+      'Library',
+      'Frameworks',
+    );
+    final compiler = NativeTargetCompiler<T>(
+      runner: runner,
+      toolchain: nativeToolchain,
+      runCommand:
+          (
+            executable,
+            arguments, {
+            required toolName,
+            required label,
+            workingDirectory,
+          }) {
+            final invocation = ProcessInvocation.forHost(
+              toolchain.host,
+              executable,
+              arguments,
+            );
+            return _runChecked(
+              invocation.executable,
+              invocation.arguments,
+              workingDirectory: workingDirectory,
+            );
+          },
+    );
+    await compiler.compileAndLink(
+      NativeTargetRequest(
+        targetName: project.appName,
+        productName: 'Runner',
+        productKind: NativeTargetProductKind.application,
+        minimumOsVersion: composeMinimumIosVersion,
+        configuration: NativeBuildConfiguration.unspecified,
+        linkerMode: NativeLinkerMode.directLd64Lld,
+        intermediatesDir: buildDir,
+        outputBinaryPath: runnerPath,
+        objcFiles: [sourcePath],
+        modulesEnabled: false,
+        frameworkSearchPaths: [sdkFrameworks, frameworkParent],
+        headerSearchPaths: [p.join(frameworkPath, 'Headers')],
+        linkedFrameworks: [project.baseName, 'UIKit', 'Foundation'],
+        linkedLibraries: const ['objc', 'c'],
         workingDirectory: project.root,
+        linkObjcFlag: false,
+        emitMinimumVersionFlagToClang: true,
+        emitExplicitClangLanguage: false,
+        emitArchArm64ToClang: false,
+        emitFnoObjcArc: false,
+        includeSdkFrameworksDirInSearchPaths: true,
+        linkSwiftRuntimePaths: true,
+        validateMachO64Header: true,
+        objectsDirOverride: buildDir,
+        moduleCacheDirOverride: buildDir,
+        spillDirOverride: p.join(buildDir, 'args'),
+        singleCObjectFileName: 'main.o',
       ),
     );
-    MachOValidator(runner.host.fileSystem).validate64BitExecutable(runnerPath);
-    runner.makeExecutable(runnerPath);
     return runnerPath;
   }
 
@@ -229,26 +193,6 @@ final class ObjcRunnerBuilder<T extends PlatformHostInterface> {
         '    @autoreleasepool { return UIApplicationMain(argc, argv, nil, NSStringFromClass([AppDelegate class])); }\n'
         '}\n';
   }
-}
-
-String _iphoneSdk<T extends PlatformHostInterface>(
-  ComposeToolchain<T> toolchain,
-) {
-  // ComposeToolchainResolver already resolves darwinSdkPath down to the
-  // specific "iPhoneOS(.\d+)?.sdk" leaf (DarwinSdk.iPhoneOSSdk()), so use it
-  // directly. Previously this re-derived a path by joining darwinSdkPath
-  // with "Developer/Platforms/iPhoneOS.platform/..." again, which only
-  // worked by coincidence in tests that pointed darwinSdkPath at a bundle
-  // root; against a real resolved toolchain darwinSdkPath is already the
-  // leaf SDK, so that join produced a nonexistent nested path.
-  if (toolchain.target.host.fileSystem
-      .directory(toolchain.darwinSdkPath)
-      .existsSync()) {
-    return toolchain.darwinSdkPath;
-  }
-  throw XcrossError(
-    '${toolchain.target.buildPlatform.sdkName} SDK not found at ${toolchain.darwinSdkPath}',
-  );
 }
 
 void _validateFramework(

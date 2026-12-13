@@ -8,10 +8,13 @@ import 'dart:io';
 import 'package:apple_developer_kit/composition/apple_host.dart';
 import 'package:apple_developer_kit/host/shared/apple_host_services.dart';
 import 'package:apple_developer_kit/shared/appstoreconnect/asc_build_upload.dart';
+import 'package:apple_developer_kit/shared/errors/errors.dart';
 import 'package:archive/archive.dart';
 import 'package:args/command_runner.dart';
 import 'package:basic_utils/basic_utils.dart';
 import 'package:cli_kit/host/windows/windows_host.dart';
+import 'package:cli_kit/shared/logging/logging.dart';
+import 'package:cli_kit/shared/logging/ndjson_events.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -219,16 +222,26 @@ void main() {
     });
 
     ({List<http.Request> log, List<String> output, CommandRunner<void> runner})
-    harness({List<Object> apps = const [], String finalState = 'COMPLETE'}) {
+    harness({
+      List<Object> apps = const [],
+      String finalState = 'COMPLETE',
+      Log? logger,
+      int storageStatus = 200,
+      List<String> warnings = const [],
+      int processingPolls = 0,
+      bool multipart = false,
+    }) {
       final log = <http.Request>[];
-      final logger = testLog();
+      final output = logger ?? testLog();
+      var polls = 0;
       final client = MockClient((request) async {
         log.add(request);
         http.Response json(Object body, [int status = 200]) =>
             http.Response(jsonEncode(body), status);
         if (request.url.host == 'storage.example') {
-          return http.Response('', 200);
+          return http.Response('', storageStatus);
         }
+        final size = File('${tmp.path}/App.ipa').lengthSync();
         return switch ((request.method, request.url.path)) {
           ('GET', '/v1/apps') => json({'data': apps}),
           ('POST', '/v1/buildUploads') => json({
@@ -243,8 +256,15 @@ void main() {
                     'method': 'PUT',
                     'url': 'https://storage.example/p1',
                     'offset': 0,
-                    'length': File('${tmp.path}/App.ipa').lengthSync(),
+                    'length': multipart ? size ~/ 3 : size,
                   },
+                  if (multipart)
+                    {
+                      'method': 'PUT',
+                      'url': 'https://storage.example/p2',
+                      'offset': size ~/ 3,
+                      'length': size - size ~/ 3,
+                    },
                 ],
               },
             },
@@ -257,7 +277,13 @@ void main() {
               'id': 'UP1',
               'attributes': {
                 'state': {
-                  'state': finalState,
+                  'state': polls++ < processingPolls
+                      ? 'PROCESSING'
+                      : finalState,
+                  'warnings': [
+                    for (final warning in warnings)
+                      {'code': '90725', 'description': warning},
+                  ],
                   'errors': [
                     if (finalState == 'FAILED')
                       {'code': 'ITMS-90161', 'description': 'Invalid profile.'},
@@ -270,7 +296,7 @@ void main() {
         };
       });
       final command = UploadCommand(
-        log: logger,
+        log: output,
         hostServices: _nativeHostServices(),
         createHttpClient: () => client,
         credentialsPath: credentialsPath,
@@ -284,7 +310,10 @@ void main() {
       final runner = CommandRunner<void>('xcross', '')..addCommand(command);
       return (
         log: log,
-        output: (logger.output as TestLogOutput).messages,
+        output: switch (output.output) {
+          TestLogOutput(:final messages) => messages,
+          _ => <String>[],
+        },
         runner: runner,
       );
     }
@@ -314,7 +343,120 @@ void main() {
       expect(text, isNot(contains(') processed')));
       expect(text, contains('/apps/APP1/testflight'));
       expect(text, contains('ITSAppUsesNonExemptEncryption'));
+      expect(text, isNot(contains('\x1b')));
+      expect(text, isNot(contains('\r')));
+      expect(RegExp(r'Upload id\s+(\S+)').firstMatch(text)?.group(1), 'UP1');
+      expect('UP1'.allMatches(text), hasLength(1));
+      expect(
+        h.output.last,
+        'https://appstoreconnect.apple.com/apps/APP1/testflight/ios',
+      );
     });
+
+    test(
+      'ANSI transfer closes before timed processing and wraps Apple warnings',
+      () async {
+        final logger = Log(
+          output: TestLogOutput(supportsAnsi: true, terminalColumns: 48),
+        );
+        final h = harness(
+          apps: [app],
+          logger: logger,
+          processingPolls: 2,
+          warnings: [
+            'SDK version issue. This app was built with an older SDK. Use a newer SDK for future uploads.',
+          ],
+        );
+        await h.runner.run(['upload', ipa()]);
+        final frames = h.output.map(NdjsonEvents.stripAnsi).toList();
+        expect(
+          frames,
+          containsAllInOrder([
+            contains('↑ Upload IPA'),
+            contains('100%'),
+            '\r',
+            contains('Commit upload'),
+            matches(r'Processing upload \d+\.\ds'),
+            contains('PROCESSING'),
+            contains('Upload processed'),
+            contains('90725'),
+            contains('upload complete'),
+          ]),
+        );
+        final warning = frames.firstWhere((s) => s.contains('90725'));
+        expect(warning, contains('\n   '));
+        expect(
+          warning.split('\n').map((s) => s.length),
+          everyElement(lessThan(48)),
+        );
+        expect(frames.join(), isNot(contains('PROCESSINGPROCESSING')));
+        expect(logger.activeStep, isNull);
+      },
+    );
+
+    test(
+      'NDJSON reports confirmed bytes for unequal parts, not part fractions',
+      () async {
+        final bytes = <int>[];
+        final events = NdjsonEvents(bytes.addAll);
+        final h = harness(
+          apps: [app],
+          multipart: true,
+          logger: Log(output: events.logOutput, events: events),
+        );
+        final path = ipa();
+        final size = File(path).lengthSync();
+        await h.runner.run(['upload', path]);
+        final records = const LineSplitter()
+            .convert(utf8.decode(bytes))
+            .map((line) => jsonDecode(line) as Map<String, Object?>);
+        final progress = records.where((r) => r['type'] == 'progress');
+        expect(progress.map((r) => r['current']), [0, size ~/ 3, size]);
+        expect(progress.map((r) => r['total']), everyElement(size));
+        expect(progress.map((r) => r['unit']), everyElement('bytes'));
+        expect(progress.last['fraction'], 1.0);
+        expect(
+          records.where((r) => r['type'] == 'step').map((r) => r['status']),
+          ['start', 'done', 'start', 'done', 'start', 'done', 'start', 'done'],
+        );
+      },
+    );
+
+    test(
+      '--no-wait reports the actual state without claiming processing finished',
+      () async {
+        final h = harness(apps: [app], finalState: 'PROCESSING');
+        await h.runner.run(['upload', ipa(), '--no-wait']);
+        final text = h.output.join('\n');
+        expect(text, contains('PROCESSING'));
+        expect(text, isNot(contains('Processing upload')));
+        expect(text, isNot(contains('upload complete')));
+        expect(text, contains('/apps/APP1/testflight'));
+      },
+    );
+
+    test(
+      'failed transfer clears its bar and never starts processing',
+      () async {
+        final logger = Log(output: TestLogOutput(supportsAnsi: true));
+        final h = harness(apps: [app], logger: logger, storageStatus: 403);
+        await expectLater(
+          h.runner.run(['upload', ipa()]),
+          throwsA(isA<AppleError>()),
+        );
+        expect(
+          h.output,
+          containsAllInOrder([
+            contains('0%'),
+            '\r\x1B[K',
+            contains('IPA transfer failed'),
+          ]),
+        );
+        expect(h.output.join(), isNot(contains('100%')));
+        expect(h.output.join(), isNot(contains('Processing upload')));
+        expect(logger.activeStep, isNull);
+      },
+    );
 
     test('--app-id skips the lookup', () async {
       final h = harness();
@@ -326,6 +468,7 @@ void main() {
       final h = harness(apps: [app]);
       await h.runner.run(['upload', ipa(), '--dry-run']);
       expect(h.log.map((r) => r.url.path), ['/v1/apps']);
+      expect(h.output.join(), isNot(contains('Upload IPA')));
     });
 
     test('explains a missing app record', () async {
@@ -343,7 +486,13 @@ void main() {
     });
 
     test('a rejected build fails with Apple errors', () async {
-      final h = harness(apps: [app], finalState: 'FAILED');
+      final logger = Log(output: TestLogOutput(supportsAnsi: true));
+      final h = harness(
+        apps: [app],
+        logger: logger,
+        finalState: 'FAILED',
+        warnings: ['SDK version issue.'],
+      );
       await expectLater(
         h.runner.run(['upload', ipa()]),
         throwsA(
@@ -354,6 +503,10 @@ void main() {
           ),
         ),
       );
+      expect(logger.activeStep, isNull);
+      expect(h.output.join(), contains('90725: SDK version issue.'));
+      expect(h.output.join(), isNot(contains('upload complete')));
+      expect(h.output.join(), isNot(contains('/testflight/ios')));
     });
 
     test('rejects a malformed --app-id before any request', () async {

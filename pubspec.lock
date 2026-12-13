@@ -293,10 +293,10 @@ packages:
     dependency: transitive
     description:
       name: embed
-      sha256: b295f7faba7c301c364260d073c4fb94cfb458fcce1abb87a0d129024ec4b468
+      sha256: a0b877d14b3ede11c558b7d1ab835c610665722c64ecdd9e5b7ccdfe8fcaa43d
       url: "https://pub.dev"
     source: hosted
-    version: "1.7.1"
+    version: "1.7.2"
   embed_annotation:
     dependency: transitive
     description:

@@ -7,15 +7,17 @@ import 'dart:io';
 import 'package:cli_kit/shared/tui/tui.dart';
 
 final class IoTuiTerminal implements TuiTerminal {
-  IoTuiTerminal({required this.input, required this.output});
+  IoTuiTerminal({required this.input, required this.output, bool? interactive})
+    : _interactive = interactive;
   final Stdin input;
   final IOSink output;
+  final bool? _interactive;
   late bool _echoMode;
   late bool _lineMode;
   bool _raw = false;
 
   @override
-  bool get isInteractive => input.hasTerminal;
+  bool get isInteractive => _interactive ?? input.hasTerminal;
 
   @override
   void enterRaw() {

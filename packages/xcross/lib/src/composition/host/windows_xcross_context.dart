@@ -29,7 +29,6 @@ import 'package:xcross/src/composition/swiftpm/swiftpm_checkout.dart';
 import 'package:xcross/src/composition/swiftpm/windows_swiftpm_services.dart';
 import 'package:xcross/src/composition/xcross_application.dart';
 import 'package:xcross/src/composition/xcross_host_context.dart';
-import 'package:xcross/src/host/shared/runtime/unsupported_compose_simulator_capability.dart';
 import 'package:xcross/src/host/shared/swiftpm/artifact_publication_lock.dart';
 import 'package:xcross/src/host/windows/config/windows_config_host.dart';
 import 'package:xcross/src/host/windows/flutter/apple_tool_shim_renderer.dart';
@@ -342,6 +341,7 @@ final class WindowsXcrossHostContext
       renderer: WindowsAppleToolShimRenderer(host),
       sdkPolicy: WindowsFlutterSdkPolicy(),
       resolution: resolution,
+      commandLineSpiller: operations.commandLineSpiller,
       aotCompilers: composeIosAotCompilerLocator(
         runner: runner,
         downloader: downloader,
@@ -409,7 +409,6 @@ final class WindowsXcrossHostContext
       flutter: flutter,
       swiftPm: flutter.swiftPm,
       composeHostProvider: WindowsComposeHostProvider(host, resolvedExecutable),
-      composeSimulatorCapability: UnsupportedComposeSimulatorCapability(host),
       executable: resolvedExecutable,
       operations: operations,
       appleHostServices: createWindowsAppleHostServices(

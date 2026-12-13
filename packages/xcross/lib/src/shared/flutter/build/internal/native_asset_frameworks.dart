@@ -10,8 +10,8 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/apple/mach_o_linkedit_aligner.dart';
 import 'package:xcross/src/shared/flutter/build/internal/native_asset_linkage.dart';
-import 'package:xcross/src/shared/flutter/build/macho_linkedit_aligner.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/swiftpm/macho_dylib_rewriter.dart';
 import 'package:xcross/src/shared/swiftpm/recursive_directory_copy.dart';
@@ -218,7 +218,11 @@ final class NativeAssetFrameworks<T extends PlatformHostInterface> {
       final file = fileSystem.file(binary);
       if (!file.existsSync()) continue;
       final bytes = await file.readAsBytes();
-      if (MachOLinkeditAligner.alignBytes(bytes, source: binary)) {
+      if (MachOLinkeditAligner.alignBytes(
+        bytes,
+        source: binary,
+        invalid: (message) => throw FlutterBuildError(message),
+      )) {
         await file.writeAsBytes(bytes, flush: true);
         runner.log.logTrace('realigned LINKEDIT string table in $binary');
       }

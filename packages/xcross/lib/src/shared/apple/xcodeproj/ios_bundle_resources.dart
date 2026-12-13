@@ -20,6 +20,8 @@ final class StagedIosResources {
   const StagedIosResources({
     this.assetCatalogs = const [],
     this.storyboards = const [],
+    this.xcstringsFiles = const [],
+    this.xibFiles = const [],
     this.appIconName,
     this.alternateAppIconNames = const [],
     this.includeAllAppIcons = false,
@@ -34,6 +36,13 @@ final class StagedIosResources {
   /// Absolute paths of `.storyboard` sources with no precompiled
   /// `.storyboardc` beside them.
   final List<String> storyboards;
+
+  /// Absolute paths of `.xcstrings` String Catalog sources to compile into
+  /// localized `.strings`/`.stringsdict` tables.
+  final List<String> xcstringsFiles;
+
+  /// Absolute paths of `.xib` sources with no precompiled `.nib` beside them.
+  final List<String> xibFiles;
 
   /// The target's `ASSETCATALOG_COMPILER_APPICON_NAME`, before build-setting
   /// substitution.
@@ -101,6 +110,8 @@ final class IosBundleResources {
     }
     final catalogs = <String>[];
     final storyboards = <String>[];
+    final xcstringsFiles = <String>[];
+    final xibFiles = <String>[];
     final missing = <String>[];
     final skipHidden = iosDirectory != null;
     String? relocated(String source) =>
@@ -147,6 +158,35 @@ final class IosBundleResources {
               ? source
               : relocated(source);
           if (storyboard != null) storyboards.add(storyboard);
+          continue;
+        }
+        source = compiled;
+      }
+
+      if (paths.extension(source).toLowerCase() == '.xcstrings') {
+        final xcstrings = _sourceType(source) != FileSystemEntityType.notFound
+            ? source
+            : relocated(source);
+        if (xcstrings != null) {
+          xcstringsFiles.add(xcstrings);
+        } else {
+          missing.add(paths.relative(source, from: iosDir));
+        }
+        continue;
+      }
+
+      if (paths.extension(source).toLowerCase() == '.xib') {
+        final compiled = paths.setExtension(source, '.nib');
+        if (_sourceType(compiled) == FileSystemEntityType.notFound &&
+            relocated(compiled) == null) {
+          final xib = _sourceType(source) != FileSystemEntityType.notFound
+              ? source
+              : relocated(source);
+          if (xib != null) {
+            xibFiles.add(xib);
+          } else {
+            missing.add(paths.relative(source, from: iosDir));
+          }
           continue;
         }
         source = compiled;
@@ -223,6 +263,8 @@ final class IosBundleResources {
     return StagedIosResources(
       assetCatalogs: catalogs,
       storyboards: storyboards,
+      xcstringsFiles: xcstringsFiles,
+      xibFiles: xibFiles,
       appIconName: setting('ASSETCATALOG_COMPILER_APPICON_NAME'),
       alternateAppIconNames:
           literal(

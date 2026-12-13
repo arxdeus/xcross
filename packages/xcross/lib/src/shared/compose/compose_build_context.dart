@@ -9,6 +9,7 @@ import 'package:cli_kit/shared/process/process.dart';
 import 'package:darwin_sdk_kit/shared/sdk/darwin_sdk_repository.dart';
 import 'package:darwin_sdk_kit/shared/toolchain/darwin_toolchain_resolver.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/apple/build/command_line_spiller.dart';
 import 'package:xcross/src/target/shared/compose/compose_target.dart';
 
 @internal
@@ -22,6 +23,7 @@ final class ComposeBuildContext<T extends PlatformHostInterface> {
     required this.downloader,
     this.cacheRoot,
     this.processorCount = 1,
+    this.commandLineSpiller,
   }) {
     if (!identical(target.host, target.toolchainHost.host) ||
         !identical(target.host, runner.host) ||
@@ -45,4 +47,5 @@ final class ComposeBuildContext<T extends PlatformHostInterface> {
   final Downloader downloader;
   final String? cacheRoot;
   final int processorCount;
+  final CommandLineSpiller? commandLineSpiller;
 }

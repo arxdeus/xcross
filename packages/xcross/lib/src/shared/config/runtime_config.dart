@@ -32,6 +32,15 @@ final class XcrossRuntimeConfig {
   Map<String, Object> get environment =>
       config?.environment ?? processEnvironment;
 
+  /// Directories configured under `environment.PATH`.
+  List<String> get configuredPath => switch (config?.environment['PATH']) {
+    final List<String> paths => [
+      for (final path in paths)
+        if (path.trim().isNotEmpty) path,
+    ],
+    _ => const [],
+  };
+
   ProcessConfiguration? get processConfiguration {
     final value = config;
     if (value == null) return null;

@@ -28,7 +28,11 @@ final class InfoPlistStoryboards {
 
   /// Strips, in place, every storyboard key of [plist] (at any depth, and
   /// their `~device` variants) naming a storyboard missing from [bundleDir].
-  void stripUnsatisfiable(InfoPlistDict plist, String bundleDir) {
+  void stripUnsatisfiable(
+    InfoPlistDict plist,
+    String bundleDir, {
+    void Function(String key, String name)? onRemoved,
+  }) {
     final cache = <String, bool>{};
     bool compiled(String name) => cache[name] ??= _hasCompiled(name, bundleDir);
     var droppedLaunch = false;
@@ -38,6 +42,7 @@ final class InfoPlistStoryboards {
         if (_isStoryboardKey(key) && value is String) {
           if (compiled(value)) continue;
           dict.remove(key);
+          onRemoved?.call(key, value);
           if (top && _base(key) == 'UILaunchStoryboardName') {
             droppedLaunch = true;
           }

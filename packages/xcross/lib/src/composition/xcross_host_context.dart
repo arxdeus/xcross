@@ -100,10 +100,21 @@ abstract class XcrossHostContext<T extends PlatformHostInterface>
     List<String> args, {
     required TuiTerminal configTerminal,
   }) async {
-    final context = await load();
+    final XcrossApplication<T> application;
+    try {
+      application = await load();
+    } on Object catch (error, stackTrace) {
+      final events = log.events;
+      if (events == null) rethrow;
+      XcrossCli.reportFailure(log, XcrossCli.formatFailure(error, stackTrace));
+      events
+        ..flush()
+        ..event('done', {'exitCode': 1});
+      return 1;
+    }
     final result = await XcrossCli.run<T>(
       args,
-      context,
+      application,
       configTerminal: configTerminal,
     );
     return result;

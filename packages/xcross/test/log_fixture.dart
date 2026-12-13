@@ -10,11 +10,13 @@ import 'package:meta/meta.dart';
 
 @internal
 final class TestLogOutput implements LogOutput {
+  TestLogOutput({this.supportsAnsi = false, this.terminalColumns = 80});
+
   final messages = <String>[];
   @override
-  bool get supportsAnsi => false;
+  final bool supportsAnsi;
   @override
-  int get terminalColumns => 80;
+  final int terminalColumns;
   @override
   void stdout(String message) => messages.add(message);
   @override

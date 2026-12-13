@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
 import 'package:xcross/src/shared/apple/bundle/bundle_pkg_info.dart';
+import 'package:xcross/src/shared/apple/entitlements/entitlements_resolver.dart';
 import 'package:xcross/src/shared/apple/info_plist/info_plist_context.dart';
 import 'package:xcross/src/shared/apple/info_plist/info_plist_contributor.dart';
 import 'package:xcross/src/shared/apple/info_plist/info_plist_storyboards.dart';
@@ -77,9 +78,10 @@ final class InfoPlistPipeline {
       ..['MinimumOSVersion'] = context.minimumOsVersion
       ..addAll(safeMap(context.platformKeys, 'platform keys'));
     // 7
-    plist
-      ..putIfAbsent('LSRequiresIPhoneOS', () => true)
-      ..putIfAbsent('UIRequiredDeviceCapabilities', () => ['arm64']);
+    plist.putIfAbsent('LSRequiresIPhoneOS', () => true);
+    if (context.requireArm64DeviceCapability) {
+      plist.putIfAbsent('UIRequiredDeviceCapabilities', () => ['arm64']);
+    }
     if (context.deviceFamilies case final List<int> families
         when families.isNotEmpty) {
       plist['UIDeviceFamily'] = [...families];
@@ -105,13 +107,14 @@ final class InfoPlistPipeline {
     required InfoPlistContext context,
     AppResourceResult? resources,
     String? bundleDir,
+    void Function(String key, String name)? onRemovedStoryboard,
   }) {
     if (resources != null) applyResources(plist, resources);
     if (bundleDir != null) {
       InfoPlistStoryboards(
         fileSystem,
         paths,
-      ).stripUnsatisfiable(plist, bundleDir);
+      ).stripUnsatisfiable(plist, bundleDir, onRemoved: onRemovedStoryboard);
     }
     addDefaultLaunchScreen(plist);
     if (context.scene case final ScenePolicy scene) {
@@ -120,7 +123,9 @@ final class InfoPlistPipeline {
         scene,
       );
     }
-    normalizeObjCClassNames(plist);
+    if (context.normalizeObjCClassNames) {
+      normalizeObjCClassNames(plist);
+    }
     return plist;
   }
 
@@ -132,6 +137,7 @@ final class InfoPlistPipeline {
     InfoPlistDict fallback = kFallbackPlist,
     AppResourceResult? resources,
     String? bundleDir,
+    void Function(String key, String name)? onRemovedStoryboard,
   }) => finish(
     resolve(
       source: source,
@@ -142,6 +148,7 @@ final class InfoPlistPipeline {
     context: context,
     resources: resources,
     bundleDir: bundleDir,
+    onRemovedStoryboard: onRemovedStoryboard,
   );
 
   /// Step 13: writes `Info.plist` and `PkgInfo` (from the same dict) into
@@ -164,6 +171,18 @@ final class InfoPlistPipeline {
   /// Parses an XML property list whose root must be a dict.
   static InfoPlistDict parse(String xml, {String source = 'Info.plist'}) {
     final object = PropertyListSerialization.propertyListWithString(xml);
+    if (object is! Map) {
+      throw XcrossError('$source root must be a dictionary');
+    }
+    return safeMap(object.cast<Object?, Object?>(), source);
+  }
+
+  /// Parses an XML or binary property list's bytes whose root must be a dict.
+  static InfoPlistDict parseBytes(
+    Uint8List bytes, {
+    String source = 'Info.plist',
+  }) {
+    final object = EntitlementsResolver.parsePlist(bytes);
     if (object is! Map) {
       throw XcrossError('$source root must be a dictionary');
     }

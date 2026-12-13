@@ -314,6 +314,10 @@ final class FlutterBuildCommand<T extends PlatformHostInterface>
                 'an external re-signer)'
           : 'Wrote $finalPath (signed as $signed)',
     );
+    runtime.log.events?.event('artifact', {
+      'kind': options.ipa ? 'ipa' : 'app',
+      'path': finalPath,
+    });
   }
 
   Future<String> _signForDistribution(

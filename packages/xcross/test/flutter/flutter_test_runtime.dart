@@ -33,6 +33,7 @@ import 'package:xcross/src/host/shared/swiftpm/posix_checkout_link_policy.dart';
 import 'package:xcross/src/host/shared/swiftpm/posix_checkout_manifest_policy.dart';
 import 'package:xcross/src/host/shared/swiftpm/posix_dependency_preparation.dart';
 import 'package:xcross/src/host/shared/swiftpm/posix_gate_platform.dart';
+import 'package:xcross/src/shared/apple/build/command_line_spiller.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_aot_snapshotter.dart';
 import 'package:xcross/src/shared/flutter/build/ios_plugin_package.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
@@ -57,6 +58,7 @@ FlutterBuildRuntime<LinuxHost> testIPhoneRuntime({
   List<String>? llvmToolDirectories,
   Log? log,
   IosAotCompilerLocator? aotCompilers,
+  CommandLineSpiller? commandLineSpiller,
 }) {
   final host = LinuxHost(
     architecture: 'arm64',
@@ -71,6 +73,7 @@ FlutterBuildRuntime<LinuxHost> testIPhoneRuntime({
     llvmToolDirectories: llvmToolDirectories,
     log: log,
     aotCompilers: aotCompilers,
+    commandLineSpiller: commandLineSpiller,
   );
 }
 
@@ -78,6 +81,7 @@ FlutterBuildRuntime<LinuxHost> testIPhoneRuntime({
 FlutterBuildRuntime<LinuxHost> testSimulatorRuntime({
   FlutterResolutionConfiguration resolution =
       const FlutterResolutionConfiguration(executable: '/xcross'),
+  CommandLineSpiller? commandLineSpiller,
 }) {
   final host = LinuxHost(
     architecture: 'arm64',
@@ -87,6 +91,7 @@ FlutterBuildRuntime<LinuxHost> testSimulatorRuntime({
   return testFlutterRuntime(
     SimulatorFlutterTarget(SimulatorTarget(host)),
     resolution: resolution,
+    commandLineSpiller: commandLineSpiller,
   );
 }
 
@@ -99,6 +104,7 @@ FlutterBuildRuntime<LinuxHost> testFlutterRuntime(
   List<String>? llvmToolDirectories,
   Log? log,
   IosAotCompilerLocator? aotCompilers,
+  CommandLineSpiller? commandLineSpiller,
 }) {
   final host = policy.target.host;
   final runner = ProcessRunner(
@@ -221,6 +227,8 @@ FlutterBuildRuntime<LinuxHost> testFlutterRuntime(
     plugins: plugins,
     downloader: Downloader(createClient: HttpClient.new, log: runner.log),
     resolution: resolution,
+    commandLineSpiller:
+        commandLineSpiller ?? const PassthroughCommandLineSpiller(),
     aotCompilers: aotCompilers,
   );
 }

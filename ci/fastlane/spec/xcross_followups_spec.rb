@@ -149,7 +149,7 @@ describe "xcross follow-ups" do
     end
   end
 
-  describe "xcross_build" do
+  describe Fastlane::Actions::XcrossFlutterBuildAction do
     let(:project) { File.join(ENV["HOME"], "app") }
 
     before do
@@ -161,21 +161,21 @@ describe "xcross follow-ups" do
     it "signs in with the lane context API key when signing" do
       Fastlane::Actions.lane_context[Fastlane::Actions::SharedValues::APP_STORE_CONNECT_API_KEY] = { key_id: "K7", issuer_id: "I", key: PEM }
       calls = stub_xcross(output: "Wrote build/xcross-ios/Runner.ipa\n")
-      Fastlane::Actions::XcrossBuildAction.run(config(Fastlane::Actions::XcrossBuildAction, project_dir: project, sign: true, udid: "U"))
+      described_class.run(config(described_class, project_dir: project, sign: true, udid: "U"))
       expect(calls.map { |c| c[:argv][1] }).to eq(%w[auth flutter])
     end
 
     it "does not sign in for unsigned builds" do
       Fastlane::Actions.lane_context[Fastlane::Actions::SharedValues::APP_STORE_CONNECT_API_KEY] = { key_id: "K7", issuer_id: "I", key: PEM }
       calls = stub_xcross(output: "Wrote build/xcross-ios/Runner.ipa\n")
-      Fastlane::Actions::XcrossBuildAction.run(config(Fastlane::Actions::XcrossBuildAction, project_dir: project))
+      described_class.run(config(described_class, project_dir: project))
       expect(calls.map { |c| c[:argv][1] }).to eq(%w[flutter])
     end
 
     it "redacts dart-define values in the echoed command only" do
       calls = stub_xcross(output: "Wrote build/xcross-ios/Runner.ipa\n")
       expect(FastlaneCore::UI).to receive(:command).with(satisfy { |c| c.include?("--dart-define API_KEY=***") && !c.include?("s3cret") })
-      Fastlane::Actions::XcrossBuildAction.run(config(Fastlane::Actions::XcrossBuildAction, project_dir: project, dart_defines: { "API_KEY" => "s3cret" }))
+      described_class.run(config(described_class, project_dir: project, dart_defines: { "API_KEY" => "s3cret" }))
       expect(calls.first[:argv]).to include("API_KEY=s3cret")
     end
   end

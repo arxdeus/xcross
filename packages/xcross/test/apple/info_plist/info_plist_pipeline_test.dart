@@ -72,12 +72,14 @@ InfoPlistDict _build(
   InfoPlistContributor contributor = const PlainContributor(),
   String? bundleDir,
   AppResourceResult? resources,
+  void Function(String key, String name)? onRemovedStoryboard,
 }) => _pipeline.build(
   source: source,
   context: context ?? _context(),
   contributor: contributor,
   bundleDir: bundleDir,
   resources: resources,
+  onRemovedStoryboard: onRemovedStoryboard,
 );
 
 Object? _role(InfoPlistDict plist) => switch (plist) {
@@ -506,6 +508,24 @@ void main() {
       expect(plist.containsKey('UIMainStoryboardFile~ipad'), isFalse);
       expect(_role(plist), [
         {'Keep': 1},
+      ]);
+    });
+
+    test('reports each removed storyboard reference', () {
+      final removed = <(String, String)>[];
+      _build(
+        {
+          'UIMainStoryboardFile': 'Missing',
+          'UILaunchStoryboardName': 'MissingLaunch',
+        },
+        bundleDir: bundle.path,
+        context: _context(scene: null),
+        onRemovedStoryboard: (key, name) => removed.add((key, name)),
+      );
+
+      expect(removed, [
+        ('UIMainStoryboardFile', 'Missing'),
+        ('UILaunchStoryboardName', 'MissingLaunch'),
       ]);
     });
 
