@@ -11,6 +11,8 @@ import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/mach_o.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 
+part 'dyld_bindings.dart';
+
 // mach_header_64 flags.
 const _headerFlagsOffset = 24;
 const _twoLevelNamespace = 0x80;
@@ -111,6 +113,7 @@ final class NativeAssetLinkage {
       }
       imports.add(table.symbolName(index, symbol));
     }
+    if (imports.isNotEmpty) imports.removeAll(_lazyOnlyBindings(file));
     return imports;
   }
 
