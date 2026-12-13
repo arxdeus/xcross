@@ -293,7 +293,7 @@ No Mac. A free Apple ID is enough to build, sign, and run on your own devices. T
 <details>
 <summary><b>Do my Flutter plugins work?</b></summary>
 
-On Windows and Linux, Flutter iOS builds prefer Swift Package Manager and can also build plugins with supported CocoaPods podspecs. xcross does not run your Podfile. Your project's `AppDelegate.swift` is not compiled, so move native SDK setup into a plugin or initialize it from Dart. See [Plugins](docs/flutter-plugins.md).
+On Windows and Linux, Flutter iOS builds prefer Swift Package Manager and can also build plugins with supported CocoaPods podspecs. xcross compiles your project's Runner by default but does not run your Podfile. See [Plugins](docs/flutter-plugins.md).
 </details>
 
 <details>

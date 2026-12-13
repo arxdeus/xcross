@@ -146,7 +146,7 @@ Resolving dependencies | | `flutter pub get`, skipped with `--no-pub`.
 Building App.framework | | Kernel, assets and, for AOT, `gen_snapshot`. Intermediates live in `build/.../xcross-flutter-<mode>`.
 Building native assets | | Dart build hooks through Flutter's native-assets target with Apple tool shims. Output is thinned to arm64 and recorded in `NativeAssetsManifest.json`.
 Building Flutter plugins (Swift Package Manager) | | Runner links the plugin aggregate statically. See [Flutter plugins](flutter-plugins.md).
-Compiling Runner | | xcross's Objective-C `FlutterAppDelegate` shim, compiled with `clang` and linked with `ld64.lld`.
+Compiling Runner | | xcross compiles the project's Runner sources and links the generated plugin library. Set `XCROSS_RUNNER=shim` to use the generic Objective-C runner instead.
 Assemble | | Info.plist, icons, launch screen, entitlements, app extensions, then the `.app`.
 ```
 

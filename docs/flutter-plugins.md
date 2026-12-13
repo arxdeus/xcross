@@ -134,10 +134,9 @@ xcross parses a subset of Ruby syntax rather than executing Ruby. For computed b
 
 ### AppDelegate and SceneDelegate
 
-The runner is xcross's own Objective-C `FlutterAppDelegate` shim. Your `ios/Runner/AppDelegate.swift` and `SceneDelegate.swift` are **not compiled**.
+By default xcross compiles the project's Runner target, including `AppDelegate.swift` and `SceneDelegate.swift` when present. Keep the Flutter plugin registration call in the project. xcross supplies a registrant for both SwiftPM and CocoaPods plugins in place of `GeneratedPluginRegistrant.m`.
 
-> [!TIP]
-> Move native SDK setup into a SwiftPM plugin, or initialize from Dart. For example `firebase_core` initializes from Dart, and `GoogleService-Info.plist` is still copied as a resource.
+If you set `XCROSS_RUNNER=shim`, the generic Objective-C runner replaces those sources. In that mode, initialize native SDKs in a plugin or from Dart.
 
 ### Other limits
 
