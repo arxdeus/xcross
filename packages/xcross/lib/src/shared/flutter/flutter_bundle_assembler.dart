@@ -4,6 +4,7 @@
 
 import 'dart:io';
 
+import 'package:apple_developer_kit/shared/signing/adhoc_signer.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
@@ -199,6 +200,15 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
             resources: staged,
             warnings: warnings,
           );
+          if (device && options.buildMode.isPrecompiled) {
+            final framework = paths.join(
+              stagingAppDir,
+              'Frameworks',
+              'App.framework',
+            );
+            await runtime.signatures.refresh(framework);
+            await AdHocSigner.signFramework(runtime.host, framework);
+          }
           if (!runtime.policy.embedsEntitlements) return const {};
           final entitled = runtime.entitlements.resolve(
             projectRoot: projectRoot,
