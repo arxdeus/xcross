@@ -83,6 +83,49 @@ void main() {
     expect(data.getUint32(encryption.offset + 20, Endian.little), 0);
   }
 
+  test('release stubs use the arm64 linker seal only on devices', () async {
+    final source = products();
+    final release = StaticFrameworkStubs(
+      fileSystem: fs,
+      paths: p.context,
+      copier: RecursiveDirectoryCopier(fileSystem: fs, paths: p.context),
+      linkerSignedStubs: true,
+    );
+    for (final simulator in [false, true]) {
+      final frameworks = p.join(
+        tmp.path,
+        simulator ? 'sim' : 'device',
+        'Frameworks',
+      );
+      await release.embedLinked(
+        [p.join(source, 'libFlutterPluginsGenerated.dylib')],
+        frameworks,
+        simulator: simulator,
+        sdkVersion: '26.5',
+      );
+      final bytes = File(
+        p.join(frameworks, 'Kit.framework', 'Kit'),
+      ).readAsBytesSync();
+      final header = ByteData.sublistView(bytes);
+      if (simulator) {
+        expect(header.getUint32(0, Endian.little), 0xfeedfacf);
+        continue;
+      }
+      expect(header.getUint32(0), 0xcafebabe);
+      expect(header.getUint32(4), 1);
+      expect(header.getUint32(8), MachOConstants.cpuTypeArm64);
+      expect(header.getUint32(16), 0x4000);
+      final macho = MachOFile.parse(
+        Uint8List.sublistView(bytes, 0x4000),
+        invalid: (m) => throw StateError(m),
+      );
+      final signature = macho.commands.singleWhere((c) => c.type == 0x1d);
+      final start = macho.data.getUint32(signature.offset + 8, Endian.little);
+      final directory = start + macho.data.getUint32(start + 16);
+      expect(macho.data.getUint32(directory + 12), 0x20002);
+    }
+  });
+
   test('embeds Info.plist, resources and a stub binary only', () async {
     final debug = products();
     final frameworks = p.join(tmp.path, 'App', 'Frameworks');

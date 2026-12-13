@@ -20,6 +20,7 @@ import 'package:xcross/src/shared/apple/info_plist/info_plist_pipeline.dart';
 import 'package:xcross/src/shared/apple/info_plist/privacy_tracking_domains.dart';
 import 'package:xcross/src/shared/apple/info_plist/vm_service_discovery.dart';
 import 'package:xcross/src/shared/apple/launch_screen/storyboardc/binary_plist.dart';
+import 'package:xcross/src/shared/apple/mach_o_source_version.dart';
 import 'package:xcross/src/shared/apple/platform/sdk_plist_metadata.dart';
 import 'package:xcross/src/shared/apple/platform/xcode_build_metadata.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/ios_bundle_resources.dart';
@@ -139,6 +140,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
           );
         },
         swiftPm: AppleSwiftPmEmbedding(
+          linkerSignedStubs: releaseDevice,
           libraryPaths: pluginLibraries,
           dynamicProducts: pluginProducts,
           nativeAssetFrameworks: nativeAssetFrameworks,
@@ -193,6 +195,25 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
           'refreshed ad-hoc signature of $binary',
         ),
         stageResourcesAndInfoPlist: (stagingAppDir) async {
+          if (releaseDevice) {
+            for (final path in [
+              paths.join(stagingAppDir, 'Runner'),
+              for (final product in pluginProducts)
+                paths.join(
+                  stagingAppDir,
+                  'Frameworks',
+                  product.frameworkName,
+                  product.name,
+                ),
+            ]) {
+              final binary = fileSystem.file(path);
+              if (!binary.existsSync()) continue;
+              final bytes = await binary.readAsBytes();
+              if (emitDefaultSourceVersion(bytes)) {
+                await binary.writeAsBytes(bytes);
+              }
+            }
+          }
           for (final entry in generated.entries) {
             final directory = paths.join(stagingAppDir, entry.key);
             final file = fileSystem.file(paths.join(directory, 'Info.plist'));

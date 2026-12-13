@@ -60,11 +60,13 @@ final class StaticFrameworkStubs {
     required this.fileSystem,
     required this.paths,
     required this.copier,
+    this.linkerSignedStubs = false,
   });
 
   final HostFileSystemInterface fileSystem;
   final p.Context paths;
   final RecursiveDirectoryCopier copier;
+  final bool linkerSignedStubs;
 
   /// Entries of a slice framework Xcode does not embed.
   static const excluded = {
@@ -386,18 +388,22 @@ final class StaticFrameworkStubs {
         minimumOs: minimum,
         sdk: sdkVersion ?? minimum,
       );
-      try {
-        stub = AdHocSigner.sign(
-          stub,
-          path: paths.join(destination, name),
-          identifier: name,
-          entitlements: const {},
-          infoPlist: info,
-        );
-      } on AppleError {
-        // Left unsigned: the bundle signer signs every framework anyway.
-      }
       final binary = paths.join(destination, name);
+      if (linkerSignedStubs && !simulator) {
+        stub = AdHocSigner.signLinkerStub(stub, path: binary, identifier: name);
+      } else {
+        try {
+          stub = AdHocSigner.sign(
+            stub,
+            path: binary,
+            identifier: name,
+            entitlements: const {},
+            infoPlist: info,
+          );
+        } on AppleError {
+          // Left unsigned: the bundle signer signs every framework anyway.
+        }
+      }
       await fileSystem.file(binary).writeAsBytes(stub, flush: true);
       fileSystem.makeExecutable(binary);
       embedded.add(destination);
