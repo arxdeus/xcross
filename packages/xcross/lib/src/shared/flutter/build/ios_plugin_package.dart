@@ -58,7 +58,13 @@ List<String> flutterPluginBuildArguments(
     '-Xcxx',
     '-g',
     '-Xswiftc',
+    '-Xfrontend',
+    '-Xswiftc',
     '-g',
+    '-Xswiftc',
+    '-Xlinker',
+    '-Xswiftc',
+    '-S',
   ],
 };
 
@@ -236,7 +242,7 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
           ? ''
           : '${sha256.convert(utf8.encode(sharedFrameworkSource))}:';
       final version = configuration == SwiftPmBuildConfiguration.release
-          ? 'static-v2'
+          ? 'static-v3'
           : 'static-v1';
       final fingerprint = '$version:${configuration.name}:$variant$inputs';
       final fingerprintFile = runtime.artifactFileSystem.file(

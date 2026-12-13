@@ -3925,7 +3925,7 @@ let package = Package(
         configuration: configuration,
         extraSwiftBuildArguments: flutterPluginBuildArguments(configuration),
       );
-      expect(arguments.sublist(arguments.length - 10), [
+      expect(arguments.sublist(arguments.length - 16), [
         '-Xcc',
         '-Os',
         '-Xcxx',
@@ -3935,7 +3935,13 @@ let package = Package(
         '-Xcxx',
         '-g',
         '-Xswiftc',
+        '-Xfrontend',
+        '-Xswiftc',
         '-g',
+        '-Xswiftc',
+        '-Xlinker',
+        '-Xswiftc',
+        '-S',
       ]);
     });
 
