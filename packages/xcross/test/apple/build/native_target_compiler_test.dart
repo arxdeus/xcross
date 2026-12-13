@@ -187,6 +187,10 @@ void main() {
       );
       expect(objcCompile.arguments, contains('-fobjc-arc'));
       expect(objcCompile.arguments, contains('-fmodules'));
+      expect(
+        objcCompile.arguments,
+        contains(startsWith('-fmodules-cache-path=')),
+      );
       expect(objcCompile.arguments, contains('-O0'));
       expect(
         objcCompile.arguments,

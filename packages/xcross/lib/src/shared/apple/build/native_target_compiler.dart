@@ -467,7 +467,7 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
     }
 
     if (request.modulesEnabled) {
-      args.addAll(['-fmodules', '-fmodule-cache-path=$moduleCacheDir']);
+      args.addAll(['-fmodules', '-fmodules-cache-path=$moduleCacheDir']);
     }
 
     if (!useCxx && request.cLanguageStandard != null) {
