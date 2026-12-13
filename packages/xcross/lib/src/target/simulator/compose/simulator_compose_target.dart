@@ -9,11 +9,16 @@ import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/bundle/adhoc_bundle_signer.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/target/shared/compose/compose_target.dart';
+import 'package:xcross/src/target/simulator/swift_app/simulator_swift_app_target.dart';
 
 @internal
 final class SimulatorComposeTarget<T extends PlatformHostInterface>
     extends BaseComposeTarget<T> {
-  SimulatorComposeTarget(SimulatorTargetInterface<T> super.target, super.host);
+  SimulatorComposeTarget(SimulatorTargetInterface<T> super.target, super.host)
+    : swiftAppTarget = SimulatorSwiftAppTarget(target);
+
+  @override
+  final SimulatorSwiftAppTarget<T> swiftAppTarget;
 
   @override
   String get konanTarget => 'ios_simulator_arm64';

@@ -261,6 +261,7 @@ final class ComposePacker<T extends PlatformHostInterface> {
     final minimumOs =
         swiftPm?.deploymentTarget ?? hostPackagesDeploymentTarget(declared);
     final pods = await buildPods(
+      platform: target.swiftAppTarget,
       runner: runner,
       compiler: NativeTargetCompiler<T>(
         runner: runner,

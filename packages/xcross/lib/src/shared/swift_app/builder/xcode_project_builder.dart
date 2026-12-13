@@ -293,6 +293,7 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
     final pods = podDirectory == null
         ? null
         : await SwiftPods.build(
+            platform: target,
             runner: runner,
             compiler: compiler,
             swiftPmBuilder: swiftPmBuilder,
@@ -312,8 +313,12 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
     final builtByKey = <String, XcodeBuiltTarget>{};
     final builtAppExtensions = <XcodeBuiltTarget>[];
     final builtBundles = <XcodeBuiltTarget>[];
-    final embeddedDynamicFrameworks = <String>[];
-    final embeddedDynamicLibraries = <String>[];
+    final embeddedDynamicFrameworks = <String>[
+      ...?pods?.products.dynamicFrameworks,
+    ];
+    final embeddedDynamicLibraries = <String>[
+      ...?pods?.products.dynamicLibraries,
+    ];
 
     for (final node in buildOrder) {
       final isRoot = node.key == rootNode.key;

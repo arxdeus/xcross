@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/apple/build/native_target_compiler.dart';
@@ -69,6 +70,7 @@ void main() {
   }
 
   Future<PodProducts> build(String app) => buildPods(
+    platform: h.iphoneTarget(),
     runner: h.runner,
     compiler: NativeTargetCompiler(
       runner: h.runner,
@@ -80,6 +82,49 @@ void main() {
     minimumOs: '15.0',
     output: h.paths.join(h.rootDir.path, 'output'),
     frameworkSearchPaths: ['FlutterSDK'],
+  );
+  test(
+    'selects vendored inputs before compiling and preserves weak links',
+    () async {
+      setupProject();
+      write(
+        'Target Support Files/Base/Base-xcframeworks.sh',
+        r'install_xcframework "${PODS_ROOT}/Kit.xcframework" "Kit" "framework"',
+      );
+      write('Aggregate.xcconfig', 'OTHER_LDFLAGS = -weak_framework Kit');
+      write('Kit.xcframework/Info.plist', '''
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>AvailableLibraries</key><array><dict>
+<key>LibraryIdentifier</key><string>device</string>
+<key>LibraryPath</key><string>Kit.framework</string>
+<key>SupportedPlatform</key><string>ios</string>
+<key>SupportedArchitectures</key><array><string>arm64</string></array>
+</dict></array></dict></plist>''');
+      final dir = h.paths.join(
+        h.rootDir.path,
+        'Pods',
+        'Kit.xcframework',
+        'device',
+      );
+      final framework = h.paths.join(dir, 'Kit.framework');
+      write(
+        'Kit.xcframework/device/Kit.framework/Modules/module.modulemap',
+        'framework module Kit {}',
+      );
+      final bytes = ByteData(32)
+        ..setUint32(0, 0xfeedfacf, Endian.little)
+        ..setUint32(12, 6, Endian.little);
+      File(
+        h.paths.join(framework, 'Kit'),
+      ).writeAsBytesSync(bytes.buffer.asUint8List());
+      final products = await build('App');
+      expect(products.embedFrameworks, [framework]);
+      expect(products.modules.values, contains('Kit'));
+      expect(products.linkFlags, ['-weak_framework', 'Kit']);
+      expect(products.frameworkPaths, contains(dir));
+      expect(h.processHandler.invocations[2].arguments, contains(dir));
+    },
   );
   test(
     'compiles shared dependency once, then Swift and its classic shim',

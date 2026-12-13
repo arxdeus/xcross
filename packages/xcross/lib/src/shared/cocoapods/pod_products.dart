@@ -14,6 +14,7 @@ final class PodProducts {
     this.moduleMaps = const [],
     this.headerPaths = const [],
     this.frameworkPaths = const [],
+    this.embedFrameworks = const [],
     this.linkFlags = const [],
     this.modules = const {},
   });
@@ -23,6 +24,15 @@ final class PodProducts {
   final List<String> moduleMaps;
   final List<String> headerPaths;
   final List<String> frameworkPaths;
+
+  /// Dynamic framework bundles and standalone dylibs selected for the app.
+  final List<String> embedFrameworks;
+
+  List<String> get dynamicFrameworks =>
+      embedFrameworks.where((path) => path.endsWith('.framework')).toList();
+  List<String> get dynamicLibraries =>
+      embedFrameworks.where((path) => !path.endsWith('.framework')).toList();
+
   final List<String> linkFlags;
   final Map<String, String> modules;
 }

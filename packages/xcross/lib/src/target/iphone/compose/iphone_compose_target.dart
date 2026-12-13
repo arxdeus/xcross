@@ -7,12 +7,17 @@ import 'package:cli_kit/shared/process/process.dart';
 import 'package:darwin_sdk_kit/target/shared/ios_target.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/target/iphone/swift_app/iphone_swift_app_target.dart';
 import 'package:xcross/src/target/shared/compose/compose_target.dart';
 
 @internal
 final class IPhoneComposeTarget<T extends PlatformHostInterface>
     extends BaseComposeTarget<T> {
-  IPhoneComposeTarget(IPhoneTargetInterface<T> super.target, super.host);
+  IPhoneComposeTarget(IPhoneTargetInterface<T> super.target, super.host)
+    : swiftAppTarget = IPhoneSwiftAppTarget(target);
+
+  @override
+  final IPhoneSwiftAppTarget<T> swiftAppTarget;
   @override
   String get konanTarget => 'ios_arm64';
   @override

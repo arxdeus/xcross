@@ -14,6 +14,7 @@ import 'package:xcross/src/shared/cocoapods/pod_build.dart';
 import 'package:xcross/src/shared/cocoapods/pod_products.dart';
 import 'package:xcross/src/shared/swiftpm/package_builder.dart';
 import 'package:xcross/src/shared/swiftpm/resource_manifest.dart';
+import 'package:xcross/src/target/shared/swift_app/swift_app_target.dart';
 
 /// Inputs shared by native and SwiftPM application builds.
 final class SwiftPods {
@@ -38,6 +39,7 @@ final class SwiftPods {
   ];
 
   static Future<SwiftPods?> build<T extends PlatformHostInterface>({
+    required SwiftAppTarget<T> platform,
     required ProcessRunner<T> runner,
     required NativeTargetCompiler<T> compiler,
     required SwiftPmPackageBuilder<T> swiftPmBuilder,
@@ -53,6 +55,7 @@ final class SwiftPods {
     final fs = runner.host.fileSystem;
     if (!fs.file(paths.join(directory, 'Podfile')).existsSync()) return null;
     final products = await buildPods(
+      platform: platform,
       runner: runner,
       compiler: compiler,
       directory: directory,

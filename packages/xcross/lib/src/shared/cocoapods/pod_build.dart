@@ -13,14 +13,18 @@ import 'package:xcross/src/shared/apple/build/native_target_compiler.dart';
 import 'package:xcross/src/shared/apple/build_settings/xcconfig.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
+import 'package:xcross/src/shared/cocoapods/pod_binaries.dart';
 import 'package:xcross/src/shared/cocoapods/pod_products.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_build_helpers.dart';
+import 'package:xcross/src/shared/swiftpm/clang_modules.dart';
+import 'package:xcross/src/target/shared/swift_app/swift_app_target.dart';
 
 part 'pod_compile_headers.dart';
 
 /// Archive only the native dependencies of the selected CocoaPods aggregate.
 Future<PodProducts> buildPods<T extends PlatformHostInterface>({
+  required SwiftAppTarget<T> platform,
   required ProcessRunner<T> runner,
   required NativeTargetCompiler<T> compiler,
   required String directory,
@@ -51,17 +55,29 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
   if (aggregate == null) {
     throw XcrossError('Cannot select Pods-$appTarget in $file');
   }
+  final binaries = podBinaries(
+    platform: platform,
+    project: project,
+    root: root,
+    aggregateId: aggregate.id,
+    configuration: configuration,
+  );
   final out = paths.absolute(output);
   final modulesDir = paths.join(out, 'modules');
   final include = paths.join(out, 'include');
   fs.directory(modulesDir).createSync(recursive: true);
-  final headers = {include, paths.join(root, 'Headers', 'Public')};
+  final headers = {
+    include,
+    paths.join(root, 'Headers', 'Public'),
+    ...binaries.headerPaths,
+  };
   final libraries = <String>[];
   final modules = <String, String>{};
-  final maps = <String>[];
-  final frameworks = {...frameworkSearchPaths};
+  final maps = [...binaries.moduleMaps];
+  final frameworks = {...frameworkSearchPaths, ...binaries.frameworkPaths};
   final sdk = compiler.toolchain.buildPlatform.sdkName;
   final flags = <String>[];
+  final linkedFrameworks = <String>{};
   var usesCpp = false;
   for (final id in project.topologicalBuildOrder(aggregate.id)) {
     final target = project.targetById(id)!;
@@ -122,14 +138,25 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
     if (id == aggregate.id) {
       // The aggregate names local products as frameworks or -lFoo. Their
       // archives are already passed by path, but retain SDK dependencies.
-      final local = {...modules.keys, ...modules.values, 'Flutter'};
+      final local = {
+        ...modules.keys,
+        ...modules.values,
+        'Flutter',
+        for (final library in binaries.libraries)
+          paths
+              .basenameWithoutExtension(library)
+              .replaceFirst(RegExp('^lib'), ''),
+      };
       final ld = list('OTHER_LDFLAGS');
       for (var i = 0; i < ld.length; i++) {
         final flag = ld[i];
         if ((flag == '-framework' || flag == '-weak_framework') &&
             i + 1 < ld.length) {
           final dep = ld[++i];
-          if (!local.contains(dep)) flags.addAll([flag, dep]);
+          if (!local.contains(dep)) {
+            linkedFrameworks.add(dep);
+            flags.addAll([flag, dep]);
+          }
         } else if (!flag.startsWith('-l') ||
             !local.contains(flag.substring(2))) {
           flags.add(flag);
@@ -226,8 +253,22 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
     libraries.add(result.binaryPath);
     modules[name] = module;
   }
+  // Preserve aggregate weak links and add only missing framework pairs.
+  for (var i = 0; i < binaries.linkFlags.length; i += 2) {
+    final name = binaries.linkFlags[i + 1];
+    modules.putIfAbsent(name, () => name);
+    if (linkedFrameworks.add(name)) flags.addAll(['-framework', name]);
+  }
+  for (final map in binaries.moduleMaps) {
+    for (final name in SwiftPmClangModules.topLevelModuleNames(
+      fs.file(map).readAsStringSync(),
+    )) {
+      modules.putIfAbsent(name, () => name);
+    }
+  }
   return PodProducts(
-    libraries: libraries,
+    embedFrameworks: binaries.embedFrameworks,
+    libraries: [...libraries, ...binaries.libraries],
     modulesDir: modulesDir,
     moduleMaps: maps,
     headerPaths: headers.toList(),

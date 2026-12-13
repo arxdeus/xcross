@@ -264,10 +264,17 @@ void main() {
       File(p.join(bundle, 'data.json'))
         ..createSync(recursive: true)
         ..writeAsStringSync('bundled');
+      final vendor = p.join(fixture.root, 'Vendor.framework');
+      File(p.join(vendor, 'Vendor'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('binary');
+      final dylib = File(p.join(fixture.root, 'libExtra.dylib'))
+        ..writeAsStringSync('extra');
       final link = HostPackageLink.withPods(
         swiftPm: null,
         deploymentTarget: '16.0',
-        pods: const PodProducts(
+        pods: PodProducts(
+          embedFrameworks: [vendor, dylib.path],
           libraries: ['/pods/libLocalKit.a'],
           modulesDir: '/pods/modules',
           modules: {'Local-Kit': 'LocalKit'},
@@ -306,6 +313,16 @@ void main() {
             frameworkPath: fixture.frameworkPath,
             packages: link,
           );
+      expect(
+        File(
+          p.join(app, 'Frameworks', 'Vendor.framework', 'Vendor'),
+        ).readAsStringSync(),
+        'binary',
+      );
+      expect(
+        File(p.join(app, 'Frameworks', 'libExtra.dylib')).readAsStringSync(),
+        'extra',
+      );
       expect(File(p.join(app, 'loose.json')).readAsStringSync(), 'loose');
       expect(
         File(p.join(app, 'LocalKit.bundle', 'data.json')).readAsStringSync(),

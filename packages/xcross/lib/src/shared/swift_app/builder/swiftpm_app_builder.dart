@@ -109,6 +109,7 @@ final class SwiftPmAppBuilder<T extends PlatformHostInterface> {
         : SwiftPmBuildConfiguration.debug;
 
     final pods = await SwiftPods.build(
+      platform: target,
       runner: runner,
       compiler: compiler,
       swiftPmBuilder: swiftPmBuilder,
@@ -174,6 +175,8 @@ final class SwiftPmAppBuilder<T extends PlatformHostInterface> {
         sdkPath: toolchain.sdkPath,
         makeExecutable: runner.makeExecutable,
         onWarning: runner.log.logWarn,
+        dynamicFrameworks: pods?.products.dynamicFrameworks ?? const [],
+        dynamicLibraries: pods?.products.dynamicLibraries ?? const [],
         embedsEntitlements: target.embedsEntitlements,
         stageCustomContents: (stagingPath) async {
           await assembler.embedSwiftPmExecutableResult(

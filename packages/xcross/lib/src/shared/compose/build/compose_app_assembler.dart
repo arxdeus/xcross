@@ -186,6 +186,8 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
         sdkPath: sdkPath,
         makeExecutable: _makeExecutable,
         onWarning: log.logWarn,
+        dynamicFrameworks: packages?.pods?.dynamicFrameworks ?? const [],
+        dynamicLibraries: packages?.pods?.dynamicLibraries ?? const [],
         embedsEntitlements: target.embedsEntitlements,
         stageCustomContents: (stagingPath) async {
           if (!project.isStaticFramework) {
