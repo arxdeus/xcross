@@ -150,6 +150,12 @@ Compiling Runner | | xcross's Objective-C `FlutterAppDelegate` shim, compiled wi
 Assemble | | Info.plist, icons, launch screen, entitlements, app extensions, then the `.app`.
 ```
 
+### Asset transformers
+
+xcross runs the `transformers` declared on Flutter assets and shaders, including those from dependencies. Each selected file and resolution variant goes through the listed packages in order. The bundle keeps the original asset key. For shaders, `impellerc` compiles the transformed source.
+
+Make sure each transformer package is available to `dart run` from the app root. xcross uses the selected Flutter SDK's Dart executable, forwards each step's `args` and sets `FLUTTER_BUILD_MODE` to `debug`, `profile` or `release`. If a step exits unsuccessfully or produces no output file, the build stops and reports the package, asset and tool output.
+
 <details>
 <summary>Engine artifacts and the Flutter SDK</summary>
 

@@ -19,13 +19,21 @@ final class ImpellerShaderCompiler<T extends PlatformHostInterface> {
   final String impellerc;
   final String shaderLib;
 
-  Future<void> compile({required String source, required String output}) async {
+  Future<void> compile({
+    required String source,
+    required String output,
+    String? includeDirectory,
+  }) async {
     final fileSystem = runner.host.fileSystem;
     final paths = runner.host.paths.context;
     await fileSystem.directory(paths.dirname(output)).create(recursive: true);
     await runner.runChecked(
       impellerc,
-      arguments(source: source, output: output),
+      arguments(
+        source: source,
+        output: output,
+        includeDirectory: includeDirectory,
+      ),
       label: 'impellerc',
     );
     final spirv = fileSystem.file('$output.spirv');
@@ -33,14 +41,18 @@ final class ImpellerShaderCompiler<T extends PlatformHostInterface> {
   }
 
   @visibleForTesting
-  List<String> arguments({required String source, required String output}) => [
+  List<String> arguments({
+    required String source,
+    required String output,
+    String? includeDirectory,
+  }) => [
     '--runtime-stage-metal',
     '--iplr',
     '--sl=$output',
     '--spirv=$output.spirv',
     '--input=$source',
     '--input-type=frag',
-    '--include=${runner.host.paths.context.dirname(source)}',
+    '--include=${includeDirectory ?? runner.host.paths.context.dirname(source)}',
     '--include=$shaderLib',
   ];
 }

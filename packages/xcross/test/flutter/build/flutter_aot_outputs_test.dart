@@ -15,6 +15,7 @@ import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/errors/build_error.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_aot_snapshotter.dart';
+import 'package:xcross/src/shared/flutter/build/flutter_asset_transformer.dart';
 import 'package:xcross/src/shared/flutter/build/impeller_shader_compiler.dart';
 import 'package:xcross/src/shared/flutter/build/internal/runner_binary.dart';
 import 'package:xcross/src/shared/flutter/build/ios_native_assets.dart';
@@ -653,6 +654,14 @@ done
           vmSnapshotData: input('vm_isolate_snapshot.bin'),
           isolateSnapshotData: input('isolate_snapshot.bin'),
           pubspec: build.pubspecs.loadSync(project),
+          transformer: FlutterAssetTransformer(
+            runner: build.runner,
+            dart: '/unused/dart',
+            buildMode: precompiled
+                ? FlutterBuildMode.release
+                : FlutterBuildMode.debug,
+            projectRoot: project,
+          ),
           shaders: ImpellerShaderCompiler(
             runner: build.runner,
             impellerc: '/unused/impellerc',

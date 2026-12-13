@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Flutter builds now run asset transformers declared by the app and its dependencies. Transformer chains apply to individual files, directory entries and resolution variants. Shader transformers run before `impellerc`.
 - If Maven Central rate-limits a Kotlin/Native download (HTTP 429), `xcross compose` now tries the same archive from JetBrains' official GitHub release.
 - On Windows and Linux, `xcross compose setup` now downloads the iOS libraries directly from the Apple Silicon archive for every Kotlin version, including 2.5.0. Run setup again to refresh caches built with the Intel Mac archive. ([#275](https://github.com/arxdeus/xcross/issues/275))
 - Add `xcross compose install` to build (default: `--configuration release`), sign, and install a persistent Compose Multiplatform iOS app onto a connected device without launching a CoreDevice debugger session or requiring `xcross tunnel` over USB. Accepts `--configuration debug` or `--app <path.app>` to sign and install a prebuilt bundle.
