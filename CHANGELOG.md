@@ -1,3 +1,9 @@
+## 2.3.1
+
+- Flutter iOS builds compile the project's own Runner sources and storyboards, including a custom Swift app delegate, and link SwiftPM plugins statically where possible. Release builds better match Xcode's bundle layout, debug symbols and framework signing. ([#284](https://github.com/arxdeus/xcross/pull/284))
+- The iOS asset catalog compiler now uses icon atlases and LZFSE v2 compression, with rendition metadata and bundle metadata that more closely match Xcode. Rebuilds invalidate catalogs produced by the previous encoder. ([#283](https://github.com/arxdeus/xcross/pull/283))
+- Layered launch storyboards with two image views keep both the background and foreground images, including layouts with reversed constraint references. ([#282](https://github.com/arxdeus/xcross/pull/282))
+
 ## 2.3.0
 
 - Build, sign, install and run native SwiftPM and Xcode iOS apps on Windows and Linux with `xcross swift`. Start a SwiftUI app with `xcross swift new MyApp` or build an existing project with `xcross swift build`.
