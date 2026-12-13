@@ -40,6 +40,9 @@ void main() {
     environment: const {'RUBYOPT': '-rcompat'},
   );
   void tool(String name, {int exitCode = 0}) {
+    if (Platform.isWindows) {
+      File('${root.path}/$name').writeAsStringSync('#!ruby');
+    }
     final extension = name == 'pod' ? '.bat' : '.cmd';
     final file = File(
       '${root.path}/$name${Platform.isWindows ? extension : ''}',

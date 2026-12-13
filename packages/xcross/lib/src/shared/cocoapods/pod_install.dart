@@ -32,7 +32,7 @@ Future<bool> installPods<T extends PlatformHostInterface>({
       exists(p.join(root, 'Gemfile')) ||
       exists(p.join(p.dirname(root), 'Gemfile'));
   final tool = bundled ? 'bundle' : 'pod';
-  final executable = await runner.which(tool, environment: env);
+  final executable = await findRubyCommand(runner, tool, environment: env);
   final hint = bundled
       ? 'Install Ruby and Bundler, put bundle on PATH and run bundle install with CocoaPods in the Gemfile.'
       : 'Install Ruby and CocoaPods (gem install cocoapods) and put pod on PATH.';
@@ -60,3 +60,25 @@ Future<bool> installPods<T extends PlatformHostInterface>({
   }
   return true;
 }
+
+/// RubyGems writes both an extensionless Ruby script and a batch launcher.
+/// Windows cannot execute the script directly, even if it is first on PATH.
+@internal
+Future<String?> findRubyCommand<T extends PlatformHostInterface>(
+  ProcessRunner<T> runner,
+  String tool, {
+  Map<String, String>? environment,
+  bool useConfiguration = true,
+}) => runner.which(
+  tool,
+  environment: environment,
+  useConfiguration: useConfiguration,
+  accept: (path) =>
+      runner.host.paths.context.separator != r'\' ||
+      const {
+        '.bat',
+        '.cmd',
+        '.exe',
+        '.com',
+      }.contains(runner.host.paths.context.extension(path).toLowerCase()),
+);

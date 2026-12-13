@@ -1105,11 +1105,12 @@ let package = Package(
 
     setUp(() => files = logicalProjectFiles());
 
-    test('exposes Swift project, Swift toolchain, and Deployment sections', () {
+    test('exposes the optional CocoaPods tools in Swift doctor', () {
       final sections = sectionsFor(files);
       expect(sections.swift.map((s) => s.title), [
         'Swift project',
         'Swift toolchain',
+        'Optional CocoaPods tools',
         'Deployment',
       ]);
     });

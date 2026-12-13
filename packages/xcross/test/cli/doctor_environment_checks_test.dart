@@ -61,6 +61,15 @@ void main() {
       );
       fixture.fileSystem.directory(bin).createSync(recursive: true);
       fixture.fileSystem.file(ruby).writeAsStringSync('ruby');
+      if (host is WindowsHost) {
+        fixture.fileSystem
+            .file(paths.join(bin, 'pod'))
+            .writeAsStringSync('#!ruby');
+        expect(
+          (await fixture.checks.cocoaPods()).last.status,
+          DoctorStatus.warning,
+        );
+      }
       fixture.fileSystem.file(pod).writeAsStringSync('pod');
       final present = await fixture.checks.cocoaPods();
       expect(
