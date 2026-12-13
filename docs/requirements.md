@@ -105,7 +105,7 @@ Install Ruby yourself. `xcross setup` does not download Ruby, and missing CocoaP
 
 - **Standalone:** Run `gem install cocoapods` and make sure `pod` is on `PATH`.
 - **Bundler:** If `BUNDLE_GEMFILE` is set or a `Gemfile` exists beside the Podfile or one directory above it, include `cocoapods` in that bundle. Put `bundle` on `PATH` and run `bundle install` in the Gemfile directory.
-- **Windows:** Ruby's `ffi` needs `libcurl.dll` on `PATH` matching the Ruby process architecture. For RubyInstaller x64, put the directory containing the DLL from the curl.se Windows x64 distribution on `PATH`. Give the build account permission to create symbolic links.
+- **Windows:** Ruby's `ffi` needs `libcurl.dll` on `PATH` matching the Ruby process architecture. For RubyInstaller x64, put the directory containing the DLL from the curl.se Windows x64 distribution on `PATH`. Give the build account permission to create symbolic links. xcross sets `COCOAPODS_SKIP_CACHE=1` for the Windows installer because CocoaPods 1.16 tries to delete an open cache lock file. The project still keeps `Pods/` and `Podfile.lock`.
 
 > **Build only trusted projects and dependencies.** In the Podfile directory, xcross runs `pod install` (or `bundle exec pod install` with Bundler). CocoaPods executes Ruby, including installation hooks, with your account's permissions. It can download dependencies, modify project files and create or update `Podfile.lock`.
 

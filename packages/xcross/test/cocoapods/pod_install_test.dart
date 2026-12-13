@@ -49,7 +49,7 @@ void main() {
     );
     file.writeAsStringSync(
       Platform.isWindows
-          ? '@echo off\r\n>args echo %* %RUBYOPT%\r\nexit /b $exitCode\r\n'
+          ? '@echo off\r\nif not "%COCOAPODS_SKIP_CACHE%"=="1" exit /b 9\r\n>args echo %* %RUBYOPT%\r\nexit /b $exitCode\r\n'
           : '#!/bin/sh\necho "\$* \$RUBYOPT" >args\nexit $exitCode\n',
     );
     if (!Platform.isWindows) runner.makeExecutable(file.path);

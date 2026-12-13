@@ -46,7 +46,12 @@ Future<bool> installPods<T extends PlatformHostInterface>({
         'install',
       ],
       workingDirectory: root,
-      environment: environment,
+      environment: {
+        // CocoaPods 1.16 deletes a locked download-cache file before closing
+        // it, which fails on Windows. Project Pods and lockfiles still work.
+        if (runner.host is WindowsHostInterface) 'COCOAPODS_SKIP_CACHE': '1',
+        ...environment,
+      },
       label: 'pod install',
     );
   } on ProcessException catch (error) {

@@ -8,6 +8,7 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project.dart';
+import 'package:xcross/src/shared/cocoapods/pod_aggregate.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/swiftpm/resource_manifest.dart';
 import 'package:yaml/yaml.dart';
@@ -26,12 +27,23 @@ podAssets({
   _validate(configuration);
   final root = p.normalize(p.absolute(directory));
   final pods = p.join(root, 'Pods');
-  final aggregate = 'Pods-$appTarget';
+  final projectFile = fileSystem.file(
+    p.join(pods, 'Pods.xcodeproj', 'project.pbxproj'),
+  );
+  late final project = PbxProject.parse(
+    projectFile.readAsStringSync(),
+    projectDirectory: pods,
+  );
+  final selected = projectFile.existsSync()
+      ? podAggregate(project, appTarget)
+      : null;
+  final aggregate = selected?.string('name') ?? 'Pods-$appTarget';
+  _validate(aggregate);
   final support = p.join(pods, 'Target Support Files', aggregate);
   final base = p.join(support, '$aggregate-resources');
   final list = fileSystem.file('$base-$configuration-input-files.xcfilelist');
   final script = fileSystem.file('$base.sh');
-  final inputs = list.existsSync()
+  final copyInputs = list.existsSync()
       ? list.readAsLinesSync()
       : _scriptInputs(script, configuration);
   late final developmentRoots = _developmentRoots(fileSystem, root);
@@ -47,13 +59,47 @@ podAssets({
   final resources = <SwiftPmBundleResource>[];
   final bundles = <SwiftPmResourceBundle>[];
   final occupied = {..._reserved, appTarget.toLowerCase()};
-  late final project = PbxProject.parse(
-    fileSystem
-        .file(p.join(pods, 'Pods.xcodeproj', 'project.pbxproj'))
-        .readAsStringSync(),
-    projectDirectory: pods,
-  );
-  for (final input in inputs.toSet()) {
+  // With use_frameworks! CocoaPods puts assets in each dynamic framework's
+  // resources phase, not in the host copy phase. We archive these targets,
+  // so their assets must move to the host. A previous static installation
+  // can leave obsolete file lists in Target Support Files.
+  final inputs = <String>{};
+  var hasDynamic = false;
+  var hasStatic = false;
+  if (selected != null) {
+    final built = p.join(pods, '.xcross-pod-products');
+    for (final id in project.topologicalBuildOrder(selected.id)) {
+      final target = project.targetById(id)!;
+      final name = target.string('name');
+      if (id == selected.id ||
+          name == 'Flutter' ||
+          project.productTypeOf(target) == PbxProductType.bundle) {
+        continue;
+      }
+      if (project.productTypeOf(target) != PbxProductType.framework ||
+          project.buildSettings(
+                target,
+                preferredConfiguration: configuration,
+              )['MACH_O_TYPE'] ==
+              'staticlib') {
+        hasStatic = true;
+        continue;
+      }
+      hasDynamic = true;
+      for (final path in project.resourcesForTarget(
+        id,
+        builtProductsDir: built,
+      )) {
+        if (p.isWithin(built, path)) {
+          inputs.add('\${BUILT_PRODUCTS_DIR}/$name/${p.basename(path)}');
+        } else {
+          resources.add(resource(path, occupied));
+        }
+      }
+    }
+  }
+  if (!hasDynamic || hasStatic) inputs.addAll(copyInputs);
+  for (final input in inputs) {
     if (input.trim().isEmpty || input.startsWith('#')) continue;
     final parts = input.split('/');
     final variable = parts.removeAt(0);

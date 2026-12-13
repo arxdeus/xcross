@@ -13,6 +13,7 @@ import 'package:xcross/src/shared/apple/build/native_target_compiler.dart';
 import 'package:xcross/src/shared/apple/build_settings/xcconfig.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
+import 'package:xcross/src/shared/cocoapods/pod_aggregate.dart';
 import 'package:xcross/src/shared/cocoapods/pod_binaries.dart';
 import 'package:xcross/src/shared/cocoapods/pod_products.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
@@ -43,15 +44,7 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
   if (project == null) {
     throw XcrossError('Cannot read CocoaPods project: $file');
   }
-  final aggregates = [
-    ...project.nativeTargets,
-    ...project.byIsa('PBXAggregateTarget'),
-  ].where((t) => t.string('name')?.startsWith('Pods-') ?? false);
-  final aggregate =
-      aggregates
-          .where((t) => t.string('name') == 'Pods-$appTarget')
-          .firstOrNull ??
-      aggregates.singleOrNull;
+  final aggregate = podAggregate(project, appTarget);
   if (aggregate == null) {
     throw XcrossError('Cannot select Pods-$appTarget in $file');
   }
@@ -242,7 +235,7 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
         otherCFlags: [
           if (prefix != null && prefix.isNotEmpty) ...[
             '-include',
-            paths.join(root, prefix),
+            paths.normalize(paths.join(root, prefix)),
           ],
           ..._compileFlags(list('OTHER_CFLAGS')),
         ],
