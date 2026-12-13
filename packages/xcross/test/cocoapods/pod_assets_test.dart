@@ -69,6 +69,48 @@ ${PODS_CONFIGURATION_BUILD_DIR}/LocalKit/KitPrivacy.bundle''');
       );
     },
   );
+  test(
+    'use_frameworks! collects only active framework assets despite stale static list',
+    () {
+      put(inputs, r'${PODS_ROOT}/stale.txt');
+      put('Pods/stale.txt');
+      put('Pods/other.txt');
+      put('Pods/Kit/logo.png');
+      put('Pods/Kit/PrivacyInfo.xcprivacy');
+      put('Pods/Pods.xcodeproj/project.pbxproj', '''
+{objects = {
+ A = {isa = PBXNativeTarget; name = "Pods-Sample"; productType = "com.apple.product-type.framework"; dependencies = (D,);};
+ D = {isa = PBXTargetDependency; target = K;};
+ K = {isa = PBXNativeTarget; name = Kit; productType = "com.apple.product-type.framework"; dependencies = (E,); buildPhases = (R,);};
+ R = {isa = PBXResourcesBuildPhase; files = (L,B,);};
+ L = {isa = PBXBuildFile; fileRef = Logo;};
+ Logo = {isa = PBXFileReference; path = Kit/logo.png; sourceTree = SOURCE_ROOT;};
+ B = {isa = PBXBuildFile; fileRef = P;};
+ P = {isa = PBXFileReference; path = KitPrivacy.bundle; sourceTree = BUILT_PRODUCTS_DIR;};
+ E = {isa = PBXTargetDependency; target = T;};
+ T = {isa = PBXNativeTarget; name = "Kit-KitPrivacy"; productType = "com.apple.product-type.bundle"; productReference = P; buildPhases = (Privacy,);};
+ Privacy = {isa = PBXResourcesBuildPhase; files = (M,);};
+ M = {isa = PBXBuildFile; fileRef = Manifest;};
+ Manifest = {isa = PBXFileReference; path = Kit/PrivacyInfo.xcprivacy; sourceTree = SOURCE_ROOT;};
+ U = {isa = PBXNativeTarget; name = Other; productType = "com.apple.product-type.framework"; buildPhases = (OtherResources,);};
+ OtherResources = {isa = PBXResourcesBuildPhase; files = (O,);};
+ O = {isa = PBXBuildFile; fileRef = OtherFile;};
+ OtherFile = {isa = PBXFileReference; path = other.txt; sourceTree = SOURCE_ROOT;};
+ };}''');
+      final result = collect();
+      expect(
+        result.resources.single.source,
+        p.join(root.path, 'Pods', 'Kit', 'logo.png'),
+      );
+      final bundle = result.bundles.single;
+      expect(bundle.targetName, 'Kit');
+      expect(p.basename(bundle.bundlePath), 'KitPrivacy.bundle');
+      expect(
+        bundle.resources!.single.source,
+        p.join(root.path, 'Pods', 'Kit', 'PrivacyInfo.xcprivacy'),
+      );
+    },
+  );
   test('allows only external development roots recorded by pod install', () {
     final external = Directory.systemTemp.createTempSync('development pod ');
     addTearDown(() => external.deleteSync(recursive: true));
