@@ -237,6 +237,36 @@ void main() {
   );
 
   group('source discovery', () {
+    test('only generates symbols for swift target catalogs when enabled', () {
+      templateProject();
+      final catalog = write(
+        'ios/Runner/Assets.xcassets/Contents.json',
+        '{}',
+      ).parent.path;
+      write('ios/Tests.xcassets/Contents.json', '{}');
+      final projectFile = _pbxproj
+          .replaceFirst('SS01,', 'SS01, RR01,')
+          .replaceFirst('SS01 = {', '''
+        RR01 = {isa = PBXResourcesBuildPhase; files = (RB01,);};
+        RB01 = {isa = PBXBuildFile; fileRef = RC01;};
+        RC01 = {isa = PBXFileReference; path = Runner/Assets.xcassets; sourceTree = SOURCE_ROOT;};
+        SS01 = {''');
+      for (final key in [
+        'ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS',
+        'ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS',
+      ]) {
+        write(
+          'ios/Runner.xcodeproj/project.pbxproj',
+          projectFile.replaceFirst(
+            'PRODUCT_MODULE_NAME = ReleaseRunner;',
+            '$key = NO;',
+          ),
+        );
+        expect(discover().assetCatalogs, [catalog]);
+        expect(discover(baseConfiguration: 'Release').assetCatalogs, isEmpty);
+      }
+    });
+
     test(
       'resolves linker and visibility settings for the selected configuration',
       () {

@@ -89,6 +89,7 @@ final class NativeTargetRequest {
     this.otherCFlags = const [],
     this.otherCxxFlags = const [],
     this.otherSwiftFlags = const [],
+    this.useObjectRuntimeAutolinking = false,
     this.otherLdFlags = const [],
     this.trailingPreSourceSwiftFlags = const [],
     this.linkedLibraries = const [],
@@ -158,6 +159,7 @@ final class NativeTargetRequest {
   final List<String> otherCFlags;
   final List<String> otherCxxFlags;
   final List<String> otherSwiftFlags;
+  final bool useObjectRuntimeAutolinking;
   final List<String> otherLdFlags;
   final List<String> trailingPreSourceSwiftFlags;
   final List<String> linkedLibraries;
@@ -1264,6 +1266,11 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
         args.addAll(['-resource-dir', resourceDir]);
       }
       args.add('-use-ld=${toolchain.ld64Lld}');
+      if (request.useObjectRuntimeAutolinking &&
+          request.swiftFiles.isNotEmpty &&
+          request.swiftCompilationMode == SwiftCompilationMode.twoStep) {
+        args.addAll(['-runtime-compatibility-version', 'none', '-lSystem']);
+      }
       if (request.productKind == NativeTargetProductKind.framework ||
           request.productKind == NativeTargetProductKind.dynamicLibrary) {
         args.add('-emit-library');

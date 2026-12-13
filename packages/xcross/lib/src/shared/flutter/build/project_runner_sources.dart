@@ -57,6 +57,7 @@ final class ProjectRunnerSources {
     this.privateExtern,
     this.linkObjc = false,
     this.chainedFixups,
+    this.assetCatalogs = const [],
   });
 
   /// Reads the application target of `<projectRoot>/ios/*.xcodeproj`
@@ -157,6 +158,27 @@ final class ProjectRunnerSources {
     };
     final ld = resolved('OTHER_LDFLAGS').split(RegExp(r'[\s,]+'));
     return ProjectRunnerSources(
+      assetCatalogs: [
+        if (swift.isNotEmpty &&
+            project != null &&
+            target != null &&
+            flag('ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS') != false &&
+            flag(
+                  'ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS',
+                ) !=
+                false &&
+            !swift.any(
+              (file) => paths.basename(file) == 'GeneratedAssetSymbols.swift',
+            ))
+          for (final resource in project.resourcesForTarget(
+            target.id,
+            fileSystem: fileSystem,
+            paths: paths,
+          ))
+            if (paths.extension(resource) == '.xcassets' &&
+                fileSystem.directory(resource).existsSync())
+              resource,
+      ],
       deadCodeStripping: flag('DEAD_CODE_STRIPPING'),
       privateExtern: flag('GCC_SYMBOLS_PRIVATE_EXTERN'),
       linkObjc: ld.contains('-ObjC'),
@@ -231,6 +253,7 @@ final class ProjectRunnerSources {
   final bool? privateExtern;
   final bool linkObjc;
   final bool? chainedFixups;
+  final List<String> assetCatalogs;
 
   /// The app delegate registers plugins in `didInitializeImplicitFlutterEngine`
   /// (Flutter's UIScene template).

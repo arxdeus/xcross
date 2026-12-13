@@ -366,6 +366,15 @@ void main() {
           ),
         );
         final relink = invocations.singleWhere((c) => c.label == 'swiftc').args;
+        expect(link.args, isNot(contains('-runtime-compatibility-version')));
+        expect(
+          relink,
+          containsAllInOrder([
+            '-runtime-compatibility-version',
+            'none',
+            '-lSystem',
+          ]),
+        );
         expect(relink, isNot(contains('-dead_strip')));
         expect(relink, isNot(contains('-ObjC')));
         expect(

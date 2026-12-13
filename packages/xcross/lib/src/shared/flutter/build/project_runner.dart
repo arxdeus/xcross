@@ -8,6 +8,9 @@ import 'package:darwin_sdk_kit/shared/sdk/darwin_sdk.dart';
 import 'package:darwin_sdk_kit/shared/tbd/tbd_linker_diagnostic.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/apple/asset_catalog/asset_catalog.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/asset_catalog_reader.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/swift_asset_symbols.dart';
 import 'package:xcross/src/shared/apple/build/apple_native_toolchain.dart';
 import 'package:xcross/src/shared/apple/build/native_target_compiler.dart';
 import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
@@ -296,6 +299,17 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
         );
     final includeDirectories = [...sources.headerDirectories, supportDir];
     final hasSwift = sources.swift.isNotEmpty;
+    final swiftFiles = [...sources.swift];
+    if (hasSwift && sources.assetCatalogs.isNotEmpty) {
+      final reader = AssetCatalogReader(files, runtime.host.paths.context);
+      final catalog = AssetCatalog.merge(
+        sources.assetCatalogs.first,
+        sources.assetCatalogs.map((path) => reader.read(path).catalog),
+      );
+      final symbols = p.join(supportDir, 'GeneratedAssetSymbols.swift');
+      await files.file(symbols).writeAsString(swiftAssetSymbols(catalog));
+      swiftFiles.add(symbols);
+    }
     if (!hasSwift && !sources.hasObjcMainFile) {
       throw FlutterBuildError(
         'error: the Objective-C Runner has no main.m (UIApplicationMain).',
@@ -398,7 +412,8 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
         linkerMode: hasSwift
             ? NativeLinkerMode.driver
             : NativeLinkerMode.directLd64Lld,
-        swiftFiles: sources.swift,
+        useObjectRuntimeAutolinking: isRelease && loadObjects,
+        swiftFiles: swiftFiles,
         objcFiles: objcFiles,
         objcxxFiles: objcxxFiles,
         cFiles: cFiles,
