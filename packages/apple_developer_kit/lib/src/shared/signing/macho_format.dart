@@ -18,9 +18,11 @@ const int uint32Max = 0xFFFF_FFFF;
 @internal
 const int machoPageSize = 4096;
 
-/// `LC_CODE_SIGNATURE.dataoff` and `datasize` are both 16-byte aligned.
 @internal
 const int signatureAlignment = 16;
+
+@internal
+const int linkerSignatureSizeAlignment = 8;
 
 @internal
 const int fatMagic = 0xCAFE_BABE;

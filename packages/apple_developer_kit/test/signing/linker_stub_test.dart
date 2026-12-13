@@ -102,6 +102,29 @@ void main() {
     },
   );
 
+  test('aligns the linker seal to 8 bytes without padding the directory', () {
+    for (final (identifier, size) in [
+      ('Kit', 272),
+      ('Sample', 280),
+      ('LongIdentifierName', 288),
+    ]) {
+      final signed = AdHocSigner.signLinkerStub(
+        _stub(),
+        path: _path,
+        identifier: identifier,
+      );
+      final thin = SingleArm64Image.read(signed, _path);
+      final layout = MachOLayout.parse(thin, _path);
+      expect(layout.signatureDataSize, size);
+      final blob = ByteData.sublistView(thin, layout.signatureDataOffset);
+      expect(blob.getUint32(4), 269 + identifier.length);
+      expect(
+        thin.skip(layout.signatureDataOffset + blob.getUint32(4)),
+        everyElement(0),
+      );
+    }
+  });
+
   test('rejects signed, executable and nonempty images', () {
     final signed = _seal(_stub());
     for (final image in [

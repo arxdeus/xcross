@@ -80,6 +80,57 @@ void main() {
       _reject(bytes);
     });
   }
+  test(
+    'orders dylib metadata without changing ordinals or search priority',
+    () {
+      const path = 0x8000001c;
+      const weak = 0x80000018;
+      const types = [0x2c, path, path, 0xd, 0x32, 0xc, weak, 0xc];
+      final end = _build + types.length * 32;
+      final bytes = Uint8List(end + 48)..setAll(0, _fixture().take(_build));
+      final data = ByteData.sublistView(bytes);
+      void put(int offset, int value) =>
+          data.setUint32(offset, value, Endian.little);
+      put(12, 6);
+      put(16, 1 + types.length);
+      put(20, end - 32);
+      put(64, bytes.length);
+      put(80, bytes.length);
+      put(136, end + 16);
+      put(152, end + 16);
+      for (final (index, type) in types.indexed) {
+        final offset = _build + index * 32;
+        if (type == 0x32) {
+          bytes.setRange(offset, offset + 32, _fixture(), _build);
+        } else {
+          put(offset, type);
+          put(offset + 4, 32);
+          put(offset + 8, 24);
+          bytes[offset + 24] = 65 + index;
+        }
+      }
+      bytes.fillRange(end + 16, bytes.length, 0xca);
+      final original = bytes.sublist(0);
+      expect(emitDefaultSourceVersion(bytes), isTrue);
+      var current = _build;
+      for (final index in [3, 4, -1, 0, 5, 6, 7, 1, 2]) {
+        if (index == -1) {
+          expect(data.getUint32(current, Endian.little), 0x2a);
+          current += 16;
+        } else {
+          final begin = _build + 32 * index;
+          expect(
+            bytes.sublist(current, current + 32),
+            original.sublist(begin, begin + 32),
+          );
+          current += 32;
+        }
+      }
+      expect(bytes.skip(current), everyElement(0xca));
+      _reject(bytes);
+    },
+  );
+
   for (final (label, offset, value) in [
     ('fat', 0, 0xcafebabe),
     ('wrong cpu', 4, 7),

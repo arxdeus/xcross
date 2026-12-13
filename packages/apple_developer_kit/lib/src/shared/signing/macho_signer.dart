@@ -153,7 +153,7 @@ class MachOSigner {
 
     final size = alignUp(
       signature().length,
-      signatureAlignment,
+      linkerSignatureSizeAlignment,
       path,
       'LC_CODE_SIGNATURE.datasize',
     );
@@ -298,6 +298,7 @@ class MachOSigner {
     final canReuseSignatureArea =
         !_iosFramework &&
         macho.signatureCommand != null &&
+        macho.signatureDataSize % signatureAlignment == 0 &&
         macho.signatureDataSize >= needed;
     final dataSize = canReuseSignatureArea ? macho.signatureDataSize : needed;
     final finalLength = checkedAdd(

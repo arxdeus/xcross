@@ -359,12 +359,15 @@ final class MachOCommandScan {
     String path,
     MachOHeader header,
   ) {
+    final sizeAlignment = header.fileType == 6
+        ? linkerSignatureSizeAlignment
+        : signatureAlignment;
     if (signatureDataOffset % signatureAlignment != 0 ||
-        signatureDataSize % signatureAlignment != 0) {
+        signatureDataSize % sizeAlignment != 0) {
       machoFail(
         path,
         'LC_CODE_SIGNATURE alignment',
-        'offset and size must be 16-byte aligned',
+        'expected a 16-byte aligned offset and a $sizeAlignment-byte aligned size',
       );
     }
     if (signatureDataOffset < header.commandsEnd ||

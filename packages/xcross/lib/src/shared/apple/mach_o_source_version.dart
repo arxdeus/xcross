@@ -6,7 +6,7 @@ import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
 
-import 'mach_o.dart';
+import 'package:xcross/src/shared/apple/mach_o.dart';
 
 const _sourceVersion = 0x2a;
 const _commandSize = 16;
@@ -34,19 +34,54 @@ bool emitDefaultSourceVersion(Uint8List bytes) {
       data.getUint64(end + 8, Endian.little) != 0) {
     return false;
   }
-  bytes.setRange(
-    insertion + _commandSize,
-    end + _commandSize,
-    bytes,
-    insertion,
-  );
+  final commands = _orderedCommands(file);
+  final header = BytesBuilder(copy: false);
+  for (final command in commands) {
+    header.add(
+      Uint8List.sublistView(
+        bytes,
+        command.offset,
+        command.offset + command.size,
+      ),
+    );
+    if (command.offset + command.size == insertion) {
+      final version = Uint8List(_commandSize)
+        ..[0] = _sourceVersion
+        ..[4] = _commandSize;
+      header.add(version);
+    }
+  }
+  bytes.setAll(MachOConstants.headerSize64, header.takeBytes());
   data
-    ..setUint32(insertion, _sourceVersion, Endian.little)
-    ..setUint32(insertion + 4, _commandSize, Endian.little)
-    ..setUint64(insertion + 8, 0, Endian.little)
     ..setUint32(16, file.commands.length + 1, Endian.little)
     ..setUint32(20, size + _commandSize, Endian.little);
   return true;
+}
+
+List<MachOLoadCommand> _orderedCommands(MachOFile file) {
+  const id = 0xd;
+  const encryption = 0x2c;
+  const rpath = 0x8000001c;
+  const loads = {0xc, 0x80000018, 0x8000001f, 0x80000023, 0x20};
+  final original = file.commands;
+  final dependencies = original.where((c) => loads.contains(c.type));
+  if (dependencies.isEmpty) return original;
+  final metadata = original
+      .where((c) => c.type == id || c.type == encryption || c.type == rpath)
+      .toList();
+  final segmentsEnd = original.lastWhere(
+    (c) => c.type == MachOConstants.lcSegment64,
+  );
+  final first = dependencies.first;
+  final last = dependencies.last;
+  return [
+    for (final command in original) ...[
+      if (command == first) ...metadata.where((c) => c.type == encryption),
+      if (!metadata.contains(command)) command,
+      if (command == segmentsEnd) ...metadata.where((c) => c.type == id),
+      if (command == last) ...metadata.where((c) => c.type == rpath),
+    ],
+  ];
 }
 
 int? _insertionOffset(MachOFile file) {
