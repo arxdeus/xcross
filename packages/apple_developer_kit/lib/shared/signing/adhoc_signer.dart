@@ -37,6 +37,13 @@ abstract final class AdHocSigner {
 
   static Future<bool> signFramework(
     PlatformHostInterface host,
-    String framework,
-  ) => AdHocFrameworkSigner.signFramework(host, framework);
+    String framework, {
+    bool universal = false,
+    Uint8List Function(Uint8List)? prepareForSigning,
+  }) => AdHocFrameworkSigner.signFramework(
+    host,
+    framework,
+    universal: universal,
+    prepareForSigning: prepareForSigning,
+  );
 }

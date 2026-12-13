@@ -126,12 +126,21 @@ void main() {
       }
       final data = ByteData.sublistView(bytes);
       const signature = 4096;
+      expect(data.getUint32(signature + 8), 3);
+      expect(data.getUint32(signature + 20), 2);
+      final requirements = signature + data.getUint32(signature + 24);
+      expect(data.getUint32(requirements), 0xfade0c01);
+      expect(data.getUint32(requirements + 4), 12);
+      expect(data.getUint32(requirements + 8), 0);
       final directory = signature + data.getUint32(signature + 16);
+      expect(data.getUint32(directory + 24), 3);
+      expect(data.getUint8(directory + 39), 14);
       expect(data.getUint32(directory), 0xfade0c02);
       expect(data.getUint32(directory + 12) & 2, 2);
       final hashes = directory + data.getUint32(directory + 16);
       for (final (slot, content) in [
         (1, info.readAsBytesSync()),
+        (2, bytes.sublist(requirements, requirements + 12)),
         (3, seal.readAsBytesSync()),
         (0, bytes.sublist(0, signature)),
       ]) {

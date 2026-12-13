@@ -3,12 +3,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:apple_developer_kit/host/shared/apple_host_services.dart';
 import 'package:apple_developer_kit/shared/errors/errors.dart';
 import 'package:apple_developer_kit/src/host/shared/file_system_file_permissions.dart';
 import 'package:apple_developer_kit/src/shared/signing/bundle_tree.dart';
 import 'package:apple_developer_kit/src/shared/signing/code_resources.dart';
+import 'package:apple_developer_kit/src/shared/signing/internal/single_arm64_image.dart';
 import 'package:apple_developer_kit/src/shared/signing/macho_format.dart';
 import 'package:apple_developer_kit/src/shared/signing/macho_signer.dart';
 import 'package:apple_developer_kit/src/shared/signing/plist.dart';
@@ -20,8 +22,10 @@ import 'package:meta/meta.dart';
 abstract final class AdHocFrameworkSigner {
   static Future<bool> signFramework(
     PlatformHostInterface host,
-    String framework,
-  ) async {
+    String framework, {
+    bool universal = false,
+    Uint8List Function(Uint8List)? prepareForSigning,
+  }) async {
     final fs = host.fileSystem;
     final paths = host.paths.context;
     final executable = paths.basenameWithoutExtension(framework);
@@ -88,18 +92,21 @@ abstract final class AdHocFrameworkSigner {
       bundleRelativePath: paths.basename(framework),
       rootPath: framework,
     );
-    final signed = MachOSigner.adHoc().signBytes(
+    final signed = MachOSigner.adHocIosFramework().signBytes(
       path: binary.path,
-      bytes: bytes,
+      bytes: prepareForSigning?.call(bytes) ?? bytes,
       identifier: id,
       teamIdentifier: null,
       entitlements: const {},
       infoPlistBytes: plist,
       codeResourcesBytes: seal,
     );
+    final image = universal
+        ? SingleArm64Image.wrap(signed, binary.path)
+        : signed;
     await resources.parent.create(recursive: true);
     await resources.writeAsBytes(seal);
-    await binary.writeAsBytes(signed);
+    await binary.writeAsBytes(image);
     return true;
   }
 }
