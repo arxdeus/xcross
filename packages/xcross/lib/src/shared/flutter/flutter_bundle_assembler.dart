@@ -9,7 +9,6 @@ import 'dart:io';
 import 'package:apple_developer_kit/shared/signing/adhoc_signer.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
-import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
 import 'package:xcross/src/shared/apple/build_settings/build_setting_expander.dart';
 import 'package:xcross/src/shared/apple/bundle/apple_app_bundle_assembler.dart';
@@ -20,6 +19,7 @@ import 'package:xcross/src/shared/apple/info_plist/info_plist_contributor.dart';
 import 'package:xcross/src/shared/apple/info_plist/info_plist_pipeline.dart';
 import 'package:xcross/src/shared/apple/info_plist/privacy_tracking_domains.dart';
 import 'package:xcross/src/shared/apple/info_plist/vm_service_discovery.dart';
+import 'package:xcross/src/shared/apple/launch_screen/storyboardc/binary_plist.dart';
 import 'package:xcross/src/shared/apple/platform/sdk_plist_metadata.dart';
 import 'package:xcross/src/shared/apple/platform/xcode_build_metadata.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/ios_bundle_resources.dart';
@@ -338,10 +338,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
 
   static List<int> _binaryInfoPlist(String xml) {
     final plist = InfoPlistPipeline.parse(xml);
-    final data = PropertyListSerialization.dataWithPropertyList(
-      SplayTreeMap<String, Object?>.from(plist),
-    );
-    return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+    return BinaryPlist.writeInfo(SplayTreeMap<String, Object?>.from(plist));
   }
 
   /// Generate and write `Info.plist` into [bundleDir] through the shared

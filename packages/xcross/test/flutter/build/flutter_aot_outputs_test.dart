@@ -6,6 +6,7 @@
 library;
 
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:cli_kit/host/linux/linux_host.dart';
 import 'package:cli_kit/shared/logging/logging.dart';
@@ -13,6 +14,7 @@ import 'package:darwin_sdk_kit/target/iphone/iphone_build_platform.dart';
 import 'package:path/path.dart' as p;
 import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:test/test.dart';
+import 'package:xcross/src/shared/apple/launch_screen/storyboardc/binary_plist.dart';
 import 'package:xcross/src/shared/errors/build_error.dart';
 import 'package:xcross/src/shared/flutter/build/bundle_entitlements.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_aot_snapshotter.dart';
@@ -664,6 +666,26 @@ done
         'Plugin_Resources.bundle/Nested.bundle',
       ]) {
         expect(info(path).readAsStringSync(), 'original');
+      }
+    });
+
+    test(
+      'release plist shares strings but gives each flag a distinct object',
+      () {
+        final values = <String, Object>{
+          'A': [true, true, 'A', false, false],
+        };
+        final bytes = BinaryPlist.writeInfo(values);
+        expect(ByteData.sublistView(bytes).getUint64(bytes.length - 24), 7);
+        expect(BundleEntitlements.parsePlist(bytes), values);
+      },
+    );
+
+    test('release plist preserves unicode, long strings and wider numbers', () {
+      for (final value in <Object>['é', 'x' * 256, 1024, -1, 0.125]) {
+        final values = {'item': value};
+        final bytes = BinaryPlist.writeInfo(values);
+        expect(BundleEntitlements.parsePlist(bytes), values);
       }
     });
 
