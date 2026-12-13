@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/asset_catalog.dart';
+import 'package:xcross/src/shared/apple/interface_builder/xib_key_table_order.dart';
 import 'package:xcross/src/shared/apple/launch_screen/launch_storyboard_reader.dart';
 import 'package:xcross/src/shared/apple/launch_screen/storyboardc/binary_plist.dart';
 import 'package:xcross/src/shared/apple/launch_screen/storyboardc/nib_archive.dart';
@@ -20,11 +21,8 @@ final class CompiledStoryboard {
   final Map<String, Uint8List> files;
 }
 
-/// Generates the `.storyboardc` `ibtool` would produce for the simple launch
-/// storyboards xcross understands: a solid background color and at most one
-/// centered or aspect-fit image view. Output is byte-identical to Xcode's for
-/// the supported shapes (see the tests), so iOS renders exactly the launch
-/// screen the storyboard describes.
+/// Generates a launch storyboard with a solid color, an optional foreground
+/// image and an optional full-screen image behind the foreground.
 @internal
 final class LaunchStoryboardCompiler {
   const LaunchStoryboardCompiler._();
@@ -50,7 +48,7 @@ final class LaunchStoryboardCompiler {
   static bool canCompile(LaunchScreenSpec spec) =>
       spec.unsupported.isEmpty &&
       spec.backgroundColorName == null &&
-      spec.backgroundImageName == null &&
+      (spec.backgroundImageName == null || spec.imageName != null) &&
       spec.backgroundColor != null &&
       _supportedColor(spec.backgroundColor!) &&
       (spec.imageName == null ||
@@ -62,9 +60,11 @@ final class LaunchStoryboardCompiler {
     if (!canCompile(spec)) return null;
     final color = spec.backgroundColor!;
     final imageName = spec.imageName;
-    final template = imageName == null
-        ? viewWithoutImageObjects
-        : viewWithImageObjects;
+    final template = switch ((spec.backgroundImageName, imageName)) {
+      (String(), _) => viewWithBackgroundImageObjects,
+      (_, String()) => viewWithImageObjects,
+      _ => viewWithoutImageObjects,
+    };
 
     final objects = <NibObject>[];
     for (final o in template) {
@@ -73,20 +73,36 @@ final class LaunchStoryboardCompiler {
           objects.add(_color(o, color));
         case 'UIImageView':
           objects.add(_withMode(o, _contentModes[spec.imageContentMode]!));
-        case 'NSString' when o.values.first.stringValue == 'LaunchImage':
+        case 'NSString':
+          final name = switch (o.values.first.stringValue) {
+            'LaunchImage' => imageName!,
+            'LaunchBackground' => spec.backgroundImageName!,
+            _ => null,
+          };
           objects.add(
-            NibObject('NSString', [NibValue.string('NS.bytes', imageName!)]),
+            name == null
+                ? o
+                : o.withValues([NibValue.string('NS.bytes', name)]),
           );
         default:
           objects.add(o);
       }
     }
+    Uint8List encode(List<NibObject> graph) => NibArchiveWriter.write(
+      graph,
+      keyOrder: spec.backgroundImageName == null
+          ? null
+          : (_) => _keyOrder(graph),
+    );
     const viewNib = '$controllerId-view-$viewId';
     return CompiledStoryboard({
-      '$viewNib.nib': NibArchiveWriter.write(objects),
-      'UIViewController-$controllerId.nib': NibArchiveWriter.write(
-        controllerObjects,
-      ),
+      '$viewNib.nib': encode(objects),
+      'UIViewController-$controllerId.nib': spec.backgroundImageName == null
+          ? encode(controllerObjects)
+          : Uint8List.fromList([
+              ...encode(controllerObjects),
+              ...'LNE\x00'.codeUnits,
+            ]),
       'Info.plist': BinaryPlist.write({
         'UIViewControllerIdentifiersToNibNames': {
           'UIViewController-$controllerId': 'UIViewController-$controllerId',
@@ -96,6 +112,21 @@ final class LaunchStoryboardCompiler {
         'UIStoryboardVersion': 1,
       }),
     });
+  }
+
+  static List<String> _keyOrder(List<NibObject> graph) {
+    final keys = <String>{};
+    final visited = <int>{};
+    void visit(int index) {
+      if (!visited.add(index)) return;
+      for (final value in graph[index].values) {
+        keys.add(value.key);
+        if (value.type == 10) visit(value.payload! as int);
+      }
+    }
+
+    visit(0);
+    return XibKeyTableOrder.order(keys.toList());
   }
 
   static NibObject _withMode(NibObject o, int mode) => o.withValues([
