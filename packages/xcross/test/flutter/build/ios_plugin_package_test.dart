@@ -319,6 +319,7 @@ flutter:
           p.join(framework, 'Package.swift'),
         ).readAsStringSync();
         expect(manifest, contains('type: .dynamic'));
+        expect(manifest, contains('.linkedFramework("Foundation")'));
         expect(manifest, isNot(contains('.binaryTarget')));
         expect(
           File(
@@ -3940,7 +3941,8 @@ let package = Package(
         configuration: configuration,
         extraSwiftBuildArguments: flutterPluginBuildArguments(configuration),
       );
-      expect(arguments.sublist(arguments.length - 16), [
+      expect(arguments.sublist(arguments.length - 17), [
+        '--disable-local-rpath',
         '-Xcc',
         '-Os',
         '-Xcxx',

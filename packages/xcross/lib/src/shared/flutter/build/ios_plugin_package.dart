@@ -49,6 +49,7 @@ List<String> flutterPluginBuildArguments(
 ) => switch (configuration) {
   SwiftPmBuildConfiguration.debug => const [],
   SwiftPmBuildConfiguration.release => const [
+    '--disable-local-rpath',
     '-Xcc',
     '-Os',
     '-Xcxx',
@@ -238,11 +239,16 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
       for (final product in promotedProducts) {
         pluginIdentities[product.toLowerCase()] = product.toLowerCase();
       }
-      final variant = sharedFrameworkSource == null
-          ? ''
-          : '${sha256.convert(utf8.encode(sharedFrameworkSource))}:';
+      var variant = '';
+      if (sharedFrameworkSource != null) {
+        final manifest = SwiftPmManifest.flutterFrameworkManifest(shared: true);
+        final digest = sha256.convert(
+          utf8.encode('$manifest$sharedFrameworkSource'),
+        );
+        variant = '$digest:';
+      }
       final version = configuration == SwiftPmBuildConfiguration.release
-          ? 'static-v4'
+          ? 'static-v5'
           : 'static-v2';
       final fingerprint = '$version:${configuration.name}:$variant$inputs';
       final fingerprintFile = runtime.artifactFileSystem.file(

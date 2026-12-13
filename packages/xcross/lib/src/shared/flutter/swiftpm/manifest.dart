@@ -45,7 +45,7 @@ let package = Package(
         .library(name: "$flutterFrameworkPackageName", type: .dynamic, targets: ["$flutterFrameworkPackageName"])
     ],
     targets: [
-        .target(name: "$flutterFrameworkPackageName")
+        .target(name: "$flutterFrameworkPackageName", linkerSettings: [.linkedFramework("Foundation")])
     ]
 )
 '''
