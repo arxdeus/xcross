@@ -6,8 +6,10 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/flutter/build/ios_plugins.dart';
 import 'package:xcross/src/shared/flutter/constants.dart';
+import 'package:xcross/src/shared/swiftpm/dynamic_product.dart';
 import 'package:xcross/src/shared/swiftpm/filesystem.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
+import 'package:xcross/src/shared/swiftpm/manifest_dependencies.dart';
 import 'package:xcross/src/shared/swiftpm/module_warmup.dart';
 import 'package:xcross/src/target/shared/flutter/flutter_target_build_policy.dart';
 
@@ -21,10 +23,33 @@ final class SwiftPmManifest<T extends PlatformHostInterface> {
   SwiftPmManifest({required this.targetPolicy});
   final FlutterTargetBuildPolicy<T> targetPolicy;
 
-  /// `FlutterFramework/Package.swift` contents — wraps `Flutter.xcframework`
-  /// as a SwiftPM binary target.
-  static String flutterFrameworkManifest() =>
-      '''
+  static bool sharesFlutterFramework(String manifest, String plugin) =>
+      swiftPmDeclaresDynamicLibrary(
+        manifest,
+        SwiftPmFilesystem.hyphenate(plugin),
+      ) &&
+      SwiftPmManifestDependencies.consumedProducts(
+        manifest,
+        flutterFrameworkPackageName,
+      ).contains(flutterFrameworkPackageName);
+
+  static String flutterFrameworkManifest({bool shared = false}) => shared
+      ? '''
+// swift-tools-version: 5.9
+import PackageDescription
+
+let package = Package(
+    name: "$flutterFrameworkPackageName",
+    platforms: [.iOS("12.0")],
+    products: [
+        .library(name: "$flutterFrameworkPackageName", type: .dynamic, targets: ["$flutterFrameworkPackageName"])
+    ],
+    targets: [
+        .target(name: "$flutterFrameworkPackageName")
+    ]
+)
+'''
+      : '''
 // swift-tools-version: 5.9
 import PackageDescription
 

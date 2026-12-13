@@ -277,6 +277,66 @@ flutter:
   });
 
   group('flutterFrameworkManifest', () {
+    test('only promotes a dynamic plugin consuming FlutterFramework', () {
+      const manifest = '''
+.library(name: "audio-plugin", type: .dynamic, targets: ["audio_plugin"])
+.product(name: "FlutterFramework", package: "FlutterFramework")
+''';
+      expect(
+        SwiftPmManifest.sharesFlutterFramework(manifest, 'audio_plugin'),
+        isTrue,
+      );
+      expect(
+        SwiftPmManifest.sharesFlutterFramework(manifest, 'other'),
+        isFalse,
+      );
+      for (final other in [
+        manifest.replaceAll('.dynamic', '.static'),
+        manifest.replaceAll('FlutterFramework', 'Other'),
+        manifest.replaceFirst('.library', '// .library'),
+      ]) {
+        expect(
+          SwiftPmManifest.sharesFlutterFramework(other, 'audio_plugin'),
+          isFalse,
+        );
+      }
+    });
+
+    test(
+      'stages the real shared Swift target and retains the engine search path',
+      () async {
+        final engine = Directory(p.join(tmp.path, 'Flutter.xcframework'))
+          ..createSync();
+        final framework = p.join(tmp.path, 'Packages', 'FlutterFramework');
+        const source = 'public struct Example {}';
+        await _plugins.staging.workspaceStager.writeFlutterFrameworkPackage(
+          frameworkDir: framework,
+          flutterXcframework: engine.path,
+          copyFlutterXcframework: true,
+          sharedFrameworkSource: source,
+        );
+        final manifest = File(
+          p.join(framework, 'Package.swift'),
+        ).readAsStringSync();
+        expect(manifest, contains('type: .dynamic'));
+        expect(manifest, isNot(contains('.binaryTarget')));
+        expect(
+          File(
+            p.join(
+              framework,
+              'Sources',
+              'FlutterFramework',
+              'FlutterFramework.swift',
+            ),
+          ).readAsStringSync(),
+          source,
+        );
+        expect(
+          Directory(p.join(framework, 'Flutter.xcframework')).existsSync(),
+          isTrue,
+        );
+      },
+    );
     test('matches the exact wrapper manifest', () {
       expect(SwiftPmManifest.flutterFrameworkManifest(), '''
 // swift-tools-version: 5.9

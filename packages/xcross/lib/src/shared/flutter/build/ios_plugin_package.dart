@@ -3,15 +3,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
+import 'package:crypto/crypto.dart';
 import 'package:darwin_sdk_kit/shared/sdk/darwin_sdk_repository.dart';
 import 'package:darwin_sdk_kit/shared/toolchain/darwin_toolchain_resolver.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/flutter/build/ios_plugins.dart';
 import 'package:xcross/src/shared/flutter/swiftpm/flutter_staging.dart';
+import 'package:xcross/src/shared/flutter/swiftpm/manifest.dart';
 import 'package:xcross/src/shared/swiftpm/apple_tool_shims.dart';
 import 'package:xcross/src/shared/swiftpm/artifact_copy_policy.dart';
 import 'package:xcross/src/shared/swiftpm/artifact_filesystem.dart';
@@ -129,7 +132,7 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
   /// Builds the aggregate archive for the subset of [plugins] that use Swift
   /// Package Manager. Returns null if there is nothing to build.
   ///
-  /// [projectRoot]        — Flutter project root (logging context only).
+  /// [projectRoot]        — Flutter project containing generated packages.
   /// [flutterXcframework] — Path to the real `Flutter.xcframework` (from
   ///                         `IosEngineCache.flutterXcframework`).
   /// [workspace] owns the stable generated-package and scratch directories
@@ -188,10 +191,54 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         toolchainIdentity: toolchainIdentity,
         sdkIdentity: sdkIdentity,
       );
+      final interopProductsByPlugin = <String, Set<String>>{};
+
+      var sharesFramework = false;
+      for (final plugin in spmPlugins) {
+        final manifest = await runtime.artifactFileSystem
+            .file(p.join(plugin.swiftPackageDir, 'Package.swift'))
+            .readAsString();
+        sharesFramework |= SwiftPmManifest.sharesFlutterFramework(
+          manifest,
+          plugin.name,
+        );
+        final products = SwiftPmManifestDependencies.dependencyProductNames(
+          manifest,
+        );
+        if (products.isNotEmpty) {
+          interopProductsByPlugin[plugin.name] = products;
+        }
+      }
+      final source = runtime.artifactFileSystem.file(
+        p.joinAll([
+          projectRoot,
+          'ios',
+          'Flutter',
+          'ephemeral',
+          'Packages',
+          '.packages',
+          flutterFrameworkPackageName,
+          'Sources',
+          flutterFrameworkPackageName,
+          '$flutterFrameworkPackageName.swift',
+        ]),
+      );
+      final sharedFrameworkSource = sharesFramework && source.existsSync()
+          ? await source.readAsString()
+          : null;
+      final promotedProducts = <String>{
+        if (sharedFrameworkSource != null) flutterFrameworkPackageName,
+      };
+      for (final product in promotedProducts) {
+        pluginIdentities[product.toLowerCase()] = product.toLowerCase();
+      }
+      final variant = sharedFrameworkSource == null
+          ? ''
+          : '${sha256.convert(utf8.encode(sharedFrameworkSource))}:';
       final version = configuration == SwiftPmBuildConfiguration.release
           ? 'static-v2'
           : 'static-v1';
-      final fingerprint = '$version:${configuration.name}:$inputs';
+      final fingerprint = '$version:${configuration.name}:$variant$inputs';
       final fingerprintFile = runtime.artifactFileSystem.file(
         p.join(outputDir, '.xcross-build-fingerprint'),
       );
@@ -203,6 +250,11 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
           await fingerprintFile.readAsString() == fingerprint;
       if (fingerprintMatches &&
           pluginsArchive.existsSync() &&
+          promotedProducts.every(
+            (name) => runtime.artifactFileSystem
+                .file(p.join(targetOutputDir, 'lib$name.dylib'))
+                .existsSync(),
+          ) &&
           await pluginsArchive.length() > 0 &&
           runtime.artifactFileSystem
               .file(p.join(workspace.scratch, configuration.manifestName))
@@ -215,6 +267,7 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
           staticLinkPlanProduct: '${pluginsProductName}LinkPlan',
           deploymentTarget: deploymentTarget,
           packageIdentities: pluginIdentities,
+          promotedProducts: promotedProducts,
         );
         return reused;
       }
@@ -225,19 +278,6 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         await targetDirectory.delete(recursive: true);
       }
 
-      final interopProductsByPlugin = <String, Set<String>>{};
-
-      for (final plugin in spmPlugins) {
-        final manifest = await runtime.artifactFileSystem
-            .file(p.join(plugin.swiftPackageDir, 'Package.swift'))
-            .readAsString();
-        final products = SwiftPmManifestDependencies.dependencyProductNames(
-          manifest,
-        );
-        if (products.isNotEmpty) {
-          interopProductsByPlugin[plugin.name] = products;
-        }
-      }
       final interopTargetCandidates = {
         for (final products in interopProductsByPlugin.values) ...products,
       };
@@ -247,6 +287,7 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         plugins: spmPlugins,
         flutterXcframework: flutterXcframework,
         copyFlutterXcframework: true,
+        sharedFrameworkSource: sharedFrameworkSource,
         copyPluginPackages: spmPlugins.map((plugin) => plugin.name).toSet(),
         deploymentTarget: deploymentTarget,
         verbose: verbose,
@@ -323,6 +364,7 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
                     : reconciled.consumedProducts;
               },
         packageIdentities: pluginIdentities,
+        promotedProducts: promotedProducts,
       );
       await runtime.filesystem.writeStable(fingerprintFile.path, fingerprint);
       return result;

@@ -71,6 +71,7 @@ final class SwiftPmWorkspaceStager<T extends PlatformHostInterface> {
     required IosDeploymentTarget deploymentTarget,
     bool verbose = false,
     bool? copyFlutterXcframework,
+    String? sharedFrameworkSource,
     Set<String> copyPluginPackages = const {},
     String? scratchPath,
     String? binaryArtifactStore,
@@ -88,6 +89,7 @@ final class SwiftPmWorkspaceStager<T extends PlatformHostInterface> {
       frameworkDir: frameworkDir,
       flutterXcframework: flutterXcframework,
       copyFlutterXcframework: copyFlutterXcframework,
+      sharedFrameworkSource: sharedFrameworkSource,
     );
 
     final pluginTargets = {
@@ -226,12 +228,27 @@ final class SwiftPmWorkspaceStager<T extends PlatformHostInterface> {
     required String frameworkDir,
     required String flutterXcframework,
     required bool? copyFlutterXcframework,
+    String? sharedFrameworkSource,
   }) async {
     await artifactFileSystem.directory(frameworkDir).create(recursive: true);
     await filesystem.writeStable(
       p.join(frameworkDir, 'Package.swift'),
-      SwiftPmManifest.flutterFrameworkManifest(),
+      SwiftPmManifest.flutterFrameworkManifest(
+        shared: sharedFrameworkSource != null,
+      ),
     );
+    if (sharedFrameworkSource != null) {
+      final sources = p.join(
+        frameworkDir,
+        'Sources',
+        flutterFrameworkPackageName,
+      );
+      await artifactFileSystem.directory(sources).create(recursive: true);
+      await filesystem.writeStable(
+        p.join(sources, '$flutterFrameworkPackageName.swift'),
+        sharedFrameworkSource,
+      );
+    }
 
     final frameworkPath = p.join(frameworkDir, 'Flutter.xcframework');
     await hostBuildServices.stageBinaryFramework(

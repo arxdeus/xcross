@@ -71,6 +71,7 @@ final class SwiftPmPackageBuilder<T extends PlatformHostInterface> {
     required String productName,
     required IosDeploymentTarget deploymentTarget,
     String? staticLinkPlanProduct,
+    Set<String> promotedProducts = const {},
     SwiftPmBuildConfiguration configuration = SwiftPmBuildConfiguration.debug,
     List<String> frameworkSearchPaths = const [],
     Set<String> interopTargetCandidates = const {},
@@ -111,6 +112,7 @@ final class SwiftPmPackageBuilder<T extends PlatformHostInterface> {
       configuration: configuration,
       packageIdentities: packageIdentities,
       staticLinkPlanProduct: staticLinkPlanProduct,
+      promotedProducts: promotedProducts,
     );
     return result;
   }
@@ -205,6 +207,7 @@ final class SwiftPmPackageBuilder<T extends PlatformHostInterface> {
     required String productName,
     required IosDeploymentTarget deploymentTarget,
     String? staticLinkPlanProduct,
+    Set<String> promotedProducts = const {},
     SwiftPmBuildConfiguration configuration = SwiftPmBuildConfiguration.debug,
     Map<String, String> packageIdentities = const {},
   }) => engine.assembly.discoverAndRewriteDylibs(
@@ -218,6 +221,7 @@ final class SwiftPmPackageBuilder<T extends PlatformHostInterface> {
     manifestName: configuration.manifestName,
     packageIdentities: packageIdentities,
     staticLinkPlanProduct: staticLinkPlanProduct,
+    promotedProducts: promotedProducts,
   );
 
   /// Collects the executable and artifacts of an earlier build of
