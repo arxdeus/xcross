@@ -14,6 +14,7 @@ import 'package:xcross/src/shared/apple/asset_catalog/asset_catalog.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/bom_writer.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/car_index.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/csi_writer.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/car/packed_image_writer.dart';
 
 /// Thrown when an asset cannot be compiled into `Assets.car`.
 @internal
@@ -71,12 +72,15 @@ base class AssetsCarWriter {
     void Function(String warning)? onWarning,
   }) {
     final platformVersion = deploymentTarget;
+    final supportsDeepmap =
+        (int.tryParse(platformVersion.split('.').first) ?? 0) >= 12;
     final vectors = <String, VectorImage>{};
     final warned = <String>{};
     void warn(String warning) {
       if (warned.add(warning)) onWarning?.call(warning);
     }
 
+    final iconSources = <String, BitmapSource>{};
     List<Uint8List>? decode(
       String name,
       Iterable<(String, int, int?)> files, {
@@ -93,7 +97,9 @@ base class AssetsCarWriter {
               readFile,
               vectors,
               warn,
+              deepmap: supportsDeepmap,
               icon: icon,
+              iconSources: icon && supportsDeepmap ? iconSources : null,
               pixels: pixels,
               flagsFor: flagsFor,
             ),
@@ -265,6 +271,11 @@ base class AssetsCarWriter {
       }, csi);
     }
 
+    final links = PackedImageWriter.pack(
+      entries: iconSets.expand((set) => set.images),
+      sources: iconSources,
+      add: add,
+    );
     for (final iconSet in iconSets) {
       facetParts[iconSet.name] = CarPart.iconImage;
       _addIconSet(
@@ -272,6 +283,7 @@ base class AssetsCarWriter {
         identifier: identifiers[iconSet.name]!,
         targetDevices: targetDevices,
         bitmaps: iconBitmaps[iconSet]!,
+        links: links,
         appearanceId: appearanceId,
         add: add,
       );
@@ -326,6 +338,7 @@ base class AssetsCarWriter {
     required int identifier,
     required Set<AssetIdiom> targetDevices,
     required Map<String, Uint8List> bitmaps,
+    required Map<AppIconEntry, Uint8List> links,
     required int Function(AssetAppearance) appearanceId,
     required void Function(Map<int, int>, Uint8List) add,
   }) {
@@ -354,7 +367,7 @@ base class AssetsCarWriter {
         ],
         final idiom => [_idiom(idiom)],
       };
-      final bitmap = bitmaps[entry.filePath]!;
+      final bitmap = links[entry] ?? bitmaps[entry.filePath]!;
       for (final idiom in idioms) {
         if (entry.appearance == AssetAppearance.any) {
           sizesByIdiom.putIfAbsent(idiom, () => {})[entry.size] = indexOf(
@@ -382,7 +395,7 @@ base class AssetsCarWriter {
         CarAttribute.identifier: identifier,
         CarAttribute.element: CarPart.element,
         CarAttribute.part: CarPart.iconImage,
-      }, bitmaps[xrSource.filePath]!);
+      }, CsiWriter.withScale(bitmaps[xrSource.filePath]!, 2));
       add({
         CarAttribute.scale: 1,
         CarAttribute.idiom: CarIdiom.phone,
@@ -482,7 +495,9 @@ base class AssetsCarWriter {
     Uint8List Function(String path) readFile,
     Map<String, VectorImage> vectors,
     void Function(String) warn, {
+    required bool deepmap,
     bool icon = false,
+    Map<String, BitmapSource>? iconSources,
     int? pixels,
     int Function(bool fromVector)? flagsFor,
   }) {
@@ -512,6 +527,11 @@ base class AssetsCarWriter {
     } on Object catch (error) {
       throw AssetsCarException('cannot read image $path: $error');
     }
+    if (source.width <= 256 &&
+        source.height <= 256 &&
+        !vectors.containsKey(path)) {
+      iconSources?[path] = source;
+    }
     final fileName = path.split(RegExp(r'[/\\]')).last;
     return CsiWriter.image(
       name: fileName,
@@ -520,6 +540,7 @@ base class AssetsCarWriter {
       scale: scale,
       opaque: source.opaque,
       bgra: source.bgra,
+      deepmap: deepmap && !icon && !vectors.containsKey(path),
       icon: icon,
       flags: flagsFor?.call(vectors.containsKey(path)),
     );

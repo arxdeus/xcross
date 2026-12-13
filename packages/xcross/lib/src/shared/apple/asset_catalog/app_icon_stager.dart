@@ -2,8 +2,10 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart' as archive;
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:image/image.dart' as img;
 import 'package:meta/meta.dart';
@@ -175,7 +177,7 @@ final class AppIconStager {
       if (bytes == null || !staged.files.add(file)) return;
       final out = fileSystem.file(paths.join(bundleDir, file));
       out.parent.createSync(recursive: true);
-      out.writeAsBytesSync(bytes);
+      out.writeAsBytesSync(_packIcon(bytes));
       (pad ? staged.pad : staged.phone).add(size);
     }
 
@@ -277,6 +279,93 @@ final class AppIconStager {
       interpolation: img.Interpolation.cubic,
     );
     return Uint8List.fromList(img.encodePng(out));
+  }
+
+  static Uint8List _packIcon(Uint8List png) {
+    if (png.length < 45 ||
+        String.fromCharCodes(png, 12, 16) != 'IHDR' ||
+        png[24] != 8 ||
+        (png[25] != 2 && png[25] != 6) ||
+        png[28] != 0) {
+      return png;
+    }
+    final data = ByteData.sublistView(png);
+    final text = BytesBuilder(copy: false);
+    for (var offset = 33; offset < png.length;) {
+      if (offset + 12 > png.length) return png;
+      final end = offset + 12 + data.getUint32(offset);
+      if (end > png.length) return png;
+      switch (String.fromCharCodes(png, offset + 4, offset + 8)) {
+        case 'tEXt':
+          text.add(Uint8List.sublistView(png, offset, end));
+        case 'IDAT':
+        case 'IEND':
+          break;
+        default:
+          return png;
+      }
+      offset = end;
+    }
+    final image = _decode(png);
+    if (image == null) return png;
+    final rows = Uint8List((image.width * 4 + 1) * image.height);
+    var pos = 0;
+    for (final pixel in image) {
+      if (pixel.a != 255) return png;
+      if (pixel.x == 0) pos++;
+      rows[pos++] = pixel.b.toInt();
+      rows[pos++] = pixel.g.toInt();
+      rows[pos++] = pixel.r.toInt();
+      rows[pos++] = 255;
+    }
+    final out = BytesBuilder(copy: false)..add(png.sublist(0, 8));
+    void uint32(int n) =>
+        out.add((ByteData(4)..setUint32(0, n)).buffer.asUint8List());
+    void chunk(String tag, List<int> bytes) {
+      uint32(bytes.length);
+      out.add(tag.codeUnits);
+      out.add(bytes);
+      uint32(archive.getCrc32(bytes, archive.getCrc32(tag.codeUnits)));
+    }
+
+    chunk('CgBI', const [0x50, 0, 0x20, 6]);
+    chunk('IHDR', png.sublist(16, 29)..[9] = 6);
+    out.add(text.takeBytes());
+    final mid = image.height ~/ 2;
+    final split = mid * (image.width * 4 + 1);
+    if (mid > 0) {
+      final top = RawZLibFilter.deflateFilter(
+        raw: true,
+        level: 9,
+        strategy: ZLibOption.strategyFiltered,
+      )..process(rows, 0, split);
+      final first = BytesBuilder();
+      for (
+        var block = top.processed();
+        block != null;
+        block = top.processed()
+      ) {
+        first.add(block);
+      }
+      while (top.processed(end: true) != null) {}
+      final offsets = ByteData(28)
+        ..setUint32(0, 2)
+        ..setUint32(8, mid)
+        ..setUint32(12, 40)
+        ..setUint32(16, mid)
+        ..setUint32(20, image.height - mid)
+        ..setUint32(24, 40 + 12 + first.length);
+      chunk('iDOT', offsets.buffer.asUint8List());
+      chunk('IDAT', first.takeBytes());
+    }
+    final encoder = ZLibEncoder(
+      raw: true,
+      level: 9,
+      strategy: ZLibOption.strategyFiltered,
+    );
+    chunk('IDAT', encoder.convert(Uint8List.sublistView(rows, split)));
+    chunk('IEND', const []);
+    return out.takeBytes();
   }
 
   static img.Image? _decode(Uint8List bytes) {

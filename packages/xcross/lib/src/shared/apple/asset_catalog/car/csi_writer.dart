@@ -13,6 +13,7 @@ abstract final class CarAttribute {
   static const element = 1;
   static const part = 2;
   static const appearance = 7;
+  static const dimension1 = 8;
   static const dimension2 = 9;
   static const scale = 12;
   static const localization = 13;
@@ -38,6 +39,7 @@ abstract final class CarIdiom {
 /// Element/part numbers `actool` uses for the asset kinds xcross writes.
 @internal
 abstract final class CarPart {
+  static const packedElement = 9;
   static const element = 85;
   static const image = 181;
   static const color = 217;
@@ -53,6 +55,8 @@ abstract final class CarPart {
 /// CSI rendition layouts.
 @internal
 abstract final class CarLayout {
+  static const packedLink = 1003;
+  static const packedImage = 1004;
   static const image = 12;
   static const vector = 9;
   static const color = 1009;
@@ -68,7 +72,9 @@ abstract final class CsiWriter {
 
   /// Bytes per row of a [width] pixel BGRA bitmap: aligned to 32 bytes, as
   /// `actool` writes it.
-  static int rowBytes(int width) => (width * 4 + 31) ~/ 32 * 32;
+  static int rowBytes(int width) => _stride(width * 4);
+
+  static int _stride(int bytes) => (bytes + 31) ~/ 32 * 32;
 
   /// A bitmap rendition holding [bgra] (premultiplied BGRA, tightly packed
   /// row-major) of [width]x[height] pixels. Rows are stored padded to
@@ -82,52 +88,51 @@ abstract final class CsiWriter {
     required Uint8List bgra,
     bool icon = false,
     bool compress = true,
+    bool deepmap = false,
     int? flags,
   }) {
-    final tlv = CarByteSink()
-      // Slices: one slice covering the whole image.
-      ..u32(0x3E9)
-      ..u32(20)
-      ..u32(1)
-      ..u32(0)
-      ..u32(0)
-      ..u32(width)
-      ..u32(height)
-      // Metrics: no insets, full image size.
-      ..u32(0x3EB)
-      ..u32(28)
-      ..u32(1)
-      ..u32(0)
-      ..u32(0)
-      ..u32(0)
-      ..u32(0)
-      ..u32(width)
-      ..u32(height)
-      // Composition: normal blend, opacity 1.
-      ..u32(0x3EC)
-      ..u32(8)
-      ..u32(0)
-      ..f32(1)
-      // EXIF orientation: up.
-      ..u32(0x3EE)
-      ..u32(4)
-      ..u32(1)
-      // Bytes per row of the pixel data.
-      ..u32(0x3EF)
-      ..u32(4)
-      ..u32(rowBytes(width));
-    final pixels = _padRows(bgra, width: width, height: height);
+    final packed = width * 4;
+    if (bgra.length != packed * height) {
+      throw ArgumentError.value(
+        bgra.length,
+        'bgra',
+        'expected ${packed * height} bytes for ${width}x$height',
+      );
+    }
+    final gray = isGray(bgra);
+    final stride = _stride(gray ? width * 2 : packed);
+    final useDeepmap =
+        deepmap &&
+        compress &&
+        gray &&
+        (stride == width * 2 || height == 1) &&
+        width <= 0xffff &&
+        height <= 0xffff &&
+        width * height * 2 <= LzfseWriter.maxInputBytes;
+    final pixels = gray
+        ? _grayRows(bgra, width, height, stride)
+        : _padRows(bgra, packed, height, stride);
+    final tlv = _imageTlv(width, height, stride: stride);
     Uint8List? compressed;
-    if (compress) {
+    if (useDeepmap) {
+      compressed = _deepmapGray(
+        Uint8List.sublistView(pixels, 0, width * height * 2),
+        width,
+        height,
+        opaque,
+      );
+    } else if (compress) {
       try {
         compressed = _lzfsePixels(
           pixels,
-          width: width,
+          rowBytes: stride,
           height: height,
           opaque: opaque,
         );
         // Incompressible pixels are cheaper (and faster to load) raw.
-        if (compressed.length >= pixels.length) compressed = null;
+        if (!(gray && opaque) && compressed.length >= pixels.length) {
+          compressed = null;
+        }
       } on Object {
         compressed = null;
       }
@@ -148,28 +153,210 @@ abstract final class CsiWriter {
       width: width,
       height: height,
       scale: scale * 100,
-      pixelFormat: 0x41524742, // 'ARGB'
-      colorSpace: 1,
+      pixelFormat: gray ? 0x47413820 : 0x41524742,
+      colorSpace: gray ? 2 : 1,
       layout: CarLayout.image,
-      tlv: tlv.toBytes(),
+      tlv: tlv,
       payload: payload,
     );
   }
 
-  static Uint8List _padRows(
-    Uint8List bgra, {
+  static Uint8List _imageTlv(
+    int width,
+    int height, {
+    int? stride,
+    Uint8List? link,
+    bool atlas = false,
+  }) {
+    final tlv = CarByteSink()
+      ..u32(0x3E9)
+      ..u32(20)
+      ..u32(1)
+      ..u32(0)
+      ..u32(0)
+      ..u32(atlas ? 0 : width)
+      ..u32(atlas ? 0 : height);
+    if (!atlas) {
+      tlv
+        ..u32(0x3EB)
+        ..u32(28)
+        ..u32(1)
+        ..u32(0)
+        ..u32(0)
+        ..u32(0)
+        ..u32(0)
+        ..u32(width)
+        ..u32(height);
+    }
+    if (link != null) {
+      tlv
+        ..u32(0x3F2)
+        ..u32(link.length)
+        ..bytes(link);
+    }
+    tlv
+      ..u32(0x3EC)
+      ..u32(8)
+      ..u32(0)
+      ..f32(1)
+      ..u32(0x3EE)
+      ..u32(4)
+      ..u32(1);
+    if (stride != null) {
+      tlv
+        ..u32(0x3EF)
+        ..u32(4)
+        ..u32(stride);
+    }
+    return tlv.toBytes();
+  }
+
+  static Uint8List packedImage({
+    required String name,
     required int width,
     required int height,
+    required int scale,
+    required Uint8List grayAlpha,
   }) {
-    final packed = width * 4;
-    if (bgra.length != packed * height) {
-      throw ArgumentError.value(
-        bgra.length,
-        'bgra',
-        'expected ${packed * height} bytes for ${width}x$height',
-      );
+    if (grayAlpha.length != width * height * 2) {
+      throw ArgumentError.value(grayAlpha.length, 'grayAlpha');
     }
-    final stride = rowBytes(width);
+    final stride = _stride(width * 2);
+    final pixels = _padRows(grayAlpha, width * 2, height, stride);
+    return _rendition(
+      name: name,
+      flags: 0,
+      width: width,
+      height: height,
+      scale: scale * 100,
+      pixelFormat: 0x47413820,
+      colorSpace: 2,
+      layout: CarLayout.packedImage,
+      tlv: _imageTlv(width, height, stride: stride, atlas: true),
+      payload: _lzfsePixels(
+        pixels,
+        rowBytes: stride,
+        height: height,
+        opaque: true,
+      ),
+    );
+  }
+
+  static Uint8List packedLink({
+    required String name,
+    required int size,
+    required int x,
+    required int y,
+    required int scale,
+    required int idiom,
+    required int dimension,
+  }) {
+    final key = CarByteSink()
+      ..u16(CarAttribute.element)
+      ..u16(CarPart.packedElement)
+      ..u16(CarAttribute.part)
+      ..u16(CarPart.image);
+    if (dimension != 0) {
+      key
+        ..u16(CarAttribute.dimension1)
+        ..u16(dimension);
+    }
+    key
+      ..u16(CarAttribute.scale)
+      ..u16(scale)
+      ..u16(CarAttribute.idiom)
+      ..u16(idiom)
+      ..u32(0);
+    final link = CarByteSink()
+      ..ascii('KLNI')
+      ..u32(0)
+      ..u32(x)
+      ..u32(y)
+      ..u32(size)
+      ..u32(size)
+      ..u16(CarAttribute.scale)
+      ..u32(key.length)
+      ..bytes(key.toBytes());
+    return _rendition(
+      name: name,
+      flags: 0,
+      width: size,
+      height: size,
+      scale: scale * 100,
+      pixelFormat: 0x47413820,
+      colorSpace: 2,
+      layout: CarLayout.packedLink,
+      tlv: _imageTlv(size, size, link: link.toBytes()),
+      payload: Uint8List(0),
+    );
+  }
+
+  static Uint8List _deepmapGray(
+    Uint8List pixels,
+    int width,
+    int height,
+    bool opaque,
+  ) {
+    final compressed = LzfseWriter.compress(pixels);
+    final raw = compressed.length + 4 >= pixels.length;
+    final length = 12 + (raw ? pixels.length : 4 + compressed.length);
+    final out = CarByteSink()
+      ..ascii('MLEC')
+      ..u32(opaque ? 2 : 0)
+      ..u32(11)
+      ..u32(16 + length)
+      ..u32(1)
+      ..u32(2)
+      ..u32(length)
+      ..u32(0)
+      ..ascii('dmp2')
+      ..u16(raw ? 0x101 : 0x103)
+      ..u16(0x20a)
+      ..u16(width)
+      ..u16(height);
+    if (!raw) out.u32(compressed.length);
+    out.bytes(raw ? pixels : compressed);
+    return out.toBytes();
+  }
+
+  static Uint8List withScale(Uint8List rendition, int scale) {
+    final copy = Uint8List.fromList(rendition);
+    ByteData.sublistView(copy).setUint32(20, scale * 100, Endian.little);
+    return copy;
+  }
+
+  static bool isGray(Uint8List bgra) {
+    for (var i = 0; i < bgra.length; i += 4) {
+      if (bgra[i] != bgra[i + 1] || bgra[i] != bgra[i + 2]) return false;
+    }
+    return bgra.isNotEmpty;
+  }
+
+  static Uint8List _grayRows(
+    Uint8List bgra,
+    int width,
+    int height,
+    int stride,
+  ) {
+    final out = Uint8List(stride * height);
+    var src = 0;
+    for (var row = 0; row < height; row++) {
+      var dest = row * stride;
+      for (var x = 0; x < width; x++) {
+        out[dest++] = bgra[src];
+        out[dest++] = bgra[src + 3];
+        src += 4;
+      }
+    }
+    return out;
+  }
+
+  static Uint8List _padRows(
+    Uint8List bgra,
+    int packed,
+    int height,
+    int stride,
+  ) {
     if (stride == packed) return bgra;
     final out = Uint8List(stride * height);
     for (var row = 0; row < height; row++) {
@@ -189,11 +376,10 @@ abstract final class CsiWriter {
   /// whole rows, each its own LZFSE stream.
   static Uint8List _lzfsePixels(
     Uint8List bgra, {
-    required int width,
+    required int rowBytes,
     required int height,
     required bool opaque,
   }) {
-    final rowBytes = CsiWriter.rowBytes(width);
     final rowsPerChunk = rowBytes == 0
         ? 1
         : (_chunkBytes ~/ rowBytes).clamp(1, height < 1 ? 1 : height);

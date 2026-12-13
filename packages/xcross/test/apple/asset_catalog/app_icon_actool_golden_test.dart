@@ -4,6 +4,7 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
@@ -122,13 +123,38 @@ void main() {
     expect(loose(), ['AppIcon60x60@2x.png', 'AppIcon76x76@2x~ipad.png']);
     expect(plist.cfBundleIcons, primary(['AppIcon60x60']));
     expect(plist.cfBundleIconsIpad, primary(['AppIcon60x60', 'AppIcon76x76']));
-    // Byte for byte copies of the source slots.
-    expect(
-      File(p.join(app, 'AppIcon60x60@2x.png')).readAsBytesSync(),
-      File(
-        p.join(xc, 'AppIcon.appiconset', 'Icon-iphone-60x60@2x.png'),
-      ).readAsBytesSync(),
-    );
+    for (final (name, px, seed) in [
+      ('AppIcon60x60@2x.png', 120, 7),
+      ('AppIcon76x76@2x~ipad.png', 152, 16),
+    ]) {
+      final bytes = File(p.join(app, name)).readAsBytesSync();
+      expect(bytes.sublist(12, 20), [...'CgBI'.codeUnits, 0x50, 0, 0x20, 6]);
+      expect(bytes.sublist(40, 42), [8, 6]);
+      final data = ByteData.sublistView(bytes);
+      expect(bytes.sublist(53, 57), 'iDOT'.codeUnits);
+      expect(data.getUint32(49), 28);
+      final table = [for (var i = 0; i < 7; i++) data.getUint32(57 + i * 4)];
+      expect(table.take(6), [2, 0, px ~/ 2, 40, px ~/ 2, px ~/ 2]);
+      List<int> idat(int offset) {
+        final start = 49 + offset;
+        expect(bytes.sublist(start + 4, start + 8), 'IDAT'.codeUnits);
+        return bytes.sublist(start + 8, start + 8 + data.getUint32(start));
+      }
+
+      final first = idat(table[3]);
+      final second = idat(table[6]);
+      final decoder = ZLibDecoder(raw: true);
+      final rows = decoder.convert([...first, ...second]);
+      expect(decoder.convert(second), rows.skip(rows.length ~/ 2));
+      final expected = Uint8List(px * (1 + 4 * px));
+      for (var y = 0; y < px; y++) {
+        for (var x = 0; x < px; x++) {
+          expected[y * (1 + 4 * px) + 4 * x + 4] = 255;
+        }
+      }
+      expected.setRange(1, 4, [7, px, seed]);
+      expect(rows, expected);
+    }
   });
 
   test('legacy set, iOS 13, iPhone only still writes the iPad icon', () async {
