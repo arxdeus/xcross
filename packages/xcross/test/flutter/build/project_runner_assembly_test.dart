@@ -341,6 +341,43 @@ void main() {
           ]),
         );
         expect(link.args, containsAllInOrder(['-framework', 'CoreMotion']));
+
+        File(p.join(project.path, 'ios', 'Runner.xcodeproj', 'project.pbxproj'))
+          ..createSync(recursive: true)
+          ..writeAsStringSync('''
+        {
+          archiveVersion = 1; objectVersion = 54; objects = {
+            AA01 = { isa = PBXNativeTarget; buildConfigurationList = BB01; name = Runner; productType = "com.apple.product-type.application"; };
+            BB01 = { isa = XCConfigurationList; buildConfigurations = (CC01,); };
+            CC01 = { isa = XCBuildConfiguration; name = Release; buildSettings = { DEAD_CODE_STRIPPING = NO; }; };
+            DD01 = { isa = PBXProject; targets = (AA01,); };
+          }; rootObject = DD01;
+        }''');
+        invocations.clear();
+        const archive = '/plugins/libFlutterPluginsGenerated.a';
+        await linker.link(
+          compiledArtifacts(
+            plugins: const SwiftPmBuildResult(
+              libraryPath: archive,
+              modulesDir: '/plugins/Modules',
+              staticLinkArguments: ['-no_fixup_chains'],
+              dylibPaths: [],
+            ),
+          ),
+        );
+        final relink = invocations.singleWhere((c) => c.label == 'swiftc').args;
+        expect(relink, isNot(contains('-dead_strip')));
+        expect(relink, isNot(contains('-ObjC')));
+        expect(
+          relink,
+          containsAllInOrder(['-Xlinker', '-force_load', '-Xlinker', archive]),
+        );
+        expect(relink.where((a) => a == archive), hasLength(1));
+        expect(relink, contains('-no_fixup_chains'));
+        expect(
+          invocations.any((c) => c.args.contains('-fvisibility=hidden')),
+          isTrue,
+        );
       },
     );
 

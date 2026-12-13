@@ -9,9 +9,9 @@ import 'package:darwin_sdk_kit/target/shared/ios_build_platform.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/build_settings/build_setting_expander.dart';
-import 'package:xcross/src/shared/apple/build_settings/xcconfig.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
 import 'package:xcross/src/shared/flutter/build/ios_plugins.dart';
+import 'package:xcross/src/shared/flutter/project/runner_build_settings.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/shared/swiftpm/manifest_lexer.dart';
 
@@ -99,66 +99,15 @@ final class IosDeploymentTargetResolver {
             .firstOrNull ??
         project.applicationTarget;
     if (target == null) return null;
-    final configurations =
-        project
-            .object(target.string('buildConfigurationList'))
-            ?.stringList('buildConfigurations') ??
-        const <String>[];
-    final flavored = project.configurationName(baseConfiguration, flavor);
-    final preferred =
-        configurations.any(
-          (id) => project.object(id)?.string('name') == flavored,
-        )
-        ? flavored
-        : baseConfiguration;
-    final layers = project.configurationLayers(
-      target,
-      preferredConfiguration: preferred,
+    final settings = runnerBuildSettings(
+      project: project,
+      target: target,
+      fileSystem: fileSystem,
       paths: paths,
-    );
-    final configuration = layers.last.name ?? layers.first.name ?? preferred;
-    var settings = <String, String>{
-      'CONFIGURATION': configuration,
-      'SRCROOT': project.projectDirectory,
-      'PROJECT_DIR': project.projectDirectory,
-      'PLATFORM_NAME': sdk,
-    };
-    XcconfigEvaluation evaluation() => XcconfigEvaluation(
-      configuration: configuration,
+      baseConfiguration: baseConfiguration,
+      flavor: flavor,
       sdk: sdk,
-      arch: 'arm64',
-      defaults: settings,
-      overrides: const {},
-      bindEagerly: false,
-      strict: false,
     );
-    for (final layer in layers) {
-      if (layer.xcconfig case final path?) {
-        final file = evaluation();
-        try {
-          XcconfigFileReader(
-            file,
-            fileSystem,
-            paths,
-          ).readSync(path, optional: true);
-        } on Exception catch (error) {
-          if (error is! FormatException && error is! FileSystemException) {
-            rethrow;
-          }
-        }
-        settings = file.assigned();
-      }
-      final inline = evaluation();
-      for (final MapEntry(:key, :value) in layer.settings.entries) {
-        if (value is! String) continue;
-        try {
-          inline.apply('$key = $value');
-        } on FormatException {
-          continue;
-        }
-      }
-      settings = inline.assigned();
-    }
     try {
       final raw = settings['IPHONEOS_DEPLOYMENT_TARGET'] ?? '';
       return _normalize(

@@ -61,6 +61,7 @@ final class ProjectRunner {
       fileSystem: runtime.host.fileSystem,
       paths: runtime.host.paths.context,
       projects: runtime.projects,
+      sdk: runtime.target.buildPlatform.sdkName,
       baseConfiguration: baseConfiguration,
       flavor: flavor,
     ),
@@ -361,6 +362,19 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
     final moduleCache = p.join(outputDir, 'module-cache');
     await files.directory(moduleCache).create(recursive: true);
 
+    final strip = sources.deadCodeStripping ?? !isDebug;
+    final staticPlugins =
+        pluginsLibrary != null && pluginsLibrary.endsWith('.a');
+    final loadObjects = staticPlugins && sources.deadCodeStripping == false;
+    final flags = <String>[
+      if (loadObjects) ...['-force_load', pluginsLibrary],
+      if (sources.chainedFixups case final chained?)
+        if (chained) '-fixup_chains' else '-no_fixup_chains',
+      for (final flag in pluginLinkArguments)
+        if ((hasSwift || flag != '-Xlinker') &&
+            (sources.chainedFixups == null || flag != '-no_fixup_chains'))
+          flag,
+    ];
     await compiler.compileAndLink(
       NativeTargetRequest(
         targetName: sources.moduleName,
@@ -376,7 +390,10 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
         swiftCompilationMode: isRelease
             ? SwiftCompilationMode.twoStep
             : SwiftCompilationMode.combinedCompileAndLink,
-        otherCFlags: [if (isRelease) '-g'],
+        otherCFlags: [
+          if (isRelease) '-g',
+          if (sources.privateExtern ?? isRelease) '-fvisibility=hidden',
+        ],
         otherSwiftFlags: [if (isRelease) '-g'],
         linkerMode: hasSwift
             ? NativeLinkerMode.driver
@@ -405,16 +422,11 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
         linkedFrameworks: const ['Flutter', 'Foundation', 'UIKit'],
         linkedLibraries: hasSwift ? const [] : const ['objc', 'c'],
         neededFrameworks: nativeAssetFrameworks,
-        linkerInputPaths: [?pluginsLibrary],
-        otherLdFlags: hasSwift
-            ? pluginLinkArguments
-            : [
-                for (final flag in pluginLinkArguments)
-                  if (flag != '-Xlinker') flag,
-              ],
-        linkObjcFlag: pluginsLibrary?.endsWith('.a') ?? false,
+        linkerInputPaths: [if (!loadObjects) ?pluginsLibrary],
+        otherLdFlags: flags,
+        linkObjcFlag: sources.linkObjc || (staticPlugins && !loadObjects),
         forceLinkCpp: sources.usesCpp,
-        deadStrip: !isDebug,
+        deadStrip: strip,
         emitMinimumVersionFlagToClang: true,
         emitExplicitClangLanguage: false,
         emitArchArm64ToClang: false,

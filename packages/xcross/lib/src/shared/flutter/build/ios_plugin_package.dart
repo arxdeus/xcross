@@ -248,7 +248,7 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         variant = '$digest:';
       }
       final version = configuration == SwiftPmBuildConfiguration.release
-          ? 'static-v7'
+          ? 'static-v8'
           : 'static-v2';
       final fingerprint = '$version:${configuration.name}:$variant$inputs';
       final fingerprintFile = runtime.artifactFileSystem.file(

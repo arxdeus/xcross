@@ -238,6 +238,38 @@ void main() {
 
   group('source discovery', () {
     test(
+      'resolves linker and visibility settings for the selected configuration',
+      () {
+        templateProject();
+        write(
+          'ios/Runner.xcodeproj/project.pbxproj',
+          _pbxproj
+              .replaceFirst('PRODUCT_MODULE_NAME = ReleaseRunner;', r'''
+        PRODUCT_MODULE_NAME = ReleaseRunner;
+        DEAD_CODE_STRIPPING = NO;
+        GCC_SYMBOLS_PRIVATE_EXTERN = YES;
+        OTHER_LDFLAGS = ("$(inherited)", "-ObjC", "-Wl,-no_fixup_chains");''')
+              .replaceFirst('PRODUCT_MODULE_NAME = "Prod Runner";', '''
+        PRODUCT_MODULE_NAME = "Prod Runner";
+        DEAD_CODE_STRIPPING = YES;
+        GCC_SYMBOLS_PRIVATE_EXTERN = NO;
+        OTHER_LDFLAGS = "-fixup_chains";'''),
+        );
+        final release = discover(baseConfiguration: 'Release');
+        expect(release.deadCodeStripping, isFalse);
+        expect(release.privateExtern, isTrue);
+        expect(release.linkObjc, isTrue);
+        expect(release.chainedFixups, isFalse);
+        final prod = discover(baseConfiguration: 'Release', flavor: 'prod');
+        expect(prod.deadCodeStripping, isTrue);
+        expect(prod.privateExtern, isFalse);
+        expect(prod.linkObjc, isFalse);
+        expect(prod.chainedFixups, isTrue);
+        expect(discover().deadCodeStripping, isNull);
+      },
+    );
+
+    test(
       'discovers Runner target sources without the generated registrant',
       () {
         templateProject();

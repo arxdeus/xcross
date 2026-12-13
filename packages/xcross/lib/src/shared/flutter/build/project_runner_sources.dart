@@ -5,8 +5,10 @@
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/apple/build_settings/build_setting_expander.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
+import 'package:xcross/src/shared/flutter/project/runner_build_settings.dart';
 
 /// Which executable a Flutter build ships as `Runner`.
 @internal
@@ -51,6 +53,10 @@ final class ProjectRunnerSources {
     required this.registersPluginsAtLaunch,
     required this.sceneDelegateHasCode,
     this.bridgingHeader,
+    this.deadCodeStripping,
+    this.privateExtern,
+    this.linkObjc = false,
+    this.chainedFixups,
   });
 
   /// Reads the application target of `<projectRoot>/ios/*.xcodeproj`
@@ -67,6 +73,7 @@ final class ProjectRunnerSources {
     required p.Context paths,
     required PbxProjectReader projects,
     String baseConfiguration = 'Debug',
+    String sdk = 'iphoneos',
     String? flavor,
   }) {
     final iosDir = paths.join(projectRoot, 'ios');
@@ -120,7 +127,46 @@ final class ProjectRunnerSources {
     bool anySource(RegExp pattern) =>
         texts.values.any((text) => pattern.hasMatch(text));
 
+    final settings = project == null || target == null
+        ? const <String, String>{}
+        : runnerBuildSettings(
+            project: project,
+            target: target,
+            fileSystem: fileSystem,
+            paths: paths,
+            baseConfiguration: baseConfiguration,
+            flavor: flavor,
+            sdk: sdk,
+          );
+    String resolved(String key) {
+      try {
+        return expandBuildSettings(
+          settings[key] ?? '',
+          settings,
+          preserveUnknown: true,
+        ).trim();
+      } on FormatException {
+        return '';
+      }
+    }
+
+    bool? flag(String key) => switch (resolved(key).toUpperCase()) {
+      'YES' || 'TRUE' || '1' => true,
+      'NO' || 'FALSE' || '0' => false,
+      _ => null,
+    };
+    final ld = resolved('OTHER_LDFLAGS').split(RegExp(r'[\s,]+'));
     return ProjectRunnerSources(
+      deadCodeStripping: flag('DEAD_CODE_STRIPPING'),
+      privateExtern: flag('GCC_SYMBOLS_PRIVATE_EXTERN'),
+      linkObjc: ld.contains('-ObjC'),
+      chainedFixups: switch (ld
+          .where((f) => f == '-fixup_chains' || f == '-no_fixup_chains')
+          .lastOrNull) {
+        '-fixup_chains' => true,
+        '-no_fixup_chains' => false,
+        _ => null,
+      },
       swift: swift,
       objc: objc,
       headerDirectories: {
@@ -181,6 +227,10 @@ final class ProjectRunnerSources {
 
   /// Swift module name (`Runner`).
   final String moduleName;
+  final bool? deadCodeStripping;
+  final bool? privateExtern;
+  final bool linkObjc;
+  final bool? chainedFixups;
 
   /// The app delegate registers plugins in `didInitializeImplicitFlutterEngine`
   /// (Flutter's UIScene template).

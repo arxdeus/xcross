@@ -35,6 +35,7 @@ import 'package:xcross/src/shared/swiftpm/module_files.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
 import 'package:xcross/src/shared/swiftpm/plan_reader.dart';
 import 'package:xcross/src/shared/swiftpm/process_policy.dart';
+import 'package:xcross/src/shared/swiftpm/resource_manifest.dart';
 import 'package:xcross/src/shared/swiftpm/runtime.dart';
 import 'package:xcross/src/shared/swiftpm/source_fallback.dart';
 import 'package:xcross/src/shared/swiftpm/swiftpm_binary_artifact_preparer.dart';
@@ -89,6 +90,33 @@ SwiftPmBinaryArtifactProvenance binaryProvenance(
 }
 
 void main() {
+  test(
+    'only linked dynamic lookup products request classic fixups without relaxing undefined symbols',
+    () {
+      String command(List<String> args) =>
+          'args: ${jsonEncode(['swiftc', ...args])}';
+      final audio = command([
+        '-o',
+        'libAudio.dylib',
+        '-Xlinker',
+        '-undefined',
+        '-Xlinker',
+        'dynamic_lookup',
+      ]);
+      List<String>? flags(String library) => parseSwiftPmStaticLinkArguments(
+        [
+          command(['-o', 'libPluginsLinkPlan.dylib', ...library.split(' ')]),
+          audio,
+        ].join('\n'),
+        'PluginsLinkPlan',
+        p.context,
+      );
+      expect(flags('-lAudio'), ['-lAudio', '-no_fixup_chains']);
+      expect(flags('-lOther'), ['-lOther']);
+      expect(flags('-l Audio'), ['-l', 'Audio', '-no_fixup_chains']);
+    },
+  );
+
   test(
     'simulator SwiftPM invocation selects simulator target instead of device',
     () {
