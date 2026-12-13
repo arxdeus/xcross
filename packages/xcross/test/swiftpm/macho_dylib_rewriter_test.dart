@@ -3,10 +3,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:cli_kit/composition/native_host.dart';
+import 'package:cli_kit/shared/platform/platform_host.dart';
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:xcross/src/host/shared/swiftpm/posix_artifact_filesystem.dart';
 import 'package:xcross/src/shared/errors/build_error.dart';
+import 'package:xcross/src/shared/swiftpm/assembly.dart';
+import 'package:xcross/src/shared/swiftpm/dynamic_product.dart';
+import 'package:xcross/src/shared/swiftpm/host_build_services.dart';
 import 'package:xcross/src/shared/swiftpm/macho_dylib_rewriter.dart';
 
 const _idDylib = 0x0d;
@@ -15,7 +23,78 @@ const _loadWeakDylib = 0x80000018;
 const _reexportDylib = 0x8000001f;
 const _loadUpwardDylib = 0x80000023;
 
+final class _Services
+    implements SwiftPmHostBuildServices<PlatformHostInterface> {
+  @override
+  Future<void> rewriteDylib(String path, Set<String> names) async {}
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
+  for (final (enabled, mapped) in [
+    (true, true),
+    (false, true),
+    (true, false),
+  ]) {
+    test(
+      'framework ID and load with promotion=$enabled identity=$mapped',
+      () async {
+        final root = await Directory.systemTemp.createTemp();
+        addTearDown(() => root.delete(recursive: true));
+        final dir = await Directory(
+          p.join(root.path, 'target', 'debug'),
+        ).create(recursive: true);
+        const dylib = 'libFlutterFramework.dylib';
+        const original = '@rpath/$dylib';
+        Future<File> write(String filename, int command) {
+          final bytes = _macho([(command, original)]);
+          return File(
+            p.join(dir.path, filename),
+          ).writeAsBytes([...bytes, ...Uint8List(88)]);
+        }
+
+        final library = await write(dylib, _idDylib);
+        final consumer = await write('libApp.dylib', _loadDylib);
+        final assembly = SwiftPmAssembly(
+          hostBuildServices: _Services(),
+          fileSystem: PosixSwiftPmArtifactFileSystem(detectPlatformHost()),
+        );
+        final result = await assembly.discoverAndRewriteDylibs(
+          dir.path,
+          productName: 'App',
+          promotedProducts: {if (enabled) 'FlutterFramework'},
+          packageIdentities: {
+            if (mapped) 'flutterframework': 'flutterframework',
+          },
+        );
+        final product = result.dynamicProducts.last;
+        final name = enabled && mapped
+            ? 'FlutterFramework_-35AC8DEE1728A85C_PackageProduct'
+            : 'FlutterFramework';
+        expect(product.frameworkName, '$name.framework');
+        expect(product.bundleIdentifier, 'flutterframework.FlutterFramework');
+        final plist = swiftPmDynamicProductInfoPlist(
+          product,
+          deploymentTarget: '15.0',
+          device: true,
+        );
+        for (final key in ['CFBundleExecutable', 'CFBundleName']) {
+          expect(plist, contains('<key>$key</key>\n\t<string>$name</string>'));
+        }
+        expect(
+          plist,
+          contains('<string>flutterframework.FlutterFramework</string>'),
+        );
+        for (final file in [library, consumer]) {
+          expect(_dylibNames(await file.readAsBytes()), [
+            '@rpath/$name.framework/$name',
+          ]);
+        }
+      },
+    );
+  }
+
   test('rewrites the dylib ID and produced dylib dependencies', () {
     final bytes = _macho([
       (_idDylib, '/private/tmp/build/libAggregate.dylib'),

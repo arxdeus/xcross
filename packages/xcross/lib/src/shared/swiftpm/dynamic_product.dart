@@ -22,6 +22,7 @@ final class SwiftPmDynamicProduct {
     required this.libraryPath,
     required this.packageIdentity,
     this.minimumOsVersion,
+    this.promoted = false,
   });
 
   /// The dylib `swift build` left in its products directory.
@@ -36,8 +37,31 @@ final class SwiftPmDynamicProduct {
   /// `swiftPmPackageMinimumOsVersion`), or null for the app's.
   final String? minimumOsVersion;
 
+  final bool promoted;
+
   /// The product name: `lib<Product>.dylib` without `lib` and `.dylib`.
-  String get name => swiftPmDynamicProductName(p.basename(libraryPath));
+  String get productName => swiftPmDynamicProductName(p.basename(libraryPath));
+
+  String get name => promoted ? _promotedName(productName) : productName;
+
+  static String _promotedName(String product) {
+    final units = product.codeUnits;
+    var hash = units.length;
+    var i = 0;
+    for (; i + 3 < units.length; i += 4) {
+      hash =
+          hash * 67503105 +
+          units[i] * 16974593 +
+          units[i + 1] * 66049 +
+          units[i + 2] * 257 +
+          units[i + 3];
+    }
+    for (; i < units.length; i++) {
+      hash = hash * 257 + units[i];
+    }
+    hash += hash << (units.length & 31);
+    return '${product}_${hash.toRadixString(16).toUpperCase()}_PackageProduct';
+  }
 
   /// `<Product>.framework`.
   String get frameworkName => '$name.framework';
@@ -53,7 +77,7 @@ final class SwiftPmDynamicProduct {
   /// gets `flutterpluginsgenerated.FlutterPluginsGenerated`, after Xcode's
   /// `flutterframework.FlutterFramework`).
   String get bundleIdentifier =>
-      '${packageIdentity ?? name.toLowerCase()}.$name'.replaceAll(
+      '${packageIdentity ?? productName.toLowerCase()}.$productName'.replaceAll(
         RegExp('[^A-Za-z0-9.-]'),
         '-',
       );

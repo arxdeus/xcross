@@ -35,6 +35,7 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
     required String productName,
     String? staticLinkPlanProduct,
     Map<String, String> packageIdentities = const {},
+    Set<String> promotedProducts = const {},
     SwiftPmBuildConfiguration? configuration,
     String manifestName = 'debug.yaml',
   }) async {
@@ -52,6 +53,7 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
     final discovered = await _discoverProducts(
       targetDebugDir,
       staticLinkPlanProduct: staticLinkPlanProduct,
+      promotedProducts: promotedProducts,
       packageIdentities: packageIdentities,
       manifestName: _resolveManifestName(
         configuration: configuration,
@@ -142,6 +144,7 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
     String targetOutputDir, {
     required Map<String, String> packageIdentities,
     required String manifestName,
+    Set<String> promotedProducts = const {},
     String? rewriteExecutablePath,
     String? staticLinkPlanProduct,
   }) async {
@@ -175,28 +178,6 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
     }
     dylibPaths.sort();
     frameworkPaths.sort();
-
-    if (dylibPaths.isNotEmpty) {
-      final dylibNames = dylibPaths.map(p.basename).toSet();
-      for (final path in dylibPaths) {
-        await hostBuildServices.rewriteDylib(path, dylibNames);
-      }
-      final productInstallNames = {
-        for (final name in dylibNames)
-          name: swiftPmDynamicProductInstallName(
-            swiftPmDynamicProductName(name),
-          ),
-      };
-      for (final path in dylibPaths) {
-        await _adoptFrameworkInstallName(path, productInstallNames);
-      }
-      if (rewriteExecutablePath != null) {
-        await _rewriteExecutableDylibLoads(
-          rewriteExecutablePath,
-          productInstallNames,
-        );
-      }
-    }
 
     // SwiftPM emits .swiftmodule files into a sibling `Modules` directory;
     // app-extension targets importing a plugin or library need it on their
@@ -346,7 +327,13 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
     }
 
     SwiftPmDynamicProduct product(String path) {
-      final name = swiftPmDynamicProductName(p.basename(path));
+      final basename = p.basename(path);
+      final name = swiftPmDynamicProductName(basename);
+      final identity = name.toLowerCase();
+      final promoted =
+          promotedProducts.contains(name) &&
+          basename == 'lib$name.dylib' &&
+          packageIdentities.containsKey(identity);
       for (final package in packages) {
         final manifest = fileSystem.file(
           p.join(package.directory, 'Package.swift'),
@@ -364,20 +351,47 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
         }
         return SwiftPmDynamicProduct(
           libraryPath: path,
-          packageIdentity:
-              packageIdentities[package.identity] ?? package.identity,
+          promoted: promoted,
+          packageIdentity: promoted
+              ? packageIdentities[identity]
+              : packageIdentities[package.identity] ?? package.identity,
           minimumOsVersion: packageMinimum(package),
         );
       }
-      return SwiftPmDynamicProduct(libraryPath: path, packageIdentity: null);
+      return SwiftPmDynamicProduct(
+        libraryPath: path,
+        promoted: promoted,
+        packageIdentity: promoted ? packageIdentities[identity] : null,
+      );
+    }
+
+    final dynamicProducts = List<SwiftPmDynamicProduct>.unmodifiable(
+      dylibPaths.map(product),
+    );
+    if (dylibPaths.isNotEmpty) {
+      final dylibNames = dylibPaths.map(p.basename).toSet();
+      for (final path in dylibPaths) {
+        await hostBuildServices.rewriteDylib(path, dylibNames);
+      }
+      final productInstallNames = {
+        for (final product in dynamicProducts)
+          p.basename(product.libraryPath): product.installName,
+      };
+      for (final path in dylibPaths) {
+        await _adoptFrameworkInstallName(path, productInstallNames);
+      }
+      if (rewriteExecutablePath != null) {
+        await _rewriteExecutableDylibLoads(
+          rewriteExecutablePath,
+          productInstallNames,
+        );
+      }
     }
 
     return (
       staticLinkArguments: staticLinkArguments ?? const <String>[],
       dylibPaths: List<String>.unmodifiable(dylibPaths),
-      dynamicProducts: List<SwiftPmDynamicProduct>.unmodifiable(
-        dylibPaths.map(product),
-      ),
+      dynamicProducts: dynamicProducts,
       frameworkPaths: List<String>.unmodifiable(frameworkPaths),
       moduleMapFiles: List<String>.unmodifiable(moduleMapFiles),
       resourceBundlePaths: List<String>.unmodifiable(resourceBundlePaths),
