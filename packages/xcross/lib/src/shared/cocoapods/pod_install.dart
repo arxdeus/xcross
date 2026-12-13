@@ -9,6 +9,8 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
 
+const _windowsLaunchers = {'.bat', '.cmd', '.exe', '.com'};
+
 /// Leaves Podfile evaluation, hooks and lockfile management to CocoaPods.
 @internal
 Future<bool> installPods<T extends PlatformHostInterface>({
@@ -49,7 +51,8 @@ Future<bool> installPods<T extends PlatformHostInterface>({
       environment: {
         // CocoaPods 1.16 deletes a locked download-cache file before closing
         // it, which fails on Windows. Project Pods and lockfiles still work.
-        if (runner.host is WindowsHostInterface) 'COCOAPODS_SKIP_CACHE': '1',
+        if (_windowsLaunchers.contains(p.extension(executable).toLowerCase()))
+          'COCOAPODS_SKIP_CACHE': '1',
         ...environment,
       },
       label: 'pod install',
@@ -74,16 +77,19 @@ Future<String?> findRubyCommand<T extends PlatformHostInterface>(
   String tool, {
   Map<String, String>? environment,
   bool useConfiguration = true,
-}) => runner.which(
-  tool,
-  environment: environment,
-  useConfiguration: useConfiguration,
-  accept: (path) =>
-      runner.host.paths.context.separator != r'\' ||
-      const {
-        '.bat',
-        '.cmd',
-        '.exe',
-        '.com',
-      }.contains(runner.host.paths.context.extension(path).toLowerCase()),
-);
+}) {
+  final candidates = runner.host.environment.executableCandidates(
+    tool,
+    environment ?? runner.effectiveEnvironment,
+  );
+  return runner.which(
+    tool,
+    environment: environment,
+    useConfiguration: useConfiguration,
+    accept: (path) =>
+        candidates.length == 1 ||
+        _windowsLaunchers.contains(
+          runner.host.paths.context.extension(path).toLowerCase(),
+        ),
+  );
+}
