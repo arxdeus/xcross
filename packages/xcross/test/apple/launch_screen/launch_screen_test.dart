@@ -13,6 +13,7 @@ import 'package:xcross/src/shared/apple/launch_screen/launch_screen_plist.dart';
 import 'package:xcross/src/shared/apple/launch_screen/launch_storyboard_locator.dart';
 import 'package:xcross/src/shared/apple/launch_screen/launch_storyboard_reader.dart';
 
+import '../support/native_splash_storyboard.dart';
 import '../support/native_test_file_system.dart';
 
 String _sb(String view, {String resources = ''}) =>
@@ -47,6 +48,46 @@ const _splash = '''
 </constraints>''';
 
 void main() {
+  group('splash reader', () {
+    test('recognizes implicit parent trailing constraints and keeps color', () {
+      final s = LaunchStoryboardReader.read(nativeSplashStoryboard)!;
+      expect(s.backgroundImageName, 'LaunchBackground');
+      expect(s.imageName, 'LaunchImage');
+      expect(s.imageContentMode, 'center');
+      expect(s.imageIsCentered, isTrue);
+      expect(s.backgroundColor, const AssetColor(red: 1, green: 1, blue: 1));
+      expect(s.unsupported, isEmpty);
+      expect(LaunchStoryboardReader.read(_sb(_splash))!.unsupported, isEmpty);
+    });
+
+    test('rejects reversed layers', () {
+      final lines = nativeSplashStoryboard.split('\n');
+      final bg = lines.indexWhere((line) => line.contains('id="BG"'));
+      lines.insert(bg + 1, lines.removeAt(bg));
+      expect(
+        LaunchStoryboardReader.read(lines.join('\n'))!.unsupported,
+        isNotEmpty,
+      );
+    });
+
+    for (final id in ['BG', 'IV']) {
+      final edge =
+          '<constraint firstAttribute="trailing" secondItem="$id" secondAttribute="trailing"/>';
+      for (final replacement in [
+        '',
+        edge.replaceFirst('/>', ' constant="8"/>'),
+        edge.replaceFirst(
+          'secondAttribute="trailing"',
+          'secondAttribute="leading"',
+        ),
+      ]) {
+        test('rejects invalid $id trailing: $replacement', () {
+          final xml = nativeSplashStoryboard.replaceFirst(edge, replacement);
+          expect(LaunchStoryboardReader.read(xml)!.unsupported, isNotEmpty);
+        });
+      }
+    }
+  });
   test('flutter default template', () {
     final s = LaunchStoryboardReader.read(_sb(_flutter))!;
     expect(s.imageName, 'LaunchImage');
