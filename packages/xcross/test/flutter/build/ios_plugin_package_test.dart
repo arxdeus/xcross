@@ -3854,6 +3854,38 @@ let package = Package(
       );
     });
 
+    test('Flutter Release appends size and debug map overrides last', () {
+      const configuration = SwiftPmBuildConfiguration.release;
+      final arguments = _windowsRuntime.buildPlan.swiftBuildArguments(
+        packageDir: 'plugins',
+        scratchPath: 'scratch',
+        swiftSdksPath: 'sdks',
+        iosSdk: 'iPhoneOS.sdk',
+        frameworkSearchPaths: const [],
+        configuration: configuration,
+        extraSwiftBuildArguments: flutterPluginBuildArguments(configuration),
+      );
+      expect(arguments.sublist(arguments.length - 10), [
+        '-Xcc',
+        '-Os',
+        '-Xcxx',
+        '-Os',
+        '-Xcc',
+        '-g',
+        '-Xcxx',
+        '-g',
+        '-Xswiftc',
+        '-g',
+      ]);
+    });
+
+    test('Flutter Debug adds no compiler overrides', () {
+      expect(
+        flutterPluginBuildArguments(SwiftPmBuildConfiguration.debug),
+        isEmpty,
+      );
+    });
+
     test('keeps the iOS SDK, package flags, and Windows toolset', () {
       final arguments = _windowsRuntime.buildPlan.swiftBuildArguments(
         packageDir: 'plugins',

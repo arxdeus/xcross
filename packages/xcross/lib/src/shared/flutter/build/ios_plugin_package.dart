@@ -41,6 +41,25 @@ const String flutterFrameworkPackageName = 'FlutterFramework';
 const String pluginsProductName = 'FlutterPluginsGenerated';
 
 @internal
+List<String> flutterPluginBuildArguments(
+  SwiftPmBuildConfiguration configuration,
+) => switch (configuration) {
+  SwiftPmBuildConfiguration.debug => const [],
+  SwiftPmBuildConfiguration.release => const [
+    '-Xcc',
+    '-Os',
+    '-Xcxx',
+    '-Os',
+    '-Xcc',
+    '-g',
+    '-Xcxx',
+    '-g',
+    '-Xswiftc',
+    '-g',
+  ],
+};
+
+@internal
 final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
   GeneratedPluginsPackage(
     FlutterTargetBuildPolicy<T> policy, {
@@ -169,7 +188,10 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         toolchainIdentity: toolchainIdentity,
         sdkIdentity: sdkIdentity,
       );
-      final fingerprint = 'static-v1:${configuration.name}:$inputs';
+      final version = configuration == SwiftPmBuildConfiguration.release
+          ? 'static-v2'
+          : 'static-v1';
+      final fingerprint = '$version:${configuration.name}:$inputs';
       final fingerprintFile = runtime.artifactFileSystem.file(
         p.join(outputDir, '.xcross-build-fingerprint'),
       );
@@ -251,6 +273,7 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         productName: pluginsProductName,
         configuration: configuration,
         staticLinkPlanProduct: '${pluginsProductName}LinkPlan',
+        extraSwiftBuildArguments: flutterPluginBuildArguments(configuration),
         // Real `Flutter.framework` (not our FlutterFramework binary-target
         // wrapper). Our own aggregate target resolves `import Flutter` via
         // that wrapper's declared package dependency, but individual
