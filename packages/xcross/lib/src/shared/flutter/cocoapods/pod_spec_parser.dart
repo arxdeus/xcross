@@ -117,6 +117,11 @@ final class PodSpecInputs {
     for (final entry in paths.entries) {
       final child = children[entry.key];
       if (child == null) throw FormatException('Unknown subspec ${entry.key}');
+      // A direct request also selects this child's defaults, even when
+      // another path explicitly selects one of its descendants.
+      if (entry.value.isNotEmpty && selected.contains(entry.key)) {
+        _visit(child, const {});
+      }
       _visit(child, entry.value);
     }
   }

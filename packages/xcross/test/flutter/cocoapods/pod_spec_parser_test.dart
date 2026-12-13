@@ -99,6 +99,33 @@ end
       throwsA(isA<FlutterBuildError>()),
     );
   });
+  test('only directly requested ancestors contribute defaults', () {
+    const source = '''
+    {"name":"Foo","subspecs":[
+      {"name":"A","default_subspecs":["Core"],"subspecs":[
+        {"name":"Core","source_files":"Core/*"},
+        {"name":"Extra","default_subspec":"Base","subspecs":[
+          {"name":"Base","source_files":"Base/*"},
+          {"name":"Feature","source_files":"Feature/*"}
+        ]}
+      ]}
+    ]}''';
+    const feature = 'Foo/A/Extra/Feature';
+    final both = parsePodSpec(
+      source,
+      path: path,
+      subspecs: {'Foo/A', 'Foo/A/Extra'},
+    );
+    expect(both.sourceFiles, ['Core/*', 'Base/*']);
+    final nested = parsePodSpec(
+      source,
+      path: path,
+      subspecs: {feature, 'Foo/A/Extra'},
+    );
+    expect(nested.sourceFiles, ['Base/*', 'Feature/*']);
+    final leaf = parsePodSpec(source, path: path, subspecs: {feature});
+    expect(leaf.sourceFiles, ['Feature/*']);
+  });
   test('Ruby default :none and explicit subspec', () {
     const source = '''
 Pod::Spec.new do |s|
