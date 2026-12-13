@@ -1886,14 +1886,16 @@ $depLines
           productType == PbxProductType.framework && !isDynamicBinary,
     );
 
-    final predefs = _sanitizePreprocessorDefs([
-      ...settings.list('GCC_PREPROCESSOR_DEFINITIONS'),
-      if (pods != null) 'COCOAPODS=1',
-    ]);
+    final predefs = _sanitizePreprocessorDefs(
+      settings.list('GCC_PREPROCESSOR_DEFINITIONS'),
+    );
     final swiftConds = [
       ...settings.list('SWIFT_ACTIVE_COMPILATION_CONDITIONS'),
-      if (pods != null) 'COCOAPODS',
     ];
+    if (pods != null) {
+      if (!predefs.contains('COCOAPODS=1')) predefs.add('COCOAPODS=1');
+      if (!swiftConds.contains('COCOAPODS')) swiftConds.add('COCOAPODS');
+    }
 
     final bridgingHeader = _resolvePathSetting(
       settings.string('SWIFT_OBJC_BRIDGING_HEADER'),

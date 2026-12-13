@@ -690,6 +690,69 @@ OTHER_SWIFT_FLAGS[sdk=iphonesimulator*] = $(inherited) -D SIM_ONLY
   );
 
   test(
+    'native Pods xcconfig preserves host flags without generated linkage',
+    () async {
+      final root = harness.rootDir.path;
+      final ctx = harness.paths;
+      const path =
+          'Pods/Target Support Files/Pods-Widget/Pods-Widget.debug.xcconfig';
+      File(ctx.join(root, path))
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync(r'''
+GCC_PREPROCESSOR_DEFINITIONS = $(inherited) WIDGET=1 COCOAPODS=1
+OTHER_CFLAGS = $(inherited) -fmodule-map-file="stale path" -fno-common
+OTHER_CPLUSPLUSFLAGS = -std=c++20 -fmodule-map-file=stale
+OTHER_SWIFT_FLAGS = $(inherited) -D COCOAPODS -Xcc -fmodule-map-file="stale path" -Xcc -DWIDGET -DHOST
+OTHER_LDFLAGS = $(inherited) -framework Pods_Widget -lStale
+FRAMEWORK_SEARCH_PATHS = /stale
+''');
+      final project = PbxProject.parse(r'''
+{ rootObject = PROJ; objects = {
+  PROJ = { isa = PBXProject; targets = (EXT); buildConfigurationList = PC; };
+  PC = { isa = XCConfigurationList; buildConfigurations = (P); };
+  P = { isa = XCBuildConfiguration; name = Debug; buildSettings = { OTHER_LDFLAGS = "-lz"; OTHER_CFLAGS = "-DPROJECT"; }; };
+  EXT = { isa = PBXNativeTarget; name = Widget; buildConfigurationList = TC; };
+  TC = { isa = XCConfigurationList; buildConfigurations = (T); };
+  T = { isa = XCBuildConfiguration; name = Debug; baseConfigurationReference = REF; buildSettings = {
+    OTHER_SWIFT_FLAGS = "$(inherited) -DTARGET";
+    OTHER_LDFLAGS = "$(inherited) -lc++";
+  }; };
+  REF = { isa = PBXFileReference; path = "Pods/Target Support Files/Pods-Widget/Pods-Widget.debug.xcconfig"; sourceTree = "<group>"; };
+}; }
+''', projectDirectory: root);
+      final target = harness.simulatorTarget();
+      final settings =
+          await XcodeBuildSettingsEvaluator(
+            fileSystem: harness.host.fileSystem,
+            paths: ctx,
+          ).evaluate(
+            project: project,
+            target: project.targetById('EXT')!,
+            targetPolicy: target,
+            configurationName: 'Debug',
+            builtProductsDir: ctx.join(root, 'built'),
+            derivedDir: ctx.join(root, 'derived'),
+            sdkPath: harness.resolveSyncFixtureToolchain(target).sdkPath,
+            nativePods: true,
+          );
+      expect(settings.list('GCC_PREPROCESSOR_DEFINITIONS'), [
+        'WIDGET=1',
+        'COCOAPODS=1',
+      ]);
+      expect(settings.list('OTHER_CFLAGS'), ['-DPROJECT', '-fno-common']);
+      expect(settings.list('OTHER_CPLUSPLUSFLAGS'), ['-std=c++20']);
+      expect(settings.list('OTHER_SWIFT_FLAGS'), [
+        '-Xcc',
+        '-DWIDGET',
+        '-DHOST',
+        '-DTARGET',
+      ]);
+      expect(settings.list('OTHER_LDFLAGS'), ['-lz', '-lc++']);
+      expect(settings.list('FRAMEWORK_SEARCH_PATHS'), isEmpty);
+    },
+  );
+
+  test(
     r'XcodeBuildSettingsEvaluator expands $(VAR) before splitting lists, preserves Windows backslashes, and computes PRODUCT_MODULE_NAME after overrides',
     () async {
       final ctx = harness.paths;
