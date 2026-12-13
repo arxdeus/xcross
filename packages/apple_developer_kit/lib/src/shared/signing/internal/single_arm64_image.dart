@@ -19,7 +19,7 @@ abstract final class SingleArm64Image {
         data.getUint32(20) != bytes.length - _offset ||
         data.getUint32(24) != _alignment ||
         Uint8List.sublistView(bytes, 28, _offset).any((b) => b != 0)) {
-      machoFail(path, 'fat_arch', 'expected a single page-aligned arm64 slice');
+      machoFail(path, 'fat_arch', 'expected a single page-aligned arm64 slice in FAT image');
     }
     final image = Uint8List.sublistView(bytes, _offset);
     _requireDylib(image, path);
