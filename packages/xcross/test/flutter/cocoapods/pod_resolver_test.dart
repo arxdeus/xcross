@@ -14,7 +14,7 @@ import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/flutter/cocoapods/pod_resolver.dart';
 import 'package:xcross/src/shared/flutter/cocoapods/pod_spec.dart';
 
-import '../flutter_test_runtime.dart';
+import '../../support/test_file_system.dart';
 
 void main() {
   late Directory project;
@@ -30,7 +30,7 @@ void main() {
 
   Future<List<PodInput>> resolve(Map<String, List<String>> deps) =>
       resolvePodDependencies(
-        fileSystem: testIPhoneRuntime().host.fileSystem,
+        fileSystem: const IoFileSystem(longPathPrefix: true),
         projectRoot: project.path,
         cacheRoot: p.join(project.path, 'cache'),
         pods: [
@@ -44,13 +44,10 @@ void main() {
   test(
     'a transitive root request adds defaults to explicit subspecs',
     () async {
-      await write(
-        'Pods/Foo/Foo.podspec.json',
-        '''
+      await write('Pods/Foo/Foo.podspec.json', '''
       {"name":"Foo","default_subspecs":["Core"],"subspecs":[
       {"name":"Core","source_files":"Core.m"},
-      {"name":"Extra","source_files":"Extra.m"}]}''',
-      );
+      {"name":"Extra","source_files":"Extra.m"}]}''');
       await write(
         'Pods/Bar/Bar.podspec.json',
         '{"name":"Bar","dependencies":{"Foo":[]}}',

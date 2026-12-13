@@ -13,7 +13,7 @@ import 'package:test/test.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/flutter/cocoapods/pod_resolver_cache.dart';
 
-import '../flutter_test_runtime.dart';
+import '../../support/test_file_system.dart';
 
 void main() {
   late Directory root;
@@ -27,7 +27,7 @@ void main() {
     int total = 8192,
     int count = 10,
   }) => PodResolverCache(
-    testIPhoneRuntime().host.fileSystem,
+    const IoFileSystem(longPathPrefix: true),
     root.path,
     maxDownload: download,
     maxEntry: entry,

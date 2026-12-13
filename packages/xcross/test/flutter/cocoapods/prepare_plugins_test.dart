@@ -131,15 +131,19 @@ void main() {
         p.basename(merged.resourceBundles.single.bundlePath),
         'Named.bundle',
       );
-      Future<String> fingerprint() async =>
-          await staging.discovery.incrementalBuildFingerprint(
-            plugins: (await prepare()).plugins,
-            flutterXcframework: framework.path,
-            deploymentTarget: target,
-            verbose: false,
-            toolchainIdentity: 'test',
-            sdkIdentity: 'test',
-          );
+      Future<String> fingerprint() async {
+        final inputs = await prepare();
+        final digest = await staging.discovery.incrementalBuildFingerprint(
+          plugins: inputs.plugins,
+          flutterXcframework: framework.path,
+          deploymentTarget: target,
+          verbose: false,
+          toolchainIdentity: 'test',
+          sdkIdentity: 'test',
+        );
+        return digest;
+      }
+
       final first = await fingerprint();
       expect(await fingerprint(), first);
       source.writeAsStringSync('int helper() { return 2; }');
