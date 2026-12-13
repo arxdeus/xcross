@@ -84,9 +84,10 @@ final class Log {
   static const _detailColumn = 38;
 
   String _withDetail(String message, String detail) {
-    final pad = message.length < _detailColumn
-        ? ' ' * (_detailColumn - message.length)
-        : ' ';
+    final column = ansi.useAnsi
+        ? (output.terminalColumns - detail.length - 4).clamp(0, _detailColumn)
+        : _detailColumn;
+    final pad = message.length < column ? ' ' * (column - message.length) : ' ';
     return '$message$pad${dim(detail)}';
   }
 
@@ -197,6 +198,8 @@ final class Glyph {
 
   String get warn => _mark(ansi.yellow, '!');
 
+  String get upload => _mark(ansi.cyan, '↑');
+
   String get download => _mark(ansi.cyan, '↓');
 }
 
@@ -294,7 +297,7 @@ final class Step {
     if (label.length > available) {
       return '$mark ${label.substring(0, available - 1)}…';
     }
-    final elapsed = _fmtElapsed(_watch.elapsed);
+    final elapsed = formatElapsed(_watch.elapsed);
     if (label.length + 1 + elapsed.length > available) return '$mark $label';
     return '$mark $label ${_log.dim(elapsed)}';
   }
@@ -314,6 +317,7 @@ final class Step {
   }
 
   List<String> _visibleTail() {
+    if (_showElapsed && _log.output.terminalColumns < 14) return const [];
     final partial = _partial.trimRight();
     if (partial.isEmpty) return _tail;
     final lines = [..._tail, partial];
@@ -365,12 +369,12 @@ final class Step {
       return;
     }
     final body = timed
-        ? _log._withDetail(message, _fmtElapsed(_watch.elapsed))
+        ? _log._withDetail(message, formatElapsed(_watch.elapsed))
         : message;
     _log.output.stdout('$mark$body');
   }
 
-  static String _fmtElapsed(Duration d) {
+  static String formatElapsed(Duration d) {
     if (d.inMinutes >= 1) {
       return '${d.inMinutes}m${(d.inSeconds % 60).toString().padLeft(2, '0')}s';
     }
