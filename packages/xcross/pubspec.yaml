@@ -37,6 +37,7 @@ dependencies:
   embed_annotation: ^1.2.3
   ffi: ^2.2.0
   frontend_server_kit: ^1.0.0
+  glob: ^2.1.3
   http: ^1.6.0
   image: ^4.13.1
   image_codec: ^1.0.0
