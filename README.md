@@ -26,7 +26,7 @@ xcross builds your iOS app with the official Swift and LLVM toolchains, signs it
 | **Signing & install** | Apple ID (a free account works) or App Store Connect API key |
 | **TestFlight & App Store** | Distribution signing and `xcross upload` to App Store Connect |
 | **USB and Wi-Fi** | Run over a cable or wirelessly after a one-time pairing |
-| **Flutter, Compose & Swift** | Flutter apps with SwiftPM plugins, Kotlin Multiplatform apps with Compose or SwiftUI hosts, and native Xcode (`.xcodeproj`/`.xcworkspace`) or SwiftPM (`Package.swift`) apps |
+| **Flutter, Compose & Swift** | Flutter apps with native plugins, Kotlin Multiplatform apps with Compose or SwiftUI hosts, and native Xcode (`.xcodeproj`/`.xcworkspace`) or SwiftPM (`Package.swift`) apps |
 | **IDE debugging** | VS Code (F5, breakpoints, DevTools) and JetBrains IDEs via DAP |
 | **CI/CD** | GitHub Action, GitLab component, and fastlane plugin for Linux and Windows runners |
 
@@ -165,7 +165,7 @@ xcross swift run --watch          # Swift / Xcode: press r to rebuild and relaun
 | `R` | Hot restart | |
 | `q` / `Ctrl-C` | Quit | Quit |
 
-The first build downloads engine artifacts and compiles SwiftPM plugins, so it is slower than the ones after it. With several iPhones attached you get a picker, or pass `-u <UDID>`.
+The first build downloads engine artifacts and compiles native plugins, so it is slower than the ones after it. With several iPhones attached you get a picker, or pass `-u <UDID>`.
 
 On the first device run, xcross asks whether to register the original bundle id or an `XCR-` prefixed one and saves the answer as `bundle_id` in your project. Commit it so CI and IDE runs agree. See [Bundle identity](docs/bundle-identity.md).
 
@@ -293,7 +293,7 @@ No Mac. A free Apple ID is enough to build, sign, and run on your own devices. T
 <details>
 <summary><b>Do my Flutter plugins work?</b></summary>
 
-Plugins with Swift Package Manager support do. Plugins that only ship a CocoaPods podspec are skipped with a warning. Your project's `AppDelegate.swift` is not compiled, so move native SDK setup into a plugin or initialize it from Dart. See [Plugins](docs/flutter-plugins.md).
+On Windows and Linux, Flutter iOS builds prefer Swift Package Manager and can also build plugins with supported CocoaPods podspecs. xcross does not run your Podfile. Your project's `AppDelegate.swift` is not compiled, so move native SDK setup into a plugin or initialize it from Dart. See [Plugins](docs/flutter-plugins.md).
 </details>
 
 <details>

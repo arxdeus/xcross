@@ -197,9 +197,9 @@ Saved sessions are bound to the machine id, which some containers regenerate on 
 ## Build
 
 <details>
-<summary>Flutter plugin skipped (CocoaPods only)</summary>
+<summary>Flutter iOS plugin podspec fails to build</summary>
 
-Only SwiftPM plugins build. Use a release with `ios/<package>/Package.swift`.
+On Windows and Linux, check the [supported podspec inputs](flutter-plugins.md#cocoapods-only-plugins). For an incompatible dependency, compare the plugin’s constraints with `ios/Podfile.lock` and the installed version in `ios/Pods`. For a pod that needs Ruby scripts, use a plugin release with `Package.swift`.
 
 </details>
 

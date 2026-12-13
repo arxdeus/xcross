@@ -25,13 +25,13 @@ shield | Xcode-shaped output | Dynamic products become frameworks, static framew
 
 ```matrix
  | Flutter | Compose
-What | Plugins that ship a `Package.swift` | Packages in the app target of `iosApp/*.xcodeproj`
-Built into | `FlutterPluginsGenerated.framework` | `XcrossHostPackages.framework`
-Pinned by | the plugins' own manifests | Xcode's `Package.resolved`
-Commands | `xcross flutter build ios`, `flutter run` | `xcross compose build`, `compose run`
+What | Plugins with `Package.swift` or supported podspecs | Packages in the app target of `iosApp/*.xcodeproj`
+Built into | Runner (static plugin aggregate) | `XcrossHostPackages.framework`
+Pinned by | plugin manifests or pod constraints and applicable `ios/Podfile.lock` pins | Xcode's `Package.resolved`
+Commands | `xcross flutter build`, `xcross flutter run` | `xcross compose build`, `compose run`
 ```
 
-Packages used only by test or extension targets are skipped in Compose. CocoaPods are not supported.
+For Flutter iOS builds on Windows and Linux, xcross resolves [plugin pod dependencies](flutter-plugins.md#cocoapods-only-plugins) before SwiftPM runs. Compose skips packages used only by test or extension targets and does not support CocoaPods.
 
 ## The workspace
 
@@ -61,7 +61,7 @@ Shared caches (the binary artifact store, macro server, checkouts of other proje
 ## How a build goes
 
 ```steps
-Stage | | Each package is staged under `plugins/`, and an aggregate `Package.swift` declares one `.dynamic` library product depending on all of them.
+Stage | | An aggregate `Package.swift` groups the staged packages. Flutter uses a static library for Runner and a separate dynamic product only to derive linker flags. Compose uses a dynamic library.
 Resolve | | `swift package resolve` with non-interactive git. Transient network errors and known Windows SwiftPM crashes are retried, 3 attempts with backoff.
 Normalize checkouts | | Symlinks are materialized where the host cannot make them, CRLF checkouts are restored to repository bytes.
 Prepare binaries | | Each binary target's xcframework is validated and the one arm64 slice for the build platform is published.
