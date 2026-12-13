@@ -91,7 +91,7 @@ abstract final class AotSymbolTable {
     }
     bytes.setRange(start + 4, used + 2, bytes, start + 2);
     bytes.fillRange(start, start + 4, 0);
-    bytes.fillRange(used + 2, bytes.length, 0);
+    bytes.fillRange(used + 2, offset, 0);
     data
       ..setUint32(sym.offset + 20, size, _le)
       ..setUint32(sig.offset + 8, offset, _le)

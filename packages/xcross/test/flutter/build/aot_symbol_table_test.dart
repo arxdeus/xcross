@@ -53,7 +53,8 @@ void main() {
       expect(data.getUint32(136, _le), 208);
       expect(data.getUint32(140, _le), 304);
       expect(bytes.sublist(184, 194), [0, 0, 0, 0, 95, 97, 0, 95, 98, 0]);
-      expect(bytes.skip(194), everyElement(0));
+      expect(bytes.sublist(194, 208), everyElement(0));
+      expect(bytes.skip(208), everyElement(0xab));
       expect(AotSymbolTable.prepare(bytes), AotSymbolTable.prepare(_fixture()));
     },
   );
