@@ -5,13 +5,19 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:cli_kit/host/linux/linux_host.dart';
+import 'package:cli_kit/host/macos/macos_host.dart';
+import 'package:cli_kit/host/windows/windows_host.dart';
+import 'package:cli_kit/shared/process/process.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
-import 'package:xcross/src/shared/errors/build_error.dart';
+import 'package:xcross/src/shared/flutter/build/flutter_asset_transformer.dart';
 import 'package:xcross/src/shared/flutter/flutter_assets_compiler.dart';
+import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/flutter/project/pubspec_info_reader.dart';
 
 import '../apple/support/native_test_file_system.dart';
+import 'flutter_test_log.dart';
 
 void main() {
   /// `AssetManifest.bin` written by `flutter build bundle` (Flutter 3.47) for
@@ -36,15 +42,20 @@ void main() {
     ..createSync(recursive: true)
     ..writeAsStringSync(contents);
 
-  void writeProject({String appAssets = ''}) {
+  void writeProject({
+    String appAssets = '',
+    String depAssets = '    - assets/',
+  }) {
     final dep = p.join(tmp.path, 'dep');
     write(p.join(dep, 'assets', 'a.json'), 'd');
     write(p.join(dep, 'assets', '2.0x', 'a.json'), 'd2');
     write(p.join(dep, 'pubspec.yaml'), '''
 name: dep
+environment:
+  sdk: ^3.0.0
 flutter:
   assets:
-    - assets/
+$depAssets
 ''');
     write(p.join(app, 'assets', 'img', 'x.png'), 'i');
     write(p.join(app, 'assets', 'img', '3.0x', 'x.png'), 'i3');
@@ -52,6 +63,8 @@ flutter:
     write(p.join(app, 'assets', 'web.txt'), 'w');
     write(p.join(app, 'pubspec.yaml'), '''
 name: app
+environment:
+  sdk: ^3.0.0
 dependencies:
   dep:
     path: ../dep
@@ -104,9 +117,34 @@ $appAssets''');
     );
     final out = p.join(tmp.path, 'out');
     Directory(out).createSync();
+    final environment = {
+      ...Platform.environment,
+      "PUB_CACHE": p.join(tmp.path, "pub-cache"),
+    };
+    final host = Platform.isWindows
+        ? WindowsHost(
+            currentDirectory: app,
+            environment: environment,
+            temporaryDirectory: tmp.path,
+          )
+        : Platform.isMacOS
+        ? MacOSHost(environment: environment, temporaryDirectory: tmp.path)
+        : LinuxHost(environment: environment, temporaryDirectory: tmp.path);
     final manifest = await compiler.copyPubspecAssets(
       out,
       PubspecInfoReader(fileSystem, p.context).loadSync(app),
+      transformer: FlutterAssetTransformer(
+        runner: ProcessRunner(
+          host,
+          log: testFlutterLog(),
+          stdinStream: const Stream<List<int>>.empty(),
+          stdoutSink: stdout,
+          stderrSink: stderr,
+        ),
+        dart: Platform.resolvedExecutable,
+        buildMode: FlutterBuildMode.release,
+        projectRoot: app,
+      ),
     );
     compiler.writeManifests(out, manifest, const []);
     return (manifest, out);
@@ -159,23 +197,66 @@ $appAssets''');
     expect(FlutterAssetsCompiler.devicePixelRatio('b.png'), isNull);
   });
 
-  test('refuses asset transformers instead of skipping them', () async {
-    writeProject(
-      appAssets: '''
-    - path: assets/web.txt
+  test(
+    'chains transformers and transforms dependency directory variants',
+    () async {
+      final dep = p.join(tmp.path, 'dep');
+      write(p.join(dep, 'bin', 'dep.dart'), r'''
+import 'dart:io';
+
+void main(List<String> args) {
+  final input = File(args[0].substring('--input='.length));
+  final output = File(args[1].substring('--output='.length));
+  final mode = Platform.environment['FLUTTER_BUILD_MODE'];
+  output.writeAsStringSync('${input.readAsStringSync()}|${args.skip(2).join(':')}@$mode');
+}
+''');
+      write(p.join(app, 'assets', 'filtered.txt'), 'filtered');
+      write(p.join(app, 'assets', 'selected.txt'), 'original');
+      writeProject(
+        appAssets: '''
+    - path: assets/selected.txt
       transformers:
-        - package: vector_graphics_compiler
+        - package: dep
+          args: ['first stage', 'one']
+        - package: dep
+          args: ['second']
+    - path: assets/filtered.txt
+      platforms: [web]
+      transformers:
+        - package: must_not_run
 ''',
-    );
-    await expectLater(
-      bundle(),
-      throwsA(
-        isA<XcrossBuildError>().having(
-          (e) => e.message,
-          'message',
-          contains('transformers'),
-        ),
-      ),
-    );
-  });
+        depAssets: '''
+    - path: assets/
+      transformers:
+        - package: dep
+          args: ['variant']''',
+      );
+      final (manifest, out) = await bundle();
+      expect(manifest, {
+        'assets/selected.txt': ['assets/selected.txt'],
+        'assets/img/x.png': ['assets/img/x.png', 'assets/img/3.0x/x.png'],
+        'packages/dep/assets/a.json': [
+          'packages/dep/assets/a.json',
+          'packages/dep/assets/2.0x/a.json',
+        ],
+      });
+      String read(String root, String key) =>
+          File(p.joinAll([root, ...p.url.split(key)])).readAsStringSync();
+      expect(
+        read(out, 'assets/selected.txt'),
+        'original|first stage:one@release|second@release',
+      );
+      expect(read(out, 'assets/img/x.png'), 'i');
+      expect(read(out, 'packages/dep/assets/a.json'), 'd|variant@release');
+      expect(
+        read(out, 'packages/dep/assets/2.0x/a.json'),
+        'd2|variant@release',
+      );
+      expect(read(app, 'assets/selected.txt'), 'original');
+      expect(read(dep, 'assets/a.json'), 'd');
+      expect(read(dep, 'assets/2.0x/a.json'), 'd2');
+      expect(File(p.join(out, 'assets', 'filtered.txt')).existsSync(), isFalse);
+    },
+  );
 }
