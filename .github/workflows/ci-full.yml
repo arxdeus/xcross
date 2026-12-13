@@ -4,6 +4,13 @@ on:
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Require this commit to still be the main tip at dispatch
+        type: string
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
 
 permissions:
   contents: read
@@ -11,38 +18,59 @@ permissions:
   pull-requests: read
 
 jobs:
+  dispatch-release:
+    name: Start Full CI for release tag
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    concurrency:
+      group: full-ci-release-dispatch-${{ github.sha }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Dispatch Full CI on protected main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I .github/scripts/verify_release_ci.py --dispatch
+
   integration:
     name: Integration
-    if: github.ref == 'refs/heads/main' && github.ref_protected
+    if: github.ref == 'refs/heads/main' && github.ref_protected && (!inputs.expected_sha || github.sha == inputs.expected_sha)
     uses: ./.github/workflows/integration.yml
     with:
       check_compose_rebuild: true
 
   architecture:
     name: Architecture
-    if: github.ref == 'refs/heads/main' && github.ref_protected
+    if: github.ref == 'refs/heads/main' && github.ref_protected && (!inputs.expected_sha || github.sha == inputs.expected_sha)
     uses: ./.github/workflows/architecture.yml
 
   unit:
     name: Unit
-    if: github.ref == 'refs/heads/main' && github.ref_protected
+    if: github.ref == 'refs/heads/main' && github.ref_protected && (!inputs.expected_sha || github.sha == inputs.expected_sha)
     uses: ./.github/workflows/unit-tests.yml
 
   nix:
     name: Nix
-    if: github.ref == 'refs/heads/main' && github.ref_protected
+    if: github.ref == 'refs/heads/main' && github.ref_protected && (!inputs.expected_sha || github.sha == inputs.expected_sha)
     uses: ./.github/workflows/nix.yml
 
   ci-integrations:
     name: CI integrations
-    if: github.ref == 'refs/heads/main' && github.ref_protected
+    if: github.ref == 'refs/heads/main' && github.ref_protected && (!inputs.expected_sha || github.sha == inputs.expected_sha)
     uses: ./.github/workflows/ci-integrations.yml
     with:
       end_to_end: true
 
   verdict:
     name: Full CI verdict
-    if: always()
+    if: always() && github.event_name != 'push'
     needs: [integration, architecture, unit, nix, ci-integrations]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -51,6 +79,7 @@ jobs:
         env:
           PASSED: >-
             ${{ github.ref == 'refs/heads/main' && github.ref_protected &&
+                (!inputs.expected_sha || github.sha == inputs.expected_sha) &&
                 needs.integration.result == 'success' &&
                 needs.integration.outputs.verified == 'true' &&
                 needs.architecture.result == 'success' &&

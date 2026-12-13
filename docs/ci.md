@@ -149,7 +149,7 @@ Outputs: `path`, `ipa-path`, `app-path`, `dsym-path`, `signed`, `bundle-id`, `ex
 
 For an open, non-draft fork PR targeting `main`, a maintainer with write access can approve SDK, iOS build and simulator checks by commenting exactly `/check <40hex>`. Replace `<40hex>` with the reviewed PR head SHA. A new head requires a new approval.
 
-Before tagging, wait for scheduled Full CI or manually run `ci-full.yml` on `main`. Release preflight requires the latest run and its `Full CI verdict` job to succeed for the exact release SHA. A PR check or a green run for another commit does not count.
+Push a `vX.Y.Z` tag on the tip of `main` to start Full CI there automatically. If that commit already has a Full CI run, release preflight uses the latest run instead of starting another. Publication waits for a successful `Full CI verdict` for the exact tagged commit. A failed or cancelled run blocks publication, and a PR check or a green run for another commit does not count.
 
 For read-only JSON diagnostics, authenticate `gh` and run `python3 .github/scripts/ci_run_report.py <run_id>` locally from the repository root. Add `--attempt N` to inspect an earlier attempt.
 

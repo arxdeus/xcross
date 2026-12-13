@@ -6,10 +6,14 @@ import re
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from verify_release_ci import WORKFLOW, target, verify
+from verify_release_ci import (
+    DISCOVERY_TIMEOUT, POLL_INTERVAL, RUN_TIMEOUT, WORKFLOW, dispatch_for_tag,
+    target, verify, wait_for_full_run,
+)
 
 SHA = 'a' * 40
 TAG = 'b' * 40
@@ -129,8 +133,77 @@ class FullEvidenceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'changed'):
             verify(get, REPO, 1, SHA)
 
+    def test_tag_on_main_dispatches_exact_sha_if_missing(self):
+        self.pages['git/ref/heads/main']['object']['sha'] = SHA
+        self.runs.update(total_count=0, workflow_runs=[])
+        post = Mock()
+        dispatch_for_tag(self.pages.__getitem__, post, REPO, 1, SHA)
+        post.assert_called_once_with('actions/workflows/7/dispatches',
+                                     {'ref': 'main', 'inputs': {'expected_sha': SHA}})
+
+    def test_tag_reuses_existing_run(self):
+        post = Mock()
+        for status in ('queued', 'in_progress', 'completed'):
+            with self.subTest(status=status):
+                self.run['status'] = status
+                dispatch_for_tag(self.pages.__getitem__, post, REPO, 1, SHA)
+        post.assert_not_called()
+
+    def test_tag_never_dispatches_against_different_main_commit(self):
+        self.runs.update(total_count=0, workflow_runs=[])
+        post = Mock()
+        with self.assertRaisesRegex(ValueError, 'no longer the main tip'):
+            dispatch_for_tag(self.pages.__getitem__, post, REPO, 1, SHA)
+        self.pages[f'compare/{SHA}...{MAIN}?per_page=1']['merge_base_commit']['sha'] = MAIN
+        with self.assertRaisesRegex(ValueError, 'not on main'):
+            dispatch_for_tag(self.pages.__getitem__, post, REPO, 1, SHA)
+        post.assert_not_called()
+
+    def test_wait_tracks_automatic_run_until_completion(self):
+        self.runs.update(total_count=0, workflow_runs=[])
+
+        def advance(_):
+            if not self.runs['workflow_runs']:
+                self.run['status'] = 'queued'
+                self.runs.update(total_count=1, workflow_runs=[self.run])
+            elif self.run['status'] == 'queued':
+                self.run['status'] = 'in_progress'
+            else:
+                self.run['status'] = 'completed'
+
+        with patch('verify_release_ci.time.sleep', side_effect=advance) as sleep:
+            wait_for_full_run(self.pages.__getitem__, REPO, 1, SHA)
+        self.assertEqual(sleep.call_count, 3)
+        sleep.assert_called_with(POLL_INTERVAL)
+        self.check()
+
+    def test_wait_is_bounded_for_missing_or_stuck_run(self):
+        self.run['status'] = 'queued'
+        with patch('verify_release_ci.time.monotonic', side_effect=[0, RUN_TIMEOUT]):
+            with self.assertRaisesRegex(ValueError, 'Timed out'):
+                wait_for_full_run(self.pages.__getitem__, REPO, 1, SHA)
+        self.runs.update(total_count=0, workflow_runs=[])
+        with patch('verify_release_ci.time.monotonic', side_effect=[0, DISCOVERY_TIMEOUT]):
+            with self.assertRaisesRegex(ValueError, 'No automatic Full CI appeared'):
+                wait_for_full_run(self.pages.__getitem__, REPO, 1, SHA)
+
+    def test_failed_run_is_not_accepted_after_waiting(self):
+        self.run['conclusion'] = 'cancelled'
+        with patch('verify_release_ci.time.sleep') as sleep:
+            wait_for_full_run(self.pages.__getitem__, REPO, 1, SHA)
+        sleep.assert_not_called()
+        with self.assertRaisesRegex(ValueError, 'did not succeed'):
+            self.check()
+
 
 class PublisherTest(unittest.TestCase):
+    def test_preflight_waits_without_write_permission(self):
+        workflows = Path(__file__).resolve().parents[1] / 'workflows'
+        text = (workflows / 'ci-release-preflight.yml').read_text()
+        self.assertIn('verify_release_ci.py --wait\n', text)
+        self.assertIn('actions: read\n', text)
+        self.assertNotIn('actions: write', text)
+
     def test_preflight_required(self):
         workflows = Path(__file__).resolve().parents[1] / 'workflows'
         for file, job in [('release', 'release'), ('release', 'website'),
