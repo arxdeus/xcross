@@ -109,10 +109,16 @@ void main() {
         (plist['files'] as Map).keys,
         unorderedEquals(['Info.plist', ...assets]),
       );
+      final rules = plist['rules'] as Map;
+      expect(rules[r'^version.plist$'], isTrue);
+      expect(rules, isNot(contains(r'^version\.plist$')));
+      expect(plist['rules2'], contains(r'^version\.plist$'));
       final files = plist['files2'] as Map;
       expect(files.keys, unorderedEquals(assets));
       for (final path in assets) {
-        final hash = (files[path] as Map)['hash2'] as ByteData;
+        final entry = files[path] as Map;
+        expect(entry.keys, ['hash2']);
+        final hash = entry['hash2'] as ByteData;
         expect(
           Uint8List.sublistView(hash),
           sha256.convert(path.codeUnits).bytes,

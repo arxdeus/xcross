@@ -51,6 +51,7 @@ final class CodeResourcesBuilder {
     required String executableRelativePath,
     required String bundleRelativePath,
     required String rootPath,
+    bool adHocIosFramework = false,
   }) {
     final files = sortedPlistMap();
     final files2 = sortedPlistMap();
@@ -82,9 +83,11 @@ final class CodeResourcesBuilder {
       if (candidate.isSymlink) {
         files2[key] = _symlinkSeal(candidate.path, rootPath);
       } else {
-        final value = sortedPlistMap()
-          ..['hash'] = _data(_sha1File(candidate.path, rootPath))
-          ..['hash2'] = _data(_sha256File(candidate.path, rootPath));
+        final value = sortedPlistMap();
+        if (!adHocIosFramework) {
+          value['hash'] = _data(_sha1File(candidate.path, rootPath));
+        }
+        value['hash2'] = _data(_sha256File(candidate.path, rootPath));
         if (_isLocalization(key)) value['optional'] = true;
         files2[key] = value;
       }
@@ -93,7 +96,7 @@ final class CodeResourcesBuilder {
     final output = sortedPlistMap()
       ..['files'] = files
       ..['files2'] = files2
-      ..['rules'] = _rules()
+      ..['rules'] = _rules(adHocIosFramework: adHocIosFramework)
       ..['rules2'] = _rules2();
     try {
       return Uint8List.fromList(
@@ -159,16 +162,17 @@ final class CodeResourcesBuilder {
 }
 
 /// Apple's default sealing rules for the legacy `files` set.
-SplayTreeMap<String, Object?> _rules() => sortedPlistMap()
-  ..['^.*'] = true
-  ..[r'^.*\.lproj/'] = (sortedPlistMap()
-    ..['optional'] = true
-    ..['weight'] = 1000.0)
-  ..[r'^.*\.lproj/locversion.plist$'] = (sortedPlistMap()
-    ..['omit'] = true
-    ..['weight'] = 1100.0)
-  ..[r'^Base\.lproj/'] = (sortedPlistMap()..['weight'] = 1010.0)
-  ..[r'^version\.plist$'] = true;
+SplayTreeMap<String, Object?> _rules({required bool adHocIosFramework}) =>
+    sortedPlistMap()
+      ..['^.*'] = true
+      ..[r'^.*\.lproj/'] = (sortedPlistMap()
+        ..['optional'] = true
+        ..['weight'] = 1000.0)
+      ..[r'^.*\.lproj/locversion.plist$'] = (sortedPlistMap()
+        ..['omit'] = true
+        ..['weight'] = 1100.0)
+      ..[r'^Base\.lproj/'] = (sortedPlistMap()..['weight'] = 1010.0)
+      ..[adHocIosFramework ? r'^version.plist$' : r'^version\.plist$'] = true;
 
 /// Apple's default sealing rules for `files2`, which additionally drops
 /// `.DS_Store`, `Info.plist`, and `PkgInfo`.

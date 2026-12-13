@@ -73,6 +73,7 @@ abstract final class AdHocFrameworkSigner {
       tree.resolveDirectory(framework, framework),
     );
     final seal = CodeResourcesBuilder(hostServices: services).build(
+      adHocIosFramework: true,
       candidates: [
         for (final entry in entries)
           if (entry.type == FileSystemEntityType.file ||
