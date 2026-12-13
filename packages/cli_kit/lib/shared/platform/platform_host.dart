@@ -82,6 +82,12 @@ abstract interface class HostFileSystemInterface {
   Future<void> createArchiveLink(String destination, String target);
 }
 
+/// Filesystems can restrict unlinking files that are still open. Tools that
+/// delete their own active lockfiles must avoid that mode on such filesystems.
+abstract interface class OpenFileDeletionPolicy {
+  bool get canDeleteOpenFiles;
+}
+
 /// Optional host support for executable aliases that do not behave like
 /// ordinary files (for example, platform-managed command shims).
 abstract interface class ExecutableAliasInterface {
