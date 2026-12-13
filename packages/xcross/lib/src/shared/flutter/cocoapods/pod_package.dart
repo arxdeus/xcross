@@ -11,6 +11,7 @@ import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/flutter/cocoapods/pod_files.dart';
 import 'package:xcross/src/shared/flutter/cocoapods/pod_spec.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
+import 'package:xcross/src/shared/flutter/plugins/plugin_class_availability_scanner.dart';
 
 String _quote(String text) => jsonEncode(text);
 String _product(String name) => name.replaceAll('_', '-');
@@ -130,7 +131,21 @@ Future<void> writePodPackage({
           r'\+\(void\)registerWithRegistrar:\((?:id<FlutterPluginRegistrar>|NSObject<FlutterPluginRegistrar>\*)\)(\w+)\{\[(\w+)registerWithRegistrar:\1\];\}@end$',
         ).firstMatch(body);
         if (match == null) continue;
-        alias = 'public typealias $pluginClass = ${match[2]}';
+        // The removed umbrella header exported Flutter and UIKit to every
+        // Swift file. Preserve that visibility and the implementation's iOS
+        // availability both here and at the generated registration call.
+        final implementation = match[2]!;
+        final scanner = PluginClassAvailabilityScanner(implementation);
+        for (final source in swift) {
+          scanner.scan(fileSystem.file(p.join(root, source)));
+        }
+        alias = [
+          '@_exported import Flutter',
+          '@_exported import UIKit',
+          if (scanner.requiredVersion case final version?)
+            '@available(iOS $version, *)',
+          'public typealias $pluginClass = $implementation',
+        ].join('\n');
         clang.remove(file);
         headers.removeWhere((h) => p.basename(h) == '$pluginClass.h');
       }

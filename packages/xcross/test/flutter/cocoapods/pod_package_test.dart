@@ -10,6 +10,7 @@ import 'package:test/test.dart';
 import 'package:xcross/src/shared/flutter/cocoapods/pod_package.dart';
 import 'package:xcross/src/shared/flutter/cocoapods/pod_spec.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
+import 'package:xcross/src/shared/flutter/plugins/plugin_class_availability_scanner.dart';
 
 void main() {
   late Directory root;
@@ -140,13 +141,26 @@ void main() {
 @end''');
         source(
           'Classes/SwiftTestPlugin.swift',
-          'public class SwiftTestPlugin {}',
+          '@available(iOS 16.0, *)\npublic class SwiftTestPlugin {}',
         );
         await generate(const PodSpec(name: 'Test', sourceFiles: ['Classes/*']));
         expect(
           read('Sources/Test/PodExports.swift'),
           contains('public typealias TestPlugin = SwiftTestPlugin'),
         );
+        expect(
+          read('Sources/Test/PodExports.swift'),
+          contains('@_exported import Flutter'),
+        );
+        expect(
+          read('Sources/Test/PodExports.swift'),
+          contains('@available(iOS 16.0, *)'),
+        );
+        final scanner = PluginClassAvailabilityScanner('TestPlugin')
+          ..scan(
+            File(p.join(destination, 'Sources', 'Test', 'PodExports.swift')),
+          );
+        expect(scanner.requiredVersion, '16.0');
         expect(read('Package.swift'), isNot(contains('TestObjC')));
       },
     );
