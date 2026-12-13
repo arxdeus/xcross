@@ -27,6 +27,10 @@ PodSpec parsePodSpec(
     final fields = _map(data, 'podspec');
     final name = _text(fields['name'], 'name');
     final inputs = PodSpecInputs();
+    // A root request contributes defaults even alongside explicit subspecs.
+    if (subspecs.length > 1 && subspecs.contains(name)) {
+      inputs._visit(fields, const {});
+    }
     inputs._visit(fields, {
       for (final sub in subspecs)
         if (sub != name)

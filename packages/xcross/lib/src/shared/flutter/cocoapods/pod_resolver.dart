@@ -51,7 +51,7 @@ Future<List<PodInput>> resolvePodDependencies({
           if (previous != null) pending.add(previous.spec);
           return PodRequest();
         });
-        if (parts.length > 1) request.subspecs.add(parts.skip(1).join('/'));
+        request.subspecs.add(entry.key);
         request.constraints.addAll(
           entry.value
               .expand((s) => s.split(','))
@@ -138,7 +138,7 @@ Future<Map<String, String>> _pins(
     for (final item in list) {
       final label = item is YamlMap ? item.keys.first : item;
       final match = RegExp(
-        r'^([^/ ]+)(?:/[^ ]+)? \((\d+(?:\.\d+)*)\)$',
+        r'^([^/ ]+)(?:/[^ ]+)? \(([^()]*)\)$',
       ).firstMatch('$label');
       if (match != null) result[match[1]!] = match[2]!;
     }
@@ -155,6 +155,11 @@ Future<({String text, String path, String? version})> _metadata(
   String? pin,
   bool installed,
 ) async {
+  if (pin != null && !_numeric.hasMatch(pin)) {
+    throw XcrossError(
+      'Unsupported Podfile.lock version for $name: $pin. Expected a numeric version.',
+    );
+  }
   if (installed) {
     for (final path in [
       p.join(p.dirname(local), 'Local Podspecs', '$name.podspec.json'),

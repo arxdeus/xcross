@@ -42,6 +42,43 @@ void main() {
         pluginNames: {'Other'},
       );
   test(
+    'a transitive root request adds defaults to explicit subspecs',
+    () async {
+      await write(
+        'Pods/Foo/Foo.podspec.json',
+        '''
+      {"name":"Foo","default_subspecs":["Core"],"subspecs":[
+      {"name":"Core","source_files":"Core.m"},
+      {"name":"Extra","source_files":"Extra.m"}]}''',
+      );
+      await write(
+        'Pods/Bar/Bar.podspec.json',
+        '{"name":"Bar","dependencies":{"Foo":[]}}',
+      );
+      final result = await resolve({'Foo/Extra': [], 'Bar': []});
+      expect(
+        result.first.spec.sourceFiles,
+        unorderedEquals(['Core.m', 'Extra.m']),
+      );
+    },
+  );
+  test('only requested non-numeric lockfile pins fail', () async {
+    await write('Podfile.lock', 'PODS:\n  - Foo/Core (1.0-beta):\n    - Bar\n');
+    await write('Pods/Bar/Bar.podspec.json', '{"name":"Bar"}');
+    await write('Pods/Foo/Foo.podspec.json', '{"name":"Foo","version":"1.0"}');
+    expect((await resolve({'Bar': []})).single.spec.name, 'Bar');
+    await expectLater(
+      resolve({'Foo': []}),
+      throwsA(
+        isA<XcrossError>().having(
+          (e) => e.toString(),
+          'message',
+          contains('Podfile.lock version for Foo: 1.0-beta'),
+        ),
+      ),
+    );
+  });
+  test(
     'local subspecs, repeated dependencies and cycles produce only additional pods',
     () async {
       await write(

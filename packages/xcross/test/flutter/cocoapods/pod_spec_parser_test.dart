@@ -74,6 +74,13 @@ end
     expect(spec.deploymentTarget, '12.0');
     expect(spec.sourceFiles, ['Core/*']);
     expect(spec.dependencies['Base'], ['~> 1.0']);
+    final both = parsePodSpec(
+      source,
+      path: path,
+      subspecs: {'Kit', 'Kit/UI/A'},
+    );
+    expect(both.sourceFiles, ['Core/*']);
+    expect(both.vendoredFrameworks, ['A.xcframework']);
     final ui = parsePodSpec(source, path: path, subspecs: {'Kit/UI/A'});
     expect(ui.requiresArc, isFalse);
     expect(ui.sourceFiles, isEmpty);
