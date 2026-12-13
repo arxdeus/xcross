@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import 'package:darwin_sdk_kit/target/simulator/simulator_build_platform.dart';
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/flutter/build/project_runner.dart';
 import 'package:xcross/src/shared/flutter/build/runner_shim.dart';
@@ -40,9 +41,9 @@ void main() {
         args,
         containsAllInOrder([
           '-L',
-          'sdk/usr/lib/swift',
+          p.join('sdk', 'usr', 'lib', 'swift'),
           '-L',
-          'swift/iphonesimulator',
+          p.join('swift', 'iphonesimulator'),
         ]),
       );
     }

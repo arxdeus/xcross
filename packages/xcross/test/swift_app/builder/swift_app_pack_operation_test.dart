@@ -33,9 +33,11 @@ void main() {
     () async {
       harness.dispose();
       late final String root;
+      var installs = 0;
       harness = SwiftBuilderFixtureHarness.create(
         onToolRun: (tool, args, dir) {
           if (tool != 'pod') return null;
+          installs++;
           expect(args, ['install']);
           expect(dir, harness.host.paths.ioPath(root));
           void write(String relative, String contents) {
@@ -130,7 +132,7 @@ ${PODS_CONFIGURATION_BUILD_DIR}/Widget/Assets.bundle''',
         'hello',
       );
       final commands = h.processHandler.invocations;
-      expect(commands.where((i) => i.executable == pod), hasLength(1));
+      expect(installs, 1);
       final swift = commands
           .where(
             (i) => paths.basenameWithoutExtension(i.executable) == 'swiftc',
