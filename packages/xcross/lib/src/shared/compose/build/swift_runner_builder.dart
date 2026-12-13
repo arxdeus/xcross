@@ -151,7 +151,7 @@ final class SwiftRunnerBuilder<T extends PlatformHostInterface> {
         trailingPreSourceSwiftFlags: packages?.swiftcArguments ?? const [],
         otherLdFlags: packages?.pods?.linkFlags ?? const [],
         workingDirectory: project.root,
-        linkObjcFlag: false,
+        linkObjcFlag: packages?.pods?.linkFlags.contains('-ObjC') == false,
         includeSubframeworksDir: false,
         validateMachO64Header: true,
         moduleCacheDirOverride: moduleCache,

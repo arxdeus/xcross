@@ -267,6 +267,8 @@ final class ComposePacker<T extends PlatformHostInterface> {
         runner: runner,
         toolchain: toolchain.toNativeToolchain(
           commandLineSpiller: context.commandLineSpiller,
+          llvmAr:
+              await tools.locateLlvmTool('llvm-ar') ?? await runner.which('ar'),
         ),
       ),
       directory: directory,

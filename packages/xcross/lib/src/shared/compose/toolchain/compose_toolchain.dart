@@ -73,6 +73,7 @@ final class ComposeToolchain<T extends PlatformHostInterface> {
   /// by [NativeTargetCompiler], validating that [darwinSdkPath] exists.
   AppleNativeToolchain toNativeToolchain({
     CommandLineSpiller? commandLineSpiller,
+    String? llvmAr,
   }) {
     final files = target.host.fileSystem;
     if (!files.directory(darwinSdkPath).existsSync()) {
@@ -90,6 +91,7 @@ final class ComposeToolchain<T extends PlatformHostInterface> {
       sdkBundlePath: darwinSdkBundle,
       swiftc: swiftc,
       clang: clang,
+      llvmAr: llvmAr,
       swiftResourceDir: resourceDir,
       clangBuiltinsDir: darwinClangBuiltinsDir(resourceDir, files),
       compilerRtLibrary: darwinCompilerRtLibrary(

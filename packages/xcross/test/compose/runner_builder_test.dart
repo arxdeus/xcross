@@ -447,6 +447,11 @@ void main() {
       ),
     );
     final without = await argumentsWith(null);
+    expect(without, isNot(contains('-ObjC')));
+    expect(
+      fixture.toolchain.toNativeToolchain(llvmAr: 'llvm-ar').llvmAr,
+      'llvm-ar',
+    );
     final with_ = await argumentsWith(link);
     final extra = [
       '-I',
@@ -472,7 +477,7 @@ void main() {
         pods: const PodProducts(
           libraries: ['/pods/libKit.a'],
           modulesDir: '/pods/modules',
-          linkFlags: ['-ObjC', '-framework', 'CoreData'],
+          linkFlags: ['-framework', 'CoreData'],
         ),
         assets: (bundles: const [], resources: const []),
       ),
