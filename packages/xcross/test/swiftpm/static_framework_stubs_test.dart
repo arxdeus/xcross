@@ -112,6 +112,7 @@ void main() {
     final macho = MachOFile.parse(binary, invalid: (m) => throw StateError(m));
     expect(macho.fileType, MachOConstants.mhDylib);
     expect(macho.cpuType, MachOConstants.cpuTypeArm64);
+    expect(macho.commands.map((c) => c.type), contains(0x80000022));
     expectDeviceEncryptionInfo(macho, binary);
     final build = macho.commands.singleWhere((c) => c.type == 0x32);
     final data = ByteData.sublistView(binary);
@@ -129,6 +130,10 @@ void main() {
 
   test('simulator builds get the simulator platform', () async {
     final debug = products();
+    write(
+      p.join(debug, 'Kit.framework', 'Info.plist'),
+      _plist.replaceFirst('12.0', '15.0'),
+    );
     final frameworks = p.join(tmp.path, 'Frameworks');
     await stubs.embed(
       [p.join(debug, 'Kit.framework')],
@@ -145,6 +150,8 @@ void main() {
       StaticFrameworkStubs.platformIosSimulator,
     );
     expect(macho.commands.where((c) => c.type == 0x2c), isEmpty);
+    expect(macho.commands.map((c) => c.type), contains(0x80000022));
+    expect(macho.commands.map((c) => c.type), isNot(contains(0x80000034)));
   });
 
   test('skips library xcframework products and embedded names', () async {
@@ -213,6 +220,55 @@ void main() {
     final macho = MachOFile.parse(binary, invalid: (m) => throw StateError(m));
     expect(macho.fileType, MachOConstants.mhDylib);
     expectDeviceEncryptionInfo(macho, binary);
+    expect(macho.commands.map((c) => c.type), [
+      0x19,
+      0x19,
+      0xd,
+      0x80000034,
+      0x80000033,
+      0x2,
+      0xb,
+      0x1b,
+      0x32,
+      0x2a,
+      0x2c,
+      0xc,
+      0x26,
+      0x29,
+      0x1d,
+    ]);
+    final data = ByteData.sublistView(binary);
+    int word(int offset) => data.getUint32(offset, Endian.little);
+    List<int> fields(int type, int count) {
+      final command = macho.commands.singleWhere((c) => c.type == type);
+      return List.generate(count, (i) => word(command.offset + 8 + i * 4));
+    }
+
+    expect(word(macho.commands.first.offset + 72 + 52), 0);
+    expect(fields(0xd, 4), [24, 1, 0, 0]);
+    expect(fields(0x32, 4), [2, 0x0f0000, 0x1a0500, 0]);
+    expect(fields(0x2a, 2), [0, 0]);
+    expect(fields(0x80000034, 2), [0x4000, 48]);
+    expect(List.generate(12, (i) => word(0x4000 + i * 4)), [
+      0,
+      32,
+      44,
+      44,
+      0,
+      1,
+      0,
+      0,
+      2,
+      0,
+      0,
+      0,
+    ]);
+    expect(fields(0x80000033, 2), [0x4030, 8]);
+    expect(fields(0x26, 2), [0x4038, 8]);
+    expect(binary.sublist(0x4030, 0x4040), everyElement(0));
+    expect(fields(0x29, 2), [0x4040, 0]);
+    expect(fields(0x2, 4), [0x4040, 0, 0x4040, 8]);
+    expect(word(0x4040), 0x20);
     expect(Directory(p.join(tmp.path, 'App')).listSync(), hasLength(1));
   });
 
@@ -221,24 +277,36 @@ void main() {
     expect(StaticFrameworkStubs.sdkVersionOf('iphonesimulator'), isNull);
   });
 
-  test('codesign accepts the stub', () async {
-    final stub = StaticFrameworkStubs.stubDylib(
-      installName: '@rpath/Kit.framework/Kit',
-      platform: StaticFrameworkStubs.platformIos,
-      minimumOs: '12.0',
-      sdk: '26.5',
-    );
-    final path = p.join(tmp.path, 'Kit');
-    File(path).writeAsBytesSync(stub);
-    for (final args in [
-      ['--force', '--sign', '-', path],
-      ['--verify', '--strict', path],
-    ]) {
-      final result = await Process.run('codesign', args);
-      expect(result.exitCode, 0, reason: '${result.stderr}');
-    }
-    final otool = await Process.run('otool', ['-l', path]);
-    expect(otool.stdout, contains('@rpath/Kit.framework/Kit'));
-    expect(otool.stdout, contains('LC_ENCRYPTION_INFO_64'));
-  }, testOn: 'mac-os');
+  for (final minimum in ['12.0', '15.0']) {
+    test('codesign accepts the iOS $minimum stub', () async {
+      final stub = StaticFrameworkStubs.stubDylib(
+        installName: '@rpath/Kit.framework/Kit',
+        platform: StaticFrameworkStubs.platformIos,
+        minimumOs: minimum,
+        sdk: '26.5',
+      );
+      final path = p.join(tmp.path, 'Kit');
+      File(path).writeAsBytesSync(stub);
+      for (final args in [
+        ['--force', '--sign', '-', path],
+        ['--verify', '--strict', path],
+      ]) {
+        final result = await Process.run('codesign', args);
+        expect(result.exitCode, 0, reason: '${result.stderr}');
+      }
+      final otool = await Process.run('otool', ['-l', path]);
+      expect(otool.exitCode, 0, reason: '${otool.stderr}');
+      expect(otool.stdout, contains('@rpath/Kit.framework/Kit'));
+      expect(otool.stdout, contains('LC_ENCRYPTION_INFO_64'));
+      if (minimum == '15.0') {
+        expect(otool.stdout, contains('LC_DYLD_CHAINED_FIXUPS'));
+        expect(otool.stdout, contains('LC_DYLD_EXPORTS_TRIE'));
+        expect(otool.stdout, contains('LC_SOURCE_VERSION'));
+        expect(otool.stdout, contains('LC_FUNCTION_STARTS'));
+        expect(otool.stdout, contains('LC_DATA_IN_CODE'));
+      } else {
+        expect(otool.stdout, contains('LC_DYLD_INFO_ONLY'));
+      }
+    }, testOn: 'mac-os');
+  }
 }
