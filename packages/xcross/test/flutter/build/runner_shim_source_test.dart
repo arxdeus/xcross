@@ -2,11 +2,51 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import 'package:darwin_sdk_kit/target/simulator/simulator_build_platform.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/flutter/build/project_runner.dart';
 import 'package:xcross/src/shared/flutter/build/runner_shim.dart';
+import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 
 void main() {
+  test('direct CocoaPods links search SDK and platform Swift libraries', () {
+    const target = IosDeploymentTarget(
+      '15.0',
+      platform: SimulatorBuildPlatform(),
+    );
+    for (final args in [
+      RunnerShim.linkArguments(
+        objectPath: 'Runner.o',
+        outputPath: 'Runner',
+        iosSdk: 'sdk',
+        flutterSlice: 'slice',
+        subframeworks: 'frameworks',
+        sdkVersion: '18.5',
+        deploymentTarget: target,
+        podSwiftResourceDir: 'swift',
+      ),
+      ProjectRunnerBuilder.objcLinkArguments(
+        objects: ['Runner.o'],
+        outputPath: 'Runner',
+        iosSdk: 'sdk',
+        flutterSlice: 'slice',
+        subframeworks: 'frameworks',
+        sdkVersion: '18.5',
+        deploymentTarget: target,
+        podSwiftResourceDir: 'swift',
+      ),
+    ]) {
+      expect(
+        args,
+        containsAllInOrder([
+          '-L',
+          'sdk/usr/lib/swift',
+          '-L',
+          'swift/iphonesimulator',
+        ]),
+      );
+    }
+  });
   for (final swiftPm in [false, true]) {
     test(
       'registers installed Pods once in both Runner modes, SwiftPM=$swiftPm',

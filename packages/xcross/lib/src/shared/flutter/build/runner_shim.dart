@@ -87,6 +87,9 @@ final class RunnerShim<T extends PlatformHostInterface> {
       ld64Lld: ld64lld,
       commandLineSpiller: runtime.commandLineSpiller,
       sdkBundlePath: sdk.swiftSdkPath,
+      swiftResourceDir: pods == null
+          ? null
+          : darwinSwiftResourceDir(sdk.bundle),
       clang: clang,
       subframeworksDir: subframeworks,
     );
@@ -137,6 +140,8 @@ final class RunnerShim<T extends PlatformHostInterface> {
         ],
         linkedFrameworks: const ['Flutter', 'UIKit', 'Foundation'],
         linkedLibraries: const ['objc', 'c'],
+        // Direct ld64 links lack swiftc's search paths for Swift pod objects.
+        linkSwiftRuntimePaths: pods != null,
         neededFrameworks: nativeAssetFrameworks,
         linkerInputPaths: [
           ?pluginsLibrary,
@@ -236,11 +241,13 @@ final class RunnerShim<T extends PlatformHostInterface> {
     required String sdkVersion,
     required IosDeploymentTarget deploymentTarget,
     String? pluginsLibrary,
+    String? podSwiftResourceDir,
     List<String> nativeAssetFrameworks = const [],
   }) {
     final toolchain = AppleNativeToolchain(
       buildPlatform: deploymentTarget.platform,
       sdkPath: iosSdk,
+      swiftResourceDir: podSwiftResourceDir,
       sdkVersion: sdkVersion,
       ld64Lld: '',
     );
@@ -260,6 +267,7 @@ final class RunnerShim<T extends PlatformHostInterface> {
       ],
       linkedFrameworks: const ['Flutter', 'UIKit', 'Foundation'],
       linkedLibraries: const ['objc', 'c'],
+      linkSwiftRuntimePaths: podSwiftResourceDir != null,
       neededFrameworks: nativeAssetFrameworks,
       linkerInputPaths: [?pluginsLibrary],
       linkObjcFlag: false,

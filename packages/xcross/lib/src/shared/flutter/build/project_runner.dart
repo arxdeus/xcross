@@ -329,7 +329,9 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
             runtime.toolchain.resolveDarwinClang(iosSdk));
     final ld64lld =
         await (_resolveLd64Lld?.call() ?? runtime.toolchain.resolveLd64Lld());
-    final resourceDir = hasSwift ? darwinSwiftResourceDir(sdk.bundle) : null;
+    final resourceDir = hasSwift || pods != null
+        ? darwinSwiftResourceDir(sdk.bundle)
+        : null;
     final clangBuiltins = resourceDir == null
         ? null
         : darwinClangBuiltinsDir(resourceDir, files);
@@ -485,6 +487,8 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
             ? const []
             : const ['Flutter', 'Foundation', 'UIKit'],
         linkedLibraries: hasSwift ? const [] : const ['objc', 'c'],
+        // Direct ld64 links lack swiftc's search paths for Swift pod objects.
+        linkSwiftRuntimePaths: !hasSwift && pods != null,
         neededFrameworks: nativeAssetFrameworks,
         linkerInputPaths: [
           if (!loadObjects) ?pluginsLibrary,
@@ -749,12 +753,14 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
     String? compilerRtIos,
     bool linkCpp = false,
     String? pluginsLibrary,
+    String? podSwiftResourceDir,
     List<String> pluginFrameworkSearchPaths = const [],
     List<String> nativeAssetFrameworks = const [],
   }) {
     final toolchain = AppleNativeToolchain(
       buildPlatform: deploymentTarget.platform,
       sdkPath: iosSdk,
+      swiftResourceDir: podSwiftResourceDir,
       sdkVersion: sdkVersion,
       ld64Lld: '',
       compilerRtLibrary: compilerRtIos,
@@ -776,6 +782,7 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
       ],
       linkedFrameworks: const ['Flutter', 'UIKit', 'Foundation'],
       linkedLibraries: const ['objc', 'c'],
+      linkSwiftRuntimePaths: podSwiftResourceDir != null,
       neededFrameworks: nativeAssetFrameworks,
       linkerInputPaths: [?pluginsLibrary],
       linkObjcFlag: false,
