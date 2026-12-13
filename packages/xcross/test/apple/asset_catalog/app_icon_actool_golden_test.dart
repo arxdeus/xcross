@@ -130,11 +130,22 @@ void main() {
       final bytes = File(p.join(app, name)).readAsBytesSync();
       expect(bytes.sublist(12, 20), [...'CgBI'.codeUnits, 0x50, 0, 0x20, 6]);
       expect(bytes.sublist(40, 42), [8, 6]);
-      final length = ByteData.sublistView(bytes).getUint32(49);
-      expect(bytes.sublist(53, 57), 'IDAT'.codeUnits);
-      final rows = ZLibDecoder(
-        raw: true,
-      ).convert(bytes.sublist(57, 57 + length));
+      final data = ByteData.sublistView(bytes);
+      expect(bytes.sublist(53, 57), 'iDOT'.codeUnits);
+      expect(data.getUint32(49), 28);
+      final table = [for (var i = 0; i < 7; i++) data.getUint32(57 + i * 4)];
+      expect(table.take(6), [2, 0, px ~/ 2, 40, px ~/ 2, px ~/ 2]);
+      List<int> idat(int offset) {
+        final start = 49 + offset;
+        expect(bytes.sublist(start + 4, start + 8), 'IDAT'.codeUnits);
+        return bytes.sublist(start + 8, start + 8 + data.getUint32(start));
+      }
+
+      final first = idat(table[3]);
+      final second = idat(table[6]);
+      final decoder = ZLibDecoder(raw: true);
+      final rows = decoder.convert([...first, ...second]);
+      expect(decoder.convert(second), rows.skip(rows.length ~/ 2));
       final expected = Uint8List(px * (1 + 4 * px));
       for (var y = 0; y < px; y++) {
         for (var x = 0; x < px; x++) {

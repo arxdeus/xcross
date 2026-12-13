@@ -331,7 +331,39 @@ final class AppIconStager {
     chunk('CgBI', const [0x50, 0, 0x20, 6]);
     chunk('IHDR', png.sublist(16, 29)..[9] = 6);
     out.add(text.takeBytes());
-    chunk('IDAT', ZLibEncoder(raw: true, level: 9).convert(rows));
+    final mid = image.height ~/ 2;
+    final split = mid * (image.width * 4 + 1);
+    if (mid > 0) {
+      final top = RawZLibFilter.deflateFilter(
+        raw: true,
+        level: 9,
+        strategy: ZLibOption.strategyFiltered,
+      )..process(rows, 0, split);
+      final first = BytesBuilder();
+      for (
+        var block = top.processed();
+        block != null;
+        block = top.processed()
+      ) {
+        first.add(block);
+      }
+      while (top.processed(end: true) != null) {}
+      final offsets = ByteData(28)
+        ..setUint32(0, 2)
+        ..setUint32(8, mid)
+        ..setUint32(12, 40)
+        ..setUint32(16, mid)
+        ..setUint32(20, image.height - mid)
+        ..setUint32(24, 40 + 12 + first.length);
+      chunk('iDOT', offsets.buffer.asUint8List());
+      chunk('IDAT', first.takeBytes());
+    }
+    final encoder = ZLibEncoder(
+      raw: true,
+      level: 9,
+      strategy: ZLibOption.strategyFiltered,
+    );
+    chunk('IDAT', encoder.convert(Uint8List.sublistView(rows, split)));
     chunk('IEND', const []);
     return out.takeBytes();
   }
