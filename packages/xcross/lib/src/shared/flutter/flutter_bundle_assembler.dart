@@ -25,6 +25,7 @@ import 'package:xcross/src/shared/apple/platform/sdk_plist_metadata.dart';
 import 'package:xcross/src/shared/apple/platform/xcode_build_metadata.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/ios_bundle_resources.dart';
 import 'package:xcross/src/shared/artifact/embedded_extension.dart';
+import 'package:xcross/src/shared/cocoapods/pod_resources.dart';
 import 'package:xcross/src/shared/flutter/build/app_extension_builder.dart';
 import 'package:xcross/src/shared/flutter/build/build_warnings.dart';
 import 'package:xcross/src/shared/flutter/build/internal/aot_symbol_table.dart';
@@ -32,7 +33,6 @@ import 'package:xcross/src/shared/flutter/build/internal/native_asset_linkage.da
 import 'package:xcross/src/shared/flutter/build/internal/runner_binary.dart';
 import 'package:xcross/src/shared/flutter/build/ios_bundle_versions.dart';
 import 'package:xcross/src/shared/flutter/build/xcode_configuration.dart';
-import 'package:xcross/src/shared/flutter/cocoapods/pod_resources.dart';
 import 'package:xcross/src/shared/flutter/constants.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
@@ -486,6 +486,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
       bundleDir,
       podResources,
       deploymentTarget.version,
+      collisionError: FlutterBuildError.new,
     );
     await PrivacyTrackingDomains.merge(
       plist,

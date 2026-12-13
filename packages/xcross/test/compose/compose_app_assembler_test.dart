@@ -254,6 +254,48 @@ void main() {
   );
 
   test(
+    'pod staging reports case-insensitive collisions as XcrossError',
+    () async {
+      final fixture = ComposeFixture.create()..createInputs();
+      addTearDown(fixture.dispose);
+      final resource = File(p.join(fixture.root, 'pod', 'RUNNER'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('pod');
+      final link = HostPackageLink.withPods(
+        swiftPm: null,
+        deploymentTarget: '16.0',
+        pods: const PodProducts(libraries: [], modulesDir: '/pods/modules'),
+        assets: (
+          bundles: [],
+          resources: [
+            SwiftPmBundleResource(source: resource.path, relative: 'RUNNER'),
+          ],
+        ),
+      );
+      await expectLater(
+        ComposeAppAssembler.withSeams(
+          session.fixtureIPhoneTarget,
+          session.fixtureRunner,
+          log: session.fixtureLog,
+        ).assemble(
+          project: fixture.staticProject,
+          runnerPath: fixture.runnerPath,
+          frameworkPath: fixture.frameworkPath,
+          packages: link,
+        ),
+        throwsA(
+          isA<XcrossError>().having(
+            (e) => e.message,
+            'message',
+            'CocoaPods resource collision: RUNNER',
+          ),
+        ),
+      );
+    },
+    testOn: '!windows',
+  );
+
+  test(
     'pods-only host links native products and stages loose and bundled resources',
     () async {
       final fixture = ComposeFixture.create()..createInputs();

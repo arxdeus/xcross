@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/apple/bundle/apple_resource_stager.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/ios_bundle_resources.dart';
+import 'package:xcross/src/shared/cocoapods/pod_resources.dart';
 import 'package:xcross/src/shared/flutter/cocoapods/pod_resources.dart';
 import 'package:xcross/src/shared/flutter/cocoapods/pod_spec.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
@@ -98,7 +99,13 @@ void main() {
         p.join(root, 'Assets', 'Icons.xcassets'),
       ]);
       expect(merged.appIconName, 'AppIcon');
-      await stagePodResources(stager, app, result.resources, '13.0');
+      await stagePodResources(
+        stager,
+        app,
+        result.resources,
+        '13.0',
+        collisionError: FlutterBuildError.new,
+      );
       expect(
         File(p.join(app, 'en.lproj', 'Pod.strings')).readAsStringSync(),
         'Assets/en.lproj/Pod.strings',
@@ -165,7 +172,13 @@ void main() {
       put('A/file.txt');
       final result = plan(const PodSpec(name: 'A', resources: ['A/file.txt']));
       await expectLater(
-        stagePodResources(stager, app, result.resources, '13.0'),
+        stagePodResources(
+          stager,
+          app,
+          result.resources,
+          '13.0',
+          collisionError: FlutterBuildError.new,
+        ),
         fails,
       );
       expect(
