@@ -17,19 +17,36 @@ import 'package:xcross/src/shared/update/internal/archive_entry_path.dart';
 
 @internal
 final class PodResolverCache {
-  const PodResolverCache(this.fs, this.root);
+  const PodResolverCache(
+    this.fs,
+    this.root, {
+    this.maxDownload = 128 << 20,
+    this.maxEntry = 64 << 20,
+    this.maxExpanded = 256 << 20,
+    this.maxEntries = 20000,
+  });
+  final int maxDownload;
+  final int maxEntry;
+  final int maxExpanded;
+  final int maxEntries;
   final HostFileSystemInterface fs;
   final String root;
 
   Future<String> metadata(String path, {bool index = false}) async {
-    final file = fs.file(p.join(root, path));
+    final target = ArchiveEntryPath.resolve(root, path);
+    if (target == null || path.contains('\x00')) {
+      throw XcrossError('Unsafe metadata path');
+    }
+    final file = fs.file(target);
     if (file.existsSync() &&
         (!index ||
             DateTime.now().difference(file.lastModifiedSync()) <
                 const Duration(hours: 24))) {
       return file.readAsStringSync();
     }
-    final text = utf8.decode(await _get(Uri.https('cdn.cocoapods.org', path)));
+    final text = utf8.decode(
+      await _get(Uri.https('cdn.cocoapods.org', path), 8 << 20),
+    );
     await file.parent.create(recursive: true);
     final tmp = await file.parent.createTemp('metadata-');
     try {
@@ -72,7 +89,7 @@ final class PodResolverCache {
       p.join(root, 'sources', sha256.convert(utf8.encode(json)).toString()),
     );
     if (!destination.existsSync()) {
-      final bytes = await _get(uri);
+      final bytes = await _get(uri, maxDownload);
       for (final hash in [sha256, sha1]) {
         final expected = source[hash == sha256 ? 'sha256' : 'sha1'];
         if (expected != null &&
@@ -81,32 +98,14 @@ final class PodResolverCache {
           throw XcrossError('Source checksum mismatch for $name');
         }
       }
-      final archive = switch (bytes.take(2).toList()) {
-        [80, 75] => ZipDecoder().decodeBytes(bytes, verify: true),
-        [31, 139] => TarDecoder().decodeBytes(
-          const GZipDecoder().decodeBytes(bytes, verify: true),
-          verify: true,
-        ),
-        _ => throw XcrossError(
-          'Unsupported archive for $name. Expected ZIP or tar.gz.',
-        ),
-      };
       await destination.parent.create(recursive: true);
       final temp = await destination.parent.createTemp('extract-');
       try {
-        var count = 0;
-        for (final entry in archive.files) {
-          if (!entry.isFile && !entry.isSymbolicLink) continue;
-          final path = ArchiveEntryPath.resolve(temp.path, entry.name);
-          if (path == null || entry.isSymbolicLink) {
-            throw XcrossError('Unsafe archive entry for $name: ${entry.name}');
-          }
-          final file = fs.file(path);
-          await file.parent.create(recursive: true);
-          await file.writeAsBytes(entry.content as List<int>);
-          count++;
+        try {
+          await _extract(bytes, name, temp.path);
+        } on ArchiveException catch (error) {
+          throw XcrossError('Invalid source archive for $name: $error');
         }
-        if (count == 0) throw XcrossError('Empty source archive for $name');
         try {
           await temp.rename(destination.path);
         } on FileSystemException {
@@ -129,9 +128,106 @@ final class PodResolverCache {
     }
     return destination.path;
   }
+
+  Future<void> _extract(Uint8List bytes, String name, String root) async {
+    var remaining = maxExpanded;
+    var count = 0;
+    final entries = <String, Uint8List Function()>{};
+    void add(
+      String filename,
+      int size,
+      bool directory,
+      Uint8List Function() read,
+    ) {
+      if (++count > maxEntries ||
+          size < 0 ||
+          size > maxEntry ||
+          size > remaining) {
+        throw XcrossError('Source archive exceeds extraction limits for $name');
+      }
+      remaining -= size;
+      if (directory && (filename == './' || filename == '.')) return;
+      if (filename.length > 4096) {
+        throw XcrossError('Archive path too long for $name');
+      }
+      final path = ArchiveEntryPath.resolve(root, filename);
+      if (path == null ||
+          filename.contains('\x00') ||
+          entries.containsKey(path)) {
+        throw XcrossError('Unsafe archive entry for $name: $filename');
+      }
+      if (!directory) entries[path] = read;
+    }
+
+    switch (bytes.take(4).toList()) {
+      case [80, 75, 3, 4]:
+        // Walk headers lazily. ZipDecoder can inflate symlinks before callbacks.
+        for (final header in ZipDirectory().headers(
+          InputMemoryStream(bytes),
+          verify: true,
+        )) {
+          final type = (header.externalFileAttributes >> 16) & 0xf000;
+          if (type != 0 && type != 0x8000 && type != 0x4000 ||
+              header.generalPurposeBitFlag.isOdd ||
+              !const {0, 8}.contains(header.compressionMethod)) {
+            throw XcrossError(
+              'Unsupported ZIP entry for $name: ${header.filename}',
+            );
+          }
+          add(
+            header.filename,
+            header.uncompressedSize,
+            type == 0x4000 || header.filename.endsWith('/'),
+            () {
+              final file = header.file!
+                ..verify = true
+                ..throwOnError = true;
+              if (file.flags.isOdd ||
+                  file.unsupportedMethod != null ||
+                  file.compressionMethod !=
+                      (header.compressionMethod == 0
+                          ? CompressionType.none
+                          : CompressionType.deflate)) {
+                throw XcrossError('Unsupported ZIP compression for $name');
+              }
+              // archive 4.7.1 caps inflation at the central directory size and
+              // checks the actual length and CRC with verification enabled.
+              return file.getStream().toUint8List();
+            },
+          );
+        }
+      case [31, 139, 8, _]:
+        final tar = const GZipDecoder().decodeBytes(
+          bytes,
+          verify: true,
+          maxOutputSize: maxExpanded,
+        );
+        TarDecoder().decodeBytes(
+          tar,
+          verify: true,
+          keepEntries: false,
+          callback: (entry) {
+            if (entry.isSymbolicLink || entry.isHardLink) {
+              throw XcrossError('Unsafe archive link for $name');
+            }
+            add(entry.name, entry.size, !entry.isFile, () => entry.content);
+          },
+        );
+      default:
+        throw XcrossError(
+          'Unsupported archive for $name. Expected ZIP or tar.gz.',
+        );
+    }
+    if (entries.isEmpty) throw XcrossError('Empty source archive for $name');
+    for (final entry in entries.entries) {
+      final file = fs.file(entry.key);
+      await file.parent.create(recursive: true);
+      await file.writeAsBytes(entry.value());
+    }
+  }
 }
 
-Future<Uint8List> _get(Uri initial) async {
+Future<Uint8List> _get(Uri initial, int limit) async {
   var uri = initial;
   final client = http.Client();
   try {
@@ -159,9 +255,20 @@ Future<Uint8List> _get(Uri initial) async {
           'CocoaPods download failed: HTTP ${response.statusCode} from ${uri.host}${uri.path}',
         );
       }
-      return await response.stream.toBytes().timeout(
-        const Duration(minutes: 3),
-      );
+      final bytes = BytesBuilder(copy: false);
+      final timer = Stopwatch()..start();
+      await for (final chunk in response.stream.timeout(
+        const Duration(seconds: 30),
+      )) {
+        if (timer.elapsed > const Duration(minutes: 3)) {
+          throw XcrossError('CocoaPods download timed out');
+        }
+        if (chunk.length > limit - bytes.length) {
+          throw XcrossError('CocoaPods download exceeds $limit bytes');
+        }
+        bytes.add(chunk);
+      }
+      return bytes.takeBytes();
     }
     throw XcrossError('Too many CocoaPods redirects from ${uri.host}');
   } finally {
