@@ -166,9 +166,9 @@ final class Log {
     }
   }
 
-  Step beginStep(String label) {
+  Step beginStep(String label, {bool showElapsed = false}) {
     stopStep();
-    return _active = Step._(this, label);
+    return _active = Step._(this, label, showElapsed);
   }
 
   Step? get activeStep => _active;
@@ -201,7 +201,8 @@ final class Glyph {
 }
 
 final class Step {
-  Step._(this._log, this.label) : _watch = Stopwatch()..start() {
+  Step._(this._log, this.label, this._showElapsed)
+    : _watch = Stopwatch()..start() {
     if (_log.events case final sink?) {
       sink.stepStarted(label);
       return;
@@ -219,6 +220,7 @@ final class Step {
 
   final Log _log;
   final String label;
+  final bool _showElapsed;
   final Stopwatch _watch;
   Timer? _timer;
   int _tick = 0;
@@ -259,7 +261,7 @@ final class Step {
       final frame = _frames[_tick++ % _frames.length];
       _log.output.write(
         renderBlock(
-          head: '${_log.ansi.cyan}$frame${_log.ansi.none} $label',
+          head: _head(frame),
           tail: [for (final line in tail) _log.dim(_fit(line))],
           previousRows: _drawn,
         ),
@@ -280,6 +282,21 @@ final class Step {
       if (_log._active == this) _log._active = null;
       rethrow;
     }
+  }
+
+  String _head(String frame) {
+    final mark = '${_log.ansi.cyan}$frame${_log.ansi.none}';
+    if (!_showElapsed) return '$mark $label';
+    final width = _log.output.terminalColumns - 1;
+    if (width < 1) return '';
+    if (width <= 2) return mark;
+    final available = width - 2;
+    if (label.length > available) {
+      return '$mark ${label.substring(0, available - 1)}…';
+    }
+    final elapsed = _fmtElapsed(_watch.elapsed);
+    if (label.length + 1 + elapsed.length > available) return '$mark $label';
+    return '$mark $label ${_log.dim(elapsed)}';
   }
 
   static String renderBlock({
