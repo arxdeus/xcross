@@ -96,6 +96,9 @@ Future<void> writePodPackage({
         fail('expected a vendored .xcframework, found $binary.');
       }
       final name = p.basenameWithoutExtension(binary);
+      if (!RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$').hasMatch(name)) {
+        fail('invalid XCFramework module name "$name".');
+      }
       final path = 'Frameworks/${p.basename(binary)}';
       final directory = fileSystem.directory(p.join(root, binary));
       if (!fileSystem.file(p.join(root, binary, 'Info.plist')).existsSync()) {
@@ -220,7 +223,9 @@ Future<void> writePodPackage({
       products.add(clangName);
     }
     if (swift.isNotEmpty || !products.contains(module)) {
-      if (swift.isEmpty && products.isEmpty && spec.sourceFiles.isNotEmpty) {
+      if (swift.isEmpty &&
+          products.isEmpty &&
+          (spec.sourceFiles.isNotEmpty || pluginClass != null)) {
         fail('no supported source files matched ${spec.sourceFiles}.');
       }
       for (final file in swift) {
@@ -259,6 +264,17 @@ Future<void> writePodPackage({
       for (final name in dependencyPackages)
         '.package(name: ${_quote(name)}, path: ${_quote('../$name')})',
     ];
+    // A pod can specify a compiler release (e.g. 5.9), but swiftc expects a
+    // language mode (5). Swift 4.2 is a separate language mode.
+    final version = spec.swiftVersion ?? spec.xcconfig['SWIFT_VERSION'];
+    var language = '';
+    if (swift.isNotEmpty && version != null) {
+      if (!RegExp(r'^[456](?:\.\d+)*$').hasMatch(version)) {
+        fail('unsupported Swift version "$version".');
+      }
+      final mode = version.startsWith('4.2') ? '4.2' : version[0];
+      language = ',\n    swiftLanguageVersions: [.version("$mode")]';
+    }
     await write('Package.swift', '''
 // swift-tools-version: 5.9
 import PackageDescription
@@ -270,7 +286,7 @@ let package = Package(
     dependencies: $packages,
     targets: [
         ${targets.join(',\n        ')}
-    ]
+    ]$language
 )
 ''');
   } on FileSystemException catch (e) {

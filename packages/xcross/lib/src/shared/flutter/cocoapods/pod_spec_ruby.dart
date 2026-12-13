@@ -69,7 +69,10 @@ _Fields _ruby(String source) {
           ? tokens[block + 2]
           : '';
       _Fields? child;
-      if (tokens.take(block).join() == 'Pod::Spec.new') {
+      if (const {
+        'Pod::Spec.new',
+        'Pod::Specification.new',
+      }.contains(tokens.take(block).join())) {
         child = root;
       } else if (scope != null &&
           scope.fields != null &&

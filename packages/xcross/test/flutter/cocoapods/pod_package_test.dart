@@ -4,13 +4,14 @@
 
 import 'dart:io';
 
-import 'package:cli_kit/host/linux/linux_host.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/flutter/cocoapods/pod_package.dart';
 import 'package:xcross/src/shared/flutter/cocoapods/pod_spec.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/plugins/plugin_class_availability_scanner.dart';
+
+import '../../support/test_file_system.dart';
 
 void main() {
   late Directory root;
@@ -30,7 +31,7 @@ void main() {
       File(p.join(destination, path)).readAsStringSync();
   Future<void> generate(PodSpec spec, {List<String> deps = const []}) =>
       writePodPackage(
-        fileSystem: LinuxHost().fileSystem,
+        fileSystem: const IoFileSystem(longPathPrefix: true),
         pod: (spec: spec, root: root.path),
         packageName: 'test_plugin',
         destination: destination,
@@ -46,6 +47,7 @@ void main() {
         const PodSpec(
           name: 'Test',
           moduleName: 'Custom',
+          swiftVersion: '5.9',
           sourceFiles: ['Classes/*.swift'],
           deploymentTarget: '13.0',
           xcconfig: {
@@ -69,6 +71,7 @@ void main() {
       );
       expect(manifest, isNot(contains('Flutter')));
       expect(manifest, contains('.iOS("13.0")'));
+      expect(manifest, contains('swiftLanguageVersions: [.version("5")]'));
       expect(manifest, contains('.define("FEATURE")'));
       expect(read('Sources/Custom/src/Classes/Test.swift'), 'import Flutter');
     },
@@ -172,7 +175,17 @@ void main() {
       '#include <Test/helper.h>\nint helper(void){return 1;}',
     );
     source('Classes/Test.swift', 'public let value = helper()');
-    await generate(const PodSpec(name: 'Test', sourceFiles: ['Classes/*']));
+    await generate(
+      const PodSpec(
+        name: 'Test',
+        swiftVersion: '6.0',
+        sourceFiles: ['Classes/*'],
+      ),
+    );
+    expect(
+      read('Package.swift'),
+      contains('swiftLanguageVersions: [.version("6")]'),
+    );
     expect(
       read('Package.swift'),
       contains('.target(name: "Test", dependencies: ["TestObjC"]'),
@@ -228,6 +241,7 @@ void main() {
     'missing sources and unsupported binary inputs have pod diagnostics',
     () async {
       for (final spec in [
+        const PodSpec(name: 'Test'),
         const PodSpec(name: 'Test', sourceFiles: ['Missing/*']),
         const PodSpec(name: 'Test', vendoredLibraries: ['lib.a']),
       ]) {

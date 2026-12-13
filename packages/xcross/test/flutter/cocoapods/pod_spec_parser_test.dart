@@ -8,6 +8,15 @@ import 'package:xcross/src/shared/flutter/errors.dart';
 
 void main() {
   const path = 'Pods/Plugin.podspec';
+  test('long form specification supports a Swift language version', () {
+    final spec = parsePodSpec('''
+Pod::Specification.new do |s|
+  s.name = 'Plugin'
+  s.swift_version = '6.0'
+end
+''', path: path);
+    expect(spec.swiftVersion, '6.0');
+  });
   test('Darwin plugin keeps common and iOS build inputs', () {
     final spec = parsePodSpec(r'''
 Pod::Spec.new do |pod|
