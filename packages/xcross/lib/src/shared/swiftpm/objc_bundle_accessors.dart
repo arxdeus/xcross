@@ -84,15 +84,27 @@ final class ObjcBundleAccessors {
 @end
 
 NSBundle *$symbol(void) {
+    NSString *name = @"$name";
+    NSString *filename = [NSString stringWithFormat:@"%@.bundle", name];
     NSBundle *app = NSBundle.mainBundle;
     NSBundle *owner = [NSBundle bundleForClass:[$finder class]];
-    for (NSURL *root in @[app.resourceURL, owner.resourceURL, app.bundleURL]) {
-        NSURL *url = [root URLByAppendingPathComponent:@"$name.bundle"];
+    NSArray *roots = @[app.resourceURL, owner.resourceURL, app.bundleURL];
+    for (NSURL *root in roots) {
+        NSURL *url = [root URLByAppendingPathComponent:filename];
         NSBundle *bundle = [NSBundle bundleWithURL:url];
         if (bundle) return bundle;
     }
-    [NSException raise:@"SwiftPMResourcesAccessor" format:@"Missing bundle: $name"];
-    return nil;
+    NSString *reason = [NSString stringWithFormat:@"unable to find bundle named %@", name];
+#if __has_feature(objc_arc)
+    @throw
+#else
+    NSException *failure =
+#endif
+        [[NSException alloc] initWithName:@"SwiftPMResourcesAccessor"
+                                   reason:reason userInfo:nil];
+#if !__has_feature(objc_arc)
+    @throw [failure autorelease];
+#endif
 }
 ''';
   }

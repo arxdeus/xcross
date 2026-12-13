@@ -64,7 +64,21 @@ void main() {
         text,
         contains('app.resourceURL, owner.resourceURL, app.bundleURL'),
       );
-      expect(text, contains('@"Media_Video.bundle"'));
+      expect(text, contains('NSString *name = @"Media_Video";'));
+      expect(text, contains('stringWithFormat:@"%@.bundle", name'));
+      expect(text, contains('URLByAppendingPathComponent:filename'));
+      expect(text, contains('initWithName:@"SwiftPMResourcesAccessor"'));
+      expect(
+        text,
+        contains('stringWithFormat:@"unable to find bundle named %@", name'),
+      );
+      expect(
+        text,
+        contains(
+          '#if !__has_feature(objc_arc)\n    @throw [failure autorelease];\n#endif',
+        ),
+      );
+      expect(text, contains('#if __has_feature(objc_arc)\n    @throw'));
       expect(
         header.readAsStringSync(),
         _header.replaceAll('Video_', 'Media_Video_'),
