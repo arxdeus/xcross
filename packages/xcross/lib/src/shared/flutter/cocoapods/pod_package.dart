@@ -37,6 +37,15 @@ Future<void> writePodPackage({
   if (!RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$').hasMatch(module)) {
     fail('invalid module name "$module".');
   }
+  for (final name in [
+    ...spec.frameworks,
+    ...spec.weakFrameworks,
+    ...spec.libraries,
+  ]) {
+    if (!RegExp(r'^[A-Za-z0-9_][A-Za-z0-9_.+-]*$').hasMatch(name)) {
+      fail('invalid framework or library name "$name".');
+    }
+  }
   if (spec.vendoredLibraries.isNotEmpty) {
     fail('vendored libraries require XCFramework packaging.');
   }
@@ -233,6 +242,11 @@ Future<void> writePodPackage({
         'COCOAPODS',
         ..._words(spec.xcconfig['SWIFT_ACTIVE_COMPILATION_CONDITIONS']),
       };
+      for (final name in conditions) {
+        if (!RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$').hasMatch(name)) {
+          fail('invalid Swift compilation condition "$name".');
+        }
+      }
       final settings = [
         for (final name in conditions) '.define(${_quote(name)})',
       ];
@@ -269,7 +283,7 @@ List<String> _linkSettings(PodSpec spec) => [
     if (framework != 'Flutter') '.linkedFramework(${_quote(framework)})',
   for (final library in spec.libraries) '.linkedLibrary(${_quote(library)})',
   for (final framework in spec.weakFrameworks)
-    '.unsafeFlags(["-weak_framework", ${_quote(framework)}])',
+    '.unsafeFlags(["-Xlinker", "-weak_framework", "-Xlinker", ${_quote(framework)}])',
 ];
 
 Iterable<String> _words(String? value) => (value ?? '')
@@ -278,6 +292,15 @@ Iterable<String> _words(String? value) => (value ?? '')
       (word) =>
           word.isNotEmpty && word != r'$(inherited)' && word != r'${inherited}',
     );
+
+// Podspecs can come from the network. Never pass through arbitrary driver
+// options such as response files, host plugins, output paths or linker flags.
+final _supportedClangFlag = RegExp(
+  r'^-(?:D[A-Za-z_]\w*(?:=[^\s\x00]+)?|U[A-Za-z_]\w*|W[\w=-]+|w|'
+  r'std=[A-Za-z0-9+]+|f(?:no-)?(?:objc-arc|objc-weak|blocks|exceptions|'
+  r'objc-exceptions|rtti|modules|strict-aliasing|omit-frame-pointer)|'
+  r'fvisibility=(?:hidden|default)|O[0-3sz])$',
+);
 
 List<String> _clangSettings(
   PodSpec spec,
@@ -292,6 +315,13 @@ List<String> _clangSettings(
     for (final macro in _words(spec.xcconfig['GCC_PREPROCESSOR_DEFINITIONS']))
       '-D$macro',
   ];
+  for (final flag in flags) {
+    if (!_supportedClangFlag.hasMatch(flag)) {
+      throw FlutterBuildError(
+        'Pod ${spec.name}: unsupported compiler flag "$flag".',
+      );
+    }
+  }
   return [
     '.define("COCOAPODS", to: "1")',
     for (final dir in {

@@ -188,6 +188,29 @@ void main() {
       expect(result.exitCode, 0, reason: '${result.stdout} ${result.stderr}');
     }
   });
+  test('blocks driver options from podspecs and xcconfig', () async {
+    source('Classes/Test.m', '');
+    for (final spec in [
+      const PodSpec(
+        name: 'Test',
+        sourceFiles: ['Classes/*'],
+        compilerFlags: ['-Xclang -load'],
+      ),
+      const PodSpec(
+        name: 'Test',
+        sourceFiles: ['Classes/*'],
+        xcconfig: {'OTHER_CFLAGS': '@options'},
+      ),
+      const PodSpec(name: 'Test', weakFrameworks: ['-plugin']),
+      const PodSpec(
+        name: 'Test',
+        sourceFiles: ['Classes/*'],
+        compilerFlags: ['-Wl,-option'],
+      ),
+    ]) {
+      await expectLater(generate(spec), throwsA(isA<FlutterBuildError>()));
+    }
+  });
   test('binary-only pod stages a local XCFramework', () async {
     source('Vendor/Test.xcframework/Info.plist', 'plist');
     await generate(
