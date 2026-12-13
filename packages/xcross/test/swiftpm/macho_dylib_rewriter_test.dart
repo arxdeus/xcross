@@ -23,7 +23,7 @@ const _loadWeakDylib = 0x80000018;
 const _reexportDylib = 0x8000001f;
 const _loadUpwardDylib = 0x80000023;
 
-final class _Services
+final class TestRewriteServices
     implements SwiftPmHostBuildServices<PlatformHostInterface> {
   @override
   Future<void> rewriteDylib(String path, Set<String> names) async {}
@@ -57,7 +57,7 @@ void main() {
         final library = await write(dylib, _idDylib);
         final consumer = await write('libApp.dylib', _loadDylib);
         final assembly = SwiftPmAssembly(
-          hostBuildServices: _Services(),
+          hostBuildServices: TestRewriteServices(),
           fileSystem: PosixSwiftPmArtifactFileSystem(detectPlatformHost()),
         );
         final result = await assembly.discoverAndRewriteDylibs(

@@ -15,6 +15,7 @@ import 'package:apple_developer_kit/src/shared/signing/macho_signer.dart';
 import 'package:apple_developer_kit/src/shared/signing/plist.dart';
 import 'package:cli_kit/shared/platform/file_system_inspection.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
+import 'package:meta/meta.dart';
 
 /// Writes ad-hoc code signatures (`codesign -s -`) that carry entitlements.
 ///
@@ -73,21 +74,23 @@ abstract final class AdHocSigner {
     }
     if (metadata is! Map ||
         metadata['CFBundleExecutable'] != executable ||
-        metadata['CFBundlePackageType'] != 'FMWK')
+        metadata['CFBundlePackageType'] != 'FMWK') {
       return false;
+    }
     final id = metadata['CFBundleIdentifier'];
     if (id is! String || id.trim().isEmpty) return false;
     const mhDylib = 0x6;
     final bytes = await binary.readAsBytes();
     try {
-      if (MachOLayout.parse(bytes, binary.path).fileType != mhDylib)
+      if (MachOLayout.parse(bytes, binary.path).fileType != mhDylib) {
         return false;
+      }
     } on AppleError {
       return false;
     }
     final services = AppleHostServices(
       host: host,
-      machineIdentity: const _NoIdentity(),
+      machineIdentity: const AdHocSigningIdentity(),
       permissions: FileSystemAppleFilePermissions(fs),
     );
     final tree = BundleTree(hostServices: services);
@@ -126,8 +129,9 @@ abstract final class AdHocSigner {
   }
 }
 
-final class _NoIdentity implements MachineIdentityProvider {
-  const _NoIdentity();
+@internal
+final class AdHocSigningIdentity implements MachineIdentityProvider {
+  const AdHocSigningIdentity();
 
   @override
   Future<String> read() =>

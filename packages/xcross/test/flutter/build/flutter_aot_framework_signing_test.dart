@@ -38,13 +38,15 @@ void main() {
           : (linkableMachO()..[12] = 6);
       file('App.framework/App').writeAsBytesSync(original);
       final info = file('App.framework/Info.plist')
-        ..writeAsStringSync("""<?xml version="1.0" encoding="UTF-8"?>
+        ..writeAsStringSync('''
+<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>com.example.app</string>
 <key>CFBundleExecutable</key><string>App</string>
 <key>CFBundlePackageType</key><string>FMWK</string>
-</dict></plist>""");
+</dict></plist>
+''');
       const assets = [
         'flutter_assets/AssetManifest.bin',
         'flutter_assets/packages/sample/icons/a.png',
