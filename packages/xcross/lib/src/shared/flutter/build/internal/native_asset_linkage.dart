@@ -9,9 +9,11 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/mach_o.dart';
+import 'package:xcross/src/shared/flutter/build/internal/previous_install_names.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 
 part 'dyld_bindings.dart';
+part 'moved_imports.dart';
 
 // mach_header_64 flags.
 const _headerFlagsOffset = 24;

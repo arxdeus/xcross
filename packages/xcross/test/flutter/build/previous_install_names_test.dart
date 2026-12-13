@@ -8,7 +8,7 @@ const _stub =
     '''
 --- !tapi-tbd
 tbd-version: 4
-targets: [arm64-ios, arm64e-ios, arm64-ios-simulator]
+targets: [arm64e-ios, arm64-ios-simulator]
 install-name: '/new'
 exports:
   - targets: [arm64e-ios]
@@ -26,7 +26,15 @@ void main() {
     expect(_parse(_stub, 0x0d0201), expected);
     expect(_parse(_stub, 0x1102ff), expected);
     expect(_parse(_stub, 0x110300), isEmpty);
-    expect(_parse(_stub.replaceFirst('[arm64e-ios]', '[arm64-ios]')), expected);
+    expect(_parse(_stub.replaceAll('arm64e-ios', 'arm64-ios')), expected);
+  });
+  test('uses arm64 over arm64e when both are available', () {
+    final mixed = _stub.replaceFirst(
+      'targets: [arm64e-ios,',
+      'targets: [arm64-ios, arm64e-ios,',
+    );
+    expect(_parse(mixed), isEmpty);
+    expect(_parse(mixed.replaceFirst('[arm64e-ios]', '[arm64-ios]')), expected);
   });
   test('requires matching library, format and device export targets', () {
     for (final source in [

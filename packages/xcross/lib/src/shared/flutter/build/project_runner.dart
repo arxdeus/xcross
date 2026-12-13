@@ -2,6 +2,8 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import 'dart:io';
+
 import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:darwin_sdk_kit/shared/sdk/darwin_sdk.dart';
@@ -15,6 +17,7 @@ import 'package:xcross/src/shared/apple/build/apple_native_toolchain.dart';
 import 'package:xcross/src/shared/apple/build/native_target_compiler.dart';
 import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
 import 'package:xcross/src/shared/flutter/build/build_warnings.dart';
+import 'package:xcross/src/shared/flutter/build/internal/native_asset_linkage.dart';
 import 'package:xcross/src/shared/flutter/build/project_runner_sources.dart';
 import 'package:xcross/src/shared/flutter/constants.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
@@ -457,6 +460,30 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
 
     if (!files.file(outputPath).existsSync()) {
       throw FlutterBuildError('error: the linker did not produce $outputPath');
+    }
+    if (isRelease) {
+      final executable = files.file(outputPath);
+      final bytes = await executable.readAsBytes();
+      final changed = restoreMovedWeakImports(
+        bytes,
+        readStub: (name) {
+          final stub = files.file(
+            p.join(
+              iosSdk,
+              'usr',
+              'lib',
+              'swift',
+              '${p.posix.basenameWithoutExtension(name)}.tbd',
+            ),
+          );
+          try {
+            return stub.readAsStringSync();
+          } on FileSystemException {
+            return null;
+          }
+        },
+      );
+      if (changed > 0) await executable.writeAsBytes(bytes);
     }
     runtime.runner.makeExecutable(outputPath);
     return outputPath;

@@ -33,11 +33,12 @@ Map<String, String> previousInstallNames(
   final exports = document['exports'];
   if (targets.isEmpty || exports is! YamlList) return const {};
 
+  final target = targets.contains('arm64-ios') ? 'arm64-ios' : 'arm64e-ios';
   final names = <String, String>{};
   final ambiguous = <String>{};
   for (final group in exports) {
     if (group is! YamlMap ||
-        !_deviceTargets(group['targets']).any(targets.contains)) {
+        !_deviceTargets(group['targets']).contains(target)) {
       continue;
     }
     final symbols = group['symbols'];

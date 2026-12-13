@@ -9,7 +9,8 @@ import 'package:xcross/src/shared/flutter/build/internal/native_asset_linkage.da
 
 const _new = '/usr/lib/swift/libswiftNew.dylib';
 const _old = '/usr/lib/swift/libswiftOld.dylib';
-const _stub = r'''--- !tapi-tbd
+const _stub = r'''
+--- !tapi-tbd
 tbd-version: 4
 targets: [ arm64-ios ]
 install-name: /usr/lib/swift/libswiftNew.dylib
@@ -52,8 +53,14 @@ void main() {
     });
   }
 
+  unchanged(
+    'inconsistent provider in bind stream',
+    _runner()..[_bind + 3] = 0x11,
+  );
   unchanged('strong declaring library', _runner(weakLoad: false));
   unchanged('no remaining weak bindings', _runner(weakStay: false));
+  unchanged('zero live binds', _runner(stayBind: [0xc0, 0, 0]));
+  unchanged('overlong ordinal', _runner(stayOrdinal: [0x20, 0x81, 0x80, 0]));
   unchanged('signed', _runner(extraCommand: 0x1d));
   unchanged('chained fixups', _runner(extraCommand: 0x80000034));
   unchanged('simulator', _runner(platform: 7));
@@ -76,12 +83,15 @@ void main() {
 Uint8List _runner({
   bool weakLoad = true,
   bool weakStay = true,
+  List<int> stayBind = const [0x90],
+  List<int> stayOrdinal = const [0x11],
   int? extraCommand,
   int platform = 2,
 }) {
   final bytes = Uint8List(_strings + 64);
   final data = ByteData.sublistView(bytes);
-  void words(int at, List<int> values) {
+  void words(int start, List<int> values) {
+    var at = start;
     for (final value in values) {
       data.setUint32(at, value, Endian.little);
       at += 4;
@@ -141,11 +151,11 @@ Uint8List _runner({
     ...'_old'.codeUnits,
     0,
     0x90,
-    0x11,
+    ...stayOrdinal,
     if (weakStay) 0x41 else 0x40,
     ...'_stay'.codeUnits,
     0,
-    0x90,
+    ...stayBind,
     0,
   ];
   bytes.setAll(_bind, binds);

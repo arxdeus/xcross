@@ -67,10 +67,16 @@ final class DyldBindStream {
     return utf8.decode(Uint8List.sublistView(bytes, start, cursor - 1));
   }
 
-  void read(Set<String> names, {required bool lazy, required bool weak}) {
+  void read(
+    Set<String> names, {
+    required bool lazy,
+    required bool weak,
+    void Function(String symbol, int ordinal, int opcodeOffset)? onBind,
+  }) {
     String? symbol;
     var hasSegment = false;
-    var hasOrdinal = weak;
+    int? ordinal = weak ? 0 : null;
+    var opcodeOffset = -1;
     var bound = false;
     var done = false;
     while (cursor < bytes.length) {
@@ -81,7 +87,7 @@ final class DyldBindStream {
         bound = false;
         symbol = null;
         hasSegment = false;
-        hasOrdinal = weak;
+        ordinal = weak ? 0 : null;
         continue;
       }
       if ((done && !lazy) || (lazy && bound)) throw const FormatException();
@@ -89,12 +95,18 @@ final class DyldBindStream {
       bound = false;
       switch (byte) {
         case >= 0x10 && <= 0x1f || 0x30 || 0x3d || 0x3e || 0x3f:
-          hasOrdinal = true;
+          ordinal = byte < 0x20 ? byte & 15 : 0;
         case 0x20:
+          final start = cursor;
           _skipLeb();
-          hasOrdinal = true;
+          ordinal = switch (cursor - start) {
+            1 => bytes[start],
+            2 => (bytes[start] & 0x7f) | (bytes[start + 1] << 7),
+            _ => throw const FormatException(),
+          };
         case 0x40 || 0x41 || 0x48:
           if (lazy && symbol != null) throw const FormatException();
+          opcodeOffset = cursor - 1;
           symbol = _symbol();
           if (!lazy) names.add(symbol);
           bound = weak && byte == 0x48;
@@ -109,12 +121,19 @@ final class DyldBindStream {
           if (lazy || !hasSegment) throw const FormatException();
           _skipLeb();
         case 0x90 || 0xa0 || >= 0xb0 && <= 0xbf || 0xc0:
-          if (symbol == null || !hasSegment || !hasOrdinal) {
+          if (symbol == null || !hasSegment || ordinal == null) {
             throw const FormatException();
           }
           if (lazy && byte != 0x90) throw const FormatException();
-          if (byte == 0xc0) _skipLeb();
+          if (byte == 0xc0) {
+            final start = cursor;
+            _skipLeb();
+            if (bytes[cursor - 1] == 0 || cursor - start > 5) {
+              throw const FormatException();
+            }
+          }
           if (byte == 0xa0 || byte == 0xc0) _skipLeb();
+          onBind?.call(symbol, ordinal, opcodeOffset);
           if (lazy) names.add(symbol);
           bound = true;
         default:
