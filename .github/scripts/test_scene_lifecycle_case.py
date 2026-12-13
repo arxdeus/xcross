@@ -91,7 +91,7 @@ class SceneLifecycleTests(unittest.TestCase):
         self.assertIn('--ready-marker XCROSS_COMPOSE_READY', compose)
         self.assertIn('--target aarch64-apple-ios-sim --target aarch64-apple-ios', flutter)
         self.assertIn('xcross --verbose flutter build --target-platform simulator --debug', flutter)
-        self.assertIn('--expect-scene-delegate SceneDelegate', flutter)
+        self.assertIn('--expect-scene-delegate Runner.SceneDelegate --expect-scene-storyboard Main', flutter)
         self.assertIn('--observe-seconds 30 --grace-seconds 10 --ready-marker XCROSS_FLUTTER_EXAMPLE_READY', flutter)
 
     def test_failed_build_does_not_pass_through_tee_or_contaminate_sibling(self):

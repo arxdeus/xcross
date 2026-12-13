@@ -78,7 +78,7 @@ else
       tee "$logs/flutter-example-build.log"
   )
   apps=(examples/flutter_example/build/xcross-ios-simulator/*.app)
-  static=(--expect-scene-delegate SceneDelegate)
+  static=(--expect-scene-delegate Runner.SceneDelegate --expect-scene-storyboard Main)
   smoke=(--observe-seconds 30 --grace-seconds 10 --ready-marker XCROSS_FLUTTER_EXAMPLE_READY)
 fi
 test "${#apps[@]}" -eq 1

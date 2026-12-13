@@ -674,7 +674,7 @@ jobs:
           check() { python3 "$GITHUB_WORKSPACE/.github/scripts/ios_bundle_check.py" "$1" \
             --expect-icon AppIcon --expect-launch-image LaunchImage \
             --expect-entitlements aps-environment com.apple.developer.associated-domains --no-private-keys \
-            --no-ib-sources --expect-scene-delegate SceneDelegate \
+            --no-ib-sources --expect-scene-delegate Runner.SceneDelegate --expect-scene-storyboard Main \
             --expect-bundle-file SDWebImage_SDWebImage.bundle/PrivacyInfo.xcprivacy \
             google_mobile_ads_google_mobile_ads.bundle/GADTSmallTemplateView.nib \
             google_mobile_ads_google_mobile_ads.bundle/GADTMediumTemplateView.nib \
@@ -714,7 +714,7 @@ jobs:
           function Check($path) {
             python $checker $path --expect-icon AppIcon --expect-launch-image LaunchImage `
               --expect-entitlements aps-environment com.apple.developer.associated-domains --no-private-keys `
-              --no-ib-sources --expect-scene-delegate SceneDelegate `
+              --no-ib-sources --expect-scene-delegate Runner.SceneDelegate --expect-scene-storyboard Main `
               --expect-bundle-file SDWebImage_SDWebImage.bundle/PrivacyInfo.xcprivacy `
               google_mobile_ads_google_mobile_ads.bundle/GADTSmallTemplateView.nib `
               google_mobile_ads_google_mobile_ads.bundle/GADTMediumTemplateView.nib `
@@ -758,7 +758,7 @@ jobs:
           apps=(build/xcross-ios-simulator/*.app)
           test "${#apps[@]}" -eq 1
           python3 "$GITHUB_WORKSPACE/.github/scripts/ios_bundle_check.py" "${apps[0]}" \
-            --expect-scene-delegate SceneDelegate
+            --expect-scene-delegate Runner.SceneDelegate --expect-scene-storyboard Main
 
       - name: Build Flutter example for ARM64 simulator on Windows
         if: runner.os == 'Windows' && steps.darwin.outputs.available == 'true'
@@ -771,7 +771,7 @@ jobs:
           $apps = @(Get-ChildItem build/xcross-ios-simulator -Directory -Filter *.app)
           if ($apps.Count -ne 1) { throw "Expected one simulator .app, found $($apps.Count)" }
           python (Join-Path $env:GITHUB_WORKSPACE '.github/scripts/ios_bundle_check.py') $apps[0].FullName `
-            --expect-scene-delegate SceneDelegate
+            --expect-scene-delegate Runner.SceneDelegate --expect-scene-storyboard Main
           if ($LASTEXITCODE -ne 0) { throw 'Simulator scene lifecycle check failed' }
 
       - name: Upload Flutter example release IPA
@@ -1295,7 +1295,7 @@ jobs:
           apps=(examples/flutter_example/build/xcross-ios-simulator/*.app)
           test "${#apps[@]}" -eq 1
           python3 .github/scripts/ios_bundle_check.py "${apps[0]}" \
-            --expect-scene-delegate SceneDelegate
+            --expect-scene-delegate Runner.SceneDelegate --expect-scene-storyboard Main
           python3 .github/scripts/simulator_smoke.py "${apps[0]}" \
             --output "$RUNNER_TEMP/ios-simulator-smoke/flutter-example" \
             --observe-seconds 30 --grace-seconds 10 \

@@ -311,6 +311,20 @@ class SceneT(unittest.TestCase):
         e = self.errs(self.app(self.scene_fs()), cls="SceneDelegate")
         self.assertIn("UISceneDelegateClassName", " ".join(e))
 
+    def test_project_runner_scene(self):
+        args = ["--expect-scene-delegate", "Runner.SceneDelegate",
+                "--expect-scene-storyboard", "Main"]
+        info = self.role(UISceneDelegateClassName="Runner.SceneDelegate",
+                         UISceneStoryboardFile="Main")
+        fs = self.scene_fs(info, b"\0_TtC6Runner13SceneDelegate\0")
+        fs["Base.lproj/Main.storyboardc/Info.plist"] = b"plist"
+        self.assertEqual(c.main([self.app(fs), *args]), 1)
+        fs["Base.lproj/Main.storyboardc/Scene.nib"] = b"nib"
+        self.assertEqual(c.main([self.app(fs), *args]), 0)
+        self.assertEqual(c.main([self.app(fs), *args[:-1], "Other"]), 1)
+        fs["Runner"] = b"SceneDelegate\0_TtC5Other13SceneDelegate\0"
+        self.assertEqual(c.main([self.app(fs), *args]), 1)
+
     def test_module_prefixed_class(self):
         info = self.role(UISceneDelegateClassName="Runner.XcrossSceneDelegate")
         e = self.errs(self.app(self.scene_fs(info)))

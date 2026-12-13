@@ -32,7 +32,7 @@ runs:
         test "${#apps[@]}" -eq 1
         python3 .github/scripts/ios_bundle_check.py "${apps[0]}" \
           --expect-icon AppIcon --expect-launch-image LaunchImage \
-          --no-ib-sources --expect-scene-delegate SceneDelegate \
+          --no-ib-sources --expect-scene-delegate Runner.SceneDelegate --expect-scene-storyboard Main \
           --expect-bundle-file SDWebImage_SDWebImage.bundle/PrivacyInfo.xcprivacy \
           google_mobile_ads_google_mobile_ads.bundle/GADTSmallTemplateView.nib \
           google_mobile_ads_google_mobile_ads.bundle/GADTMediumTemplateView.nib \

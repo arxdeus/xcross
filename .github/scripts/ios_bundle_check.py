@@ -10,7 +10,7 @@ Usage:
       [--expect-launch-image NAME] [--expect-icon NAME] [--no-private-keys]
       [--no-loose-dylibs] [--expect-device-family 1,2]
       [--expect-framework-file PATH ...]
-      [--expect-scene-delegate CLASS] [--no-main-storyboard]
+      [--expect-scene-delegate CLASS] [--expect-scene-storyboard NAME] [--no-main-storyboard]
       [--allow-missing-assets-car]
   ios_bundle_check.py add-entitlements <ios-dir>   (CI fixture helper)
 """
@@ -121,7 +121,8 @@ def check(path, entitlements=(), launch_image=None, icon=None,
           private_keys_absent=False, expect_bundle_files=(), no_ib_sources=False,
           expect_lf=(), no_loose_dylibs=False, expect_device_family=None,
           expect_framework_file=(), expect_scene_delegate=None,
-          no_main_storyboard=False, allow_missing_assets_car=False):
+          no_main_storyboard=False, allow_missing_assets_car=False,
+          expect_scene_storyboard=None):
     errors, notes = [], []
     b = Bundle(path)
     try:
@@ -201,7 +202,8 @@ def check(path, entitlements=(), launch_image=None, icon=None,
     errors.extend(check_frameworks(b, notes))
 
     if expect_scene_delegate:
-        errors.extend(check_scene_delegate(b, info, expect_scene_delegate, notes))
+        errors.extend(check_scene_delegate(b, info, expect_scene_delegate, notes,
+                                           expect_scene_storyboard))
     if no_main_storyboard:
         for k in MAIN_UI_KEYS:
             for v in (k, k + "~ipad", k + "~iphone"):
@@ -233,7 +235,7 @@ def check(path, entitlements=(), launch_image=None, icon=None,
 MAIN_UI_KEYS = ("UIMainStoryboardFile", "NSMainNibFile")
 
 
-def check_scene_delegate(b, info, cls, notes):
+def check_scene_delegate(b, info, cls, notes, storyboard=None):
     """iOS 27 traps apps without UIKit scene lifecycle adoption (#184): the
     application role must name CLASS as scene delegate and the executable
     must define that Objective-C class."""
@@ -256,14 +258,27 @@ def check_scene_delegate(b, info, cls, notes):
     scene = first.get("UISceneClassName", "UIWindowScene")
     if scene != "UIWindowScene":
         errors.append(f"UISceneClassName {scene!r} != 'UIWindowScene'")
-    if "UISceneStoryboardFile" in first:
+    if storyboard:
+        got = first.get("UISceneStoryboardFile")
+        if got != storyboard:
+            errors.append(f"UISceneStoryboardFile {got!r} != {storyboard!r}")
+        nib = rf"(?:[^/]+\.lproj/)?{re.escape(storyboard)}\.storyboardc/[^/]+\.nib"
+        if not any(b.has(n.rsplit('/', 1)[0] + '/Info.plist')
+                   for n in b.names if re.fullmatch(nib, n)):
+            errors.append(f"{storyboard}.storyboardc is missing or incomplete")
+    elif "UISceneStoryboardFile" in first:
         errors.append(f"scene configuration has UISceneStoryboardFile="
                       f"{first['UISceneStoryboardFile']!r}")
     exe = info.get("CFBundleExecutable", "Runner")
     if not b.has(exe):
         errors.append(f"executable {exe} missing")
-    elif cls.encode() + b"\0" not in b.read(exe):
-        errors.append(f"ObjC class {cls} not found in {exe}")
+    else:
+        runtime = cls
+        if "." in cls:
+            module, name = cls.split(".", 1)
+            runtime = f"_TtC{len(module)}{module}{len(name)}{name}"
+        if runtime.encode() + b"\0" not in b.read(exe):
+            errors.append(f"ObjC class {runtime} not found in {exe}")
     notes.append(f"scene delegate {cls} checked")
     return errors
 
@@ -453,16 +468,20 @@ def main(argv):
                    type=lambda v: [int(x) for x in v.split(",")])
     p.add_argument("--expect-framework-file", nargs="*", default=[])
     p.add_argument("--expect-scene-delegate")
+    p.add_argument("--expect-scene-storyboard")
     p.add_argument("--no-main-storyboard", action="store_true")
     # Apps without an asset catalog (the Compose example) compile no Assets.car.
     p.add_argument("--allow-missing-assets-car", action="store_true")
     a = p.parse_args(argv)
+    if a.expect_scene_storyboard and not a.expect_scene_delegate:
+        p.error("--expect-scene-storyboard requires --expect-scene-delegate")
     errors, notes = check(a.path, a.expect_entitlements, a.expect_launch_image,
                           a.expect_icon, a.no_private_keys,
                           a.expect_bundle_file, a.no_ib_sources, a.expect_lf,
                           a.no_loose_dylibs, a.expect_device_family,
                           a.expect_framework_file, a.expect_scene_delegate,
-                          a.no_main_storyboard, a.allow_missing_assets_car)
+                          a.no_main_storyboard, a.allow_missing_assets_car,
+                          a.expect_scene_storyboard)
     for n in notes:
         print(n)
     for e in errors:
