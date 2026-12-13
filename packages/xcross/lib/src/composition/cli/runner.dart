@@ -25,6 +25,7 @@ import 'package:xcross/src/composition/cli/cache_command.dart';
 import 'package:xcross/src/composition/cli/compose_command.dart';
 import 'package:xcross/src/composition/cli/doctor_sections.dart';
 import 'package:xcross/src/composition/cli/flutter_command.dart';
+import 'package:xcross/src/composition/cli/plugin_list_command.dart';
 import 'package:xcross/src/composition/cli/install_command.dart';
 import 'package:xcross/src/composition/cli/swift_command.dart';
 import 'package:xcross/src/composition/cli/upload_command.dart';
@@ -339,6 +340,12 @@ abstract final class XcrossCli {
       IdeCommand(ideLauncher),
       UpdateCommand(runtime),
       CompletionCommand(write: runtime.log.output.write),
+      PluginCommand(
+        fileSystem: runtime.host.fileSystem,
+        paths: runtime.host.paths.context,
+        environment: runtime.runner.effectiveEnvironment,
+        write: runtime.log.output.write,
+      ),
     ];
     for (final command in commands) {
       if (!excluded.contains(command.name.toLowerCase())) {
