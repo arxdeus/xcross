@@ -11,6 +11,7 @@ import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/build_settings/build_setting_expander.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
 import 'package:xcross/src/shared/flutter/build/ios_plugins.dart';
+import 'package:xcross/src/shared/flutter/cocoapods/pod_spec_parser.dart';
 import 'package:xcross/src/shared/flutter/project/runner_build_settings.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/shared/swiftpm/manifest_lexer.dart';
@@ -59,7 +60,16 @@ final class IosDeploymentTargetResolver {
       fileSystem,
     ).discoverSync(projectRoot)) {
       final manifest = fileSystem.file(plugin.swiftPackageManifest);
-      if (!manifest.existsSync()) continue;
+      if (!manifest.existsSync()) {
+        if (plugin.usesCocoaPods) {
+          final file = fileSystem.file(plugin.podspecPath);
+          final spec = parsePodSpec(file.readAsStringSync(), path: file.path);
+          if (_normalize(spec.deploymentTarget) case final String floor) {
+            yield floor;
+          }
+        }
+        continue;
+      }
       for (final version in SwiftPmManifestLexer.iosPlatformVersions(
         manifest.readAsStringSync(),
       )) {

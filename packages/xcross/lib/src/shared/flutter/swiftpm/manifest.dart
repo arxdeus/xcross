@@ -167,7 +167,7 @@ $targetDependencies            ]
       final pluginClass = plugin.pluginClassIos;
       if (pluginClass == null) continue;
       pluginCount++;
-      imports.writeln('import ${plugin.name}');
+      imports.writeln('import ${plugin.podModule ?? plugin.name}');
       final registration = StringBuffer();
       if (verbose) {
         registration.writeln('''

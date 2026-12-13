@@ -111,6 +111,8 @@ final class SwiftPmDiscovery<T extends PlatformHostInterface> {
         in plugins.toList()..sort((a, b) => a.name.compareTo(b.name))) {
       add(plugin.name);
       add(plugin.platformDirectoryName);
+      add(plugin.pluginClassIos ?? '');
+      add(plugin.podModule ?? '');
       await addTree(plugin.swiftPackageDir);
     }
     final frameworkFiles = <File>[];

@@ -5841,26 +5841,26 @@ module FirebaseFirestore {
       },
     );
 
-    test(
-      'returns null when plugins exist but none use Swift Package Manager',
-      () async {
-        final podspecOnly = p.join(tmp.path, 'plugin_pod');
-        Directory(p.join(podspecOnly, 'ios')).createSync(recursive: true);
-        File(
-          p.join(podspecOnly, 'ios', 'plugin_pod.podspec'),
-        ).writeAsStringSync('');
-        final plugin = IosPlugin(
-          fileSystem: _swiftPmRuntime.host.fileSystem,
-          name: 'plugin_pod',
-          packageRoot: podspecOnly,
-        );
-        final workspace = SwiftPmWorkspace.forProject(
-          tmp.path,
-          environment: {'XCROSS_CACHE_DIR': tmp.path},
-          policy: _swiftPmRuntime.flutterPolicy,
-        );
-
-        final result = await _plugins.build(
+    test('podspec-only plugins reach native build preparation', () async {
+      final plugin = makePlugin('plugin_pod', pluginClass: 'PodPlugin');
+      File(plugin.swiftPackageManifest).deleteSync();
+      File(plugin.podspecPath).writeAsStringSync('''
+Pod::Spec.new do |s|
+  s.name = 'plugin_pod'
+  s.source_files = 'Classes/**/*'
+  s.dependency 'Flutter'
+end
+''');
+      File(p.join(plugin.packageRoot, 'ios', 'Classes', 'Plugin.swift'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('import Flutter');
+      final workspace = SwiftPmWorkspace.forProject(
+        tmp.path,
+        environment: {'XCROSS_CACHE_DIR': tmp.path},
+        policy: _swiftPmRuntime.flutterPolicy,
+      );
+      await expectLater(
+        _plugins.build(
           projectRoot: tmp.path,
           workspace: workspace,
           plugins: [plugin],
@@ -5869,14 +5869,19 @@ module FirebaseFirestore {
             '15.0',
             platform: IPhoneBuildPlatform(),
           ),
-          artifactJunctionCapabilityResolver: () async =>
-              fail('must not resolve capabilities for ObjC-only plugins'),
-        );
-
-        expect(result, isNull);
-        expect(Directory(workspace.packages).existsSync(), isFalse);
-      },
-    );
+          artifactJunctionCapabilityResolver: () =>
+              throw StateError('resolver reached'),
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            'resolver reached',
+          ),
+        ),
+      );
+      expect(File(plugin.swiftPackageManifest).existsSync(), isFalse);
+    });
 
     test('invokes the capability resolver once for SPM plugins', () async {
       final plugin = makePlugin('resolver_plugin');

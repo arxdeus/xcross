@@ -176,13 +176,7 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
     );
   }
 
-  /// Discover the project's iOS plugins and build the aggregate Swift
-  /// Package Manager plugins library, if any exist.
-  ///
-  /// Returns the built dylibs, or null when there's nothing to build — no
-  /// plugins at all, or only CocoaPods-only ones xcross doesn't support (a
-  /// warning is logged for those; matching Flutter's own tool, this doesn't
-  /// fail the build).
+  /// Build SwiftPM and podspec plugins together, with one registrant.
   Future<SwiftPmBuildResult?> _buildPlugins(
     String flutterRoot, {
     required IosDeploymentTarget deploymentTarget,
@@ -191,18 +185,11 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
     final plugins = await PluginDiscovery(
       runtime.host.fileSystem,
     ).discover(projectRoot);
-    final spmPlugins = <IosPlugin>[];
+    final nativePlugins = <IosPlugin>[];
     for (final plugin in plugins) {
       final dir = plugin.platformDirectoryName;
-      if (plugin.usesSwiftPackageManager) {
-        spmPlugins.add(plugin);
-      } else if (plugin.usesCocoaPods) {
-        runtime.runner.log.logWarn(
-          'Plugin "${plugin.name}" only ships a CocoaPods podspec '
-          '(no $dir/${plugin.name}/Package.swift); its native iOS code will '
-          'not be included. xcross only supports Swift Package Manager '
-          'plugins.',
-        );
+      if (plugin.usesSwiftPackageManager || plugin.usesCocoaPods) {
+        nativePlugins.add(plugin);
       } else if (plugin.declaresNativeIosCode) {
         // The plugin's pubspec claims a native iOS pluginClass, but neither a
         // Package.swift nor a podspec turned up where they were looked for.
@@ -217,7 +204,7 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
         );
       }
     }
-    if (spmPlugins.isEmpty) return null;
+    if (nativePlugins.isEmpty) return null;
 
     final xcframework = runtime
         .engineCache(flutterRoot, mode: options.buildMode)
@@ -239,7 +226,7 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
           : SwiftPmBuildConfiguration.debug,
       projectRoot: projectRoot,
       workspace: workspace,
-      plugins: spmPlugins,
+      plugins: nativePlugins,
       flutterXcframework: xcframework,
       deploymentTarget: deploymentTarget,
       verbose: verbose,

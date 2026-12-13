@@ -13,6 +13,7 @@ import 'package:darwin_sdk_kit/shared/toolchain/darwin_toolchain_resolver.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/flutter/build/ios_plugins.dart';
+import 'package:xcross/src/shared/flutter/cocoapods/prepare_plugins.dart';
 import 'package:xcross/src/shared/flutter/swiftpm/flutter_staging.dart';
 import 'package:xcross/src/shared/flutter/swiftpm/manifest.dart';
 import 'package:xcross/src/shared/swiftpm/apple_tool_shims.dart';
@@ -136,8 +137,8 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         workspace: workspace,
       );
 
-  /// Builds the aggregate archive for the subset of [plugins] that use Swift
-  /// Package Manager. Returns null if there is nothing to build.
+  /// Builds the aggregate archive for native Flutter plugins, adapting
+  /// podspec-only packages before SwiftPM staging and fingerprinting.
   ///
   /// [projectRoot]        — Flutter project containing generated packages.
   /// [flutterXcframework] — Path to the real `Flutter.xcframework` (from
@@ -161,9 +162,13 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
     'Building Flutter plugins (Swift Package Manager)',
     () async {
       final outputDir = workspace.packages;
-      final spmPlugins = plugins
-          .where((plugin) => plugin.usesSwiftPackageManager)
-          .toList();
+      final prepared = await preparePlugins(
+        plugins: plugins,
+        projectRoot: projectRoot,
+        workspace: workspace,
+        fileSystem: runtime.host.fileSystem,
+      );
+      final spmPlugins = prepared.plugins;
       if (spmPlugins.isEmpty) return null;
       await runtime.hostPolicy.hostEnvironment();
       final capabilities =
@@ -283,7 +288,7 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
           packageIdentities: pluginIdentities,
           promotedProducts: promotedProducts,
         );
-        return reused;
+        return prepared.withResources(reused);
       }
       final targetDirectory = runtime.artifactFileSystem.directory(
         targetOutputDir,
@@ -381,7 +386,7 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         promotedProducts: promotedProducts,
       );
       await runtime.filesystem.writeStable(fingerprintFile.path, fingerprint);
-      return result;
+      return prepared.withResources(result);
     },
   );
 }
