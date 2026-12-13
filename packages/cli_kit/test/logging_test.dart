@@ -114,6 +114,38 @@ void main() {
     expect(output.lines, hasLength(count));
   });
 
+  test('timed spinner updates in dim text and stops on completion', () async {
+    output = RecordingLogOutput(supportsAnsi: true, terminalColumns: 16);
+    log = Log(output: output);
+    final step = log.beginStep('Building', showElapsed: true);
+    final duration = RegExp(r'Building \x1b\[2m(\d+\.\ds)');
+    final first = duration.firstMatch(output.writes.single)!.group(1);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(duration.firstMatch(output.writes.last)!.group(1), isNot(first));
+    step.done();
+    final count = output.writes.length;
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    expect(output.writes, hasLength(count));
+    expect(output.lines.single, contains('Building'));
+  });
+
+  test('timed spinner drops duration before shortening the label', () {
+    output = RecordingLogOutput(supportsAnsi: true, terminalColumns: 11);
+    log = Log(output: output);
+    log.beginStep('Building', showElapsed: true);
+    expect(output.writes.single, endsWith(' Building\x1b[K\n'));
+    log.beginStep('Building more', showElapsed: true);
+    expect(output.writes.last, endsWith(' Buildin…\x1b[K\n'));
+    log.beginStep('Building more');
+    expect(output.writes.last, endsWith(' Building more\x1b[K\n'));
+  });
+
+  test('plain steps ignore live timing', () {
+    log.beginStep('Building', showElapsed: true);
+    expect(output.lines.single, 'Building…');
+    expect(output.writes, isEmpty);
+  });
+
   test('spinner truncates tail and cleanup cancels redraw timers', () async {
     final terminal = RecordingLogOutput(
       supportsAnsi: true,
