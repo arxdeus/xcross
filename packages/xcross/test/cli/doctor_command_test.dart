@@ -98,11 +98,13 @@ void main() {
     expect(sections.flutter.map((section) => section.title), [
       'Flutter project',
       'iOS toolchain',
+      'Optional CocoaPods tools',
       'Deployment',
     ]);
     expect(sections.compose.map((section) => section.title), [
       'Compose project',
       'Compose toolchain',
+      'Optional CocoaPods tools',
       'Deployment',
     ]);
   });

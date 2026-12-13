@@ -32,6 +32,45 @@ import '../log_fixture.dart';
 import 'auth_fixture.dart';
 
 void main() {
+  for (final host in <PlatformHostInterface>[
+    LinuxHost(
+      currentDirectory: '/fixture',
+      environment: const {'PATH': '/fixture/bin'},
+    ),
+    WindowsHost(
+      currentDirectory: r'C:\fixture',
+      environment: const {'PATH': r'C:\fixture\bin', 'PATHEXT': '.exe;.bat'},
+    ),
+  ]) {
+    test('optional CocoaPods tools on ${host.name} follow PATH', () async {
+      final fixture = DoctorServiceFixture(baseHost: host, usePathLookup: true);
+      addTearDown(fixture.dispose);
+      final missing = await fixture.checks.cocoaPods();
+      expect(missing.map((check) => check.name), ['Ruby', 'CocoaPods']);
+      expect(
+        missing.map((check) => check.status),
+        everyElement(DoctorStatus.warning),
+      );
+
+      final paths = host.paths.context;
+      final bin = paths.join(paths.current, 'bin');
+      final ruby = paths.join(bin, host.paths.executableName('ruby'));
+      final pod = paths.join(
+        bin,
+        host.paths.executableName('pod', extension: '.bat'),
+      );
+      fixture.fileSystem.directory(bin).createSync(recursive: true);
+      fixture.fileSystem.file(ruby).writeAsStringSync('ruby');
+      fixture.fileSystem.file(pod).writeAsStringSync('pod');
+      final present = await fixture.checks.cocoaPods();
+      expect(
+        present.map((check) => check.status),
+        everyElement(DoctorStatus.success),
+      );
+      expect(present.map((check) => check.path), [ruby, pod]);
+    });
+  }
+
   test(
     'doctor consumes selected host and explicit compiler directories',
     () async {
@@ -442,6 +481,7 @@ final class DoctorServiceFixture {
   DoctorServiceFixture({
     required PlatformHostInterface baseHost,
     Map<String, String>? tools,
+    bool usePathLookup = false,
     bool sdkInstalled = true,
     Future<List<DoctorCheck>> Function()? swiftEnvironmentChecks,
     List<String> configuredPath = const [],
@@ -485,7 +525,7 @@ final class DoctorServiceFixture {
     runner = ProcessRunner(
       host,
       log: log,
-      toolLookup: lookup,
+      toolLookup: usePathLookup ? null : lookup,
       stdinStream: const Stream.empty(),
       stdoutSink: testByteSink(),
       stderrSink: testByteSink(),
