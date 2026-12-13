@@ -399,7 +399,7 @@ if ((Test-Wanted 'llvm') -and (-not $clangMajor -or $clangMajor -lt $MinClang -o
   } else {
     $sha = if ($LlvmPinSha) { $LlvmPinSha } elseif ($asset.digest -like 'sha256:*') { $asset.digest.Substring(7) }
     $arguments = if ($asset.name -like '*.msi') {
-      @('/passive', '/norestart') + $(if ($LlvmDir) { @("INSTALLDIR=`"$LlvmDir`"") } else { @() })
+      @('/passive', '/norestart') + $(if ($LlvmDir) { @("INSTALL_ROOT=`"$LlvmDir`"") } else { @() })
     } else {
       @('/S') + $(if ($LlvmDir) { @("/D=$LlvmDir") } else { @() })
     }

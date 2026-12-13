@@ -119,8 +119,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      # The release and toolchain steps of the action, against the real
-      # release assets, Swift downloads and setup scripts.
+      # Use released CLI assets with the checkout's Windows setup scripts.
       - name: install-xcross
         shell: bash
         env:
@@ -133,6 +132,7 @@ jobs:
         shell: bash
         env:
           XCROSS_CI_HOME: ${{ runner.temp }}/xcross-ci
+          XCROSS_CI_WINDOWS_SETUP_MANIFEST: ${{ github.workspace }}/setup/managers.yaml
           GITHUB_TOKEN: ${{ github.token }}
         run: bash ci/xcross-ci.sh install-toolchain
       - name: Toolchain is usable in later steps

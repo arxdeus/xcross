@@ -316,6 +316,14 @@ class WorkflowSecurityTests(unittest.TestCase):
         self.assertRegex(gate.group(1), r"(?:^| -or )-not \(Find-IosLinker \$requiredLlvmBin\)$")
         self.assertLess(required_bin.start(), gate.start())
 
+    def test_direct_setup_uses_the_installer_specific_llvm_root(self):
+        source = (ROOT / "setup/direct.ps1").read_text()
+        arguments = source.split("    $arguments = if ($asset.name -like '*.msi') {\n", 1)[1]
+        msi, nsis = arguments.split("    } else {\n", 1)
+        self.assertIn('INSTALL_ROOT=`"$LlvmDir`"', msi)
+        self.assertNotIn('INSTALLDIR=', msi)
+        self.assertIn('"/D=$LlvmDir"', nsis.split("    }\n", 1)[0])
+
     def test_architecture_runs_on_main_push_and_non_draft_pull_requests(self):
         source = (WORKFLOWS / "architecture.yml").read_text()
         triggers = re.search(r"(?ms)^on:\n(.*?)^\S", source).group(1)
