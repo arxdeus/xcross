@@ -126,6 +126,25 @@ EXTERNAL SOURCES:
 ''');
     expect(collect().resources.single.relative, 'sample.txt');
   });
+  test('matches a development root by directory identity, not spelling', () {
+    final ext = Directory.systemTemp.createTempSync('pod sources ');
+    addTearDown(() => ext.deleteSync(recursive: true));
+    final pod = Directory(p.join(ext.path, 'LocalKit'))..createSync();
+    final alias = Link(p.join(ext.path, 'alias'))..createSync(pod.path);
+    final file = File(p.join(pod.path, 'nested', 'notice.txt'))
+      ..createSync(recursive: true);
+    final relative = p.relative(file.path, from: p.join(root.path, 'Pods'));
+    put(inputs, r'${PODS_ROOT}/' + p.split(relative).join('/'));
+    put(
+      'Pods/Manifest.lock',
+      "EXTERNAL SOURCES:\n  Kit:\n    :path: '${alias.path}'\n",
+    );
+    expect(collect().resources.single.source, file.path);
+    final outside = File(p.join(ext.path, 'outside.txt'))..createSync();
+    final escape = p.relative(outside.path, from: p.join(root.path, 'Pods'));
+    put(inputs, r'${PODS_ROOT}/' + p.split(escape).join('/'));
+    expect(collect, throwsA(isA<XcrossError>()));
+  });
   test('script fallback selects configuration without executing shell', () {
     put('LocalKit/sample.txt');
     put('$base.sh', r'''

@@ -9,6 +9,7 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project.dart';
 import 'package:xcross/src/shared/cocoapods/pod_aggregate.dart';
+import 'package:xcross/src/shared/cocoapods/pod_resources.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/swiftpm/resource_manifest.dart';
 import 'package:yaml/yaml.dart';
@@ -51,14 +52,14 @@ podAssets({
     final source = p.normalize(path);
     final base = p.isWithin(root, source)
         ? root
-        : developmentRoots.where((r) => p.isWithin(r, source)).firstOrNull;
+        : _developmentRoot(fileSystem, developmentRoots, source);
     if (base == null) throw XcrossError('Invalid CocoaPods resource: $path');
     return _resource(fileSystem, base, source, names);
   }
 
   final resources = <SwiftPmBundleResource>[];
   final bundles = <SwiftPmResourceBundle>[];
-  final occupied = {..._reserved, appTarget.toLowerCase()};
+  final occupied = {...reservedPodResourceNames, appTarget.toLowerCase()};
   // With use_frameworks! CocoaPods puts assets in each dynamic framework's
   // resources phase, not in the host copy phase. We archive these targets,
   // so their assets must move to the host. A previous static installation
@@ -150,7 +151,7 @@ podAssets({
     if (fileSystem.directory(product).existsSync()) {
       throw XcrossError('Unexpected CocoaPods product: $product');
     }
-    final names = {..._reserved};
+    final names = {...reservedPodResourceNames};
     bundles.add(
       SwiftPmResourceBundle(
         bundlePath: product,
@@ -169,13 +170,13 @@ podAssets({
 
 // CocoaPods resolves symlinked development pods to physical paths in the
 // generated project. Accept only the local roots named in the install lock.
-List<String> _developmentRoots(HostFileSystemInterface fs, String root) {
+Set<String> _developmentRoots(HostFileSystemInterface fs, String root) {
   final lock = fs.file(p.join(root, 'Pods', 'Manifest.lock'));
-  if (!lock.existsSync()) return const [];
+  if (!lock.existsSync()) return const {};
   final data = loadYaml(lock.readAsStringSync());
-  if (data is! YamlMap) return const [];
+  if (data is! YamlMap) return const {};
   final sources = data['EXTERNAL SOURCES'];
-  if (sources is! YamlMap) return const [];
+  if (sources is! YamlMap) return const {};
   final roots = <String>{};
   for (final fields in sources.values) {
     if (fields is! YamlMap) continue;
@@ -183,14 +184,26 @@ List<String> _developmentRoots(HostFileSystemInterface fs, String root) {
     if (local is! String || local.isEmpty) continue;
     final dir = fs.directory(p.normalize(p.join(root, local)));
     if (!dir.existsSync()) continue;
-    final resolved = dir.resolveSymbolicLinksSync();
-    roots.add(
-      p.normalize(
-        resolved.startsWith(r'\\?\') ? resolved.substring(4) : resolved,
-      ),
-    );
+    roots.add(dir.resolveSymbolicLinksSync());
   }
-  return roots.toList();
+  return roots;
+}
+
+// Match both sides in the filesystem's namespace. A generated path may use
+// an 8.3 alias while the lockfile resolves to an extended or UNC path. Keep
+// the original spelling for the link checks inside the development root.
+String? _developmentRoot(
+  HostFileSystemInterface fs,
+  Set<String> roots,
+  String source,
+) {
+  if (roots.isEmpty) return null;
+  for (var dir = p.dirname(source); ; dir = p.dirname(dir)) {
+    final candidate = fs.directory(dir);
+    if (!candidate.existsSync()) return null;
+    if (roots.contains(candidate.resolveSymbolicLinksSync())) return dir;
+    if (dir == p.dirname(dir)) return null;
+  }
 }
 
 // Older Xcode projects inline the same inputs in the copy script. Never run it.
@@ -213,22 +226,6 @@ Iterable<String> _scriptInputs(File script, String configuration) sync* {
     }
   }
 }
-
-const _reserved = {
-  'runner',
-  'info.plist',
-  'frameworks',
-  'plugins',
-  'watch',
-  'appclips',
-  '_codesignature',
-  'coderesources',
-  'embedded.mobileprovision',
-  'pkginfo',
-  'assets.car',
-  'sc_info',
-  'swiftsupport',
-};
 
 void _validate(String name) {
   if (name.trim().isEmpty ||

@@ -37,7 +37,7 @@ void main() {
         onToolRun: (tool, args, dir) {
           if (tool != 'pod') return null;
           expect(args, ['install']);
-          expect(dir, root);
+          expect(dir, harness.host.paths.ioPath(root));
           void write(String relative, String contents) {
             File(harness.paths.joinAll([root, ...relative.split('/')]))
               ..parent.createSync(recursive: true)
