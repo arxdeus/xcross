@@ -231,7 +231,9 @@ final class DistributionSigner {
         host.paths.context.join(entity.path, 'Info.plist'),
       );
       final id = plist.existsSync()
-          ? PlistMutations.readBundleIdentifier(await plist.readAsString())
+          ? PlistMutations.readBundleIdentifier(
+              BundlePlist.decode(await plist.readAsBytes()).xml,
+            )
           : null;
       if (id != null &&
           id.startsWith('$bundleId.') &&
@@ -344,7 +346,9 @@ final class DistributionSigner {
       host.paths.context.join(appPath, 'Info.plist'),
     );
     final signed = plist.existsSync()
-        ? PlistMutations.readBundleIdentifier(await plist.readAsString())
+        ? PlistMutations.readBundleIdentifier(
+            BundlePlist.decode(await plist.readAsBytes()).xml,
+          )
         : null;
     if (signed != bundleId) {
       throw XcrossError(

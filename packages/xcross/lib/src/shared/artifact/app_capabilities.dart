@@ -6,6 +6,7 @@ import 'package:apple_developer_kit/shared/appstoreconnect/asc_capabilities.dart
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/artifact/app_entitlements.dart';
+import 'package:xcross/src/shared/artifact/plist_mutations.dart';
 
 /// Capability types a Compose build recorded in the app's `Info.plist`.
 ///
@@ -41,7 +42,7 @@ final class AppCapabilities {
     final array = RegExp(
       '<key>\\s*$infoPlistKey\\s*</key>\\s*<array>(.*?)</array>',
       dotAll: true,
-    ).firstMatch(plist.readAsStringSync());
+    ).firstMatch(BundlePlist.decode(plist.readAsBytesSync()).xml);
     if (array == null) {
       return AscCapabilities.forEntitlements(
         AppEntitlements(fileSystem: fileSystem, paths: paths).of(appPath),

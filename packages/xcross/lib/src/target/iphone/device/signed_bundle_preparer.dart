@@ -82,7 +82,8 @@ final class SignedBundlePreparer {
       );
       if (!plist.existsSync()) continue;
 
-      final xml = await plist.readAsString();
+      final document = BundlePlist.decode(await plist.readAsBytes());
+      final xml = document.xml;
       final current = PlistMutations.readBundleIdentifier(xml);
       if (current == null) continue;
 
@@ -92,7 +93,8 @@ final class SignedBundlePreparer {
           : '.${paths.context.basenameWithoutExtension(entity.path)}';
       final signed = '$signedHostBundleId$suffix';
 
-      await plist.writeAsString(
+      await document.write(
+        plist,
         PlistMutations.setBundleIdentifier(xml, signed),
       );
       identifiers.add(
@@ -127,7 +129,8 @@ final class SignedBundlePreparer {
     validateContainment(appPath);
     final plist = fileSystem.file(paths.context.join(appPath, 'Info.plist'));
     if (!plist.existsSync()) return;
-    final xml = await plist.readAsString();
+    final document = BundlePlist.decode(await plist.readAsBytes());
+    final xml = document.xml;
     if (!xml.contains(AppCapabilities.infoPlistKey) &&
         !xml.contains(AppEntitlements.infoPlistKey)) {
       return;
@@ -148,7 +151,7 @@ final class SignedBundlePreparer {
     } on Object {
       return;
     }
-    await plist.writeAsString(stripped);
+    await document.write(plist, stripped);
   }
 
   /// Point the app and every embedded extension at the qualified App Group.
@@ -165,9 +168,11 @@ final class SignedBundlePreparer {
     ];
     for (final plist in plists) {
       if (!plist.existsSync()) continue;
-      final xml = await plist.readAsString();
+      final document = BundlePlist.decode(await plist.readAsBytes());
+      final xml = document.xml;
       if (!xml.contains('<key>AppGroupId</key>')) continue;
-      await plist.writeAsString(
+      await document.write(
+        plist,
         PlistMutations.setPlistString(xml, 'AppGroupId', appGroup),
       );
     }
@@ -197,11 +202,9 @@ final class SignedBundlePreparer {
     if (!plist.existsSync()) {
       throw XcrossError('Missing Info.plist in "$appPath"');
     }
-    final updated = PlistMutations.setBundleIdentifier(
-      await plist.readAsString(),
-      bundleId,
-    );
-    await plist.writeAsString(updated);
+    final document = BundlePlist.decode(await plist.readAsBytes());
+    final updated = PlistMutations.setBundleIdentifier(document.xml, bundleId);
+    await document.write(plist, updated);
   }
 
   /// Re-point `CFBundleURLSchemes` entries that embed the unqualified bundle
@@ -217,8 +220,9 @@ final class SignedBundlePreparer {
     validateContainment(appPath);
     final plist = fileSystem.file(paths.context.join(appPath, 'Info.plist'));
     if (!plist.existsSync()) return;
-    final xml = await plist.readAsString();
+    final document = BundlePlist.decode(await plist.readAsBytes());
+    final xml = document.xml;
     final rewritten = PlistMutations.rewriteUrlSchemes(xml, from: from, to: to);
-    if (rewritten != xml) await plist.writeAsString(rewritten);
+    if (rewritten != xml) await document.write(plist, rewritten);
   }
 }
