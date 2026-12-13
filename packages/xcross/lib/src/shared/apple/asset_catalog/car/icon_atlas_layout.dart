@@ -1,3 +1,6 @@
+import 'package:meta/meta.dart';
+
+@internal
 final class IconAtlasLayout<T> {
   IconAtlasLayout(this.width, this.height, this.placements);
   final int width;
@@ -5,6 +8,7 @@ final class IconAtlasLayout<T> {
   final List<({T key, int x, int y})> placements;
 }
 
+@internal
 List<IconAtlasLayout<T>> layoutIconAtlases<T>(
   Iterable<({T key, int width, int height})> icons,
 ) {
