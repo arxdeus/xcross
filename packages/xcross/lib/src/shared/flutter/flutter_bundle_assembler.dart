@@ -26,6 +26,7 @@ import 'package:xcross/src/shared/apple/xcodeproj/ios_bundle_resources.dart';
 import 'package:xcross/src/shared/artifact/embedded_extension.dart';
 import 'package:xcross/src/shared/flutter/build/app_extension_builder.dart';
 import 'package:xcross/src/shared/flutter/build/build_warnings.dart';
+import 'package:xcross/src/shared/flutter/build/internal/aot_symbol_table.dart';
 import 'package:xcross/src/shared/flutter/build/internal/runner_binary.dart';
 import 'package:xcross/src/shared/flutter/build/ios_bundle_versions.dart';
 import 'package:xcross/src/shared/flutter/build/xcode_configuration.dart';
@@ -99,7 +100,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
     );
     final device = sdkName.startsWith('iphoneos');
 
-    final binaryPlists =
+    final releaseDevice =
         device && options.buildMode == FlutterBuildMode.release;
     final generated = <String, String>{};
     String pluginPlist(String directory, String xml) {
@@ -108,7 +109,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
         sdkName: sdkName,
         build: build,
       );
-      if (binaryPlists) generated[directory] = result;
+      if (releaseDevice) generated[directory] = result;
       return result;
     }
 
@@ -226,19 +227,28 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
             resources: staged,
             warnings: warnings,
           );
-          if (binaryPlists) {
+          if (releaseDevice) {
             await fileSystem
                 .file(paths.join(stagingAppDir, 'Info.plist'))
                 .writeAsBytes(_binaryInfoPlist(xml));
           }
           if (device && options.buildMode.isPrecompiled) {
-            final framework = paths.join(
-              stagingAppDir,
-              'Frameworks',
+            for (final name in [
               'App.framework',
-            );
-            await runtime.signatures.refresh(framework);
-            await AdHocSigner.signFramework(runtime.host, framework);
+              if (releaseDevice) 'Flutter.framework',
+              if (releaseDevice) ...nativeAssetFrameworks.map(paths.basename),
+            ]) {
+              final framework = paths.join(stagingAppDir, 'Frameworks', name);
+              await runtime.signatures.refresh(framework);
+              await AdHocSigner.signFramework(
+                runtime.host,
+                framework,
+                universal: releaseDevice && name != 'Flutter.framework',
+                prepareForSigning: releaseDevice && name == 'App.framework'
+                    ? AotSymbolTable.prepare
+                    : null,
+              );
+            }
           }
           if (!runtime.policy.embedsEntitlements) return const {};
           final entitled = runtime.entitlements.resolve(

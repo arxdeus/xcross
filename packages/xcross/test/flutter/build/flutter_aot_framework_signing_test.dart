@@ -94,11 +94,19 @@ void main() {
           );
       final framework = p.join(bundle, 'Frameworks', 'App.framework');
       final seal = File(p.join(framework, '_CodeSignature', 'CodeResources'));
-      final bytes = File(p.join(framework, 'App')).readAsBytesSync();
+      var bytes = File(p.join(framework, 'App')).readAsBytesSync();
       if (simulator || fake || mode.isJit) {
         expect(seal.existsSync(), isFalse);
         expect(bytes, original);
         return;
+      }
+      if (mode == FlutterBuildMode.release) {
+        final header = ByteData.sublistView(bytes);
+        expect(header.getUint32(0), 0xcafebabe);
+        expect(header.getUint32(4), 1);
+        expect(header.getUint32(16), 16384);
+        expect(header.getUint32(20), bytes.length - 16384);
+        bytes = Uint8List.sublistView(bytes, 16384);
       }
       final plist =
           PropertyListSerialization.propertyListWithString(
