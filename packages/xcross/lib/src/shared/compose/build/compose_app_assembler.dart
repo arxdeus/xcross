@@ -30,6 +30,7 @@ import 'package:xcross/src/shared/compose/project/ios_app_config.dart';
 import 'package:xcross/src/shared/compose/project/kmp_project.dart';
 import 'package:xcross/src/shared/compose/swiftpm/host_package_link.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
+import 'package:xcross/src/shared/flutter/cocoapods/pod_resources.dart';
 import 'package:xcross/src/shared/swiftpm/dynamic_product.dart';
 import 'package:xcross/src/shared/swiftpm/recursive_directory_copy.dart';
 import 'package:xcross/src/shared/swiftpm/resource_manifest.dart';
@@ -208,10 +209,13 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
         swiftPm: packages == null
             ? null
             : AppleSwiftPmEmbedding(
-                libraryPaths: packages.build.dylibPaths,
-                dynamicProducts: packages.build.dynamicProducts,
-                frameworkPaths: packages.build.frameworkPaths,
-                resourceBundles: packages.build.resourceBundles,
+                libraryPaths: packages.build?.dylibPaths ?? const [],
+                dynamicProducts: packages.build?.dynamicProducts ?? const [],
+                frameworkPaths: packages.build?.frameworkPaths ?? const [],
+                resourceBundles: [
+                  ...?packages.build?.resourceBundles,
+                  ...packages.podBundles,
+                ],
                 deploymentTarget: packages.deploymentTarget,
                 sdkName: sdkName,
                 sdkVersion: _sdkMetadata.sdkVersion(platform),
@@ -296,6 +300,7 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
             paths: p.context,
           );
           final resources = await _compileAppResources(
+            podResources: packages?.podResources ?? const [],
             project: project,
             stagingPath: stagingPath,
             infoPlist: infoPlist,
@@ -330,6 +335,7 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
   }
 
   Future<AppResourceResult?> _compileAppResources({
+    required List<SwiftPmBundleResource> podResources,
     required KmpProject project,
     required String stagingPath,
     required InfoPlistDict infoPlist,
@@ -338,31 +344,39 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
     final staged = await _stageXcodeResources(project, stagingPath);
     final fallback = _assetCatalog(project);
     final settings = project.iosConfig?.buildSettings ?? const {};
-    final compiled =
-        await AppleResourceStager(
-          fileSystem: target.host.fileSystem,
-          paths: p.context,
-          log: log,
-        ).compileXcodeResources(
-          staged: staged ?? const StagedIosResources(),
-          bundleDir: stagingPath,
-          infoPlist: infoPlist,
-          deploymentTarget: deploymentTarget,
-          moduleName: 'Runner',
-          appIconName: settings['ASSETCATALOG_COMPILER_APPICON_NAME'],
-          alternateAppIconNames:
-              (settings['ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES'] ?? '')
-                  .split(RegExp(r'\s+'))
-                  .where((n) => n.isNotEmpty)
-                  .toList(),
-          includeAllAppIcons:
-              settings['ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS'] ==
-              'YES',
-          accentColorName:
-              settings['ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME'],
-          fallbackCatalogs: [?fallback],
-          warnUncompiledStoryboards: true,
-        );
+    final stager = AppleResourceStager(
+      fileSystem: target.host.fileSystem,
+      paths: p.context,
+      log: log,
+    );
+    final compiled = await stager.compileXcodeResources(
+      staged: withPodCatalogs(
+        staged ?? const StagedIosResources(),
+        podResources,
+      ),
+      bundleDir: stagingPath,
+      infoPlist: infoPlist,
+      deploymentTarget: deploymentTarget,
+      moduleName: 'Runner',
+      appIconName: settings['ASSETCATALOG_COMPILER_APPICON_NAME'],
+      alternateAppIconNames:
+          (settings['ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES'] ?? '')
+              .split(RegExp(r'\s+'))
+              .where((n) => n.isNotEmpty)
+              .toList(),
+      includeAllAppIcons:
+          settings['ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS'] == 'YES',
+      accentColorName:
+          settings['ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME'],
+      fallbackCatalogs: [?fallback],
+      warnUncompiledStoryboards: true,
+    );
+    await stagePodResources(
+      stager,
+      stagingPath,
+      podResources,
+      deploymentTarget,
+    );
     return compiled;
   }
 
@@ -517,7 +531,8 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
           project.baseName,
         ),
       for (final product
-          in packages?.build.dynamicProducts ?? const <SwiftPmDynamicProduct>[])
+          in packages?.build?.dynamicProducts ??
+              const <SwiftPmDynamicProduct>[])
         p.join(appPath, 'Frameworks', product.frameworkName, product.name),
     ];
     for (final path in requiredFiles) {

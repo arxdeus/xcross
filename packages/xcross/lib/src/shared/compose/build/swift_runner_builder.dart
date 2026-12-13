@@ -149,6 +149,7 @@ final class SwiftRunnerBuilder<T extends PlatformHostInterface> {
         linkedFrameworks: [project.baseName],
         macroServerArguments: macroPlugins,
         trailingPreSourceSwiftFlags: packages?.swiftcArguments ?? const [],
+        otherLdFlags: packages?.pods?.linkFlags ?? const [],
         workingDirectory: project.root,
         linkObjcFlag: false,
         includeSubframeworksDir: false,

@@ -9,6 +9,7 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:test/test.dart';
+import 'package:xcross/src/shared/cocoapods/pod_products.dart';
 import 'package:xcross/src/shared/compose/build/compose_app_assembler.dart';
 import 'package:xcross/src/shared/compose/project/kmp_project.dart';
 import 'package:xcross/src/shared/compose/swiftpm/host_package_link.dart';
@@ -250,6 +251,68 @@ void main() {
       // ship hundreds of megabytes of dead weight and break the signing layout.
       expect(Directory(p.join(appPath, 'Frameworks')).existsSync(), isFalse);
     },
+  );
+
+  test(
+    'pods-only host links native products and stages loose and bundled resources',
+    () async {
+      final fixture = ComposeFixture.create()..createInputs();
+      addTearDown(fixture.dispose);
+      final loose = File(p.join(fixture.root, 'loose.json'))
+        ..writeAsStringSync('loose');
+      final bundle = p.join(fixture.root, 'LocalKit.bundle');
+      File(p.join(bundle, 'data.json'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('bundled');
+      final link = HostPackageLink.withPods(
+        swiftPm: null,
+        deploymentTarget: '16.0',
+        pods: const PodProducts(
+          libraries: ['/pods/libLocalKit.a'],
+          modulesDir: '/pods/modules',
+          modules: {'Local-Kit': 'LocalKit'},
+          moduleMaps: ['/pods/Kit.modulemap'],
+          headerPaths: ['/pods/include'],
+          frameworkPaths: ['/pods/frameworks'],
+        ),
+        assets: (
+          bundles: [SwiftPmResourceBundle(bundlePath: bundle)],
+          resources: [
+            SwiftPmBundleResource(source: loose.path, relative: 'loose.json'),
+          ],
+        ),
+      );
+      expect(link.modules, {'LocalKit'});
+      expect(link.swiftcArguments, [
+        '-Xcc',
+        '-fmodule-map-file=/pods/Kit.modulemap',
+        '-F',
+        '/pods/frameworks',
+        '-I',
+        '/pods/modules',
+        '-Xcc',
+        '-I/pods/include',
+        '-Xlinker',
+        '/pods/libLocalKit.a',
+      ]);
+      final app =
+          await ComposeAppAssembler.withSeams(
+            session.fixtureIPhoneTarget,
+            session.fixtureRunner,
+            log: session.fixtureLog,
+          ).assemble(
+            project: fixture.staticProject,
+            runnerPath: fixture.runnerPath,
+            frameworkPath: fixture.frameworkPath,
+            packages: link,
+          );
+      expect(File(p.join(app, 'loose.json')).readAsStringSync(), 'loose');
+      expect(
+        File(p.join(app, 'LocalKit.bundle', 'data.json')).readAsStringSync(),
+        'bundled',
+      );
+    },
+    testOn: '!windows',
   );
 
   test(

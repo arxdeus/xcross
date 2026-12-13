@@ -13,6 +13,7 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/host/windows/apple/windows_command_line_spiller.dart';
+import 'package:xcross/src/shared/cocoapods/pod_products.dart';
 import 'package:xcross/src/shared/compose/build/objc_runner_builder.dart';
 import 'package:xcross/src/shared/compose/build/swift_runner_builder.dart';
 import 'package:xcross/src/shared/compose/project/kmp_project.dart';
@@ -464,6 +465,28 @@ void main() {
       ...extra,
       ...without.sublist(sources),
     ]);
+    final mixed = await argumentsWith(
+      HostPackageLink.withPods(
+        swiftPm: link,
+        deploymentTarget: '15.0',
+        pods: const PodProducts(
+          libraries: ['/pods/libKit.a'],
+          modulesDir: '/pods/modules',
+          linkFlags: ['-ObjC', '-framework', 'CoreData'],
+        ),
+        assets: (bundles: const [], resources: const []),
+      ),
+    );
+    expect(
+      mixed,
+      containsAll([
+        ...extra,
+        '/pods/libKit.a',
+        '/pods/modules',
+        '-ObjC',
+        'CoreData',
+      ]),
+    );
   });
 
   test('Swift runner links the real compiler-rt static library when the '

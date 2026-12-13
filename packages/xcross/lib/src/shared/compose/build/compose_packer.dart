@@ -11,6 +11,10 @@ import 'package:darwin_sdk_kit/shared/toolchain/darwin_toolchain_resolver.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/build/command_line_spiller.dart';
+import 'package:xcross/src/shared/apple/build/native_target_compiler.dart';
+import 'package:xcross/src/shared/cocoapods/pod_assets.dart';
+import 'package:xcross/src/shared/cocoapods/pod_build.dart';
+import 'package:xcross/src/shared/cocoapods/pod_install.dart';
 import 'package:xcross/src/shared/compose/build/compose_app_assembler.dart';
 import 'package:xcross/src/shared/compose/build/gradle_klib_builder.dart';
 import 'package:xcross/src/shared/compose/build/kotlin_framework_builder.dart';
@@ -190,12 +194,22 @@ final class ComposePacker<T extends PlatformHostInterface> {
     target.validateOutput(ipa: options.ipa);
     final toolchain = await _resolveToolchain();
     HostPackageLink? packages;
+    HostSwiftPackages? podHost;
     if (project.entryKind == KmpEntryKind.swiftApp) {
+      final installed = await installPods(
+        runner: runner,
+        directory: project.iosAppPath,
+      );
       final declared = readHostPackages();
-      checkSwiftImports(toolchain, declared: declared);
+      // A pod can supply imports unknown until its native target is built.
+      if (installed) {
+        podHost = declared;
+      } else {
+        checkSwiftImports(toolchain, declared: declared);
+      }
       if (!declared.isEmpty) {
         packages = await _buildPackages(toolchain, declared);
-        checkBuiltSwiftImports(toolchain, declared, packages);
+        if (!installed) checkBuiltSwiftImports(toolchain, declared, packages);
       }
     }
     final klib = await log.logStep(
@@ -214,11 +228,73 @@ final class ComposePacker<T extends PlatformHostInterface> {
         projectRoot: project.root,
       );
     }
+    if (podHost != null) {
+      final linked = await log.logStep(
+        'Building CocoaPods',
+        () => _buildPods(toolchain, frameworkPath, podHost!, packages),
+      );
+      checkBuiltSwiftImports(toolchain, podHost, linked);
+      packages = linked;
+    }
     final appPath = await _buildApp(toolchain, frameworkPath, packages);
     return PackResult(
       outputPath: appPath,
       bundleId: project.bundleId,
       projectRoot: project.root,
+    );
+  }
+
+  Future<HostPackageLink> _buildPods(
+    ComposeToolchain<T> toolchain,
+    String frameworkPath,
+    HostSwiftPackages declared,
+    HostPackageLink? swiftPm,
+  ) async {
+    final directory = project.iosAppPath;
+    final config = project.iosConfig;
+    final appTarget = config?.buildSettings['TARGET_NAME'] ?? project.appName;
+    final configuration =
+        config?.configuration ??
+        (options.configuration == ComposeConfiguration.release
+            ? 'Release'
+            : 'Debug');
+    final minimumOs =
+        swiftPm?.deploymentTarget ?? hostPackagesDeploymentTarget(declared);
+    final pods = await buildPods(
+      runner: runner,
+      compiler: NativeTargetCompiler<T>(
+        runner: runner,
+        toolchain: toolchain.toNativeToolchain(
+          commandLineSpiller: context.commandLineSpiller,
+        ),
+      ),
+      directory: directory,
+      appTarget: appTarget,
+      configuration: configuration,
+      minimumOs: minimumOs,
+      output: p.join(
+        target.runnerDirectory(project.root, 'swift'),
+        'Pods',
+        options.configuration.name,
+      ),
+      frameworkSearchPaths: [
+        p.dirname(frameworkPath),
+        ...?swiftPm?.frameworkSearchPaths,
+      ],
+      macroArgs: await macroPlugins(toolchain),
+    );
+    final assets = podAssets(
+      fileSystem: runner.host.fileSystem,
+      directory: directory,
+      appTarget: appTarget,
+      configuration: configuration,
+      minimumOs: minimumOs,
+    );
+    return HostPackageLink.withPods(
+      swiftPm: swiftPm,
+      pods: pods,
+      assets: assets,
+      deploymentTarget: minimumOs,
     );
   }
 
@@ -265,7 +341,7 @@ final class ComposePacker<T extends PlatformHostInterface> {
   }
 
   /// After the packages are built, checks every import against the modules
-  /// the build actually produced, still before the Kotlin compile.
+  /// the build actually produced, including any pods built against the Kotlin framework.
   void checkBuiltSwiftImports(
     ComposeToolchain<T> toolchain,
     HostSwiftPackages declared,
@@ -325,10 +401,10 @@ final class ComposePacker<T extends PlatformHostInterface> {
               'packages of $relativeProject provide them. Add the package to '
               'the app target in Xcode.';
     return XcrossError(
-      'Swift sources import modules that neither the Darwin SDK nor the '
-      'declared Swift packages provide:\n'
+      'Swift sources import modules that the Darwin SDK and declared '
+      'dependencies do not provide:\n'
       '${lines.join('\n')}\n'
-      '$sources CocoaPods are not supported. Wrap optional imports in '
+      '$sources You can also declare pods in $iosApp/Podfile. Wrap optional imports in '
       '`#if canImport(Module)`, or build just the framework with '
       '`xcross compose build --framework`.',
     );

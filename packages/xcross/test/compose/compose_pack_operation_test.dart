@@ -872,7 +872,7 @@ kotlin {
                   isNot(contains('RealModule (')),
                   isNot(contains('Alamofire (')),
                   contains(p.join('iosApp', 'iosApp.xcodeproj')),
-                  contains('CocoaPods are not supported'),
+                  contains('iosApp/Podfile'),
                   contains('#if canImport'),
                 ),
               ),

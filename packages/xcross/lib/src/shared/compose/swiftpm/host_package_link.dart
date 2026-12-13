@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/cocoapods/pod_products.dart';
 import 'package:xcross/src/shared/compose/compose_ios_constants.dart';
 import 'package:xcross/src/shared/compose/swiftpm/host_swift_packages_reader.dart';
 import 'package:xcross/src/shared/compose/swiftpm/swift_package_model.dart';
@@ -14,8 +15,7 @@ import 'package:xcross/src/shared/swiftpm/clang_modules.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
 import 'package:xcross/src/shared/swiftpm/resource_manifest.dart';
 
-/// What the SwiftUI host needs to compile and link against the Swift
-/// packages its Xcode project declares, after `swift build` built them.
+/// Built SwiftPM and CocoaPods dependencies of the SwiftUI host.
 @internal
 @immutable
 final class HostPackageLink {
@@ -27,8 +27,41 @@ final class HostPackageLink {
     required this.frameworkSearchPaths,
     required this.build,
     this.modules = const {},
+    this.pods,
+    this.podBundles = const [],
+    this.podResources = const [],
     this.deploymentTarget = composeMinimumIosVersion,
   });
+
+  factory HostPackageLink.withPods({
+    required HostPackageLink? swiftPm,
+    required PodProducts pods,
+    required ({
+      List<SwiftPmResourceBundle> bundles,
+      List<SwiftPmBundleResource> resources,
+    })
+    assets,
+    required String deploymentTarget,
+  }) => HostPackageLink(
+    productName: swiftPm?.productName,
+    libraryPath: swiftPm?.libraryPath,
+    modulesDir: swiftPm?.modulesDir,
+    moduleMapFiles: [...?swiftPm?.moduleMapFiles, ...pods.moduleMaps],
+    frameworkSearchPaths: [
+      ...?swiftPm?.frameworkSearchPaths,
+      ...pods.frameworkPaths,
+    ],
+    build: swiftPm?.build,
+    modules: {...?swiftPm?.modules, ...pods.modules.values},
+    pods: pods,
+    podBundles: assets.bundles,
+    podResources: assets.resources,
+    deploymentTarget: deploymentTarget,
+  );
+
+  final PodProducts? pods;
+  final List<SwiftPmResourceBundle> podBundles;
+  final List<SwiftPmBundleResource> podResources;
 
   /// The iOS version the packages were built for: the app target's
   /// `IPHONEOS_DEPLOYMENT_TARGET` when higher than the Compose minimum, as
@@ -37,11 +70,11 @@ final class HostPackageLink {
   final String deploymentTarget;
 
   /// The aggregate dynamic product (`XcrossHostPackages`).
-  final String productName;
+  final String? productName;
 
   /// The aggregate dylib, already carrying the install name
   /// `@rpath/<productName>.framework/<productName>`.
-  final String libraryPath;
+  final String? libraryPath;
 
   /// SwiftPM's `Modules` directory (`*.swiftmodule`), or null.
   final String? modulesDir;
@@ -55,7 +88,7 @@ final class HostPackageLink {
   final List<String> frameworkSearchPaths;
 
   /// The full build result, for embedding the products in the app.
-  final SwiftPmBuildResult build;
+  final SwiftPmBuildResult? build;
 
   /// Every module the build made importable.
   final Set<String> modules;
@@ -66,8 +99,13 @@ final class HostPackageLink {
     if (modulesDir != null) ...['-I', modulesDir!],
     for (final map in moduleMapFiles) ...['-Xcc', '-fmodule-map-file=$map'],
     for (final dir in frameworkSearchPaths) ...['-F', dir],
-    '-Xlinker',
-    libraryPath,
+    if (libraryPath != null) ...['-Xlinker', libraryPath!],
+    if (pods case final products?) ...[
+      '-I',
+      products.modulesDir,
+      for (final path in products.headerPaths) ...['-Xcc', '-I$path'],
+      for (final library in products.libraries) ...['-Xlinker', library],
+    ],
   ];
 }
 

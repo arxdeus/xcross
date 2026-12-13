@@ -72,15 +72,6 @@ HostSwiftPackages readHostSwiftPackages({
       );
     }
   }
-  if (products.isEmpty) {
-    return HostSwiftPackages(
-      packages: const [],
-      products: const [],
-      packageResolvedPath: null,
-      xcodeprojPath: projects.first,
-    );
-  }
-
   final sortedIds = byIdentity.keys.toList()..sort();
   final sortedProducts = products.toList()
     ..sort((a, b) {
@@ -92,12 +83,14 @@ HostSwiftPackages readHostSwiftPackages({
   return HostSwiftPackages(
     packages: [for (final id in sortedIds) byIdentity[id]!],
     products: sortedProducts,
-    packageResolvedPath: findPackageResolved(
-      files: files,
-      paths: paths,
-      iosAppDir: iosAppDir,
-      xcodeprojPaths: projects,
-    ),
+    packageResolvedPath: products.isEmpty
+        ? null
+        : findPackageResolved(
+            files: files,
+            paths: paths,
+            iosAppDir: iosAppDir,
+            xcodeprojPaths: projects,
+          ),
     xcodeprojPath: projects.first,
     deploymentTarget: deploymentTargets.isEmpty
         ? null
