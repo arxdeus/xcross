@@ -46,7 +46,66 @@ const _splash = '''
 <constraint firstItem="IV" firstAttribute="centerY" secondItem="V" secondAttribute="centerY" id="b"/>
 </constraints>''';
 
+const _nativeSplash = '''
+<subviews>
+<imageView contentMode="scaleToFill" image="LaunchBackground" id="BG"/>
+<imageView contentMode="center" image="LaunchImage" id="IV"/>
+</subviews>
+<color key="backgroundColor" red="1" green="1" blue="1" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+<constraints>
+<constraint firstItem="IV" firstAttribute="leading" secondItem="V" secondAttribute="leading"/>
+<constraint firstItem="BG" firstAttribute="bottom" secondItem="V" secondAttribute="bottom"/>
+<constraint firstItem="BG" firstAttribute="top" secondItem="V" secondAttribute="top"/>
+<constraint firstAttribute="trailing" secondItem="BG" secondAttribute="trailing"/>
+<constraint firstAttribute="trailing" secondItem="IV" secondAttribute="trailing"/>
+<constraint firstItem="IV" firstAttribute="bottom" secondItem="V" secondAttribute="bottom"/>
+<constraint firstItem="BG" firstAttribute="leading" secondItem="V" secondAttribute="leading"/>
+<constraint firstItem="IV" firstAttribute="top" secondItem="V" secondAttribute="top"/>
+</constraints>''';
+
 void main() {
+  group('splash reader', () {
+    test('recognizes implicit parent trailing constraints and keeps color', () {
+      final s = LaunchStoryboardReader.read(_sb(_nativeSplash))!;
+      expect(s.backgroundImageName, 'LaunchBackground');
+      expect(s.imageName, 'LaunchImage');
+      expect(s.imageContentMode, 'center');
+      expect(s.imageIsCentered, isTrue);
+      expect(s.backgroundColor, const AssetColor(red: 1, green: 1, blue: 1));
+      expect(s.unsupported, isEmpty);
+      expect(LaunchStoryboardReader.read(_sb(_splash))!.unsupported, isEmpty);
+    });
+
+    test('rejects reversed layers', () {
+      final lines = _nativeSplash.split('\n');
+      lines.insert(2, lines.removeAt(1));
+      expect(
+        LaunchStoryboardReader.read(_sb(lines.join('\n')))!.unsupported,
+        isNotEmpty,
+      );
+    });
+
+    for (final id in ['BG', 'IV']) {
+      final edge =
+          '<constraint firstAttribute="trailing" secondItem="$id" secondAttribute="trailing"/>';
+      for (final replacement in [
+        '',
+        edge.replaceFirst('/>', ' constant="8"/>'),
+        edge.replaceFirst(
+          'secondAttribute="trailing"',
+          'secondAttribute="leading"',
+        ),
+      ]) {
+        test('rejects invalid $id trailing: $replacement', () {
+          final xml = _nativeSplash.replaceFirst(edge, replacement);
+          expect(
+            LaunchStoryboardReader.read(_sb(xml))!.unsupported,
+            isNotEmpty,
+          );
+        });
+      }
+    }
+  });
   test('flutter default template', () {
     final s = LaunchStoryboardReader.read(_sb(_flutter))!;
     expect(s.imageName, 'LaunchImage');

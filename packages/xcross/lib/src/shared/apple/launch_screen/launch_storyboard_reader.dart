@@ -123,13 +123,29 @@ final class LaunchStoryboardReader {
               .expand((e) => e.childElements))
         c,
     ];
-    Set<String> attrsOf(String id) => {
-      for (final c in constraints)
-        if (c.getAttribute('firstItem') == id &&
-            (c.getAttribute('secondItem') == null ||
-                c.getAttribute('secondItem') == view.getAttribute('id')))
-          ?c.getAttribute('firstAttribute'),
-    };
+    final parent = view.getAttribute('id');
+    Set<String> attrsOf(XmlElement sub) {
+      final id = sub.getAttribute('id');
+      final attrs = <String>{};
+      if (id == null) return attrs;
+      if (sub.findElements('constraints').isNotEmpty) return attrs;
+      for (final c in constraints) {
+        final first = c.getAttribute('firstItem') ?? parent;
+        final second = c.getAttribute('secondItem') ?? parent;
+        if (first != id && second != id) continue;
+        final attribute = c.getAttribute('firstAttribute');
+        if ((first == id ? second : first) != parent ||
+            attribute == null ||
+            attribute != c.getAttribute('secondAttribute') ||
+            (c.getAttribute('relation') ?? 'equal') != 'equal' ||
+            double.tryParse(c.getAttribute('constant') ?? '0') != 0 ||
+            double.tryParse(c.getAttribute('multiplier') ?? '1') != 1) {
+          return {};
+        }
+        attrs.add(attribute);
+      }
+      return attrs;
+    }
 
     String? imageName;
     var centered = false;
@@ -138,6 +154,8 @@ final class LaunchStoryboardReader {
     final subviews = view.childElements
         .where((e) => e.name.local == 'subviews')
         .expand((e) => e.childElements);
+    final layered =
+        subviews.where((e) => e.name.local == 'imageView').length > 1;
     for (final sub in subviews) {
       final kind = sub.name.local;
       if (kind != 'imageView') {
@@ -151,16 +169,23 @@ final class LaunchStoryboardReader {
       final image = sub.getAttribute('image');
       if (image == null) continue;
       final mode = sub.getAttribute('contentMode') ?? 'scaleToFill';
-      final attrs = attrsOf(sub.getAttribute('id') ?? '');
+      final attrs = attrsOf(sub);
       final fills =
           {'top', 'bottom', 'leading', 'trailing'}.every(attrs.contains) ||
           {'top', 'bottom', 'left', 'right'}.every(attrs.contains);
       final isCentered =
-          attrs.containsAll({'centerX', 'centerY'}) || mode == 'center';
+          (attrs.containsAll({'centerX', 'centerY'}) &&
+              (!layered || attrs.length == 2)) ||
+          (mode == 'center' && (!layered || fills));
+      if (layered && fills && attrs.length != 4) {
+        unsupported.add('extra constraints on $image');
+      }
       if (fills && mode != 'center') {
         if (backgroundImage != null) {
           unsupported.add('multiple full-screen images ($image)');
         } else if (mode == 'scaleToFill') {
+          if (imageName != null)
+            unsupported.add('background $image above foreground');
           backgroundImage = image;
         } else {
           unsupported.add('full-screen image $image with $mode');
