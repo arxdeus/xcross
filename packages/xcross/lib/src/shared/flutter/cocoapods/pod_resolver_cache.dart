@@ -60,8 +60,11 @@ final class PodResolverCache {
   }
 
   Future<String> sources(String name, String json) async {
-    final spec = jsonDecode(json) as Map<String, dynamic>;
-    final source = spec['source'];
+    final Object? spec = jsonDecode(json);
+    final source = switch (spec) {
+      {'source': final Map<String, Object?> value} => value,
+      _ => throw XcrossError('Missing or invalid source for pod $name.'),
+    };
     final Uri uri;
     var github = false;
     if (source case {'git': final String git, 'tag': final String tag}) {
@@ -136,9 +139,9 @@ final class PodResolverCache {
     void add(
       String filename,
       int size,
-      bool directory,
-      Uint8List Function() read,
-    ) {
+      Uint8List Function() read, {
+      required bool directory,
+    }) {
       if (++count > maxEntries ||
           size < 0 ||
           size > maxEntry ||
@@ -174,27 +177,22 @@ final class PodResolverCache {
               'Unsupported ZIP entry for $name: ${header.filename}',
             );
           }
-          add(
-            header.filename,
-            header.uncompressedSize,
-            type == 0x4000 || header.filename.endsWith('/'),
-            () {
-              final file = header.file!
-                ..verify = true
-                ..throwOnError = true;
-              if (file.flags.isOdd ||
-                  file.unsupportedMethod != null ||
-                  file.compressionMethod !=
-                      (header.compressionMethod == 0
-                          ? CompressionType.none
-                          : CompressionType.deflate)) {
-                throw XcrossError('Unsupported ZIP compression for $name');
-              }
-              // archive 4.7.1 caps inflation at the central directory size and
-              // checks the actual length and CRC with verification enabled.
-              return file.getStream().toUint8List();
-            },
-          );
+          add(header.filename, header.uncompressedSize, () {
+            final file = header.file!
+              ..verify = true
+              ..throwOnError = true;
+            if (file.flags.isOdd ||
+                file.unsupportedMethod != null ||
+                file.compressionMethod !=
+                    (header.compressionMethod == 0
+                        ? CompressionType.none
+                        : CompressionType.deflate)) {
+              throw XcrossError('Unsupported ZIP compression for $name');
+            }
+            // archive 4.7.1 caps inflation at the central directory size and
+            // checks the actual length and CRC with verification enabled.
+            return file.getStream().toUint8List();
+          }, directory: type == 0x4000 || header.filename.endsWith('/'));
         }
       case [31, 139, 8, _]:
         final tar = const GZipDecoder().decodeBytes(
@@ -210,7 +208,12 @@ final class PodResolverCache {
             if (entry.isSymbolicLink || entry.isHardLink) {
               throw XcrossError('Unsafe archive link for $name');
             }
-            add(entry.name, entry.size, !entry.isFile, () => entry.content);
+            add(
+              entry.name,
+              entry.size,
+              () => entry.content,
+              directory: !entry.isFile,
+            );
           },
         );
       default:

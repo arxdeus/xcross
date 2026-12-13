@@ -45,6 +45,23 @@ void main() {
   Archive files([String path = 'a.m']) => Archive()
     ..addFile(ArchiveFile.bytes(path, utf8.encode('abc')))
     ..addFile(ArchiveFile.bytes('b.m', utf8.encode('def')));
+  test(
+    'reports invalid source metadata before attempting a download',
+    () async {
+      for (final json in ['null', '[]', '{}', '{"source":42}']) {
+        await expectLater(
+          cache().sources('Foo', json),
+          throwsA(
+            isA<XcrossError>().having(
+              (e) => e.toString(),
+              'message',
+              contains('source for pod Foo'),
+            ),
+          ),
+        );
+      }
+    },
+  );
   test('metadata uses CocoaPods CDN and caches the result', () async {
     const path = 'Specs/a/b/c/Foo/1/Foo.podspec.json';
     await http.runWithClient(

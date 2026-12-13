@@ -65,8 +65,8 @@ Never _unsupported(String key) => throw FormatException(
 _Fields _map(Object? value, String key) =>
     value is _Fields ? value : _unsupported(key);
 String _text(Object? value, String key) => switch (value) {
-  String s when s.isNotEmpty => s,
-  num n => '$n',
+  final String s when s.isNotEmpty => s,
+  final num n => '$n',
   _ => _unsupported(key),
 };
 List<String> _strings(Object? value, String key) => value is List<Object?>
