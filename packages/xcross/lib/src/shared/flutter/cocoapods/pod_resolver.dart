@@ -39,6 +39,7 @@ Future<List<PodInput>> resolvePodDependencies({
   );
   final selected = <String, PodSelection>{};
   Map<String, String>? pins;
+  Map<String, String>? manifest;
   for (var round = 0; round < 64; round++) {
     // Every discovered plugin is itself a root request, even if another
     // consumer only asks for one of its non-default subspecs.
@@ -106,9 +107,16 @@ Future<List<PodInput>> resolvePodDependencies({
         changed = true;
         continue;
       }
-      pins ??= await _pins(fileSystem, ios);
+      pins ??= await _pins(fileSystem, p.join(ios, 'Podfile.lock'));
       final local = p.join(ios, 'Pods', name);
       final installed = fileSystem.directory(local).existsSync();
+      if (installed) {
+        manifest ??= await _pins(
+          fileSystem,
+          p.join(ios, 'Pods', 'Manifest.lock'),
+        );
+      }
+      final installedVersion = manifest?[name];
       final metadata = await _metadata(
         fileSystem,
         cache,
@@ -117,6 +125,7 @@ Future<List<PodInput>> resolvePodDependencies({
         request,
         pins[name],
         installed,
+        installedVersion,
       );
       final spec = parsePodSpec(
         metadata.text,
@@ -132,10 +141,16 @@ Future<List<PodInput>> resolvePodDependencies({
           'Incompatible pod $name at ${metadata.path}: got ${spec.name} ${spec.version}, required ${request.constraints}, locked ${pins[name]}. Check ios/Podfile.lock and ios/Pods.',
         );
       }
+      // Podfile.lock selects a release but does not describe the installed tree.
+      final reuse =
+          metadata.local ||
+          (installed &&
+              installedVersion != null &&
+              installedVersion == spec.version);
       selected[name] = PodSelection(
         key,
         spec,
-        installed ? local : null,
+        reuse ? local : null,
         metadata.text,
       );
       changed = true;
@@ -166,9 +181,9 @@ final class PodSelection {
 
 Future<Map<String, String>> _pins(
   HostFileSystemInterface fs,
-  String ios,
+  String path,
 ) async {
-  final file = fs.file(p.join(ios, 'Podfile.lock'));
+  final file = fs.file(path);
   if (!file.existsSync()) return {};
   final Object? document = loadYaml(await file.readAsString());
   final result = <String, String>{};
@@ -185,7 +200,7 @@ Future<Map<String, String>> _pins(
   return result;
 }
 
-Future<({String text, String path, String? version})> _metadata(
+Future<({String text, String path, String? version, bool local})> _metadata(
   HostFileSystemInterface fs,
   PodResolverCache cache,
   String local,
@@ -193,6 +208,7 @@ Future<({String text, String path, String? version})> _metadata(
   PodRequest request,
   String? pin,
   bool installed,
+  String? installedVersion,
 ) async {
   if (pin != null && !_numeric.hasMatch(pin)) {
     throw XcrossError(
@@ -208,7 +224,12 @@ Future<({String text, String path, String? version})> _metadata(
       final file = fs.file(path);
       if (file.existsSync()) {
         final text = await file.readAsString();
-        return (path: path, text: text, version: pin);
+        return (
+          path: path,
+          text: text,
+          version: installedVersion ?? pin,
+          local: true,
+        );
       }
     }
     if (pin == null) {
@@ -249,7 +270,12 @@ Future<({String text, String path, String? version})> _metadata(
     );
   }
   final path = 'Specs/${shard.join('/')}/$name/$version/$name.podspec.json';
-  return (text: await cache.metadata(path), path: path, version: version);
+  return (
+    text: await cache.metadata(path),
+    path: path,
+    version: version,
+    local: false,
+  );
 }
 
 final _numeric = RegExp(r'^\d+(?:\.\d+)*$');

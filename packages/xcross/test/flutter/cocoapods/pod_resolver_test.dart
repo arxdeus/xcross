@@ -185,6 +185,42 @@ void main() {
       expect(calls, 3);
     },
   );
+  for (final version in [null, '1.0', '2.0']) {
+    test('CDN source reuse with installed Foo version $version', () async {
+      await write('Podfile.lock', 'PODS:\n  - Foo (2.0)\n');
+      await write('Pods/Foo/Foo.m', 'installed');
+      if (version != null) {
+        await write(
+          'Pods/Manifest.lock',
+          'PODS:\n  - Foo/Core ($version):\n    - Flutter\n',
+        );
+      }
+      final result = await http.runWithClient(
+        () => resolve({'Foo': []}),
+        () => MockClient((request) async {
+          if (request.url.host == 'cdn.cocoapods.org') {
+            expect(request.url.path, endsWith('/Foo/2.0/Foo.podspec.json'));
+            return http.Response(
+              '{"name":"Foo","version":"2.0","source":{"http":"https://example.org/foo.zip"}}',
+              200,
+            );
+          }
+          expect(version, isNot('2.0'));
+          return _zip('Foo.m');
+        }),
+      );
+      expect(result.single.spec.version, '2.0');
+      expect(
+        File(p.join(result.single.root, 'Foo.m')).readAsStringSync(),
+        version == '2.0' ? 'installed' : 'ok',
+      );
+    });
+  }
+  test('manifest must agree with local metadata', () async {
+    await write('Pods/Manifest.lock', 'PODS:\n  - Foo (1.0)\n');
+    await write('Pods/Foo/Foo.podspec.json', '{"name":"Foo","version":"2.0"}');
+    await expectLater(resolve({'Foo': []}), throwsA(isA<XcrossError>()));
+  });
   for (final unsafe in [false, true]) {
     test(
       'lockfile skips index, rejects ${unsafe ? 'traversal' : 'downgrade redirect'}',
