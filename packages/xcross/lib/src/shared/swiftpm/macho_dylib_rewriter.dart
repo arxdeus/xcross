@@ -38,6 +38,7 @@ abstract final class MachODylibRewriter {
     Map<String, String> producedInstallNames = const {},
     bool repairObjCFastStubs = false,
     bool replaceRelocatableId = false,
+    bool omitUnusedSwiftRpath = false,
     String source = 'Mach-O data',
   }) {
     Never invalid(String message) => _invalid(source, message);
@@ -75,7 +76,53 @@ abstract final class MachODylibRewriter {
       changed |= ObjCFastStubRewriter.repair(machO);
     }
 
+    if (omitUnusedSwiftRpath && machO.fileType == MachOConstants.mhDylib) {
+      changed |= _omitUnusedSwiftRpath(machO, producedInstallNames.values);
+    }
     return changed;
+  }
+
+  static bool _omitUnusedSwiftRpath(MachOFile file, Iterable<String> products) {
+    const lcRpath = 0x8000001c;
+    MachOLoadCommand? candidate;
+    for (final command in file.commands) {
+      final isPath = command.type == lcRpath;
+      if (!isPath && !_dependencyCommands.contains(command.type)) continue;
+      if (command.size < 12) return false;
+      final offset = file.data.getUint32(command.offset + 8, Endian.little);
+      if (offset < 12 || offset >= command.size) return false;
+      final name = file.nullTerminatedString(
+        command.offset + offset,
+        command.offset + command.size,
+        'unterminated load command string',
+      );
+      if (isPath) {
+        if (name != '/usr/lib/swift') continue;
+        if (candidate != null) return false;
+        candidate = command;
+      } else if (name.startsWith('/usr/lib/swift/') ||
+          name.contains('/libswift') ||
+          (!name.startsWith('/') && !products.contains(name))) {
+        return false;
+      }
+    }
+    if (candidate == null) return false;
+    final segments = file.commands.where(
+      (c) => c.type == MachOConstants.lcSegment64,
+    );
+    if (file.parseSections(segments).any((s) => s.name.startsWith('__swift'))) {
+      return false;
+    }
+    final size = file.data.getUint32(20, Endian.little);
+    final end = MachOConstants.headerSize64 + size;
+    final next = candidate.offset + candidate.size;
+    file.bytes
+      ..setRange(candidate.offset, end - candidate.size, file.bytes, next)
+      ..fillRange(end - candidate.size, end, 0);
+    file.data
+      ..setUint32(16, file.commands.length - 1, Endian.little)
+      ..setUint32(20, size - candidate.size, Endian.little);
+    return true;
   }
 
   /// Rewrites the inline install-name string of one `dylib_command`.

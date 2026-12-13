@@ -445,6 +445,7 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
       installName: productInstallNames[p.basename(path)],
       producedInstallNames: productInstallNames,
       replaceRelocatableId: true,
+      omitUnusedSwiftRpath: true,
       source: path,
     )) {
       await file.writeAsBytes(bytes, flush: true);

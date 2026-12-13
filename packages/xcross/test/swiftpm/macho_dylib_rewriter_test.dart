@@ -34,6 +34,72 @@ final class TestRewriteServices
 }
 
 void main() {
+  const rpath = 0x8000001c;
+  const swift = '/usr/lib/swift';
+  const sibling = '@rpath/Sibling.framework/Sibling';
+  bool normalize(Uint8List bytes) => MachODylibRewriter.rewriteBytes(
+    bytes,
+    dylibName: 'libNative.dylib',
+    producedDylibNames: const {},
+    producedInstallNames: const {'libSibling.dylib': sibling},
+    omitUnusedSwiftRpath: true,
+  );
+
+  test('omits only the unused Swift runpath in a native product', () {
+    final bytes = _macho([
+      (_idDylib, '@rpath/libNative.dylib'),
+      (rpath, swift),
+      (rpath, '@loader_path'),
+      (_loadDylib, sibling),
+    ]);
+    ByteData.sublistView(bytes).setUint32(12, 6, Endian.little);
+    expect(normalize(bytes), isTrue);
+    expect(_dylibNames(bytes), [
+      '@rpath/libNative.dylib',
+      '@loader_path',
+      sibling,
+    ]);
+    expect(normalize(bytes), isFalse);
+  });
+
+  test('preserves Swift metadata even without a runtime load', () {
+    final header = _macho([(rpath, swift)]);
+    final bytes = Uint8List(header.length + 152)..setAll(0, header);
+    ByteData.sublistView(bytes)
+      ..setUint32(12, 6, Endian.little)
+      ..setUint32(16, 2, Endian.little)
+      ..setUint32(20, bytes.length - 32, Endian.little);
+    _putSegment(
+      bytes,
+      header.length,
+      segment: '__TEXT',
+      vmAddress: 0,
+      fileOffset: 0,
+      fileSize: bytes.length,
+      sections: [('__swift5_types', 0, 0, 0)],
+    );
+    expect(normalize(bytes), isFalse);
+  });
+
+  test('leaves executable runpaths alone', () {
+    final bytes = _macho([(rpath, swift)]);
+    ByteData.sublistView(bytes).setUint32(12, 2, Endian.little);
+    expect(normalize(bytes), isFalse);
+  });
+
+  for (final load in [
+    (_loadDylib, '@rpath/libswiftCore.dylib'),
+    (_loadWeakDylib, '/usr/lib/swift/libswiftCore.dylib'),
+    (_reexportDylib, '@rpath/Unknown.framework/Unknown'),
+  ]) {
+    test('preserves Swift search path for $load', () {
+      final bytes = _macho([(rpath, swift), load]);
+      ByteData.sublistView(bytes).setUint32(12, 6, Endian.little);
+      expect(normalize(bytes), isFalse);
+      expect(_dylibNames(bytes), [swift, load.$2]);
+    });
+  }
+
   for (final (enabled, mapped) in [
     (true, true),
     (false, true),
