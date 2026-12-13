@@ -216,23 +216,42 @@ void main() {
     }
   });
 
-  test('retries a transient part failure', () async {
-    final f = fake(partFailures: 2);
-    final result = await uploader(
-      f.client,
-    ).upload(ipa: ipa, appId: 'APP1', version: '1', buildNumber: '1');
+  test('counts confirmed bytes once after retries in reverse order', () async {
+    final f = fake(
+      partFailures: 2,
+      operations: [op(600, 400, 2), op(0, 600, 1)],
+    );
+    final events = <AscBuildUploadEvent>[];
+    final result = await uploader(f.client).upload(
+      ipa: ipa,
+      appId: 'APP1',
+      version: '1',
+      buildNumber: '1',
+      onEvent: events.add,
+    );
     expect(result.state, 'COMPLETE');
-    expect(f.log.where((r) => r.url.path == '/part1'), hasLength(3));
+    expect(f.log.where((r) => r.url.path == '/part2'), hasLength(3));
+    expect(
+      events.whereType<AscBuildUploadPartSent>().map(
+        (e) => (e.completed, e.bytesSent, e.totalBytes),
+      ),
+      [(1, 400, 1000), (2, 1000, 1000)],
+    );
   });
 
   test(
     'gives up on a part after the retry budget without leaking the URL',
     () async {
       final f = fake(partFailures: 100);
+      final events = <AscBuildUploadEvent>[];
       await expectLater(
-        uploader(
-          f.client,
-        ).upload(ipa: ipa, appId: 'APP1', version: '1', buildNumber: '1'),
+        uploader(f.client).upload(
+          ipa: ipa,
+          appId: 'APP1',
+          version: '1',
+          buildNumber: '1',
+          onEvent: events.add,
+        ),
         throwsA(
           isA<AppleError>()
               .having((e) => e.message, 'message', contains('part 1'))
@@ -240,6 +259,7 @@ void main() {
         ),
       );
       expect(f.log.where((r) => r.url.path == '/part1'), hasLength(4));
+      expect(events.whereType<AscBuildUploadPartSent>(), isEmpty);
       expect(f.log.where((r) => r.method == 'PATCH'), isEmpty);
     },
   );
