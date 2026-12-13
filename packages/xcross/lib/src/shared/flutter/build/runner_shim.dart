@@ -9,7 +9,7 @@ import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/build/apple_native_toolchain.dart';
 import 'package:xcross/src/shared/apple/build/native_target_compiler.dart';
 import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
-import 'package:xcross/src/shared/flutter/constants.dart';
+import 'package:xcross/src/shared/flutter/build/plugin_registration.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
@@ -69,8 +69,11 @@ final class RunnerShim<T extends PlatformHostInterface> {
         .file(sourcePath)
         .writeAsString(
           runnerObjcSource(
-            hasPlugins: pluginsLibrary != null,
-            hasPods: pods?.registrant != null,
+            registration:
+                pods?.registration ??
+                (pluginsLibrary == null
+                    ? PluginRegistration.empty
+                    : PluginRegistration.swiftPm),
             verbose: verbose,
           ),
         );
@@ -289,29 +292,17 @@ final class RunnerShim<T extends PlatformHostInterface> {
 
   /// Minimal ObjC Runner that boots Flutter via FlutterAppDelegate.
   ///
-  /// When [hasPlugins] is false (the common, today's-behaviour case), this is
-  /// byte-identical to the original hardcoded template: a local, empty
-  /// `GeneratedPluginRegistrant` stub, so projects without Swift Package
-  /// Manager plugins are entirely unaffected.
-  ///
-  /// When [hasPlugins] is true, the local stub is replaced by a plain
-  /// `extern` forward declaration of the `@_cdecl`-exported registrant
-  /// symbol from the generated Flutter-plugins dylib (see
-  /// `GeneratedPluginsPackage` in ios_plugin_package.dart) — no
-  /// generated-header or clang-modules setup needed, just a normal C symbol
-  /// resolved at link time by [_linkBinary].
+  /// The C entry points require no generated Swift headers or clang modules.
   @visibleForTesting
   static String runnerObjcSource({
-    required bool hasPlugins,
+    required PluginRegistration registration,
     required bool verbose,
-    bool hasPods = false,
   }) =>
       '''
 #import <UIKit/UIKit.h>
 #import <Flutter/Flutter.h>
 
-${hasPods ? 'extern void ${GeneratedPluginsConstants.podRegistrantSymbol}(NSObject<FlutterPluginRegistry>* registry);\n' : ''}${hasPlugins ? _pluginsExternDeclaration : _emptyPluginRegistrantStub}
-@interface SceneDelegate : FlutterSceneDelegate
+${registration.declarations}@interface SceneDelegate : FlutterSceneDelegate
 @end
 
 @interface AppDelegate : FlutterAppDelegate <FlutterImplicitEngineDelegate>
@@ -341,9 +332,7 @@ ${hasPods ? 'extern void ${GeneratedPluginsConstants.podRegistrantSymbol}(NSObje
 }
 - (void)didInitializeImplicitFlutterEngine:(NSObject<FlutterImplicitEngineBridge>*)engineBridge {
   ${verbose ? 'NSLog(@"[xcross] Flutter engine initialized; registering plugins");' : ''}
-  ${hasPlugins ? '${GeneratedPluginsConstants.registrantSymbol}(engineBridge.pluginRegistry);' : '[GeneratedPluginRegistrant registerWithRegistry:engineBridge.pluginRegistry];'}
-  ${hasPods ? '${GeneratedPluginsConstants.podRegistrantSymbol}(engineBridge.pluginRegistry);' : ''}
-  ${verbose && !hasPlugins && !hasPods ? 'NSLog(@"[xcross] plugin registration summary: 0 attempted, 0 registered, 0 failed");' : ''}
+${registration.calls('engineBridge.pluginRegistry')}  ${verbose && registration.symbols.isEmpty ? 'NSLog(@"[xcross] plugin registration summary: 0 attempted, 0 registered, 0 failed");' : ''}
   ${verbose ? 'NSLog(@"[xcross] plugin registration completed");' : ''}
 }
 @end
@@ -368,21 +357,4 @@ int main(int argc, char * argv[]) {
   @autoreleasepool { return UIApplicationMain(argc, argv, nil, @"AppDelegate"); }
 }
 ''';
-
-  /// Empty registrant stub — today's behaviour, used when there are no Swift
-  /// Package Manager plugins to register.
-  static const _emptyPluginRegistrantStub = '''
-@interface GeneratedPluginRegistrant : NSObject
-+ (void)registerWithRegistry:(NSObject<FlutterPluginRegistry>*)registry;
-@end
-@implementation GeneratedPluginRegistrant
-+ (void)registerWithRegistry:(NSObject<FlutterPluginRegistry>*)registry {}
-@end
-''';
-
-  /// Forward declaration of the generated Swift registrant's `@_cdecl`
-  /// symbol — plain C linkage, so no header import or `-fmodules` is needed.
-  static const _pluginsExternDeclaration =
-      'extern void ${GeneratedPluginsConstants.registrantSymbol}'
-      '(NSObject<FlutterPluginRegistry>* registry);\n';
 }

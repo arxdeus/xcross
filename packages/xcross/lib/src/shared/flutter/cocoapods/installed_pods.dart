@@ -16,6 +16,7 @@ import 'package:xcross/src/shared/cocoapods/pod_assets.dart';
 import 'package:xcross/src/shared/cocoapods/pod_build.dart';
 import 'package:xcross/src/shared/cocoapods/pod_install.dart';
 import 'package:xcross/src/shared/flutter/build/ios_plugins.dart';
+import 'package:xcross/src/shared/flutter/build/plugin_registration.dart';
 import 'package:xcross/src/shared/flutter/constants.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
@@ -55,6 +56,7 @@ Future<void> installFlutterPods<T extends PlatformHostInterface>({
 
 Future<FlutterPodArtifacts?> buildFlutterPods<T extends PlatformHostInterface>(
   FlutterBuildContext<T> context,
+  List<IosPlugin> discovered,
 ) async {
   final runtime = context.runtime;
   final fs = runtime.host.fileSystem;
@@ -131,10 +133,12 @@ Future<FlutterPodArtifacts?> buildFlutterPods<T extends PlatformHostInterface>(
     configuration: context.xcodeConfiguration,
     minimumOs: deployment.version,
   );
+  final registration = PluginRegistration.discover(
+    discovered,
+    installedPods: products.modules.keys.toSet(),
+  );
   final plugins = [
-    for (final plugin in await PluginDiscovery(
-      fs,
-    ).discover(context.projectRoot))
+    for (final plugin in discovered)
       if (products.modules.containsKey(plugin.name) &&
           plugin.pluginClassIos != null)
         IosPlugin(
@@ -151,6 +155,7 @@ Future<FlutterPodArtifacts?> buildFlutterPods<T extends PlatformHostInterface>(
       plugins,
       verbose: runtime.runner.log.isVerbose,
       registrantSymbol: GeneratedPluginsConstants.podRegistrantSymbol,
+      individualRegistrants: registration.individual,
     );
     final path = p.join(output, 'XcrossPodRegistrant.swift');
     await fs.file(path).writeAsString(source);
@@ -178,6 +183,7 @@ Future<FlutterPodArtifacts?> buildFlutterPods<T extends PlatformHostInterface>(
   return FlutterPodArtifacts(
     products: products,
     registrant: registrant,
+    registration: registration,
     bundles: assets.bundles,
     resources: assets.resources,
   );

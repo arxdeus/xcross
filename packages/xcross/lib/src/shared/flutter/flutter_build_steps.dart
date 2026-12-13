@@ -12,6 +12,7 @@ import 'package:xcross/src/shared/flutter/build/build_warnings.dart';
 import 'package:xcross/src/shared/flutter/build/internal/runner_binary.dart';
 import 'package:xcross/src/shared/flutter/build/ios_bundle_versions.dart';
 import 'package:xcross/src/shared/flutter/build/ios_native_assets.dart';
+import 'package:xcross/src/shared/flutter/build/plugin_registration.dart';
 import 'package:xcross/src/shared/flutter/build/xcode_configuration.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/flutter_version_defines.dart';
@@ -179,11 +180,13 @@ final class FlutterPodArtifacts {
   const FlutterPodArtifacts({
     required this.products,
     required this.registrant,
+    required this.registration,
     required this.bundles,
     required this.resources,
   });
   final PodProducts products;
   final String? registrant;
+  final PluginRegistration registration;
   final List<SwiftPmResourceBundle> bundles;
   final List<SwiftPmBundleResource> resources;
 }

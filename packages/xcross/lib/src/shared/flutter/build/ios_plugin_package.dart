@@ -158,6 +158,7 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
     required IosDeploymentTarget deploymentTarget,
     SwiftPmBuildConfiguration configuration = SwiftPmBuildConfiguration.debug,
     bool verbose = false,
+    bool individualRegistrants = false,
     String? toolchainIdentity,
     String? sdkIdentity,
     bool swiftPmArtifactJunctionCapability = false,
@@ -202,6 +203,7 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
           key.toLowerCase(): value,
       };
       final inputs = await staging.discovery.incrementalBuildFingerprint(
+        individualRegistrants: individualRegistrants,
         plugins: spmPlugins,
         flutterXcframework: flutterXcframework,
         deploymentTarget: deploymentTarget,
@@ -308,6 +310,7 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
       };
 
       Future<void> stage() => staging.workspaceStager.writeGeneratedPackages(
+        individualRegistrants: individualRegistrants,
         outputDir: outputDir,
         plugins: spmPlugins,
         flutterXcframework: flutterXcframework,

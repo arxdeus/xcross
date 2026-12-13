@@ -42,6 +42,7 @@ final class SwiftPmDiscovery<T extends PlatformHostInterface> {
     required String flutterXcframework,
     required IosDeploymentTarget deploymentTarget,
     required bool verbose,
+    bool individualRegistrants = false,
     String? toolchainIdentity,
     String? sdkIdentity,
   }) async {
@@ -63,6 +64,7 @@ final class SwiftPmDiscovery<T extends PlatformHostInterface> {
     add(deploymentTarget.version);
     add(deploymentTarget.swiftSdkTriple);
     add(verbose.toString());
+    add(individualRegistrants.toString());
     final sdk = sdkRepository.current();
     if (toolchainIdentity == null && sdk == null) {
       throw FlutterBuildError(
@@ -107,8 +109,8 @@ final class SwiftPmDiscovery<T extends PlatformHostInterface> {
       }
     }
 
-    for (final plugin
-        in plugins.toList()..sort((a, b) => a.name.compareTo(b.name))) {
+    // The generated Swift registration sequence is order-sensitive.
+    for (final plugin in plugins) {
       add(plugin.name);
       add(plugin.platformDirectoryName);
       add(plugin.pluginClassIos ?? '');

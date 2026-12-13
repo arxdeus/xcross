@@ -5,6 +5,7 @@
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/flutter/build/ios_plugins.dart';
+import 'package:xcross/src/shared/flutter/build/plugin_registration.dart';
 import 'package:xcross/src/shared/flutter/constants.dart';
 import 'package:xcross/src/shared/swiftpm/dynamic_product.dart';
 import 'package:xcross/src/shared/swiftpm/filesystem.dart';
@@ -159,15 +160,15 @@ $targetDependencies            ]
     List<IosPlugin> plugins, {
     String registrantSymbol = GeneratedPluginsConstants.registrantSymbol,
     bool verbose = false,
+    bool individualRegistrants = false,
     Map<String, String> stagedPackageDirs = const {},
   }) {
     final imports = StringBuffer();
-    final registrations = StringBuffer();
-    var pluginCount = 0;
+    final blocks = <String>[];
     for (final plugin in plugins) {
       final pluginClass = plugin.pluginClassIos;
       if (pluginClass == null) continue;
-      pluginCount++;
+      final registrations = StringBuffer();
       imports.writeln('import ${plugin.podModule ?? plugin.name}');
       final registration = StringBuffer();
       if (verbose) {
@@ -207,8 +208,10 @@ $targetDependencies            ]
         }
         registrations.writeln('    }');
       }
+      blocks.add(registrations.toString());
     }
 
+    final pluginCount = individualRegistrants ? 1 : blocks.length;
     final diagnosticsStart = verbose
         ? '    var registered = 0\n'
               '    var failures: [String] = []\n'
@@ -225,6 +228,24 @@ $targetDependencies            ]
 
     // Runner links the static archive directly. The internal C thunk resolves
     // at link time without exporting Swift API. LinkPlan only supplies flags.
+    String thunk(String symbol, String name, String body) =>
+        '''
+@MainActor
+@_cdecl("$symbol")
+internal func $name(_ registry: FlutterPluginRegistry) {
+$diagnosticsStart$body$diagnosticsEnd}
+''';
+    const function = 'xcrossRegisterGeneratedPlugins';
+    final functions = individualRegistrants
+        ? [
+            for (final (index, body) in blocks.indexed)
+              thunk(
+                PluginRegistration.symbol(registrantSymbol, index),
+                '${function}_$index',
+                body,
+              ),
+          ].join('\n')
+        : thunk(registrantSymbol, function, blocks.join());
     return '''
 //
 // Generated file. Do not edit.
@@ -232,10 +253,6 @@ $targetDependencies            ]
 import Flutter
 import UIKit
 $imports
-@MainActor
-@_cdecl("$registrantSymbol")
-internal func xcrossRegisterGeneratedPlugins(_ registry: FlutterPluginRegistry) {
-$diagnosticsStart$registrations$diagnosticsEnd}
-''';
+$functions''';
   }
 }

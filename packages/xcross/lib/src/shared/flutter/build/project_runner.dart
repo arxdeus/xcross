@@ -18,8 +18,8 @@ import 'package:xcross/src/shared/apple/build/native_target_compiler.dart';
 import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
 import 'package:xcross/src/shared/flutter/build/build_warnings.dart';
 import 'package:xcross/src/shared/flutter/build/internal/native_asset_linkage.dart';
+import 'package:xcross/src/shared/flutter/build/plugin_registration.dart';
 import 'package:xcross/src/shared/flutter/build/project_runner_sources.dart';
-import 'package:xcross/src/shared/flutter/constants.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
@@ -300,8 +300,11 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
         .file(supportSourcePath)
         .writeAsString(
           supportSource(
-            hasPlugins: pluginsLibrary != null,
-            hasPods: pods?.registrant != null,
+            registration:
+                pods?.registration ??
+                (pluginsLibrary == null
+                    ? PluginRegistration.empty
+                    : PluginRegistration.swiftPm),
             useMainStoryboard: useMainStoryboard,
           ),
         );
@@ -824,9 +827,8 @@ NS_ASSUME_NONNULL_END
 
   /// xcross's half of the Runner:
   ///
-  /// - `GeneratedPluginRegistrant` forwards to the registrant exported by the
-  ///   plugins library (plugins are one Swift package here, not CocoaPods,
-  ///   so Flutter's `GeneratedPluginRegistrant.m` cannot be compiled);
+  /// - `GeneratedPluginRegistrant` calls the exported Swift thunks from
+  ///   the linked plugin archives in Flutter discovery order.
   /// - `XcrossSceneDelegate` creates the Flutter window, which the template
   ///   gets from `Main.storyboard` (storyboards cannot be compiled without
   ///   Xcode). Pre-UIScene app delegates get their plugins registered on the
@@ -834,8 +836,7 @@ NS_ASSUME_NONNULL_END
   ///   `window.rootViewController` never see `nil`.
   @visibleForTesting
   static String supportSource({
-    required bool hasPlugins,
-    bool hasPods = false,
+    required PluginRegistration registration,
     bool useMainStoryboard = false,
   }) {
     final registrant =
@@ -845,10 +846,9 @@ NS_ASSUME_NONNULL_END
 #import <Flutter/Flutter.h>
 #import "GeneratedPluginRegistrant.h"
 
-${hasPods ? 'extern void ${GeneratedPluginsConstants.podRegistrantSymbol}(NSObject<FlutterPluginRegistry>* registry);\n' : ''}${hasPlugins ? 'extern void ${GeneratedPluginsConstants.registrantSymbol}(NSObject<FlutterPluginRegistry>* registry);\n' : ''}
-@implementation GeneratedPluginRegistrant
+${registration.declarations}@implementation GeneratedPluginRegistrant
 + (void)registerWithRegistry:(NSObject<FlutterPluginRegistry>*)registry {
-${hasPlugins ? '  ${GeneratedPluginsConstants.registrantSymbol}(registry);\n' : ''}${hasPods ? '  ${GeneratedPluginsConstants.podRegistrantSymbol}(registry);\n' : ''}}
+${registration.calls('registry')}}
 @end
 
 ''';

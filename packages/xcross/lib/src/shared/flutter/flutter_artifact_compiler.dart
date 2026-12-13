@@ -91,9 +91,13 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
         );
     // The app build fetches the selected engine slice. Flutter's podhelper
     // needs that slice when the Podfile runs its post_install hook.
-    final pods = await buildFlutterPods(context);
+    final plugins = await PluginDiscovery(
+      runtime.host.fileSystem,
+    ).discover(projectRoot);
+    final pods = await buildFlutterPods(context, plugins);
     final pluginsBuild = await _buildPlugins(
       flutterRoot,
+      plugins,
       deploymentTarget: deploymentTarget,
       pods: pods,
       verbose: runtime.runner.log.isVerbose,
@@ -182,16 +186,14 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
     );
   }
 
-  /// Build SwiftPM and podspec plugins together, with one registrant.
+  /// Build only plugins not already provided by the installed Pods graph.
   Future<SwiftPmBuildResult?> _buildPlugins(
-    String flutterRoot, {
+    String flutterRoot,
+    List<IosPlugin> plugins, {
     required IosDeploymentTarget deploymentTarget,
     required FlutterPodArtifacts? pods,
     required bool verbose,
   }) async {
-    final plugins = await PluginDiscovery(
-      runtime.host.fileSystem,
-    ).discover(projectRoot);
     final nativePlugins = <IosPlugin>[];
     for (final plugin in plugins) {
       if (pods != null) {
@@ -242,6 +244,7 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
       projectRoot: projectRoot,
       workspace: workspace,
       plugins: nativePlugins,
+      individualRegistrants: pods?.registration.individual ?? false,
       flutterXcframework: xcframework,
       deploymentTarget: deploymentTarget,
       verbose: verbose,

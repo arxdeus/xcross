@@ -20,6 +20,7 @@ import 'package:test/test.dart';
 import 'package:xcross/src/shared/errors/build_error.dart';
 import 'package:xcross/src/shared/flutter/build/ios_plugin_package.dart';
 import 'package:xcross/src/shared/flutter/build/ios_plugins.dart';
+import 'package:xcross/src/shared/flutter/build/plugin_registration.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/swiftpm/discovery.dart';
 import 'package:xcross/src/shared/flutter/swiftpm/manifest.dart';
@@ -2751,6 +2752,76 @@ let package = Package(targets: [
       );
       expect(source, isNot(contains('[xcross] registering plugin')));
     });
+
+    test(
+      'mixed registration matches archive thunks and skips FFI-only plugins',
+      () async {
+        final first = makePlugin('first', pluginClass: 'First');
+        final spm = makePlugin(
+          'middle',
+          pluginClass: 'Middle',
+          packageManifest: 'let package = Package()',
+        );
+        final second = makePlugin('last', pluginClass: 'Last');
+        final ffi = makePlugin('ffi');
+        final order = PluginRegistration.discover(
+          [first, ffi, spm, second],
+          installedPods: {'first', 'last', 'ffi'},
+        );
+        expect(order.individual, isTrue);
+        expect(order.symbols, [
+          'XcrossRegisterInstalledPods_0',
+          'XcrossRegisterGeneratedPlugins_0',
+          'XcrossRegisterInstalledPods_1',
+        ]);
+        final manifest = _plugins.staging.manifest;
+        final podSource = manifest.registrantSource(
+          [first, ffi, second],
+          registrantSymbol: 'XcrossRegisterInstalledPods',
+          individualRegistrants: order.individual,
+        );
+        final swiftSource = manifest.registrantSource([
+          spm,
+        ], individualRegistrants: order.individual);
+        for (final (index, symbol) in order.symbols.indexed) {
+          expect(
+            (index == 1 ? swiftSource : podSource),
+            contains('@_cdecl("$symbol")'),
+          );
+        }
+        expect(podSource, isNot(contains('import ffi')));
+        expect(
+          PluginRegistration.discover(
+            [first, ffi],
+            installedPods: {'first'},
+          ).symbols,
+          ['XcrossRegisterInstalledPods'],
+        );
+        final framework = Directory(p.join(tmp.path, 'Flutter.xcframework'))
+          ..createSync();
+        Future<String> digest(
+          List<IosPlugin> plugins, {
+          bool individual = false,
+        }) => _plugins.staging.discovery.incrementalBuildFingerprint(
+          plugins: plugins,
+          individualRegistrants: individual,
+          flutterXcframework: framework.path,
+          deploymentTarget: const IosDeploymentTarget(
+            '15.0',
+            platform: IPhoneBuildPlatform(),
+          ),
+          verbose: false,
+          toolchainIdentity: 'swift',
+          sdkIdentity: 'sdk',
+        );
+        final original = await digest([first, second]);
+        expect(
+          await digest([first, second], individual: true),
+          isNot(original),
+        );
+        expect(await digest([second, first]), isNot(original));
+      },
+    );
 
     test('installed pod uses its real module, symbol and iOS availability', () {
       final base = makePlugin('legacy', pluginClass: 'LegacyPlugin');
