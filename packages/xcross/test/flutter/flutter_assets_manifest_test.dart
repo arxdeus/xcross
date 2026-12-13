@@ -118,9 +118,13 @@ $appAssets''');
       flutterRoot: p.join(tmp.path, 'flutter'),
     );
     Directory(out).createSync();
+    final pubspec = PubspecInfoReader(
+      host.fileSystem,
+      host.paths.context,
+    ).loadSync(app);
     final manifest = await compiler.copyPubspecAssets(
       out,
-      PubspecInfoReader(host.fileSystem, host.paths.context).loadSync(app),
+      pubspec,
       transformer: FlutterAssetTransformer(
         runner: ProcessRunner(
           host,
@@ -142,7 +146,11 @@ $appAssets''');
         assembleAssets: assembleAssets,
       ),
     );
-    compiler.writeManifests(out, manifest, const []);
+    compiler.writeManifests(
+      out,
+      manifest,
+      await compiler.copyFonts(out, pubspec),
+    );
     return manifest;
   }
 
@@ -185,6 +193,26 @@ $appAssets''');
       expect(File(p.join(out, 'FontManifest.json')).readAsStringSync(), '[]');
     },
   );
+
+  test('writes package font descriptors in flutter_tools order', () async {
+    writeProject(
+      depAssets: '''
+    - assets/
+  fonts:
+    - family: Test
+      fonts:
+        - asset: font.ttf
+          style: italic
+          weight: 600''',
+    );
+    write(p.join(tmp.path, 'dep', 'font.ttf'), 'font');
+    await bundle();
+    expect(
+      File(p.join(out, 'FontManifest.json')).readAsStringSync(),
+      '[{"family":"packages/dep/Test","fonts":[{"weight":600,'
+      '"style":"italic","asset":"packages/dep/font.ttf"}]}]',
+    );
+  });
 
   test('parses the device pixel ratio of variant directories', () {
     expect(FlutterAssetsCompiler.devicePixelRatio('a/2.0x/b.png'), 2.0);

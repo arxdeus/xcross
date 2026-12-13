@@ -57,7 +57,13 @@ void main() {
       paths,
       sdk,
     ).keys(const IPhoneBuildPlatform());
+    final hostBuild = Platform.isMacOS
+        ? (Process.runSync('/usr/bin/sw_vers', ['-buildVersion']).stdout
+                  as String)
+              .trim()
+        : null;
     expect(keys, {
+      'BuildMachineOSBuild': ?hostBuild,
       'CFBundleSupportedPlatforms': ['iPhoneOS'],
       'DTPlatformName': 'iphoneos',
       'DTSDKName': 'iphoneos26.5',

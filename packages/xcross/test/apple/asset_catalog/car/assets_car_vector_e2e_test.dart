@@ -64,7 +64,25 @@ Uint8List _pixels(Uint8List csi) {
     out.add(LzfseTestDecoder.decode(payload.sublist(p + 20, p + 20 + length)));
     p += 20 + length;
   }
-  return out.toBytes();
+  final rows = out.toBytes();
+  final width = _u32(csi, 12);
+  final height = _u32(csi, 16);
+  final stride = rows.length ~/ height;
+  final gray = _u32(csi, 24) == 0x47413820;
+  final pixels = Uint8List(width * height * 4);
+  for (var y = 0; y < height; y++) {
+    for (var x = 0; x < width; x++) {
+      final src = y * stride + x * (gray ? 2 : 4);
+      final dest = (y * width + x) * 4;
+      if (gray) {
+        pixels.fillRange(dest, dest + 3, rows[src]);
+        pixels[dest + 3] = rows[src + 1];
+      } else {
+        pixels.setRange(dest, dest + 4, rows, src);
+      }
+    }
+  }
+  return pixels;
 }
 
 /// Mean per-channel difference between premultiplied [bgra] and the PNG

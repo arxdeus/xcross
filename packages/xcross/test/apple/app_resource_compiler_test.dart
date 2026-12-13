@@ -132,7 +132,9 @@ void main() {
 
     final icon = File(p.join(bundle.path, 'AppIcon60x60@2x.png'));
     expect(icon.existsSync(), isTrue);
-    expect(img.decodePng(icon.readAsBytesSync())!.width, 120);
+    final iconBytes = icon.readAsBytesSync();
+    expect(iconBytes.sublist(12, 16), 'CgBI'.codeUnits);
+    expect(ByteData.sublistView(iconBytes).getUint32(32), 120);
     expect(xml, contains('CFBundleIcons'));
     expect(xml, contains('CFBundleIcons~ipad'));
     // Like Xcode: the storyboard is compiled, and the plist keeps naming it.

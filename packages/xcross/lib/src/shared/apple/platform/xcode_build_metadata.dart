@@ -15,14 +15,23 @@ import 'package:xml/xml.dart';
 /// invented: a key whose source is unavailable is omitted.
 @internal
 final class XcodeBuildMetadata {
-  const XcodeBuildMetadata({this.sdkBuild, this.xcodeVersion, this.xcodeBuild});
+  const XcodeBuildMetadata({
+    this.buildMachineOSBuild,
+    this.sdkBuild,
+    this.xcodeVersion,
+    this.xcodeBuild,
+  });
 
   /// Parses `<sdk>/System/Library/CoreServices/SystemVersion.plist` and
   /// `Xcode.app/Contents/version.plist` sources (either may be null).
   factory XcodeBuildMetadata.fromPlists({
+    String? hostSystemVersion,
     String? sdkSystemVersion,
     String? xcodeVersionPlist,
   }) => XcodeBuildMetadata(
+    buildMachineOSBuild: _string(hostSystemVersion, 'ProductName') == 'macOS'
+        ? _string(hostSystemVersion, 'ProductBuildVersion')
+        : null,
     sdkBuild: _string(sdkSystemVersion, 'ProductBuildVersion'),
     xcodeVersion: _xcodeVersionCode(
       _string(xcodeVersionPlist, 'CFBundleShortVersionString'),
@@ -47,6 +56,9 @@ final class XcodeBuildMetadata {
     }
 
     return XcodeBuildMetadata.fromPlists(
+      hostSystemVersion: paths.style == p.Style.posix
+          ? read(systemVersionPath(paths, '/'))
+          : null,
       sdkSystemVersion: read(systemVersionPath(paths, sdkPath)),
       xcodeVersionPlist: read(xcodeVersionPath(paths, sdkPath)),
     );
@@ -55,6 +67,7 @@ final class XcodeBuildMetadata {
   /// Xcode's `$(GCC_VERSION)` for every clang-built target.
   static const String compiler = 'com.apple.compilers.llvm.clang.1_0';
 
+  final String? buildMachineOSBuild;
   final String? sdkBuild;
 
   /// `XCODE_VERSION_ACTUAL`, e.g. `2660` for Xcode 26.6.
@@ -84,6 +97,7 @@ final class XcodeBuildMetadata {
 
   /// The provenance keys as plist strings; unknown ones are omitted.
   Map<String, String> strings() => {
+    'BuildMachineOSBuild': ?buildMachineOSBuild,
     if (xcodeVersion != null || sdkBuild != null) 'DTCompiler': compiler,
     if (sdkBuild case final build?) ...{
       'DTPlatformBuild': build,

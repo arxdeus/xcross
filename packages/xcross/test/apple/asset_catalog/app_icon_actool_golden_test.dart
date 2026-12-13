@@ -4,6 +4,7 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
@@ -122,13 +123,27 @@ void main() {
     expect(loose(), ['AppIcon60x60@2x.png', 'AppIcon76x76@2x~ipad.png']);
     expect(plist.cfBundleIcons, primary(['AppIcon60x60']));
     expect(plist.cfBundleIconsIpad, primary(['AppIcon60x60', 'AppIcon76x76']));
-    // Byte for byte copies of the source slots.
-    expect(
-      File(p.join(app, 'AppIcon60x60@2x.png')).readAsBytesSync(),
-      File(
-        p.join(xc, 'AppIcon.appiconset', 'Icon-iphone-60x60@2x.png'),
-      ).readAsBytesSync(),
-    );
+    for (final (name, px, seed) in [
+      ('AppIcon60x60@2x.png', 120, 7),
+      ('AppIcon76x76@2x~ipad.png', 152, 16),
+    ]) {
+      final bytes = File(p.join(app, name)).readAsBytesSync();
+      expect(bytes.sublist(12, 20), [...'CgBI'.codeUnits, 0x50, 0, 0x20, 6]);
+      expect(bytes.sublist(40, 42), [8, 6]);
+      final length = ByteData.sublistView(bytes).getUint32(49);
+      expect(bytes.sublist(53, 57), 'IDAT'.codeUnits);
+      final rows = ZLibDecoder(
+        raw: true,
+      ).convert(bytes.sublist(57, 57 + length));
+      final expected = Uint8List(px * (1 + 4 * px));
+      for (var y = 0; y < px; y++) {
+        for (var x = 0; x < px; x++) {
+          expected[y * (1 + 4 * px) + 4 * x + 4] = 255;
+        }
+      }
+      expected.setRange(1, 4, [7, px, seed]);
+      expect(rows, expected);
+    }
   });
 
   test('legacy set, iOS 13, iPhone only still writes the iPad icon', () async {

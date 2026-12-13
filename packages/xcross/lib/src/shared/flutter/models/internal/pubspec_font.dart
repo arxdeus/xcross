@@ -17,9 +17,9 @@ final class PubspecFontAsset {
 
   /// `FontManifest.json` entry shape.
   Map<String, Object> get descriptor => {
-    'asset': asset,
     'weight': ?weight,
     'style': ?style,
+    'asset': asset,
   };
 }
 

@@ -54,8 +54,23 @@ void main() {
       sdkSystemVersion: systemVersion,
       xcodeVersionPlist: 'not xml',
     ).values();
+    expect(sdkOnly.keys, isNot(contains('BuildMachineOSBuild')));
     expect(sdkOnly.keys, isNot(contains('DTXcode')));
     expect(sdkOnly.keys, contains('DTSDKBuild'));
+  });
+
+  test('rejects non-macOS or incomplete host metadata', () {
+    for (final host in [
+      'not xml',
+      systemVersion,
+      _plist({'ProductName': 'macOS'}),
+      _plist({'ProductName': 'iPhone OS', 'ProductBuildVersion': '23F81a'}),
+    ]) {
+      expect(
+        XcodeBuildMetadata.fromPlists(hostSystemVersion: host).strings(),
+        isEmpty,
+      );
+    }
   });
 
   test('locates SystemVersion and the Xcode version plist', () {
@@ -91,9 +106,17 @@ void main() {
       platform: const IPhoneBuildPlatform(),
       sdkName: 'iphoneos26.5',
       build: XcodeBuildMetadata.fromPlists(
+        hostSystemVersion: _plist({
+          'ProductName': 'macOS',
+          'ProductBuildVersion': '25E253',
+        }),
         sdkSystemVersion: systemVersion,
         xcodeVersionPlist: xcodeVersion,
       ),
+    );
+    expect(
+      xml,
+      contains('<key>BuildMachineOSBuild</key><string>25E253</string>'),
     );
     expect(xml, contains('<string>2660</string>'));
     expect(xml, isNot(contains('stale')));

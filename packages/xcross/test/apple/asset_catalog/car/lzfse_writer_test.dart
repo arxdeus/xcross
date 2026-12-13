@@ -131,6 +131,18 @@ void main() {
     }
   });
 
+  test('encodes short distances and repeated matches compactly', () {
+    final input = Uint8List.fromList('abcdabcdXbcdXbcdX'.codeUnits);
+    expect(roundTrip(input), input);
+    expect(LzfseWriter.lzvn(input).length, lessThan(22));
+    for (final distance in [0x5ff, 0x600]) {
+      final bytes = Uint8List(distance + 8)
+        ..setAll(0, [1, 2, 3, 4, 5, 6, 7, 8]);
+      bytes.setRange(distance, distance + 8, bytes);
+      expect(roundTrip(bytes), bytes);
+    }
+  });
+
   test('rejects inputs over the streaming decoder limit', () {
     expect(
       LzfseWriter.compress(Uint8List(LzfseWriter.maxInputBytes)),

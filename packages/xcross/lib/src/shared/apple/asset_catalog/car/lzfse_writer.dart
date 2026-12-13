@@ -10,10 +10,7 @@ import 'package:meta/meta.dart';
 /// decodes for `lzfse` renditions.
 ///
 /// The LZVN opcode layout follows Apple's open-source lzfse project
-/// (https://github.com/lzfse/lzfse, BSD-3-Clause, `lzvn_decode_base.c`);
-/// this is an independent, greedy encoder that only emits a subset of the
-/// opcodes: `lrg_d` matches, `sml_m` / `lrg_m` match extensions,
-/// `sml_l` / `lrg_l` literal runs and the end-of-stream marker.
+/// (https://github.com/lzfse/lzfse, BSD-3-Clause, `lzvn_decode_base.c`).
 @internal
 abstract final class LzfseWriter {
   static const _minMatch = 3;
@@ -89,17 +86,24 @@ abstract final class LzfseWriter {
         continue;
       }
 
-      // Literals go in their own runs and every match is an `lrg_d` with no
-      // literals and a 3..10 byte head: those opcode bytes (0x07..0x3F) never
-      // collide with the other opcode families.
       final literals = i - literalStart;
       if (literals > 0) _literals(out, data, literalStart, literals);
-      final first = length > 10 ? 10 : length;
-      out
-        ..addByte((first - 3) << 3 | 7)
-        ..addByte(distance & 0xFF)
-        ..addByte(distance >> 8);
-      var rest = length - first;
+      var rest = length;
+      if (distance != previousDistance) {
+        final first = length > 10 ? 10 : length;
+        final opcode = (first - 3) << 3;
+        if (distance < 0x600) {
+          out
+            ..addByte(opcode | (distance >> 8))
+            ..addByte(distance & 0xFF);
+        } else {
+          out
+            ..addByte(opcode | 7)
+            ..addByte(distance & 0xFF)
+            ..addByte(distance >> 8);
+        }
+        rest -= first;
+      }
       while (rest > 0) {
         if (rest >= 16) {
           final run = rest > 271 ? 271 : rest;

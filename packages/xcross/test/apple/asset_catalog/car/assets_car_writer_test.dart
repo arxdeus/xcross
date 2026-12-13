@@ -517,6 +517,11 @@ void main() {
       appIconName: 'AppIcon',
     );
     final renditions = BomTestReader(car).tree('RENDITIONS');
+    for (final (key, csi) in renditions) {
+      if (_token(key, _partPos) == 220) {
+        expect(_u32(csi, 20), _token(key, _scalePos) * 100);
+      }
+    }
     // (idiom, scale, subtype, icon index, pixel width)
     final icons = {
       for (final (key, csi) in renditions)

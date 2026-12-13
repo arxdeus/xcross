@@ -382,7 +382,7 @@ base class AssetsCarWriter {
         CarAttribute.identifier: identifier,
         CarAttribute.element: CarPart.element,
         CarAttribute.part: CarPart.iconImage,
-      }, bitmaps[xrSource.filePath]!);
+      }, CsiWriter.withScale(bitmaps[xrSource.filePath]!, 2));
       add({
         CarAttribute.scale: 1,
         CarAttribute.idiom: CarIdiom.phone,

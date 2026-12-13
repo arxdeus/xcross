@@ -120,10 +120,55 @@ void main() {
     },
   );
 
+  test('gray alpha rows preserve premultiplication and padding', () {
+    final csi = CsiWriter.image(
+      name: 'gray',
+      width: 2,
+      height: 2,
+      scale: 1,
+      opaque: false,
+      compress: false,
+      bgra: Uint8List.fromList([
+        0,
+        0,
+        0,
+        0,
+        60,
+        60,
+        60,
+        120,
+        255,
+        255,
+        255,
+        255,
+        0,
+        0,
+        0,
+        255,
+      ]),
+    );
+    final (tlv, payload) = _parse(csi);
+    expect(ByteData.sublistView(csi).getUint32(24, Endian.little), 0x47413820);
+    expect(ByteData.sublistView(csi).getUint32(28, Endian.little), 2);
+    expect(tlv[0x3EF], 32);
+    expect(payload.sublist(16), [
+      0,
+      0,
+      60,
+      120,
+      ...Uint8List(28),
+      255,
+      255,
+      0,
+      255,
+      ...Uint8List(28),
+    ]);
+  });
+
   test('1024-wide images use 192-row chunks', () {
     const w = 1024;
     const h = 1024;
-    final bgra = Uint8List(w * h * 4);
+    final bgra = Uint8List(w * h * 4)..setAll(w * h * 4 - 4, [0, 1, 0, 255]);
     final (_, payload) = _parse(
       CsiWriter.image(
         name: 'icon.png',

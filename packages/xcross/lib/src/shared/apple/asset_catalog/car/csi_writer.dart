@@ -68,7 +68,9 @@ abstract final class CsiWriter {
 
   /// Bytes per row of a [width] pixel BGRA bitmap: aligned to 32 bytes, as
   /// `actool` writes it.
-  static int rowBytes(int width) => (width * 4 + 31) ~/ 32 * 32;
+  static int rowBytes(int width) => _stride(width * 4);
+
+  static int _stride(int bytes) => (bytes + 31) ~/ 32 * 32;
 
   /// A bitmap rendition holding [bgra] (premultiplied BGRA, tightly packed
   /// row-major) of [width]x[height] pixels. Rows are stored padded to
@@ -84,6 +86,19 @@ abstract final class CsiWriter {
     bool compress = true,
     int? flags,
   }) {
+    final packed = width * 4;
+    if (bgra.length != packed * height) {
+      throw ArgumentError.value(
+        bgra.length,
+        'bgra',
+        'expected ${packed * height} bytes for ${width}x$height',
+      );
+    }
+    final gray = _isGray(bgra);
+    final stride = _stride(gray ? width * 2 : packed);
+    final pixels = gray
+        ? _grayRows(bgra, width, height, stride)
+        : _padRows(bgra, packed, height, stride);
     final tlv = CarByteSink()
       // Slices: one slice covering the whole image.
       ..u32(0x3E9)
@@ -115,19 +130,20 @@ abstract final class CsiWriter {
       // Bytes per row of the pixel data.
       ..u32(0x3EF)
       ..u32(4)
-      ..u32(rowBytes(width));
-    final pixels = _padRows(bgra, width: width, height: height);
+      ..u32(stride);
     Uint8List? compressed;
     if (compress) {
       try {
         compressed = _lzfsePixels(
           pixels,
-          width: width,
+          rowBytes: stride,
           height: height,
           opaque: opaque,
         );
         // Incompressible pixels are cheaper (and faster to load) raw.
-        if (compressed.length >= pixels.length) compressed = null;
+        if (!(gray && opaque) && compressed.length >= pixels.length) {
+          compressed = null;
+        }
       } on Object {
         compressed = null;
       }
@@ -148,28 +164,52 @@ abstract final class CsiWriter {
       width: width,
       height: height,
       scale: scale * 100,
-      pixelFormat: 0x41524742, // 'ARGB'
-      colorSpace: 1,
+      pixelFormat: gray ? 0x47413820 : 0x41524742,
+      colorSpace: gray ? 2 : 1,
       layout: CarLayout.image,
       tlv: tlv.toBytes(),
       payload: payload,
     );
   }
 
-  static Uint8List _padRows(
-    Uint8List bgra, {
-    required int width,
-    required int height,
-  }) {
-    final packed = width * 4;
-    if (bgra.length != packed * height) {
-      throw ArgumentError.value(
-        bgra.length,
-        'bgra',
-        'expected ${packed * height} bytes for ${width}x$height',
-      );
+  static Uint8List withScale(Uint8List rendition, int scale) {
+    final copy = Uint8List.fromList(rendition);
+    ByteData.sublistView(copy).setUint32(20, scale * 100, Endian.little);
+    return copy;
+  }
+
+  static bool _isGray(Uint8List bgra) {
+    for (var i = 0; i < bgra.length; i += 4) {
+      if (bgra[i] != bgra[i + 1] || bgra[i] != bgra[i + 2]) return false;
     }
-    final stride = rowBytes(width);
+    return bgra.isNotEmpty;
+  }
+
+  static Uint8List _grayRows(
+    Uint8List bgra,
+    int width,
+    int height,
+    int stride,
+  ) {
+    final out = Uint8List(stride * height);
+    var src = 0;
+    for (var row = 0; row < height; row++) {
+      var dest = row * stride;
+      for (var x = 0; x < width; x++) {
+        out[dest++] = bgra[src];
+        out[dest++] = bgra[src + 3];
+        src += 4;
+      }
+    }
+    return out;
+  }
+
+  static Uint8List _padRows(
+    Uint8List bgra,
+    int packed,
+    int height,
+    int stride,
+  ) {
     if (stride == packed) return bgra;
     final out = Uint8List(stride * height);
     for (var row = 0; row < height; row++) {
@@ -189,11 +229,10 @@ abstract final class CsiWriter {
   /// whole rows, each its own LZFSE stream.
   static Uint8List _lzfsePixels(
     Uint8List bgra, {
-    required int width,
+    required int rowBytes,
     required int height,
     required bool opaque,
   }) {
-    final rowBytes = CsiWriter.rowBytes(width);
     final rowsPerChunk = rowBytes == 0
         ? 1
         : (_chunkBytes ~/ rowBytes).clamp(1, height < 1 ? 1 : height);
