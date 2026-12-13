@@ -417,6 +417,71 @@ OTHER_SWIFT_FLAGS[sdk=iphonesimulator*] = $(inherited) -D SIM_ONLY
           PropertyListSerialization.propertyListWithString(appPlistXml)
               as Map<Object?, Object?>;
       expect(appPlist['CFBundleDisplayName'], 'Native App');
+
+      // Rebuild with installed aggregates. A singleton app aggregate must
+      // never supply inputs to the extension or its sibling targets.
+      File(ctx.join(root, 'Podfile')).createSync();
+      for (final hosts in [
+        const ['NativeApp'],
+        const ['NativeApp', 'MyExt'],
+      ]) {
+        final pods = ctx.join(root, 'Pods');
+        final targets = StringBuffer();
+        for (final host in hosts) {
+          final name = 'Pods-$host';
+          targets.writeln('''
+    $host = { isa = PBXNativeTarget; name = "$name"; buildConfigurationList = CFG_$host; };
+    CFG_$host = { isa = XCConfigurationList; buildConfigurations = (DBG_$host); };
+    DBG_$host = { isa = XCBuildConfiguration; name = Debug; buildSettings = { OTHER_LDFLAGS = "-l$host"; }; };
+''');
+          File(ctx.join(pods, '$host.txt')).createSync(recursive: true);
+          File(
+              ctx.join(
+                pods,
+                'Target Support Files',
+                name,
+                '$name-resources-Debug-input-files.xcfilelist',
+              ),
+            )
+            ..parent.createSync(recursive: true)
+            ..writeAsStringSync(
+              r'${PODS_ROOT}/'
+              '$host.txt',
+            );
+        }
+        File(ctx.join(pods, 'Pods.xcodeproj', 'project.pbxproj'))
+          ..parent.createSync(recursive: true)
+          ..writeAsStringSync('''
+{ rootObject = PROJ; objects = {
+    PROJ = { isa = PBXProject; targets = (${hosts.join(', ')}); };
+    $targets
+}; }
+''');
+        harness.processHandler.invocations.clear();
+        final rebuilt = await simBuilder.build(
+          project,
+          options: const SwiftBuildOptions(),
+          installedPodsDirectory: root,
+        );
+        final app = rebuilt.outputPath;
+        final ext = ctx.join(app, 'PlugIns', 'MyExt.appex');
+        expect(File(ctx.join(app, 'NativeApp.txt')).existsSync(), isTrue);
+        expect(File(ctx.join(ext, 'NativeApp.txt')).existsSync(), isFalse);
+        expect(File(ctx.join(app, 'MyExt.txt')).existsSync(), isFalse);
+        expect(
+          File(ctx.join(ext, 'MyExt.txt')).existsSync(),
+          hosts.contains('MyExt'),
+        );
+        final calls = harness.processHandler.invocations;
+        final appLink = calls.singleWhere(
+          (i) => i.arguments.contains('-lNativeApp'),
+        );
+        expect(appLink.arguments, isNot(contains('-lMyExt')));
+        expect(
+          calls.where((i) => i.arguments.contains('-lMyExt')),
+          hasLength(hosts.length - 1),
+        );
+      }
     },
   );
 

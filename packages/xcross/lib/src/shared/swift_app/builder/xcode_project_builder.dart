@@ -17,8 +17,8 @@ import 'package:xcross/src/shared/apple/xcodeproj/pbx_project.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/xcscheme_reader.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/xcworkspace_reader.dart';
+import 'package:xcross/src/shared/cocoapods/pod_aggregate.dart';
 import 'package:xcross/src/shared/cocoapods/pod_install.dart';
-import 'package:xcross/src/shared/cocoapods/pod_products.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/models/pack_result.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_build_helpers.dart';
@@ -209,6 +209,29 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
     fs.directory(builtProductsDir).createSync(recursive: true);
     fs.directory(carCacheDir).createSync(recursive: true);
 
+    final podHosts = <String>{};
+    if (podDirectory != null) {
+      final file = paths.join(
+        podDirectory,
+        'Pods',
+        'Pods.xcodeproj',
+        'project.pbxproj',
+      );
+      final podProject = PbxProjectReader(fs, paths).parseFile(file);
+      if (podProject == null) {
+        throw XcrossError('Cannot read CocoaPods project: $file');
+      }
+      for (final node in buildOrder) {
+        final name = node.target.string('name');
+        if (name != null &&
+            podAggregate(podProject, name)?.string('name') == 'Pods-$name') {
+          podHosts.add(node.key);
+        }
+      }
+      // Preserve the single-aggregate app fallback only when no target owns it.
+      if (podHosts.isEmpty) podHosts.add(rootNode.key);
+    }
+
     final settingsEvaluator = XcodeBuildSettingsEvaluator(
       fileSystem: fs,
       paths: paths,
@@ -233,7 +256,7 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
         builtProductsDir: builtProductsDir,
         derivedDir: paths.join(intermediatesDir, 'derived', node.target.id),
         sdkPath: toolchain.sdkPath,
-        nativePods: isRoot && podDirectory != null,
+        nativePods: podHosts.contains(node.key),
         extraOverrides: extraOverrides,
       );
     }
@@ -290,39 +313,47 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
           )).swiftcArguments
         : const <String>[];
 
-    final pods = podDirectory == null
-        ? null
-        : await SwiftPods.build(
-            platform: target,
-            runner: runner,
-            compiler: compiler,
-            swiftPmBuilder: swiftPmBuilder,
-            directory: podDirectory,
-            appTarget: rootNode.target.string('name') ?? rootProductName,
-            configuration: configName,
-            minimumOs: rootMinimumOs,
-            intermediatesDir: intermediatesDir,
-            macroArgs: needsMacroServer ? macroArgs : null,
-            frameworkSearchPaths: SwiftBuildHelpers.expandSearchPaths(
-              rootSettings.list('FRAMEWORK_SEARCH_PATHS'),
-              fileSystem: fs,
-              paths: paths,
-              baseDir: appDir,
-            ),
-          );
+    SwiftPods? rootPods;
     final builtByKey = <String, XcodeBuiltTarget>{};
     final builtAppExtensions = <XcodeBuiltTarget>[];
     final builtBundles = <XcodeBuiltTarget>[];
-    final embeddedDynamicFrameworks = <String>[
-      ...?pods?.products.dynamicFrameworks,
-    ];
-    final embeddedDynamicLibraries = <String>[
-      ...?pods?.products.dynamicLibraries,
-    ];
+    final embeddedDynamicFrameworks = <String>{};
+    final embeddedDynamicLibraries = <String>{};
 
     for (final node in buildOrder) {
       final isRoot = node.key == rootNode.key;
       final settings = targetSettings[node.key]!;
+      final pods = podDirectory == null || !podHosts.contains(node.key)
+          ? null
+          : await SwiftPods.build(
+              platform: target,
+              runner: runner,
+              compiler: compiler,
+              swiftPmBuilder: swiftPmBuilder,
+              directory: podDirectory,
+              appTarget: node.target.string('name') ?? rootProductName,
+              configuration: configName,
+              minimumOs:
+                  settings.string('IPHONEOS_DEPLOYMENT_TARGET') ??
+                  rootMinimumOs,
+              intermediatesDir: paths.join(
+                intermediatesDir,
+                'targets',
+                '${node.target.id}_${SwiftBuildHelpers.sanitizeModuleName(node.target.string('name') ?? 'Target')}',
+              ),
+              macroArgs: needsMacroServer ? macroArgs : null,
+              frameworkSearchPaths: SwiftBuildHelpers.expandSearchPaths(
+                settings.list('FRAMEWORK_SEARCH_PATHS'),
+                fileSystem: fs,
+                paths: paths,
+                baseDir: node.project.projectDirectory,
+              ),
+            );
+      if (isRoot) rootPods = pods;
+      if (pods != null) {
+        embeddedDynamicFrameworks.addAll(pods.products.dynamicFrameworks);
+        embeddedDynamicLibraries.addAll(pods.products.dynamicLibraries);
+      }
       final built = await _buildSingleTarget(
         node,
         isRoot: isRoot,
@@ -338,43 +369,44 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
         builtProductsDir: builtProductsDir,
         intermediatesDir: intermediatesDir,
         carCacheDir: carCacheDir,
-        pods: isRoot ? pods?.products : null,
+        swiftPods: pods,
         swiftPmResult: swiftPmResult,
         macroArgs: macroArgs,
-        onDynamicFramework: (fwPath) {
-          if (!embeddedDynamicFrameworks.contains(fwPath)) {
-            embeddedDynamicFrameworks.add(fwPath);
-          }
-        },
-        onDynamicLibrary: (libPath) {
-          if (!embeddedDynamicLibraries.contains(libPath)) {
-            embeddedDynamicLibraries.add(libPath);
-          }
-        },
+        onDynamicFramework: embeddedDynamicFrameworks.add,
+        onDynamicLibrary: embeddedDynamicLibraries.add,
       );
       builtByKey[node.key] = built;
       if (!isRoot) {
         if (built.bundlePath case final bundlePath?) {
           if (built.productType == PbxProductType.appExtension) {
+            if (pods != null && pods.bundles.isNotEmpty) {
+              await assembler.embedPodBundles(
+                pods.bundles,
+                appPath: bundlePath,
+                minimumOsVersion:
+                    settings.string('IPHONEOS_DEPLOYMENT_TARGET') ??
+                    rootMinimumOs,
+                sdkVersion: toolchain.sdkVersion,
+                carCacheDirectory: carCacheDir,
+              );
+            }
             builtAppExtensions.add(built);
           } else if (built.productType == PbxProductType.bundle) {
             builtBundles.add(built);
           } else if (built.productType == PbxProductType.framework &&
-              built.isDynamicBinary &&
-              !embeddedDynamicFrameworks.contains(bundlePath)) {
+              built.isDynamicBinary) {
             embeddedDynamicFrameworks.add(bundlePath);
           }
         }
         if (built.productType == PbxProductType.dynamicLibrary) {
           if (built.binaryPath case final binaryPath?) {
-            if (!embeddedDynamicLibraries.contains(binaryPath)) {
-              embeddedDynamicLibraries.add(binaryPath);
-            }
+            embeddedDynamicLibraries.add(binaryPath);
           }
         }
       }
     }
 
+    final pods = rootPods;
     final rootBuilt = builtByKey[rootNode.key]!;
     final appPath = paths.join(outputDir, '$rootProductName.app');
     final bundleEntitlements = <String, Map<String, Object?>>{
@@ -397,8 +429,8 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
         executableName: rootExecutableName,
         sdkName: target.buildPlatform.sdkName,
         sdkPath: toolchain.sdkPath,
-        dynamicFrameworks: embeddedDynamicFrameworks,
-        dynamicLibraries: embeddedDynamicLibraries,
+        dynamicFrameworks: embeddedDynamicFrameworks.toList(),
+        dynamicLibraries: embeddedDynamicLibraries.toList(),
         extensions: [
           for (final ext in builtAppExtensions)
             AppleEmbeddedBundle(
@@ -1361,7 +1393,7 @@ $depLines
     required String builtProductsDir,
     required String intermediatesDir,
     required String carCacheDir,
-    required PodProducts? pods,
+    required SwiftPods? swiftPods,
     required SwiftPmBuildResult? swiftPmResult,
     required List<String> macroArgs,
     required void Function(String) onDynamicFramework,
@@ -1370,6 +1402,7 @@ $depLines
     final fs = runner.host.fileSystem;
     final paths = runner.host.paths.context;
     final project = node.project;
+    final pods = swiftPods?.products;
     final targetObj = node.target;
     final productType = project.productTypeOf(targetObj);
     final targetName = targetObj.string('name') ?? 'Target';
@@ -1946,7 +1979,11 @@ $depLines
         bundleVersion: bundleVersion,
         devRegion: devRegion,
         settings: settings,
-        rawResources: rawResources,
+        rawResources: [
+          ...rawResources,
+          if (productType == PbxProductType.appExtension && swiftPods != null)
+            for (final resource in swiftPods.resources) resource.source,
+        ],
         targetCopyResources: targetCopyResources,
         bundleDir: bundleDir,
         carCacheDir: carCacheDir,
