@@ -51,7 +51,7 @@ final class FlutterAssetTransformer<T extends PlatformHostInterface> {
     if (entries is! Map) return const {};
     return {
       for (final variants in entries.values)
-        if (variants is List)
+        if (variants is List<Object?>)
           for (final variant in variants)
             if (variant case {'asset': final String key})
               key: paths.joinAll([
