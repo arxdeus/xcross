@@ -186,6 +186,37 @@ void main() {
     );
   });
 
+  test('skips a runtime the app already requires from the system', () async {
+    write(
+      p.join(app, 'Runner'),
+      machO(loads: ['/usr/lib/swift/libswiftCore.dylib']),
+    );
+    write(
+      p.join(app, 'Frameworks', 'Pkg.framework', 'Pkg'),
+      machO(
+        loads: ['@rpath/libswiftCore.dylib'],
+        weak: ['@rpath/libswiftCompatibilitySpan.dylib'],
+      ),
+    );
+    expect(await embed(), [
+      p.join(app, 'Frameworks', 'libswiftCompatibilitySpan.dylib'),
+    ]);
+    expect(warnings, isEmpty);
+  });
+
+  test('weak system references do not suppress required libraries', () async {
+    write(
+      p.join(app, 'Runner'),
+      machO(weak: ['/usr/lib/swift/libswiftCore.dylib']),
+    );
+    write(
+      p.join(app, 'Frameworks', 'Pkg.framework', 'Pkg'),
+      machO(loads: ['@rpath/libswiftCore.dylib']),
+    );
+    await embed();
+    expect(warnings.single, contains('libswiftCore.dylib'));
+  });
+
   test('embeds the library a framework weakly links, thinned to the '
       'app executable', () async {
     write(p.join(app, 'Runner'), machO());
