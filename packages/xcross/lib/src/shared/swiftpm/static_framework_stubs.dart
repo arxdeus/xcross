@@ -444,6 +444,7 @@ final class StaticFrameworkStubs {
   }
 
   static const _pageSize = 0x4000;
+  static const _lcEncryptionInfo64 = 0x2c;
 
   /// A thin arm64 `MH_DYLIB` with no code and no symbols, linking only
   /// libSystem: what `ld64 -dylib` makes of no objects. Leaves room for the
@@ -554,6 +555,9 @@ final class StaticFrameworkStubs {
       0x32, // LC_BUILD_VERSION
       words([platform, encodeVersion(minimumOs), encodeVersion(sdk), 0]),
     );
+    if (platform == platformIos) {
+      command(_lcEncryptionInfo64, words([_pageSize, 0, 0, 0]));
+    }
     command(0xc, dylib(libSystem, 0x054c0000, 0x10000)); // LC_LOAD_DYLIB
     final loadCommands = commands.toBytes();
     final header = ByteData(32)
