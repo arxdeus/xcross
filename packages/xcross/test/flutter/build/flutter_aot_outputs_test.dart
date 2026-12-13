@@ -14,6 +14,7 @@ import 'package:path/path.dart' as p;
 import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/errors/build_error.dart';
+import 'package:xcross/src/shared/flutter/build/bundle_entitlements.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_aot_snapshotter.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_asset_transformer.dart';
 import 'package:xcross/src/shared/flutter/build/impeller_shader_compiler.dart';
@@ -27,7 +28,10 @@ import 'package:xcross/src/shared/flutter/flutter_bundle_assembler.dart';
 import 'package:xcross/src/shared/flutter/gen_snapshot/ios_gen_snapshot_mode.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
+import 'package:xcross/src/shared/swiftpm/dynamic_product.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
+import 'package:xcross/src/shared/swiftpm/package_types.dart';
+import 'package:xcross/src/shared/swiftpm/resource_manifest.dart';
 
 import '../flutter_test_log.dart';
 import '../flutter_test_runtime.dart';
@@ -524,7 +528,10 @@ done
           ..createSync(recursive: true)
           ..writeAsStringSync('dwarf $name');
 
-    Future<String> assemble(FlutterBuildMode mode) {
+    Future<String> assemble(
+      FlutterBuildMode mode, {
+      SwiftPmBuildResult? plugins,
+    }) {
       final build = runtime();
       return FlutterBundleAssembler(
         FlutterBuildContext(
@@ -540,6 +547,7 @@ done
         FlutterLinkedArtifacts(
           compiled: FlutterCompiledArtifacts(
             appFramework: app,
+            plugins: plugins,
             nativeAssets: IosNativeAssetsBuildResult(
               manifestPath: '/unused',
               frameworks: [native],
@@ -608,6 +616,57 @@ done
       );
     });
 
+    test('release converts only generated device plists', () async {
+      final library = File(p.join(tmp.path, 'libPlugin.dylib'))
+        ..writeAsStringSync('plugin');
+      final resources = p.join(tmp.path, 'Plugin_Resources.bundle');
+      for (final directory in [
+        app,
+        native,
+        p.join(xcframework, 'ios-arm64', 'Flutter.framework'),
+        p.join(resources, 'Nested.bundle'),
+      ]) {
+        File(p.join(directory, 'Info.plist'))
+          ..createSync(recursive: true)
+          ..writeAsStringSync('original');
+      }
+      final bundle = await assemble(
+        FlutterBuildMode.release,
+        plugins: SwiftPmBuildResult(
+          libraryPath: library.path,
+          dylibPaths: const [],
+          modulesDir: tmp.path,
+          dynamicProducts: [
+            SwiftPmDynamicProduct(
+              libraryPath: library.path,
+              packageIdentity: 'plugin',
+            ),
+          ],
+          resourceBundles: [SwiftPmResourceBundle(bundlePath: resources)],
+        ),
+      );
+      File info(String path) => File(p.join(bundle, path, 'Info.plist'));
+      for (final path in [
+        'Frameworks/Plugin.framework',
+        'Plugin_Resources.bundle',
+      ]) {
+        final bytes = info(path).readAsBytesSync();
+        expect(String.fromCharCodes(bytes.take(8)), 'bplist00');
+        expect(
+          BundleEntitlements.parsePlist(bytes),
+          contains('CFBundleIdentifier'),
+        );
+      }
+      for (final path in [
+        'Frameworks/App.framework',
+        'Frameworks/Flutter.framework',
+        'Frameworks/Native.framework',
+        'Plugin_Resources.bundle/Nested.bundle',
+      ]) {
+        expect(info(path).readAsStringSync(), 'original');
+      }
+    });
+
     test('release drops the VM service discovery keys profile keeps', () async {
       String plist(String bundle) =>
           File(p.join(bundle, 'Info.plist')).readAsStringSync();
@@ -615,7 +674,10 @@ done
       expect(profile, contains('<key>NSBonjourServices</key>'));
       expect(profile, contains('_dartVmService._tcp'));
       expect(profile, contains('<key>NSLocalNetworkUsageDescription</key>'));
-      final release = plist(await assemble(FlutterBuildMode.release));
+      final bundle = await assemble(FlutterBuildMode.release);
+      final bytes = File(p.join(bundle, 'Info.plist')).readAsBytesSync();
+      expect(String.fromCharCodes(bytes.take(8)), 'bplist00');
+      final release = BundleEntitlements.parsePlist(bytes).toString();
       expect(release, isNot(contains('NSBonjourServices')));
       expect(release, isNot(contains('_dartVmService')));
       expect(release, isNot(contains('NSLocalNetworkUsageDescription')));

@@ -11,6 +11,7 @@ import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:darwin_sdk_kit/shared/tbd/tbd_bundle_patch.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:xcross/src/shared/flutter/build/bundle_entitlements.dart';
 import 'package:xcross/src/shared/flutter/build/internal/runner_binary.dart';
 import 'package:xcross/src/shared/flutter/build/ios_native_assets.dart';
 import 'package:xcross/src/shared/flutter/build/project_runner.dart';
@@ -398,7 +399,9 @@ void main() {
         final linked = await linker.link(compiledArtifacts());
         expect(linked.runner.mainStoryboard, isNotNull);
         final bundle = await FlutterBundleAssembler(context).assemble(linked);
-        final plist = File(p.join(bundle, 'Info.plist')).readAsStringSync();
+        final plist = BundleEntitlements.parsePlist(
+          File(p.join(bundle, 'Info.plist')).readAsBytesSync(),
+        ).toString();
         expect(plist, contains('FlutterSceneDelegate'));
         expect(plist, isNot(contains('XcrossSceneDelegate')));
         expect(plist, contains('UIMainStoryboardFile'));

@@ -2,11 +2,14 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import 'dart:collection';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:apple_developer_kit/shared/signing/adhoc_signer.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
+import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
 import 'package:xcross/src/shared/apple/build_settings/build_setting_expander.dart';
 import 'package:xcross/src/shared/apple/bundle/apple_app_bundle_assembler.dart';
@@ -96,6 +99,19 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
     );
     final device = sdkName.startsWith('iphoneos');
 
+    final binaryPlists =
+        device && options.buildMode == FlutterBuildMode.release;
+    final generated = <String, String>{};
+    String pluginPlist(String directory, String xml) {
+      final result = runtime.policy.transformPlist(
+        xml,
+        sdkName: sdkName,
+        build: build,
+      );
+      if (binaryPlists) generated[directory] = result;
+      return result;
+    }
+
     final assembler = AppleAppBundleAssembler(
       fileSystem: fileSystem,
       paths: paths,
@@ -131,27 +147,24 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
           sdkName: sdkName,
           sdkVersion: StaticFrameworkStubs.sdkVersionOf(sdkName),
           device: device,
-          dynamicProductInfoPlist: (product) => runtime.policy.transformPlist(
+          dynamicProductInfoPlist: (product) => pluginPlist(
+            paths.join('Frameworks', product.frameworkName),
             swiftPmDynamicProductInfoPlist(
               product,
               deploymentTarget: deploymentTarget.version,
               device: device,
             ),
-            sdkName: sdkName,
-            build: build,
           ),
-          resourceBundleInfoPlist: (bundle, region) =>
-              runtime.policy.transformPlist(
-                swiftPmResourceBundleInfoPlist(
-                  bundle,
-                  developmentRegion: region,
-                  deploymentTarget: deploymentTarget.version,
-                  device: device,
-                  paths: paths,
-                ),
-                sdkName: sdkName,
-                build: build,
-              ),
+          resourceBundleInfoPlist: (bundle, region) => pluginPlist(
+            paths.basename(bundle.bundlePath),
+            swiftPmResourceBundleInfoPlist(
+              bundle,
+              developmentRegion: region,
+              deploymentTarget: deploymentTarget.version,
+              device: device,
+              paths: paths,
+            ),
+          ),
           carCacheDirectory: carCacheDirectory,
           onEmbeddedFrameworks: (embedded) =>
               runtime.nativeAssetFrameworks.thinEmbedded(
@@ -179,6 +192,19 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
           'refreshed ad-hoc signature of $binary',
         ),
         stageResourcesAndInfoPlist: (stagingAppDir) async {
+          for (final entry in generated.entries) {
+            final directory = paths.join(stagingAppDir, entry.key);
+            final file = fileSystem.file(paths.join(directory, 'Info.plist'));
+            if (fileSystem
+                    .directory(paths.join(directory, '_CodeSignature'))
+                    .existsSync() ||
+                !await file.exists() ||
+                utf8.decode(await file.readAsBytes(), allowMalformed: true) !=
+                    entry.value) {
+              continue;
+            }
+            await file.writeAsBytes(_binaryInfoPlist(entry.value));
+          }
           final staged = await runtime.resources.stage(
             projectRoot: projectRoot,
             bundleDir: stagingAppDir,
@@ -191,7 +217,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
                   'Restore the file or remove its stale Xcode project reference.',
             ),
           );
-          await _writeInfoPlist(
+          final xml = await _writeInfoPlist(
             stagingAppDir,
             deploymentTarget: deploymentTarget,
             sdkName: sdkName,
@@ -200,6 +226,11 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
             resources: staged,
             warnings: warnings,
           );
+          if (binaryPlists) {
+            await fileSystem
+                .file(paths.join(stagingAppDir, 'Info.plist'))
+                .writeAsBytes(_binaryInfoPlist(xml));
+          }
           if (device && options.buildMode.isPrecompiled) {
             final framework = paths.join(
               stagingAppDir,
@@ -305,11 +336,19 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
     return lines.join('\n');
   }
 
+  static List<int> _binaryInfoPlist(String xml) {
+    final plist = InfoPlistPipeline.parse(xml);
+    final data = PropertyListSerialization.dataWithPropertyList(
+      SplayTreeMap<String, Object?>.from(plist),
+    );
+    return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+  }
+
   /// Generate and write `Info.plist` into [bundleDir] through the shared
   /// [InfoPlistPipeline]: `$(VAR)` substitution, mandatory iOS keys,
   /// compiled app icon and launch screen, storyboard stripping, the scene
   /// manifest and ObjC class name normalization.
-  Future<void> _writeInfoPlist(
+  Future<String> _writeInfoPlist(
     String bundleDir, {
     required IosDeploymentTarget deploymentTarget,
     required String sdkName,
@@ -387,7 +426,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
       paths: paths,
       bundleDir: bundleDir,
     );
-    await pipeline.write(
+    return pipeline.write(
       pipeline.finish(
         plist,
         context: context,
