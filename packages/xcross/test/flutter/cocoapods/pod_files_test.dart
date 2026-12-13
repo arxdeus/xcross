@@ -46,6 +46,10 @@ void main() {
     );
   });
 
+  test('Ruby also expands singleton braces', () {
+    expect(podFiles(fs, root, ['Classes/*.{m}']), [p.join('Classes', 'A.m')]);
+  });
+
   test('expands directories once or preserves them as opaque resources', () {
     expect(podFiles(fs, root, ['Classes/*.bundle'], includeDirectories: true), [
       p.join('Classes', 'Assets.bundle'),

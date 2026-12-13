@@ -35,7 +35,11 @@ List<String> podFiles(
     try {
       // Ruby's **/ also matches zero directories. package:glob treats
       // the trailing separator literally unless we make it optional.
-      final normalized = p.posix.normalize(path).replaceAll('**/', '{,**/}');
+      // Single-element braces (e.g. OrderedSet's *.{swift}) are valid too.
+      final normalized = p.posix
+          .normalize(path)
+          .replaceAllMapped(RegExp(r'\{([^,{}]+)\}'), (match) => match[1]!)
+          .replaceAll('**/', '{,**/}');
       return Glob(normalized, context: p.posix);
     } on FormatException catch (error) {
       throw FlutterBuildError(
