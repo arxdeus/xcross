@@ -2695,7 +2695,14 @@ let package = Package(targets: [
       expect(source, contains('PluginA.register(with: registrar)'));
       // Exactly one registration block: only plugin_a has a pluginClass.
       expect('if let registrar'.allMatches(source).length, 1);
-      expect(source, contains('@_cdecl("XcrossRegisterGeneratedPlugins")'));
+      expect(
+        source,
+        contains(
+          '@_cdecl("XcrossRegisterGeneratedPlugins")\n'
+          'internal func xcrossRegisterGeneratedPlugins(_ registry: '
+          'FlutterPluginRegistry)',
+        ),
+      );
       expect(source, isNot(contains('[xcross] registering plugin')));
     });
 
@@ -3020,7 +3027,7 @@ API_AVAILABLE(macos(10.15), ios(17.0))
         expect(
           source,
           contains(
-            'public func xcrossRegisterGeneratedPlugins(_ registry: '
+            'internal func xcrossRegisterGeneratedPlugins(_ registry: '
             'FlutterPluginRegistry) {\n}',
           ),
         );

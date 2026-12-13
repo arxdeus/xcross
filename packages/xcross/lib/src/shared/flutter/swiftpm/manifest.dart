@@ -210,6 +210,8 @@ $targetDependencies            ]
               '    }\n'
         : '';
 
+    // Runner links the static archive directly. The internal C thunk resolves
+    // at link time without exporting Swift API. LinkPlan only supplies flags.
     return '''
 //
 // Generated file. Do not edit.
@@ -219,7 +221,7 @@ import UIKit
 $imports
 @MainActor
 @_cdecl("${GeneratedPluginsConstants.registrantSymbol}")
-public func xcrossRegisterGeneratedPlugins(_ registry: FlutterPluginRegistry) {
+internal func xcrossRegisterGeneratedPlugins(_ registry: FlutterPluginRegistry) {
 $diagnosticsStart$registrations$diagnosticsEnd}
 ''';
   }
