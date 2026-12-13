@@ -109,14 +109,17 @@ final class Pymd {
     }
 
     // Fallback: Python launcher -m pymobiledevice3.
-    final py = await _resolvePython();
-    if (py == null) throw TunnelError(_notFoundMessage);
-
-    final probe = await runner.run(py, ['-c', 'import pymobiledevice3']);
-    if (probe.exitCode != 0) throw TunnelError(_notFoundMessage);
-
-    _cached = PymdInvocation(py, ['-m', 'pymobiledevice3']);
-    return _cached!;
+    // Probe every interpreter in order: one without the module must not hide
+    // a later Python that can import pymobiledevice3.
+    for (final name in const ['python3', 'python', 'py']) {
+      final py = await runner.which(name);
+      if (py == null) continue;
+      final probe = await runner.run(py, ['-c', 'import pymobiledevice3']);
+      if (probe.exitCode != 0) continue;
+      _cached = PymdInvocation(py, ['-m', 'pymobiledevice3']);
+      return _cached!;
+    }
+    throw TunnelError(_notFoundMessage);
   }
 
   /// One-line probe: succeeds (printing the real interpreter path) only on
@@ -247,17 +250,39 @@ final class Pymd {
     return false;
   }
 
-  Future<String?> _resolvePython() async =>
-      await runner.which('python3') ??
-      await runner.which('python') ??
-      await runner.which('py');
-
   /// Launch [bundleId] suspended via DVT ProcessControl, returning the device
   /// PID.
   Future<int> launchSuspended({
     required List<String> deviceArgs,
     required String bundleId,
     required List<String> appArguments,
+  }) => _launchDvt(
+    deviceArgs: deviceArgs,
+    bundleId: bundleId,
+    appArguments: appArguments,
+    suspended: true,
+  );
+
+  /// Launch [bundleId] detached via DVT ProcessControl (without suspending or
+  /// attaching a debugger), returning the device PID.
+  Future<int> launchDetached({
+    required List<String> deviceArgs,
+    required String bundleId,
+    List<String> appArguments = const [],
+  }) => _launchDvt(
+    deviceArgs: deviceArgs,
+    bundleId: bundleId,
+    appArguments: appArguments,
+    suspended: false,
+    timeout: const Duration(seconds: 60),
+  );
+
+  Future<int> _launchDvt({
+    required List<String> deviceArgs,
+    required String bundleId,
+    required List<String> appArguments,
+    required bool suspended,
+    Duration? timeout,
   }) async {
     final joined = PymdLaunchCommand.encode(bundleId, appArguments);
     final args = [
@@ -265,12 +290,12 @@ final class Pymd {
       'dvt',
       'launch',
       ...deviceArgs,
-      '--suspended',
+      if (suspended) '--suspended',
       '--kill-existing',
       '--',
       joined,
     ];
-    final result = await run(args);
+    final result = await run(args, timeout: timeout);
     // stdout line: "Process launched with pid 12345"
     final match = _processLaunchedPidPattern.firstMatch(result.stdout);
     if (match != null) {
@@ -433,6 +458,11 @@ final class Pymd {
     );
     final stdout = process.stdout.transform(utf8.decoder).join();
     final stderr = process.stderr.transform(utf8.decoder).join();
+    // Either stream can fail before exitCode completes. Handle errors now
+    // so they don't escape as uncaught errors while we wait. The awaits
+    // below still propagate decoding failures to the caller on normal exit.
+    stdout.ignore();
+    stderr.ignore();
     try {
       await process.stdin.close();
     } on Object catch (_) {}
@@ -441,7 +471,8 @@ final class Pymd {
       exitCode = await process.exitCode.timeout(timeout);
     } on TimeoutException {
       await runner.killTree(process);
-      throw TunnelError(
+      // typed so the run precheck can report device.query_timeout.
+      throw PymdTimeoutError(
         'pymobiledevice3 ${arguments.join(' ')} timed out after '
         '${timeout.inSeconds}s',
       );
@@ -451,11 +482,17 @@ final class Pymd {
 
   /// Env for child pymobiledevice3 processes.
   ///
+  /// On Windows, match Dart's UTF-8 decoding even when Python would use
+  /// the active ANSI code page for redirected output.
+  ///
   /// On Linux, pymobiledevice3 defaults to TCP `127.0.0.1:27015` (Apple Mobile
   /// Device Service). With usbipd that port is closed, so point at the local
   /// unix socket when it exists and the caller hasn't set the env already.
   Map<String, String> usbmuxEnvironment() {
-    final env = Map<String, String>.from(runner.effectiveEnvironment);
+    final env = runner.host.environment.overlay(
+      runner.effectiveEnvironment,
+      hostPolicy.pymdEnvironment,
+    );
     final existing = env['USBMUXD_SOCKET_ADDRESS'];
     if (existing != null && existing.isNotEmpty) return env;
     final addr = resolvedUsbmuxAddress();
@@ -497,4 +534,8 @@ final class Pymd {
     if (runner.host.fileSystem.file(unix).existsSync()) return unix;
     return null;
   }
+
+  /// Address for the usbmuxd `Listen` protocol, including the host default.
+  String usbmuxListenAddress() =>
+      resolvedUsbmuxAddress() ?? hostPolicy.defaultDeviceServiceAddress;
 }

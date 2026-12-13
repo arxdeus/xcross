@@ -1,0 +1,49 @@
+name: Scene lifecycle case
+description: Build and verify one native iOS 27 simulator fixture
+inputs:
+  app:
+    description: compose or flutter
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Cache Gradle distribution and dependencies
+      if: inputs.app == 'compose'
+      uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with:
+        path: |
+          ${{ runner.temp }}/scene-compose/gradle/wrapper/dists
+          ${{ runner.temp }}/scene-compose/gradle/caches/modules-2
+        key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('examples/compose_app/gradle/wrapper/gradle-wrapper.properties', 'examples/compose_app/**/*.gradle.kts', 'examples/compose_app/gradle.properties') }}
+        restore-keys: |
+          gradle-${{ runner.os }}-${{ runner.arch }}-
+
+    - name: Build, check scene lifecycle and launch on iOS 27
+      shell: bash
+      env:
+        APP: ${{ inputs.app }}
+      run: bash "$GITHUB_ACTION_PATH/run.sh"
+
+    - name: Stage simulator screenshots for the report
+      if: success()
+      continue-on-error: true
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: simulator-report-ios27-${{ inputs.app }}
+        path: |
+          ${{ runner.temp }}/scene-${{ inputs.app }}/evidence/*/screenshot.png
+          ${{ runner.temp }}/scene-${{ inputs.app }}/evidence/*/result.json
+        if-no-files-found: warn
+        retention-days: 1
+
+    - name: Upload simulator evidence
+      if: failure() || cancelled()
+      continue-on-error: true
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: scene-lifecycle-${{ inputs.app }}-${{ github.run_attempt }}
+        path: |
+          ${{ runner.temp }}/scene-${{ inputs.app }}/evidence
+          ${{ runner.temp }}/ios-simulator-smoke/xcode
+        if-no-files-found: warn
+        retention-days: 7

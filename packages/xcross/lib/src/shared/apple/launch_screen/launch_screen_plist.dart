@@ -13,7 +13,7 @@ final class LaunchScreenPlist {
     r'<key>UILaunchStoryboardName(?:~\w+)?</key>\s*<string>([^<]*)</string>',
   );
 
-  /// Mirrors `PlistStoryboardPolicy`: only the first matching key becomes
+  /// Mirrors `InfoPlistPipeline.applyResources`: only the first matching key becomes
   /// `UILaunchScreen`, and only when none exists in the pre-replace [xml].
   /// [shouldReplace] decides per storyboard name (e.g. "has no compiled
   /// storyboardc"); by default every name is replaced.

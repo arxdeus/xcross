@@ -3,12 +3,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import 'package:cli_kit/shared/process/process.dart';
+import 'package:dart_mobile_device/host/shared/usbmux_service_probe.dart';
 import 'package:dart_mobile_device/shared/host/device_host_policy.dart';
 import 'package:dart_mobile_device/src/shared/preparation/tunnel_failure_guidance.dart';
 
 abstract base class PosixDeviceHost implements DeviceHostPolicy {
   const PosixDeviceHost(this.runner);
   final ProcessRunner runner;
+
+  @override
+  Map<String, String> get pymdEnvironment => const {};
 
   @override
   String get preparationDeniedMessage =>
@@ -34,4 +38,20 @@ abstract base class PosixDeviceHost implements DeviceHostPolicy {
       return false;
     }
   }
+
+  static const defaultUsbmuxAddress = '/var/run/usbmuxd';
+
+  @override
+  String get defaultDeviceServiceAddress => defaultUsbmuxAddress;
+
+  @override
+  Future<String?> deviceServiceProblem(String? usbmuxAddress) async {
+    final address = usbmuxAddress ?? defaultUsbmuxAddress;
+    final serviceIsReachable = await usbmuxServiceReachable(address);
+    if (serviceIsReachable) return null;
+    return describeDeviceServiceUnavailable(address);
+  }
+
+  /// Host-specific explanation when usbmuxd cannot be reached at [address].
+  String describeDeviceServiceUnavailable(String address);
 }

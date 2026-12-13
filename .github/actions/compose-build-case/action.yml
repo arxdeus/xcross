@@ -1,0 +1,171 @@
+name: Build and verify one Compose fixture
+description: Build and verify one Compose fixture
+inputs:
+  example:
+    description: Example selected by the integration workflow
+    required: true
+  check-rebuild:
+    description: Require an unchanged second build to skip konanc
+    required: false
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Cache Gradle distribution and dependencies
+      uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with:
+        path: |
+          ${{ runner.temp }}/${{ inputs.example }}/gradle/wrapper/dists
+          ${{ runner.temp }}/${{ inputs.example }}/gradle/caches/modules-2
+        key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ inputs.example }}-${{ hashFiles(format('examples/{0}/gradle/wrapper/gradle-wrapper.properties', inputs.example), format('examples/{0}/**/*.gradle.kts', inputs.example), format('examples/{0}/gradle.properties', inputs.example)) }}
+        restore-keys: |
+          gradle-${{ runner.os }}-${{ runner.arch }}-${{ inputs.example }}-
+
+    - name: Check Android SDK for the KMP example
+      if: inputs.example == 'kmp_swiftui_xcodeproj_example'
+      shell: bash
+      run: |
+        set -euo pipefail
+        sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+        if [[ -z "$sdk" || ! -d "$sdk" ]]; then
+          echo "::error::ANDROID_HOME is not set to an Android SDK on this runner"
+          exit 1
+        fi
+        echo "Android SDK: $sdk"
+
+    - name: Pre-download Gradle wrapper with retry
+      shell: bash
+      working-directory: examples/${{ inputs.example }}
+      run: bash "$GITHUB_WORKSPACE/.github/scripts/prefetch_gradle_wrapper.sh"
+
+    - name: Cache Kotlin/Native prebuilt distribution
+      uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with:
+        path: |
+          ${{ runner.temp }}/${{ inputs.example }}/konan/kotlin-native-prebuilt-*
+        key: konan-prebuilt-${{ runner.os }}-${{ runner.arch }}-${{ inputs.example }}-${{ hashFiles(format('examples/{0}/gradle/libs.versions.toml', inputs.example), format('examples/{0}/gradle.properties', inputs.example)) }}
+
+    - name: Set up Compose toolchain
+      shell: bash
+      working-directory: examples/${{ inputs.example }}
+      run: |
+        set -euo pipefail
+        # Maven Central rate-limits hosted runners (HTTP 429); back off
+        # longer than xcross's own short retries before giving up.
+        for attempt in 1 2 3 4 5; do
+          if xcross compose setup --verbose; then exit 0; fi
+          test "$attempt" -lt 5 || exit 1
+          sleep $((attempt * 60))
+        done
+
+    - name: Build Compose example
+      shell: bash
+      working-directory: examples/${{ inputs.example }}
+      run: xcross compose build --verbose
+
+    - name: Verify unchanged Compose build skips konanc
+      if: inputs.check-rebuild == 'true'
+      shell: bash
+      working-directory: examples/${{ inputs.example }}
+      run: |
+        set -euo pipefail
+        log="$(mktemp)"
+        trap 'rm -f "$log"' EXIT
+        xcross compose build --verbose 2>&1 | tee "$log"
+        if ! grep -Fq 'framework is up to date; skipping konanc' "$log"; then
+          echo '::error::Unchanged Compose build did not report skipping konanc'
+          exit 1
+        fi
+
+    - name: Inspect Compose example artifact
+      shell: bash
+      working-directory: examples/${{ inputs.example }}
+      run: |
+        set -euo pipefail
+        shopt -s nullglob
+        apps=(build/xcross-ios/*.app)
+        if [[ ${#apps[@]} -ne 1 ]]; then
+          printf 'Expected one .app, found %s\n' "${#apps[@]}"
+          exit 1
+        fi
+        app="${apps[0]}"
+        test -f "$app/Info.plist"
+        runner="$app/Runner"
+        test -f "$runner"
+        llvm-readobj --file-headers "$runner" | tee "$RUNNER_TEMP/runner-headers.txt"
+        grep -Eq 'Format: Mach-O arm64|Arch: aarch64' "$RUNNER_TEMP/runner-headers.txt"
+        if [[ -d "$app/Frameworks" ]]; then
+          for framework in "$app"/Frameworks/*.framework; do
+            name="$(basename "$framework" .framework)"
+            test -f "$framework/$name"
+            llvm-readobj --file-headers "$framework/$name" |
+              grep -Eq 'Format: Mach-O arm64|Arch: aarch64'
+          done
+          llvm-objdump --macho --private-headers "$runner" |
+            grep -F '@executable_path/Frameworks'
+        fi
+        if [[ -d "$app/compose-resources" ]]; then
+          test -d "$app/compose-resources/composeResources"
+        fi
+        ls -la "$app"
+
+    - name: Check generated runner scene lifecycle
+      if: inputs.example == 'compose_app'
+      shell: bash
+      working-directory: examples/${{ inputs.example }}
+      run: |
+        set -euo pipefail
+        shopt -s nullglob
+        if [[ "$RUNNER_OS" == "Windows" ]]; then py=python; else py=python3; fi
+        check="$GITHUB_WORKSPACE/.github/scripts/ios_bundle_check.py"
+        apps=(build/xcross-ios/*.app)
+        test "${#apps[@]}" -eq 1
+        "$py" "$check" "${apps[0]}" --expect-scene-delegate XcrossSceneDelegate --no-main-storyboard --allow-missing-assets-car
+        xcross compose build --ipa --verbose
+        ipas=(build/xcross-ios/*.ipa)
+        test "${#ipas[@]}" -eq 1
+        "$py" "$check" "${ipas[0]}" --expect-scene-delegate XcrossSceneDelegate --no-main-storyboard --allow-missing-assets-car
+
+    - name: Inspect SwiftUI host artifact
+      if: inputs.example == 'kmp_swiftui_xcodeproj_example'
+      shell: bash
+      working-directory: examples/${{ inputs.example }}
+      run: |
+        set -euo pipefail
+        shopt -s nullglob
+        apps=(build/xcross-ios/*.app)
+        if [[ ${#apps[@]} -ne 1 ]]; then
+          printf 'Expected one .app, found %s\n' "${#apps[@]}"
+          exit 1
+        fi
+        app="${apps[0]}"
+        test ! -e "$app/Frameworks/shared.framework"
+        test -f "$app/fire.json"
+        symbols="$RUNNER_TEMP/runner-symbols.txt"
+        llvm-nm --defined-only "$app/Runner" > "$symbols"
+        grep -q 'kfun:' "$symbols"
+        if [[ "$RUNNER_OS" == "Windows" ]]; then py=python; else py=python3; fi
+        "$py" - "$app/Info.plist" <<'PY'
+        import plistlib, sys
+        with open(sys.argv[1], 'rb') as f:
+            info = plistlib.load(f)
+        bundle_id = info.get('CFBundleIdentifier', '')
+        assert bundle_id, 'CFBundleIdentifier is empty'
+        for key, value in info.items():
+            if isinstance(value, str) and ('$(' in value or '${' in value):
+                raise SystemExit(f'Unexpanded build setting in {key}: {value}')
+        print('CFBundleIdentifier:', bundle_id)
+        PY
+
+    - name: Package SwiftUI host as an IPA
+      if: inputs.example == 'kmp_swiftui_xcodeproj_example'
+      shell: bash
+      working-directory: examples/${{ inputs.example }}
+      run: |
+        set -euo pipefail
+        xcross compose build --ipa --verbose
+        shopt -s nullglob
+        ipas=(build/xcross-ios/*.ipa)
+        test "${#ipas[@]}" -eq 1
+        if [[ "$RUNNER_OS" == "Windows" ]]; then py=python; else py=python3; fi
+        "$py" -c 'import sys, zipfile; names = zipfile.ZipFile(sys.argv[1]).namelist(); assert any(n.startswith("Payload/") and n.endswith(".app/Runner") for n in names), names' "${ipas[0]}"

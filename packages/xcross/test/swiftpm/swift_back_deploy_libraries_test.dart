@@ -24,6 +24,7 @@ const _x86_64 = 0x0100_0007;
 Uint8List machO({
   int cpu = _arm64,
   int subtype = 0,
+  int fileType = 0x6,
   List<String> loads = const [],
   List<String> weak = const [],
 }) {
@@ -53,7 +54,7 @@ Uint8List machO({
     ..setUint32(0, 0xFEED_FACF, Endian.little)
     ..setUint32(4, cpu, Endian.little)
     ..setUint32(8, subtype, Endian.little)
-    ..setUint32(12, 0x6, Endian.little)
+    ..setUint32(12, fileType, Endian.little)
     ..setUint32(16, count, Endian.little)
     ..setUint32(20, body.length, Endian.little);
   return Uint8List.fromList([...header.buffer.asUint8List(), ...body, 0, 0]);
@@ -159,7 +160,11 @@ void main() {
   });
   tearDown(() => tmp.deleteSync(recursive: true));
 
-  Future<List<String>> embed({String sdkName = 'iphoneos26.5', String? sdk}) =>
+  Future<List<String>> embed({
+    String sdkName = 'iphoneos26.5',
+    String? sdk,
+    String executableName = 'Runner',
+  }) =>
       SwiftPmProductEmbedder(
         fs,
         p.context,
@@ -168,6 +173,7 @@ void main() {
         app,
         sdkName: sdkName,
         sdkPath: sdk ?? sdkPath,
+        executableName: executableName,
         warn: warnings.add,
       );
 
@@ -315,4 +321,56 @@ void main() {
     );
     expect(warnings, isEmpty);
   });
+
+  test(
+    'embeds libraries required by a custom executable name without Runner',
+    () async {
+      write(
+        p.join(app, 'MySwiftApp'),
+        machO(fileType: 0x2, weak: ['@rpath/libswiftCompatibilitySpan.dylib']),
+      );
+      await embed(executableName: 'MySwiftApp');
+      expect(
+        File(
+          p.join(app, 'Frameworks', 'libswiftCompatibilitySpan.dylib'),
+        ).readAsBytesSync(),
+        machO(loads: ['/usr/lib/swift/libswiftCore.dylib']),
+      );
+      expect(warnings, isEmpty);
+    },
+  );
+
+  test(
+    'scans PlugIns/*.appex binaries when embedding back-deploy libraries',
+    () async {
+      write(p.join(app, 'MySwiftApp'), machO(fileType: 0x2));
+      write(
+        p.join(app, 'PlugIns', 'Widget.appex', 'Info.plist'),
+        utf8.encode('not-mach-o'),
+      );
+      write(
+        p.join(app, 'PlugIns', 'Widget.appex', 'Widget'),
+        machO(fileType: 0x2, loads: ['@rpath/libswift_Concurrency.dylib']),
+      );
+      write(
+        p.join(app, 'PlugIns', 'Share.appex', 'Share'),
+        machO(fileType: 0x2, weak: ['@rpath/libswiftCompatibilitySpan.dylib']),
+      );
+      final copied = await embed(executableName: 'MySwiftApp');
+      expect(copied, hasLength(2));
+      expect(
+        File(
+          p.join(app, 'Frameworks', 'libswift_Concurrency.dylib'),
+        ).existsSync(),
+        isTrue,
+      );
+      expect(
+        File(
+          p.join(app, 'Frameworks', 'libswiftCompatibilitySpan.dylib'),
+        ).existsSync(),
+        isTrue,
+      );
+      expect(warnings, isEmpty);
+    },
+  );
 }

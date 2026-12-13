@@ -34,3 +34,22 @@ abstract interface class NativeHostTools<T extends PlatformHostInterface>
   /// that keeps the target's size and modification time.
   Future<void> link(String path, String target);
 }
+
+/// A host-specific launch failure that can be recognized in Flutter's output.
+@internal
+abstract interface class NativeAssetLaunchDiagnostics {
+  NativeAssetLaunchDiagnostic? nativeAssetLaunchDiagnostic(
+    String workspaceRoot,
+  );
+}
+
+@internal
+final class NativeAssetLaunchDiagnostic {
+  const NativeAssetLaunchDiagnostic({
+    required this.outputFragment,
+    required this.hint,
+  });
+
+  final String outputFragment;
+  final String hint;
+}

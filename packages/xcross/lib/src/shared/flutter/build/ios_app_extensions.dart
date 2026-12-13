@@ -5,8 +5,8 @@
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
-import 'package:xcross/src/shared/flutter/build/pbxproj.dart';
-import 'package:xcross/src/shared/flutter/project/pbx_project_reader.dart';
+import 'package:xcross/src/shared/apple/xcodeproj/pbx_project.dart';
+import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
 
 /// Product types xcross knows how to build as embedded app extensions.
 ///

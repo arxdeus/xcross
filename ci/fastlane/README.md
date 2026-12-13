@@ -6,7 +6,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 # fastlane-plugin-xcross
 
-Official [fastlane](https://fastlane.tools) plugin for [xcross](https://github.com/arxdeus/xcross). It builds and signs Flutter and Compose Multiplatform iOS apps on **Linux and Windows** (and macOS with a local xcross build), so iOS lanes can run on ordinary CI runners.
+Official [fastlane](https://fastlane.tools) plugin for [xcross](https://github.com/arxdeus/xcross). It builds and signs Flutter, Compose Multiplatform, and Swift/Xcode iOS apps on **Linux and Windows** (and macOS with a local xcross build), so iOS lanes can run on ordinary CI runners.
 
 ```ruby
 # fastlane/Pluginfile
@@ -22,7 +22,9 @@ Then `bundle install` (or `fastlane install_plugins`).
 | `xcross_setup` | Download the xcross release for this host, verify its SHA-256, put it on `PATH`. Optionally run `xcross setup --yes` and install the Darwin SDK from an Xcode `.xip` |
 | `xcross_auth` | Sign in with an App Store Connect API key and restore a persisted signing identity |
 | `xcross_export_signing_state` | Run **locally** once: export the signing identity as base64 for a CI secret |
-| `xcross_build` | `xcross <flutter\|compose> build`, unsigned or signed, and expose the `.ipa`/`.app` to later actions |
+| `xcross_flutter_build` | Run `xcross flutter build`, unsigned or signed, and expose the `.ipa`/`.app` to later actions |
+| `xcross_compose_build` | Run `xcross compose build`, unsigned or signed, and expose the `.ipa`/`.app` to later actions |
+| `xcross_swift_build` | Run `xcross swift build`, unsigned or signed, and expose the `.ipa`/`.app` to later actions |
 | `xcross_upload` | `xcross upload`: send a signed `.ipa` to App Store Connect / TestFlight through Apple's Build Uploads API (no Xcode, altool or Transporter) |
 | `xcross_cleanup` | `xcross auth clean` and delete the `.p8` keys and scratch state. Use in `after_all` / `error` |
 
@@ -33,9 +35,11 @@ Every action calls the `xcross` CLI with an argv array (no shell). The binary is
 ```ruby
 lane :ios_build do
   xcross_setup(host_setup: true, xcode_xip: ENV["XCODE_XIP_URL"])
-  xcross_build(configuration: "release", build_number: ENV["CI_PIPELINE_IID"]) # unsigned .ipa
+  xcross_flutter_build(configuration: "release", build_number: ENV["CI_PIPELINE_IID"]) # unsigned .ipa
 end
 ```
+
+For Compose Multiplatform, call `xcross_compose_build(project_dir: "path/to/gradle-root", configuration: "release")` instead. For Swift/Xcode iOS apps (`Package.swift`, `.xcodeproj`, or `.xcworkspace`), call `xcross_swift_build(configuration: "release")`.
 
 Signed development build for one registered device:
 
@@ -49,7 +53,7 @@ lane :ios_dev do
     is_key_content_base64: true
   )
   xcross_auth(signing_state: ENV["XCROSS_SIGNING_STATE"])
-  xcross_build(sign: true, udid: ENV["TEST_DEVICE_UDID"])
+  xcross_flutter_build(sign: true, udid: ENV["TEST_DEVICE_UDID"])
   firebase_app_distribution(app: ENV["FIREBASE_IOS_APP"]) # picks up IPA_OUTPUT_PATH
 end
 
@@ -58,7 +62,7 @@ after_all { |_lane| xcross_cleanup }
 error { |_lane, _exception| xcross_cleanup }
 ```
 
-`xcross_build(sign: true)` without its own credentials signs in with the key `app_store_connect_api_key` put in the lane context, so the explicit `xcross_auth` above is only needed for `signing_state`. `--dart-define` values are shown as `KEY=***` in the log.
+Either build action (`xcross_flutter_build`, `xcross_compose_build`, or `xcross_swift_build`) with `sign: true` and no credentials signs in with the key `app_store_connect_api_key` put in the lane context, so the explicit `xcross_auth` above is only needed for `signing_state`. Flutter `--dart-define` values are shown as `KEY=***` in the log.
 
 ## Persist the signing identity (read this)
 
@@ -74,7 +78,7 @@ Store the file content as a masked CI secret (e.g. `XCROSS_SIGNING_STATE`) and p
 
 Restore is strict: only `signing/...` and those three root files are accepted. Absolute paths, `..`, symlinks, hardlinks and any other entry abort the restore before anything is written. When an Apple ID session (`grandslam-session.json`) is restored, the plugin sets `XCROSS_SESSION_BINDING=key-only`. An Apple ID session is only portable if it was created with `XCROSS_SESSION_BINDING=key-only xcross auth ...`. API keys need no session at all and are the recommended CI credential.
 
-`xcross_auth` and `xcross_build` print a warning when they sign in with an API key and no `signing_state`.
+`xcross_auth` and the build actions warn when signing in for development with an API key and no `signing_state`.
 
 ## App Store / TestFlight
 
@@ -90,8 +94,8 @@ lane :ios_testflight do
     is_key_content_base64: true
   )
   xcross_auth(signing_state: ENV["XCROSS_SIGNING_STATE"])
-  xcross_build(configuration: "release", export_method: "app-store", build_number: ENV["CI_PIPELINE_IID"])
-  xcross_upload # the .ipa from xcross_build, waits until Apple has processed it
+  xcross_flutter_build(configuration: "release", export_method: "app-store", build_number: ENV["CI_PIPELINE_IID"])
+  xcross_upload # uploads the .ipa and waits until Apple has processed it
 end
 
 after_all { |_lane| xcross_cleanup }
@@ -100,8 +104,8 @@ error { |_lane, _exception| xcross_cleanup }
 
 - The app record must already exist in App Store Connect with the same bundle id. The API cannot create it.
 - Creating the Apple Distribution certificate needs an API key with the **Admin** role. Once the identity is exported with `xcross_export_signing_state` and restored through `signing_state`, **App Manager** is enough, also for the upload.
-- Apple allows only a few distribution certificates per team and xcross never revokes them. `xcross_build` warns when no distribution identity is present and a new certificate will be issued: export it once and keep it in `XCROSS_SIGNING_STATE`.
-- Every upload needs a `build_number` higher than the previous upload of the same version.
+- Apple allows only a few distribution certificates per team and xcross never revokes them. The build actions warn when no distribution identity is present and a new certificate will be issued: export it once and keep it in `XCROSS_SIGNING_STATE`.
+- Every upload needs a build number higher than the previous upload of the same version. Set it with `build_number` for Flutter or in your iOS project's build settings / `Info.plist` for Compose and Swift.
 - `export_method: "ad-hoc"` signs for the devices registered to the team instead.
 
 Development-signed builds (`sign: true`) install only on devices registered to the team and are rejected by TestFlight.
@@ -142,32 +146,55 @@ The `.p8` is written to `~/.xcross-ci/AuthKey_<key_id>.p8` with mode `0600` and 
 
 Runs `xcross auth clean` (a missing xcross is not an error), then deletes `~/.xcross-ci/AuthKey_*.p8`, the sign-in record written by `xcross_auth` and the setup scratch config. Option: `xcross_path`. Put it in `after_all` and `error` on shared or persistent runners.
 
-## xcross_build
+## Build options
+
+Shared by `xcross_flutter_build`, `xcross_compose_build`, and `xcross_swift_build`:
 
 | Option | Default | |
 |---|---|---|
-| `framework` | `auto` | `auto` (`pubspec.yaml` → flutter, Gradle settings/build → compose), `flutter`, `compose` |
 | `project_dir` | `.` | Project root, the build runs there |
-| `configuration` | `release` | flutter `debug`/`profile`/`release`, compose `debug`/`release` |
-| `ipa` | `true` | `.ipa` instead of `.app` |
+| `configuration` | `release` | `debug` or `release`, also `profile` for Flutter |
+| `ipa` | `true` | `.ipa` instead of `.app`. Set `ipa: false` when `target_platform: "simulator"` (simulator builds only produce `.app` and fail if `--ipa` is passed) |
 | `export_method` | `development` | `app-store` or `ad-hoc` sign with an Apple Distribution identity (`--export-method`), always produce an `.ipa`, and reject `udid`/`device_id`. `app-store` needs `configuration: "release"`. Both are `iphone` only. Env `XCROSS_EXPORT_METHOD` |
 | `sign` | `false` | Development-sign for one device. Needs `udid` (CI has no device attached) or `device_id` |
 | `udid` / `device_id` | | `-u` / `-d` |
-| `target_platform` | | `iphone` or `simulator` (no signing) |
-| `target`, `flavor`, `build_name`, `build_number` | | Flutter only |
-| `dart_defines` | | Flutter: Array of `KEY=VALUE` or a Hash |
-| `dart_define_from_file` | | Flutter: Array of files |
-| `split_debug_info`, `obfuscate` | | Flutter. `obfuscate` requires `split_debug_info` |
-| `tree_shake_icons`, `pub` | | Flutter: `false` adds `--no-tree-shake-icons` / `--no-pub` |
-| `bundle_id`, `app_name`, `entry`, `ios_app_dir` | | Compose only |
+| `target_platform` | | `iphone` or `simulator` (no signing; set `ipa: false` with `simulator` because `ipa` defaults to `true`) |
 | `bundle_id_mode` | | `original`/`prefixed` → `XCROSS_BUNDLE_ID` |
 | `app_group` | | → `XCROSS_APP_GROUP` (API keys cannot create App Groups) |
 | `offline` | `false` | → `XCROSS_OFFLINE=1` |
 | `verbose` | `false` | `xcross --verbose …` |
 | `extra_args` | | Appended to the command |
+| `xcross_path` | | Override the xcross binary |
 | all `xcross_auth` options | | When given, authentication runs first. With `sign: true` or a distribution `export_method` and none given, the lane context API key is used |
 
-Lane context after the build:
+### xcross_flutter_build
+
+| Option | |
+|---|---|
+| `target`, `flavor`, `build_name`, `build_number` | Flutter entry point, flavor, version and build number |
+| `dart_defines` | Array of `KEY=VALUE` or a Hash |
+| `dart_define_from_file` | Array of files |
+| `split_debug_info`, `obfuscate` | `obfuscate` requires `split_debug_info` |
+| `tree_shake_icons`, `pub` | `false` adds `--no-tree-shake-icons` / `--no-pub` |
+
+### xcross_compose_build
+
+| Option | |
+|---|---|
+| `bundle_id`, `app_name` | Override the iOS bundle identifier and product name |
+| `entry` | `auto`, `swift` or `kotlin` |
+| `ios_app_dir` | iOS host app directory relative to the project root |
+
+### xcross_swift_build
+
+| Option | |
+|---|---|
+| `project` | Swift/Xcode container override (`--project`: `Package.swift`, `.xcodeproj`, or `.xcworkspace`) |
+| `scheme` | Xcode scheme override (`--scheme`) |
+| `product` | SwiftPM or Xcode product override (`--product`) |
+| `bundle_id`, `app_name` | Override the iOS bundle identifier and product name |
+
+### Lane context after a build
 
 | Key | |
 |---|---|
@@ -178,7 +205,7 @@ Lane context after the build:
 | `XCROSS_EXPORT_METHOD` | `development`, `app-store` or `ad-hoc` |
 | `DSYM_OUTPUT_PATH` | A `*.dSYM` next to the output, when present |
 
-The path comes from xcross's `Wrote …` line, falling back to the newest artifact in `build/xcross-ios` (or `build/xcross-ios-simulator`) written during this build; an older one left from an earlier build is never picked. Exit code 64 from xcross means an unsupported option for that xcross version.
+The path comes from xcross's `Wrote …` line, falling back to the newest artifact in `build/xcross-ios` (or `build/xcross-ios-simulator` / `build/xcross-ios/simulator`) written during this build; an older one left from an earlier build is never picked. Exit code 64 from xcross means an unsupported option for that xcross version.
 
 ## xcross_upload
 
@@ -186,7 +213,7 @@ Runs `xcross upload <ipa>`. The lane fails when xcross exits non-zero: the `.ipa
 
 | Option | Default | |
 |---|---|---|
-| `ipa` | `XCROSS_IPA_PATH` / `IPA_OUTPUT_PATH` | The signed `.ipa`. When it defaults to the `xcross_build` result, that build must have used `export_method: "app-store"` |
+| `ipa` | `XCROSS_IPA_PATH` / `IPA_OUTPUT_PATH` | The signed `.ipa`. When it defaults to a result from an xcross build action, that build must have used `export_method: "app-store"` |
 | `app_id` | | `--app-id`. Env `XCROSS_APP_STORE_APP_ID`. Without it xcross looks the app up by bundle id |
 | `wait` | `true` | `false` adds `--no-wait` |
 | `timeout` | `30` | `--timeout`, minutes to wait for processing (a positive integer) |

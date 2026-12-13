@@ -340,7 +340,13 @@ final class ProcessToolLookup<T extends PlatformHostInterface>
   }
 
   bool _isAcceptedTool(String path, bool Function(String path)? accept) =>
-      host.fileSystem.file(path).existsSync() &&
+      (host.fileSystem.file(path).existsSync() ||
+          switch (host.fileSystem) {
+            final ExecutableAliasInterface aliases => aliases.isExecutableAlias(
+              path,
+            ),
+            _ => false,
+          }) &&
       (accept == null || accept(path));
 
   String? _configuredToolOverride(

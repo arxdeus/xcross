@@ -7,6 +7,7 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/lld_linker_version.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_aot_snapshotter.dart';
+import 'package:xcross/src/shared/flutter/build/flutter_asset_transformer.dart';
 import 'package:xcross/src/shared/flutter/build/icon_tree_shaker.dart';
 import 'package:xcross/src/shared/flutter/build/impeller_shader_compiler.dart';
 import 'package:xcross/src/shared/flutter/build/internal/toolchain.dart';
@@ -40,6 +41,7 @@ final class FlutterDebugBundler<T extends PlatformHostInterface> {
     required this.flutterRoot,
     required this.outputDir,
     required this.deploymentTarget,
+    this.assembleAssets,
     this.entrypoint = 'lib/main.dart',
     this.treeShakeIcons = false,
     this.snapshotter,
@@ -53,6 +55,7 @@ final class FlutterDebugBundler<T extends PlatformHostInterface> {
   final String flutterRoot;
   final String outputDir;
   final IosDeploymentTarget deploymentTarget;
+  final Future<String> Function()? assembleAssets;
 
   /// Dart entrypoint to compile (default: `lib/main.dart`).
   final String entrypoint;
@@ -107,6 +110,13 @@ final class FlutterDebugBundler<T extends PlatformHostInterface> {
         vmSnapshotData: engineCache.vmSnapshotData,
         isolateSnapshotData: engineCache.isolateSnapshotData,
         pubspec: pubspec,
+        transformer: FlutterAssetTransformer(
+          runner: runtime.runner,
+          dart: engineCache.dart,
+          buildMode: kernel.buildMode,
+          projectRoot: projectRoot,
+          assembleAssets: assembleAssets,
+        ),
         shaders: ImpellerShaderCompiler(
           runner: runtime.runner,
           impellerc: engineCache.impellerc,

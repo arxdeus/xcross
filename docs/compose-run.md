@@ -73,7 +73,7 @@ Without `--sign`, the output is unsigned: `Wrote unsigned <path> (use --sign, xc
 | `-u`, `--udid`      |                              | Device UDID to sign for. Wins if both selectors are set.                                                                               |
 | `--entry`           | `auto`                       | `auto`, `swift` or `kotlin`. See [entry points](compose-project.md#choosing-the-entry-point).                                          |
 | `--ios-app-dir`     | `ios_app_dir`, then `iosApp` | The iOS app folder. See [the iOS app folder](compose-project.md#the-ios-app-folder).                                                   |
-| `--target-platform` | `iphone`                     | `iphone` or `simulator`. Simulator builds need a macOS host (`Compose iOS simulator builds are supported only on macOS.`).             |
+| `--target-platform` | `iphone`                     | `iphone` or `simulator`. Simulator `.app` builds work on macOS, Linux and Windows (build-only off macOS).                              |
 | `-v`, `--verbose`   | off                          | Full Gradle, Kotlin/Native and linker output.                                                                                          |
 
 ## Run

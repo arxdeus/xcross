@@ -8,7 +8,8 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 
 @internal
-final class WindowsFileSystem implements HostFileSystemInterface {
+final class WindowsFileSystem
+    implements HostFileSystemInterface, ExecutableAliasInterface {
   const WindowsFileSystem(this.paths);
   final HostPathsInterface paths;
   @override
@@ -17,6 +18,30 @@ final class WindowsFileSystem implements HostFileSystemInterface {
   Directory directory(String path) => Directory(paths.ioPath(path));
   @override
   Link link(String path) => Link(paths.ioPath(path));
+
+  // Windows App Execution Aliases (such as winget.exe under
+  // %LOCALAPPDATA%\Microsoft\WindowsApps) are reparse points that Dart's
+  // File.existsSync() cannot follow, though Link.existsSync() sees them.
+  // Restrict to .exe entries directly inside Microsoft\WindowsApps so
+  // directory junctions, non-.exe links, and unrelated dangling links are
+  // never treated as tools. Skip python/python3, which default to Microsoft
+  // Store redirect stubs when no Store Python is installed.
+  @override
+  bool isExecutableAlias(String path) {
+    final context = paths.context;
+    final normalized = context.normalize(context.absolute(path));
+    if (context.extension(normalized).toLowerCase() != '.exe') return false;
+    final parent = context.dirname(normalized);
+    if (context.basename(parent).toLowerCase() != 'windowsapps') return false;
+    final grandParent = context.dirname(parent);
+    if (context.basename(grandParent).toLowerCase() != 'microsoft') {
+      return false;
+    }
+    final name = context.basenameWithoutExtension(normalized).toLowerCase();
+    if (name == 'python' || name == 'python3') return false;
+    return link(path).existsSync();
+  }
+
   @override
   void makeExecutable(String path) {}
   @override

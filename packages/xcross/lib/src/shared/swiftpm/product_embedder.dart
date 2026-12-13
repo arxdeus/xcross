@@ -4,10 +4,13 @@
 
 import 'dart:io';
 
+import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
 import 'package:xcross/src/shared/apple/interface_builder/xib_compiler.dart';
+import 'package:xcross/src/shared/apple/localization/xcstrings_compiler.dart';
 import 'package:xcross/src/shared/swiftpm/dynamic_product.dart';
 import 'package:xcross/src/shared/swiftpm/recursive_directory_copy.dart';
 import 'package:xcross/src/shared/swiftpm/resource_manifest.dart';
@@ -67,6 +70,7 @@ final class SwiftPmProductEmbedder {
     String bundleDir, {
     required String sdkName,
     required String? sdkPath,
+    String executableName = 'Runner',
     void Function(String message)? warn,
   }) => SwiftBackDeployLibraries(fileSystem, paths).embed(
     bundleDir: bundleDir,
@@ -74,6 +78,7 @@ final class SwiftPmProductEmbedder {
         ? null
         : SwiftBackDeployLibraries.sdkRootOf(paths, sdkPath),
     platform: SwiftBackDeployLibraries.platformOf(sdkName),
+    executableName: executableName,
     warn: warn,
   );
 
@@ -183,6 +188,8 @@ final class SwiftPmProductEmbedder {
     void Function(String message)? warn,
     String Function(SwiftPmResourceBundle bundle, String developmentRegion)?
     infoPlist,
+    String? carCacheDirectory,
+    Log? log,
   }) async {
     final copied = <String>[];
     for (final resourceBundle in bundles) {
@@ -199,6 +206,8 @@ final class SwiftPmProductEmbedder {
         resourceBundle,
         warn,
         skipInfoPlist: infoPlist != null,
+        carCacheDirectory: carCacheDirectory,
+        log: log,
       );
       if (infoPlist != null) {
         final generated = plan['Info.plist'];
@@ -359,6 +368,14 @@ final class SwiftPmProductEmbedder {
       }
     }
     if (fileSystem.directory(resolved).existsSync()) {
+      if (compile && paths.extension(resolved).toLowerCase() == '.xcassets') {
+        plan.add(
+          relative,
+          BundleAssetCatalog(resolved),
+          fromSource: fromSource,
+        );
+        return;
+      }
       visited ??= <String>{};
       // A link cycle (a directory linking to an ancestor) would never end.
       final canonical = fileSystem
@@ -432,10 +449,14 @@ final class SwiftPmProductEmbedder {
     SwiftPmResourceBundle bundle,
     void Function(String message)? warn, {
     required bool skipInfoPlist,
+    String? carCacheDirectory,
+    Log? log,
   }) async {
+    final assetCatalogs = <String>[];
     for (final MapEntry(key: relative, value: entry) in plan.entries) {
       final target = paths.join(destination, relative);
       if (entry is! BundleDirectory &&
+          entry is! BundleAssetCatalog &&
           (fileSystem.link(target).existsSync() ||
               fileSystem.file(target).existsSync())) {
         // The plan maps each path once; reaching an existing entry means a
@@ -445,13 +466,21 @@ final class SwiftPmProductEmbedder {
       switch (entry) {
         case BundleDirectory():
           await fileSystem.directory(target).create(recursive: true);
+        case BundleAssetCatalog(:final source):
+          assetCatalogs.add(source);
         case BundleFile(:final source, :final compile):
           if (skipInfoPlist && relative == 'Info.plist') continue;
           await fileSystem
               .directory(paths.dirname(target))
               .create(recursive: true);
           if (compile) {
-            await _compileInterfaceFile(source, target, bundle, warn);
+            await _compileInterfaceFile(
+              source,
+              target,
+              destination,
+              bundle,
+              warn,
+            );
           } else {
             await fileSystem.file(source).copy(fileSystem.file(target).path);
           }
@@ -482,18 +511,33 @@ final class SwiftPmProductEmbedder {
               bundle,
               warn,
               skipInfoPlist: false,
+              carCacheDirectory: carCacheDirectory,
+              log: log,
             );
           }
       }
     }
+    if (assetCatalogs.isNotEmpty) {
+      await AppResourceCompiler(
+        fileSystem: fileSystem,
+        paths: paths,
+        log: log,
+        onWarn: warn,
+      ).compileResources(
+        bundleDir: destination,
+        catalogs: assetCatalogs,
+        deploymentTarget: bundle.minimumOsVersion ?? swiftPmOldestIosVersion,
+        carCacheDirectory: carCacheDirectory,
+      );
+    }
   }
 
-  /// Writes the `.nib` of the `.xib` at [source] next to [target], as
-  /// Xcode's `CompileXIB` does, or copies it there with a warning when it
-  /// cannot.
+  /// Writes the `.nib` of the `.xib` at [source] next to [target], compiles
+  /// `.xcstrings` into `.lproj/*.strings`, or copies the file unchanged.
   Future<void> _compileInterfaceFile(
     String source,
     String target,
+    String bundleRoot,
     SwiftPmResourceBundle bundle,
     void Function(String message)? warn,
   ) async {
@@ -501,6 +545,21 @@ final class SwiftPmProductEmbedder {
         fileSystem.file(source).copy(fileSystem.file(target).path);
     final extension = paths.extension(target).toLowerCase();
     final name = paths.basename(bundle.bundlePath);
+    if (extension == '.xcstrings') {
+      final result =
+          await XcstringsCompiler(
+            fileSystem: fileSystem,
+            paths: paths,
+          ).compileFile(
+            xcstringsPath: source,
+            outputDirectory: bundleRoot,
+            tableName: paths.basenameWithoutExtension(target),
+          );
+      for (final warning in result.warnings) {
+        warn?.call(warning);
+      }
+      return;
+    }
     if (extension == '.storyboard') {
       warn?.call(
         'storyboard ${paths.basename(target)} in bundle $name is copied '
@@ -627,6 +686,24 @@ final class BundleFile extends BundleEntry {
 
   @override
   String toString() => 'BundleFile($source, compile: $compile)';
+}
+
+/// An `.xcassets` asset catalog to compile into `Assets.car`.
+@internal
+final class BundleAssetCatalog extends BundleEntry {
+  const BundleAssetCatalog(this.source);
+
+  final String source;
+
+  @override
+  bool operator ==(Object other) =>
+      other is BundleAssetCatalog && other.source == source;
+
+  @override
+  int get hashCode => Object.hash(BundleAssetCatalog, source);
+
+  @override
+  String toString() => 'BundleAssetCatalog($source)';
 }
 
 /// A link to the relative [target], made from the link at [source] (whose

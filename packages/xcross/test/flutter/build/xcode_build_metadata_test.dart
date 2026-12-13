@@ -5,8 +5,8 @@
 import 'package:darwin_sdk_kit/target/iphone/iphone_build_platform.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:xcross/src/shared/apple/platform/xcode_build_metadata.dart';
 import 'package:xcross/src/target/shared/flutter/ios_plist_metadata.dart';
-import 'package:xcross/src/target/shared/flutter/xcode_build_metadata.dart';
 import 'package:xml/xml.dart';
 
 String _plist(Map<String, String> values) =>

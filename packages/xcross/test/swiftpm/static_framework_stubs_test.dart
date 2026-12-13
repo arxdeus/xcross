@@ -73,6 +73,16 @@ void main() {
     return debug;
   }
 
+  void expectDeviceEncryptionInfo(MachOFile macho, Uint8List binary) {
+    final encryption = macho.commands.singleWhere((c) => c.type == 0x2c);
+    final data = ByteData.sublistView(binary);
+    expect(encryption.size, 24);
+    expect(data.getUint32(encryption.offset + 8, Endian.little), 0x4000);
+    expect(data.getUint32(encryption.offset + 12, Endian.little), 0);
+    expect(data.getUint32(encryption.offset + 16, Endian.little), 0);
+    expect(data.getUint32(encryption.offset + 20, Endian.little), 0);
+  }
+
   test('embeds Info.plist, resources and a stub binary only', () async {
     final debug = products();
     final frameworks = p.join(tmp.path, 'App', 'Frameworks');
@@ -102,6 +112,7 @@ void main() {
     final macho = MachOFile.parse(binary, invalid: (m) => throw StateError(m));
     expect(macho.fileType, MachOConstants.mhDylib);
     expect(macho.cpuType, MachOConstants.cpuTypeArm64);
+    expectDeviceEncryptionInfo(macho, binary);
     final build = macho.commands.singleWhere((c) => c.type == 0x32);
     final data = ByteData.sublistView(binary);
     expect(data.getUint32(build.offset + 8, Endian.little), 2);
@@ -133,6 +144,7 @@ void main() {
       ByteData.sublistView(binary).getUint32(build.offset + 8, Endian.little),
       StaticFrameworkStubs.platformIosSimulator,
     );
+    expect(macho.commands.where((c) => c.type == 0x2c), isEmpty);
   });
 
   test('skips library xcframework products and embedded names', () async {
@@ -200,6 +212,7 @@ void main() {
     final binary = File(p.join(sentry.path, 'Sentry')).readAsBytesSync();
     final macho = MachOFile.parse(binary, invalid: (m) => throw StateError(m));
     expect(macho.fileType, MachOConstants.mhDylib);
+    expectDeviceEncryptionInfo(macho, binary);
     expect(Directory(p.join(tmp.path, 'App')).listSync(), hasLength(1));
   });
 
@@ -226,5 +239,6 @@ void main() {
     }
     final otool = await Process.run('otool', ['-l', path]);
     expect(otool.stdout, contains('@rpath/Kit.framework/Kit'));
+    expect(otool.stdout, contains('LC_ENCRYPTION_INFO_64'));
   }, testOn: 'mac-os');
 }

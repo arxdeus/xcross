@@ -14,7 +14,7 @@
 #   sdk-cache-key      print the cache key and location of the Darwin SDK
 #   darwin-sdk         `xcross sdk install` from an Xcode .xip, unless cached
 #   auth               restore a signing state, sign in with an API key
-#   build              `xcross flutter|compose build`, report the artifact
+#   build              `xcross flutter|compose|swift build`, report the artifact
 #   upload             `xcross upload`: send the signed .ipa to TestFlight
 #   cleanup            sign out and delete every secret the job wrote
 #   export-signing-state  run locally: pack the signing identity for a secret
@@ -49,13 +49,13 @@ Commands and the environment variables they read:
   install-toolchain   XCROSS_TOOLCHAIN (auto | skip), XCROSS_SWIFT_VERSION,
                       XCROSS_SETUP_MANAGER, XCROSS_SWIFT_SHA256,
                       XCROSS_LLVM_VERSION (Windows)
-  sdk-cache-key       XCROSS_XCODE_XIP, XCROSS_SDK_CACHE_KEY
+  sdk-cache-key       XCROSS_XCODE_XIP, XCROSS_SDK_REVISION, XCROSS_SDK_CACHE_KEY
   darwin-sdk          XCROSS_XCODE_XIP (https URL, .xip path or Xcode.app),
-                      XCROSS_FORCE_SDK
+                      XCROSS_SDK_REVISION, XCROSS_SDK_CACHE_KEY, XCROSS_FORCE_SDK
   auth                XCROSS_ASC_KEY_ID, XCROSS_ASC_ISSUER_ID,
                       XCROSS_ASC_PRIVATE_KEY (PEM or base64) or
                       XCROSS_ASC_PRIVATE_KEY_PATH, XCROSS_SIGNING_STATE
-  build               XCROSS_FRAMEWORK (auto | flutter | compose),
+  build               XCROSS_FRAMEWORK (auto | flutter | compose | swift),
                       XCROSS_PROJECT_DIR, XCROSS_MODE, XCROSS_IPA, XCROSS_SIGN,
                       XCROSS_EXPORT_METHOD (development | app-store | ad-hoc),
                       XCROSS_UDID, XCROSS_DEVICE_ID, XCROSS_TARGET_PLATFORM,
@@ -64,7 +64,8 @@ Commands and the environment variables they read:
                       XCROSS_DART_DEFINE_FROM_FILE, XCROSS_SPLIT_DEBUG_INFO,
                       XCROSS_OBFUSCATE, XCROSS_TREE_SHAKE_ICONS, XCROSS_PUB,
                       XCROSS_BUNDLE_ID_OVERRIDE, XCROSS_APP_NAME, XCROSS_ENTRY,
-                      XCROSS_IOS_APP_DIR, XCROSS_BUNDLE_ID_MODE,
+                      XCROSS_IOS_APP_DIR, XCROSS_SWIFT_PROJECT, XCROSS_SCHEME,
+                      XCROSS_PRODUCT, XCROSS_BUNDLE_ID_MODE,
                       XCROSS_APP_GROUP, XCROSS_OFFLINE, XCROSS_VERBOSE,
                       XCROSS_EXTRA_ARGS
   upload              XCROSS_UPLOAD_IPA (default: the .ipa the last build
@@ -540,13 +541,19 @@ cmd_install_toolchain() {
 # Darwin SDK
 # ---------------------------------------------------------------------------
 
-# The xip identity without query strings, so presigned URLs that change on
-# every run still map to one cache entry.
+# Never hash arbitrary URL segments: even the basename can be a credential.
 xip_identity() {
-	src="${XCROSS_XCODE_XIP:-}"
+	if [ -n "${XCROSS_SDK_REVISION:-}" ]; then
+		printf 'revision:%s\n' "$XCROSS_SDK_REVISION"
+		return
+	fi
+	local src="${XCROSS_XCODE_XIP:-}"
 	src="${src%%\?*}"
 	src="${src%%#*}"
-	printf '%s\n' "${src##*/}"
+	local name="${src##*/}"
+	if [[ "$name" =~ ^Xcode_[0-9]{1,2}(\.[0-9]{1,2}){0,2}(_(beta|RC)(_[0-9]{1,2})?)?\.xip$ ]]; then
+		printf '%s\n' "$name"
+	fi
 }
 
 # sdk_key: what the extracted SDK depends on. The SDK is patched for one
@@ -556,11 +563,16 @@ sdk_key() {
 		printf '%s\n' "$XCROSS_SDK_CACHE_KEY"
 		return
 	fi
+	identity="$(xip_identity)"
+	if [ -z "$identity" ]; then
+		warn 'Skipping Darwin SDK cache: set sdk-revision (XCROSS_SDK_REVISION) to a public Xcode build identifier.' >&2
+		return 0
+	fi
 	swift_id="$(swift --version 2>/dev/null | head -n 1 || true)"
 	[ -n "$swift_id" ] || swift_id="${XCROSS_SWIFT_VERSION:-$XCROSS_DEFAULT_SWIFT_VERSION}"
 	xcross_id=""
 	[ -z "$(xcross_exe)" ] || xcross_id="$("$(xcross_exe)" --version 2>/dev/null || true)"
-	digest="$(sha256_text "$(xip_identity)|$swift_id|$xcross_id")"
+	digest="$(sha256_text "$identity|$swift_id|$xcross_id")"
 	printf 'xcross-darwin-%s-%s-%s\n' "$(host_os)" "$(host_arch)" "$(printf '%s' "$digest" | cut -c1-16)"
 }
 
@@ -598,12 +610,16 @@ cmd_darwin_sdk() {
 	key="$(sdk_key)"
 	# Caches with a fixed key (GitLab) can restore an SDK made for another
 	# Swift or xcross. Rebuild it when there is an Xcode to rebuild from.
-	if sdk_installed && [ -f "$(sdk_stamp)" ] && [ "$(cat "$(sdk_stamp)")" != "$key" ] &&
-		[ -n "${XCROSS_XCODE_XIP:-}" ] && ! truthy "${XCROSS_FORCE_SDK:-false}"; then
-		info 'The cached Darwin SDK was made for another Swift, xcross or Xcode; reinstalling it'
+	if [ -z "$key" ] && [ -n "${XCROSS_XCODE_XIP:-}" ]; then
+		# An opaque source cannot validate even a previously installed SDK.
 		XCROSS_FORCE_SDK=true
 	elif sdk_installed && [ -f "$(sdk_stamp)" ] && [ "$(cat "$(sdk_stamp)")" != "$key" ]; then
-		warn 'The cached Darwin SDK was made for another Swift, xcross or Xcode, and no xcode-xip was given to rebuild it. If the build fails, pass xcode-xip or clear the cache.'
+		if [ -n "${XCROSS_XCODE_XIP:-}" ]; then
+			info 'The cached Darwin SDK was made for another Swift, xcross or Xcode; reinstalling it'
+			XCROSS_FORCE_SDK=true
+		elif [ -n "$key" ]; then
+			warn 'The cached Darwin SDK was made for another Swift, xcross or Xcode, and no xcode-xip was given to rebuild it. If the build fails, pass xcode-xip or clear the cache.'
+		fi
 	fi
 	if sdk_installed && ! truthy "${XCROSS_FORCE_SDK:-false}"; then
 		info "Darwin SDK already installed at $bundle"
@@ -758,19 +774,32 @@ cmd_auth() {
 # build
 # ---------------------------------------------------------------------------
 
+has_xcode_container() {
+	for entry in *.xcworkspace *.xcodeproj; do
+		[ -e "$entry" ] && return 0
+	done
+	return 1
+}
+
+has_swift_project_config() {
+	[ -f xcross_project.yaml ] && grep -qE '^swift[[:space:]]*:' xcross_project.yaml
+}
+
 detect_framework() {
 	case "${XCROSS_FRAMEWORK:-auto}" in
-	flutter | compose) printf '%s\n' "$XCROSS_FRAMEWORK" ;;
+	flutter | compose | swift) printf '%s\n' "$XCROSS_FRAMEWORK" ;;
 	auto | '')
 		if [ -f pubspec.yaml ]; then
 			echo flutter
 		elif [ -f settings.gradle.kts ] || [ -f settings.gradle ] || [ -f build.gradle.kts ] || [ -f build.gradle ]; then
 			echo compose
+		elif [ -f Package.swift ] || has_xcode_container || has_swift_project_config; then
+			echo swift
 		else
-			die "cannot tell the framework of $(pwd): no pubspec.yaml or Gradle build; set framework"
+			die "cannot tell the framework of $(pwd): no pubspec.yaml, Gradle build, Xcode project/workspace, Package.swift or swift section in xcross_project.yaml; set framework"
 		fi
 		;;
-	*) die "framework must be auto, flutter or compose (got $XCROSS_FRAMEWORK)" ;;
+	*) die "framework must be auto, flutter, compose or swift (got $XCROSS_FRAMEWORK)" ;;
 	esac
 }
 
@@ -801,10 +830,14 @@ parse_signed_bundle_id() {
 # newest_artifact <marker>: the newest bundle written after <marker>, so a
 # stale .ipa from an earlier build is never reported (or uploaded).
 newest_artifact() {
-	dir="build/xcross-ios"
-	[ "${XCROSS_TARGET_PLATFORM:-iphone}" != simulator ] || dir="build/xcross-ios-simulator"
-	# shellcheck disable=SC2012
-	candidate="$(ls -1td "$dir"/*.ipa "$dir"/*.app 2>/dev/null | head -n 1 || true)"
+	if [ "${XCROSS_TARGET_PLATFORM:-iphone}" = simulator ]; then
+		# shellcheck disable=SC2012
+		candidate="$(ls -1td build/xcross-ios-simulator/*.ipa build/xcross-ios-simulator/*.app \
+			build/xcross-ios/simulator/*.ipa build/xcross-ios/simulator/*.app 2>/dev/null | head -n 1 || true)"
+	else
+		# shellcheck disable=SC2012
+		candidate="$(ls -1td build/xcross-ios/*.ipa build/xcross-ios/*.app 2>/dev/null | head -n 1 || true)"
+	fi
 	[ -n "$candidate" ] && [ "$candidate" -nt "$1" ] && printf '%s\n' "$candidate"
 	return 0
 }
@@ -888,6 +921,19 @@ cmd_build() {
 		[ -z "${XCROSS_APP_NAME:-}" ] || args+=(--app-name "$XCROSS_APP_NAME")
 		[ -z "${XCROSS_ENTRY:-}" ] || args+=(--entry "$XCROSS_ENTRY")
 		[ -z "${XCROSS_IOS_APP_DIR:-}" ] || args+=(--ios-app-dir "$XCROSS_IOS_APP_DIR")
+		;;
+	swift)
+		command -v swift >/dev/null 2>&1 || command -v swift.exe >/dev/null 2>&1 ||
+			die 'swift is not on PATH; run install-toolchain (toolchain: auto) or install Swift before this step'
+		case "$mode" in
+		debug | release) args+=(--configuration "$mode") ;;
+		*) die "mode must be debug or release for Swift (got $mode)" ;;
+		esac
+		[ -z "${XCROSS_SWIFT_PROJECT:-}" ] || args+=(--project "$XCROSS_SWIFT_PROJECT")
+		[ -z "${XCROSS_SCHEME:-}" ] || args+=(--scheme "$XCROSS_SCHEME")
+		[ -z "${XCROSS_PRODUCT:-}" ] || args+=(--product "$XCROSS_PRODUCT")
+		[ -z "${XCROSS_BUNDLE_ID_OVERRIDE:-}" ] || args+=(--bundle-id "$XCROSS_BUNDLE_ID_OVERRIDE")
+		[ -z "${XCROSS_APP_NAME:-}" ] || args+=(--app-name "$XCROSS_APP_NAME")
 		;;
 	esac
 	case "$platform" in

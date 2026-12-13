@@ -46,7 +46,7 @@ final class UpdateCheck {
   /// Off for unreleased builds (nothing to compare against), for machine
   /// consumers of stdout, for CI, and whenever the user opted out.
   bool isEnabled({required bool ownsStdout}) {
-    if (ownsStdout || !released) return false;
+    if (ownsStdout || log.events != null || !released) return false;
     final env = host.environment.values;
     if (env.containsKey(disableEnvVar) || env.containsKey('CI')) return false;
     // Under `sudo xcross ...` the cache path still resolves through the

@@ -2,19 +2,17 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:apple_developer_kit/shared/errors/errors.dart';
-import 'package:apple_developer_kit/shared/signing/adhoc_signer.dart';
 import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
-import 'package:propertylistserialization/propertylistserialization.dart';
-import 'package:xcross/src/shared/flutter/build/pbxproj.dart';
-import 'package:xcross/src/shared/flutter/project/pbx_project_reader.dart';
+import 'package:xcross/src/shared/apple/build_settings/build_setting_expander.dart';
+import 'package:xcross/src/shared/apple/bundle/bundle_entitlements_embedder.dart';
+import 'package:xcross/src/shared/apple/entitlements/entitlements_resolver.dart';
+import 'package:xcross/src/shared/apple/xcodeproj/pbx_project.dart';
+import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
 
 /// One executable to sign ad-hoc with the entitlements its target declares.
 @internal
@@ -69,6 +67,12 @@ final class BundleEntitlements {
   final p.Context paths;
   final PbxProjectReader projects;
   final Log log;
+
+  late final EntitlementsResolver _resolver = EntitlementsResolver(
+    fileSystem,
+    paths: paths,
+    warn: log.logWarn,
+  );
 
   static const _applicationType = 'com.apple.product-type.application';
   static const _extensionType = 'com.apple.product-type.app-extension';
@@ -126,8 +130,14 @@ final class BundleEntitlements {
       target,
       preferredConfiguration: configuration,
     );
-    final declaredPath = settings['CODE_SIGN_ENTITLEMENTS'];
-    if (declaredPath is! String || declaredPath.trim().isEmpty) return null;
+    if (_resolver.declaredSetting(
+          project,
+          target,
+          configuration: configuration,
+        ) ==
+        null) {
+      return null;
+    }
 
     final info = _infoPlist(bundlePath);
     if (info == null) return null;
@@ -144,19 +154,16 @@ final class BundleEntitlements {
       'TARGET_NAME': ?target.string('name'),
       'CONFIGURATION': configuration,
     };
-    final resolvedPath = _expand(declaredPath, variables);
-    final absolute = paths.isAbsolute(resolvedPath)
-        ? resolvedPath
-        : paths.normalize(paths.join(project.projectDirectory, resolvedPath));
     final rel = paths.relative(bundlePath, from: paths.dirname(bundlePath));
-    if (resolvedPath.contains(r'$(')) {
-      log.logWarn(
-        'Entitlements of $rel were not embedded: CODE_SIGN_ENTITLEMENTS '
-        '"$declaredPath" uses an unknown build setting.',
-      );
-      return null;
-    }
-    final declared = _readPlist(absolute, rel);
+    final declared = _resolver
+        .resolve(
+          project: project,
+          target: target,
+          configuration: configuration,
+          expand: (value) => _expand(value, variables),
+          subject: rel,
+        )
+        ?.entitlements;
     if (declared == null) return null;
 
     final dropped = <String>[];
@@ -190,40 +197,20 @@ final class BundleEntitlements {
   /// A Mach-O the signer cannot lay out is reported and left with its linker
   /// signature: the build is still installable, only without the entitlements
   /// in the binary, which is the pre-#149 behaviour.
-  Future<List<String>> embed(List<EntitledExecutable> executables) async {
-    final signed = <String>[];
-    for (final executable in executables) {
-      final path = paths.join(executable.bundlePath, executable.executableName);
-      final file = fileSystem.file(path);
-      if (!file.existsSync()) continue;
-      try {
-        final bytes = await file.readAsBytes();
-        final info = await fileSystem
-            .file(paths.join(executable.bundlePath, 'Info.plist'))
-            .readAsBytes();
-        final output = AdHocSigner.sign(
-          bytes,
-          path: path,
-          identifier: executable.identifier,
-          entitlements: executable.entitlements,
-          infoPlist: info,
-        );
-        await file.writeAsBytes(output, flush: true);
-      } on AppleError catch (error) {
-        log.logWarn(
-          'Could not embed entitlements in $path: ${error.message}. '
-          'Re-signers will not see them.',
-        );
-        continue;
-      }
-      log.logTrace(
-        'embedded entitlements in ${paths.basename(executable.bundlePath)}: '
-        '${executable.entitlements.keys.join(', ')}',
-      );
-      signed.add(path);
-    }
-    return signed;
-  }
+  Future<List<String>> embed(List<EntitledExecutable> executables) =>
+      BundleEntitlementsEmbedder(
+        fileSystem: fileSystem,
+        paths: paths,
+        log: log,
+      ).embedTargets([
+        for (final executable in executables)
+          EntitledBundleTarget(
+            bundlePath: executable.bundlePath,
+            executableName: executable.executableName,
+            identifier: executable.identifier,
+            entitlements: executable.entitlements,
+          ),
+      ]);
 
   Map<Object?, Object?>? _infoPlist(String bundlePath) {
     final file = fileSystem.file(paths.join(bundlePath, 'Info.plist'));
@@ -236,67 +223,15 @@ final class BundleEntitlements {
     }
   }
 
-  Map<String, Object?>? _readPlist(String path, String bundle) {
-    final file = fileSystem.file(path);
-    final Uint8List bytes;
-    try {
-      bytes = file.readAsBytesSync();
-    } on FileSystemException catch (error) {
-      log.logWarn(
-        'Entitlements file "$path" of $bundle could not be read '
-        '(${error.message}); the app is built without its entitlements.',
-      );
-      return null;
-    }
-    final Object? object;
-    try {
-      object = parsePlist(bytes);
-    } on Object catch (error) {
-      log.logWarn(
-        'Entitlements file "$path" of $bundle is not a valid plist '
-        '($error); the app is built without its entitlements.',
-      );
-      return null;
-    }
-    if (object is! Map) {
-      log.logWarn('Entitlements file "$path" of $bundle is not a dictionary.');
-      return null;
-    }
-    return object.cast<String, Object?>();
-  }
+  /// Parses a plist file's bytes, binary or XML. See
+  /// [EntitlementsResolver.parsePlist].
+  static Object parsePlist(Uint8List bytes) =>
+      EntitlementsResolver.parsePlist(bytes);
 
-  /// Parses a plist file's [bytes]: binary (`bplist00`) or XML, tolerating
-  /// the UTF-8 byte-order mark Windows editors prepend (the XML reader
-  /// rejects it). CRLF line endings are handled by the XML reader itself.
-  static Object parsePlist(Uint8List bytes) {
-    const binaryMagic = [0x62, 0x70, 0x6c, 0x69, 0x73, 0x74]; // bplist
-    if (bytes.length >= binaryMagic.length &&
-        Iterable<int>.generate(
-          binaryMagic.length,
-        ).every((i) => bytes[i] == binaryMagic[i])) {
-      return PropertyListSerialization.propertyListWithData(
-        ByteData.sublistView(bytes),
-      );
-    }
-    var xml = utf8.decode(bytes);
-    if (xml.startsWith('\uFEFF')) xml = xml.substring(1);
-    return PropertyListSerialization.propertyListWithString(xml);
-  }
-
-  static final _variable = RegExp(r'\$\(([A-Za-z0-9_]+)(?::[^)]*)?\)');
-
-  /// Expands `$(NAME)` from [variables], leaving unknown ones in place.
-  static String _expand(String value, Map<String, String> variables) {
-    var current = value;
-    // Settings may reference settings; a few rounds cover real projects.
-    for (var round = 0; round < 4 && current.contains(r'$('); round++) {
-      current = current.replaceAllMapped(
-        _variable,
-        (match) => variables[match.group(1)!] ?? match.group(0)!,
-      );
-    }
-    return current;
-  }
+  /// Expands build setting references from [variables], leaving unknown
+  /// ones in place.
+  static String _expand(String value, Map<String, String> variables) =>
+      expandBuildSettings(value, variables, preserveUnknown: true);
 
   /// [value] with variables expanded, or null when something unresolvable
   /// remains. Arrays drop unresolvable elements; an array left empty that was
@@ -305,26 +240,6 @@ final class BundleEntitlements {
   static Object? expandValue(Object? value, Map<String, String> variables) =>
       _expandValue(value, variables);
 
-  static Object? _expandValue(Object? value, Map<String, String> variables) {
-    if (value is String) {
-      final expanded = _expand(value, variables);
-      return expanded.contains(r'$(') ? null : expanded;
-    }
-    if (value is List) {
-      final kept = [
-        for (final element in value)
-          if (_expandValue(element, variables) case final Object kept) kept,
-      ];
-      return kept.isEmpty && value.isNotEmpty ? null : kept;
-    }
-    if (value is Map) {
-      return <String, Object?>{
-        for (final entry in value.entries)
-          if (_expandValue(entry.value, variables) case final Object kept)
-            entry.key as String: kept,
-      };
-    }
-    if (value is ByteData) return Uint8List.sublistView(value);
-    return value;
-  }
+  static Object? _expandValue(Object? value, Map<String, String> variables) =>
+      BundleEntitlementsEmbedder.expandEntitlementValue(value, variables);
 }

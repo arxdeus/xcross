@@ -9,11 +9,14 @@ import 'package:xcross/src/shared/compose/build/compose_pack_operation.dart';
 import 'package:xcross/src/shared/compose/toolchain/compose_toolchain_resolver.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/runtime/xcross_runtime.dart';
+import 'package:xcross/src/shared/swift_app/builder/swift_app_pack_operation.dart';
 import 'package:xcross/src/shared/swiftpm/package_builder.dart';
 import 'package:xcross/src/target/shared/compose/compose_target.dart';
 import 'package:xcross/src/target/shared/runtime/build_features.dart';
+import 'package:xcross/src/target/shared/swift_app/swift_app_target.dart';
 import 'package:xcross/src/target/simulator/compose/simulator_compose_target.dart';
 import 'package:xcross/src/target/simulator/flutter/simulator_flutter_target.dart';
+import 'package:xcross/src/target/simulator/swift_app/simulator_swift_app_target.dart';
 import 'package:xcross/src/target/simulator/swiftpm/simulator_swiftpm_target.dart';
 
 @internal
@@ -31,15 +34,10 @@ final class SimulatorBuildFeatures<T extends PlatformHostInterface>
   late final SwiftPmPackageBuilder<T> swiftPmBuilder = runtime.swiftPm.builder(
     SimulatorSwiftPmTarget(target),
   );
-  late final ComposeTarget<T> _composeTarget = _resolveComposeTarget();
-  ComposeTarget<T> _resolveComposeTarget() {
-    final signing = runtime.composeSimulatorCapability.requireSigning();
-    return SimulatorComposeTarget(
-      target,
-      runtime.composeHostProvider.resolve(),
-      signing: signing,
-    );
-  }
+  late final ComposeTarget<T> _composeTarget = SimulatorComposeTarget(
+    target,
+    runtime.composeHostProvider.resolve(),
+  );
 
   @override
   late final ComposePackOperation<T> composeOperation = ComposePackOperation(
@@ -51,6 +49,7 @@ final class SimulatorBuildFeatures<T extends PlatformHostInterface>
     tools: runtime.darwinToolchain,
     sdkRepository: runtime.sdkRepository,
     cacheRoot: runtime.config.roots?.konanData,
+    commandLineSpiller: runtime.operations.commandLineSpiller,
     swiftPmBuilder: () => swiftPmBuilder,
   );
   @override
@@ -64,4 +63,15 @@ final class SimulatorBuildFeatures<T extends PlatformHostInterface>
         sdkRepository: runtime.sdkRepository,
         cacheRoot: runtime.config.roots?.konanData,
       );
+  @override
+  late final SwiftAppTarget<T> swiftAppTarget = SimulatorSwiftAppTarget(target);
+  @override
+  late final SwiftAppPackOperation<T> swiftAppOperation = SwiftAppPackOperation(
+    swiftAppTarget,
+    runner: runtime.runner,
+    darwinLocations: runtime.darwinToolchain.locations,
+    swiftPmBuilder: swiftPmBuilder,
+    commandLineSpiller: runtime.operations.commandLineSpiller,
+    sdkInstallBundle: runtime.sdkRepository.current()?.swiftSdkPath,
+  );
 }

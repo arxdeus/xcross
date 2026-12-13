@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24">
+<g transform="scale(2 1)"><path d="M1 2h8" stroke="black" stroke-width="1"/></g>
+<rect x="4" y="5" width="6" height="6" fill="teal" transform="rotate(45 7 8)"/>
+<switch><rect x="14" y="4" width="6" height="6" fill="red" systemLanguage="xx"/><rect x="14" y="4" width="6" height="6" fill="green"/></switch>
+<path d="M2 20 C 6 12, 10 12, 14 20" fill="none" stroke="#a40" stroke-width="2" stroke-linecap="round" stroke-dasharray="3 2" paint-order="stroke"/>
+<circle cx="19" cy="17" r="4" fill="url(#missing) gold" stroke="url(#later)" stroke-width="1.5"/>
+<linearGradient id="later" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#00f"/><stop offset="1" stop-color="#0ff"/></linearGradient>
+</svg>

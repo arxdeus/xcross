@@ -6,7 +6,12 @@ import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/apple/build/apple_native_toolchain.dart';
+import 'package:xcross/src/shared/apple/build/command_line_spiller.dart';
+import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
 import 'package:xcross/src/shared/compose/compose_host.dart';
+import 'package:xcross/src/shared/compose/compose_ios_constants.dart';
+import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/target/shared/compose/compose_target.dart';
 
 @internal
@@ -63,4 +68,36 @@ final class ComposeToolchain<T extends PlatformHostInterface> {
     konancExecutable,
     ...arguments,
   ];
+
+  /// Converts this Compose toolchain to the shared [AppleNativeToolchain] used
+  /// by [NativeTargetCompiler], validating that [darwinSdkPath] exists.
+  AppleNativeToolchain toNativeToolchain({
+    CommandLineSpiller? commandLineSpiller,
+  }) {
+    final files = target.host.fileSystem;
+    if (!files.directory(darwinSdkPath).existsSync()) {
+      throw XcrossError(
+        '${target.buildPlatform.sdkName} SDK not found at $darwinSdkPath',
+      );
+    }
+    final resourceDir = darwinSwiftResourceDir(darwinSdkBundle);
+    return AppleNativeToolchain(
+      buildPlatform: target.buildPlatform,
+      sdkPath: darwinSdkPath,
+      sdkVersion: target.sdkVersion(darwinSdkPath) ?? composeDefaultSdkVersion,
+      ld64Lld: ld64Lld,
+      commandLineSpiller: commandLineSpiller,
+      sdkBundlePath: darwinSdkBundle,
+      swiftc: swiftc,
+      clang: clang,
+      swiftResourceDir: resourceDir,
+      clangBuiltinsDir: darwinClangBuiltinsDir(resourceDir, files),
+      compilerRtLibrary: darwinCompilerRtLibrary(
+        darwinSdkBundle,
+        files: files,
+        libraryName: target.compilerRtName,
+      ),
+      subframeworksDir: darwinSubframeworksDir(darwinSdkPath),
+    );
+  }
 }

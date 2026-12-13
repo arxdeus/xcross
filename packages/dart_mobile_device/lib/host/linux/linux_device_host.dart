@@ -17,4 +17,10 @@ final class LinuxDeviceHost extends PosixDeviceHost {
     }
     return guidance;
   }
+
+  @override
+  String describeDeviceServiceUnavailable(String address) =>
+      'usbmuxd is not reachable at $address. Install usbmuxd and start '
+      'it: sudo systemctl start usbmuxd (and add the udev rules shipped '
+      'with usbmuxd if the device is not detected).';
 }

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
@@ -114,7 +115,11 @@ abstract final class MachODylibRewriter {
       commandEnd,
       'dylib command ${command.index} name is not null-terminated',
     );
-    final basename = oldName.substring(oldName.lastIndexOf('/') + 1);
+    final lastSeparator = max(
+      oldName.lastIndexOf('/'),
+      oldName.lastIndexOf(r'\'),
+    );
+    final basename = oldName.substring(lastSeparator + 1);
     if (isId && !replaceRelocatableId && oldName.startsWith('@rpath/')) {
       return unchanged;
     }

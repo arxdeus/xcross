@@ -45,14 +45,23 @@ final class DoctorCommand extends Command<void> {
     for (final (index, section) in sections.indexed) {
       final checks = await _examine(section);
       all.addAll(checks);
-      if (index > 0) _writeLine('');
+      for (final check in checks) {
+        log.events?.event('check', {
+          'section': section.title,
+          'name': check.name,
+          'status': check.status.name,
+          'message': check.message,
+          'path': check.path,
+        });
+      }
+      if (index > 0 && log.events == null) _writeLine('');
       _writeLine(formatSection(section.title, checks, log: log));
     }
 
     final failures = _count(all, DoctorStatus.failure);
     final warnings = _count(all, DoctorStatus.warning);
     final summary = summarize(failures: failures, warnings: warnings);
-    _writeLine('');
+    if (log.events == null) _writeLine('');
     if (failures > 0) throw XcrossError(summary);
     final glyph = warnings == 0 ? log.glyph.ok : log.glyph.warn;
     _writeLine('$glyph$summary');

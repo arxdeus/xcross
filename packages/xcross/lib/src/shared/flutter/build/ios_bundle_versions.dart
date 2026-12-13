@@ -15,6 +15,8 @@ final class IosBundleVersions {
   const IosBundleVersions({
     required this.shortVersion,
     required this.bundleVersion,
+    this.shortVersionSource = VersionSource.fallback,
+    this.bundleVersionSource = VersionSource.fallback,
   });
 
   /// Fallbacks matching Flutter's own defaults.
@@ -29,6 +31,32 @@ final class IosBundleVersions {
   /// `CFBundleVersion`, from `CURRENT_PROJECT_VERSION`.
   final String bundleVersion;
 
+  final VersionSource shortVersionSource;
+  final VersionSource bundleVersionSource;
+
+  /// `1.0.7 (7) · name: pubspec.yaml · number: pubspec.yaml` (logged after
+  /// a `Version` label).
+  String describe() =>
+      '$shortVersion ($bundleVersion) · name: '
+      '${shortVersionSource.nameLabel} · number: '
+      '${bundleVersionSource.numberLabel}';
+
   @override
   String toString() => '$shortVersion ($bundleVersion)';
+}
+
+/// Where a bundle version value came from, in precedence order:
+/// CLI flags > `pubspec.yaml` > xcconfig > `project.pbxproj` > defaults.
+@internal
+enum VersionSource {
+  flag('--build-name', '--build-number'),
+  pubspec('pubspec.yaml', 'pubspec.yaml'),
+  xcconfig('xcconfig', 'xcconfig'),
+  projectFile('project.pbxproj', 'project.pbxproj'),
+  fallback('default', 'default');
+
+  const VersionSource(this.nameLabel, this.numberLabel);
+
+  final String nameLabel;
+  final String numberLabel;
 }

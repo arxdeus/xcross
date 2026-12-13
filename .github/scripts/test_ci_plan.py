@@ -1,0 +1,140 @@
+# Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+# xcross: https://github.com/arxdeus/xcross
+# SPDX-License-Identifier: AGPL-3.0-only
+
+import json
+import os
+import re
+import subprocess
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import ci_plan
+
+ROOT = Path(__file__).resolve().parents[1]
+MANIFEST = (ROOT / 'ci/cases.json').read_bytes()
+WORKFLOW = (ROOT / 'workflows/integration.yml').read_text()
+BOTH = {'compose', 'flutter'}
+
+
+class PlanTests(unittest.TestCase):
+    def test_only_known_additions_and_edits_can_narrow(self):
+        docs = b'M\0docs/ci.md\0A\0README.md\0'
+        flutter = b'M\0packages/xcross/lib/src/target/iphone/flutter/build.dart\0'
+        compose = b'A\0packages/xcross/test/compose/runner_builder_test.dart\0'
+        self.assertEqual(ci_plan.affected(docs), set())
+        self.assertEqual(ci_plan.affected(docs + flutter), {'flutter'})
+        self.assertEqual(ci_plan.affected(compose + docs), {'compose'})
+        self.assertEqual(ci_plan.affected(flutter + compose), BOTH)
+        for extra in (b'M\0examples\0', b'M\0.github/workflows/integration.yml\0',
+                      b'M\0setup/direct.ps1\0', b'M\0docs/tool.sh\0', b'D\0docs/old.md\0',
+                      b'M\0packages/xcross/lib/src/shared/core.dart\0', b'M\0new.md\0',
+                      b'R100\0src/file\0docs/file.md\0', b'M\0docs/incomplete.md', b'M\0bad\npath\0'):
+            self.assertEqual(ci_plan.affected(docs + extra), BOTH, extra)
+        self.assertEqual(ci_plan.affected(b''), BOTH)
+
+    def test_merge_and_plan_identity(self):
+        base, head, tested = 'a' * 40, 'b' * 40, 'c' * 40
+        env = dict(BASE_SHA=base, HEAD_SHA=head, TESTED_SHA=tested, PR_NUMBER='1',
+                   GITHUB_EVENT_NAME='pull_request', GITHUB_SHA=tested)
+        def git(command, *args):
+            if command == 'show':
+                return (base + ' ' + head).encode()
+            self.assertIn('--no-renames', args)
+            self.assertIn('-z', args)
+            self.assertEqual(args[-3:], (base, tested, '--'))
+            return b'M\0docs/ci.md\0'
+        with patch.object(ci_plan, 'git', git):
+            plan = ci_plan.plan(env, MANIFEST)
+            self.assertEqual(plan['cases'], [])
+            self.assertEqual(plan, ci_plan.plan(env, MANIFEST))
+            self.assertNotEqual(plan['plan_id'], ci_plan.plan(dict(env, PR_NUMBER='2'), MANIFEST)['plan_id'])
+            self.assertNotEqual(plan['plan_id'], ci_plan.plan(env, MANIFEST + b'\n')['plan_id'])
+            for key in ('BASE_SHA', 'HEAD_SHA', 'GITHUB_SHA', 'TESTED_SHA'):
+                with self.assertRaisesRegex(ValueError, 'plan_invalid'):
+                    ci_plan.plan(dict(env, **{key: 'd' * 40}), MANIFEST)
+        for event in ('workflow_dispatch', 'schedule', 'issue_comment'):
+            full = ci_plan.plan(dict(env, GITHUB_EVENT_NAME=event), MANIFEST)
+            self.assertTrue(full['flutter'] and full['compose'] and full['cases'])
+
+    def test_full_manifest_matches_actual_platforms_and_consumers(self):
+        policy = json.loads(MANIFEST)
+        hosts = policy['hosts']
+        self.assertEqual(set(hosts), {'linux-x64', 'linux-arm64', 'windows-x64', 'windows-arm64', 'macos-arm64'})
+        def job(name):
+            return re.search(rf'(?ms)^  {name}:\n(.*?)(?=^  [\w-]+:|\Z)', WORKFLOW)[1]
+        def matrix(name):
+            return re.search(r'os: \[(.*?)\]', job(name))[1].split(', ')
+        cross = [key for key in hosts if not key.startswith('macos')]
+        self.assertCountEqual(matrix('flutter-build'), [hosts[h] for h in cross])
+        self.assertCountEqual(matrix('compose-build'), [hosts[h] for h in cross if h.endswith('x64')])
+        self.assertCountEqual(matrix('native-host'), [hosts['linux-arm64'], hosts['macos-arm64']])
+        cases = {'flutter.aot.reference', 'flutter.aot.parity', 'flutter.sim.native', 'compose.sim.native',
+                 'native-host.linux-arm64', 'native-host.macos-arm64', 'scene.ios27.flutter', 'scene.ios27.compose'}
+        for host in cross:
+            cases.update((f'flutter.cross.{host}', f'flutter.sim.cross.{host}'))
+            self.assertIn(f'host: {hosts[host]}\n', job('flutter-example-simulator-run'))
+            for mode in ('release', 'profile'):
+                cases.add(f'flutter.aot.catalyst.{host}.{mode}')
+            if host.startswith('windows'):
+                cases.add(f'flutter.windows-native-hook.{host}')
+            if host.endswith('x64'):
+                for example in ('compose_app', 'kmp_swiftui_xcodeproj_example'):
+                    cases.add(f'compose.cross.{host}.{example}')
+                    self.assertIn('example: ' + example, job('compose-build'))
+        self.assertCountEqual(ci_plan.cases(policy, BOTH), cases)
+        for family in BOTH:
+            selected = ci_plan.cases(policy, {family})
+            self.assertCountEqual(selected, [c for c in cases if c.startswith((family + '.', 'native-host.', 'scene.'))])
+        for name, group in policy['groups'].items():
+            block = job(name)
+            for dep in group.get('needs', []):
+                self.assertIn(dep, block.split('    if:')[0])
+            for family in BOTH:
+                if group['family'] in (family, 'shared'):
+                    self.assertIn(f"needs.gate.outputs.{family} == 'true'", block.split('    steps:')[0])
+        build = job('flutter-build')
+        self.assertIn('timeout-minutes: 120', build)
+        self.assertRegex(build, r"if: runner.os == 'Windows' && steps.darwin.outputs.available == 'true'\n"
+                                r'        timeout-minutes: 10\n        shell: pwsh\n        run: \./\.github/scripts/smoke_windows_native_hook.ps1')
+        self.assertIn('FLUTTER_VERSION: 3.47.2', WORKFLOW)
+
+    def test_invalid_manifest_is_not_an_empty_pass(self):
+        for groups in ({}, {'a': dict(family='unknown', cases=['a'])},
+                       {'a': dict(family='shared', cases=['a', 'a'])},
+                       {'a': dict(family='shared', cases=['a'], needs=['a'])}):
+            with self.assertRaises(ValueError):
+                ci_plan.cases(dict(version=1, groups=groups), BOTH)
+
+    def test_execute_real_verdict_shell(self):
+        for feature in BOTH:
+            script = WORKFLOW.split(f'Require every selected {feature} result\n')[1].split('run: |\n')[1].split('\n\n')[0]
+            with tempfile.TemporaryDirectory() as tmp:
+                output = Path(tmp) / 'outputs'
+                def check(success, **changes):
+                    output.write_text('')
+                    env = dict(os.environ, GITHUB_OUTPUT=str(output), GATE='success', PLAN_ID='test',
+                               FLUTTER='true', COMPOSE='true', HOST='success', SCENE='success',
+                               CASE='success', SIBLING='success', RESULTS='build:success smoke:success')
+                    result = subprocess.run(['bash', '-c', textwrap.dedent(script)], capture_output=True,
+                                            env={**env, **changes})
+                    self.assertEqual(result.returncode == 0, success, changes)
+                    self.assertEqual(output.read_text(), 'passed=true\n' if success else '')
+                check(True)
+                check(True, FLUTTER='false', COMPOSE='false', HOST='skipped', SCENE='skipped', RESULTS='build:skipped')
+                check(True, SCENE='failure', SIBLING='failure')
+                check(False, SCENE='failure')
+                check(False, CASE='failure')
+                check(False, SCENE='cancelled')
+                check(False, RESULTS='build:success smoke:skipped')
+                check(False, GATE='skipped')
+                check(False, PLAN_ID='')
+                check(False, COMPOSE='')
+                check(False, HOST='skipped')
+
+
+if __name__ == '__main__':
+    unittest.main()

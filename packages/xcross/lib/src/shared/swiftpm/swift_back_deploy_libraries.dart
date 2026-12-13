@@ -75,15 +75,16 @@ final class SwiftBackDeployLibraries {
     required String bundleDir,
     required String? sdkRoot,
     required String platform,
+    String executableName = 'Runner',
     void Function(String message)? warn,
   }) async {
-    final binaries = _machOFiles(bundleDir);
+    final binaries = _machOFiles(bundleDir, executableName: executableName);
     final pending = <String>{};
     final architectures = <(int, int)>{};
-    final runner = _executable(bundleDir);
+    final mainExecutable = _executable(bundleDir, executableName);
     for (final binary in binaries) {
       final slices = _slices(fileSystem.file(binary).readAsBytesSync());
-      if (binary == runner) {
+      if (binary == mainExecutable) {
         architectures.addAll(slices.map((slice) => slice.architecture));
       }
       for (final slice in slices) {
@@ -182,14 +183,16 @@ final class SwiftBackDeployLibraries {
     return null;
   }
 
-  String _executable(String bundleDir) => paths.join(bundleDir, 'Runner');
+  String _executable(String bundleDir, String executableName) =>
+      paths.join(bundleDir, executableName);
 
-  /// The app executable and every Mach-O file under `Frameworks`, in a
-  /// stable order. Links are not followed.
-  List<String> _machOFiles(String bundleDir) {
+  /// The app executable, every Mach-O file under `Frameworks`, and every
+  /// extension executable under `PlugIns/*.appex/`, in a stable order.
+  /// Links are not followed.
+  List<String> _machOFiles(String bundleDir, {required String executableName}) {
     final files = <String>[];
-    final runner = _executable(bundleDir);
-    if (fileSystem.file(runner).existsSync()) files.add(runner);
+    final mainExecutable = _executable(bundleDir, executableName);
+    if (fileSystem.file(mainExecutable).existsSync()) files.add(mainExecutable);
     final frameworks = fileSystem.directory(
       paths.join(bundleDir, 'Frameworks'),
     );
@@ -202,6 +205,21 @@ final class SwiftBackDeployLibraries {
           if (entity is File && _hasMachOMagic(entity)) entity.path,
       ]..sort();
       files.addAll(found);
+    }
+    final plugIns = fileSystem.directory(paths.join(bundleDir, 'PlugIns'));
+    if (plugIns.existsSync()) {
+      final bundles = <Directory>[
+        for (final entity in plugIns.listSync(followLinks: false))
+          if (entity is Directory && paths.extension(entity.path) == '.appex')
+            entity,
+      ]..sort((a, b) => a.path.compareTo(b.path));
+      for (final bundle in bundles) {
+        final found = <String>[
+          for (final entity in bundle.listSync(followLinks: false))
+            if (entity is File && _hasMachOMagic(entity)) entity.path,
+        ]..sort();
+        files.addAll(found);
+      }
     }
     return files;
   }
