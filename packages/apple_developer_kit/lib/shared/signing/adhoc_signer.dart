@@ -35,6 +35,12 @@ abstract final class AdHocSigner {
     infoPlistBytes: infoPlist,
   );
 
+  static Uint8List signLinkerStub(
+    Uint8List bytes, {
+    required String path,
+    required String identifier,
+  }) => MachOSigner.signLinkerStub(bytes, path: path, identifier: identifier);
+
   static Future<bool> signFramework(
     PlatformHostInterface host,
     String framework, {

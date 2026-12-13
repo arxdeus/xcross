@@ -115,6 +115,124 @@ class MachOSigner {
     }
   }
 
+  static Uint8List signLinkerStub(
+    Uint8List bytes, {
+    required String path,
+    required String identifier,
+  }) {
+    final macho = MachOLayout.parse(bytes, path);
+    _requireEmptyStub(bytes, macho, path);
+    if (identifier.isEmpty || identifier.contains('\x00')) {
+      machoFail(path, 'identifier', 'expected a nonempty string without NUL');
+    }
+    final limit = _signatureDataOffset(macho, bytes, path);
+    final code = _buildCodeImage(
+      bytes: bytes,
+      macho: macho,
+      dataOffset: limit,
+      commandOffset: macho.commandsEnd,
+      path: path,
+    );
+    Uint8List signature() {
+      const csLinkerSigned = 0x20000;
+      final directory = buildCodeDirectory(
+        code: code,
+        codeLimit: limit,
+        execSegmentLimit: macho.textVmSize,
+        execSegmentFlags: 0,
+        identifier: identifier,
+        teamIdentifier: null,
+        specialSlots: const [],
+        path: path,
+        flags: csAdhocFlag | csLinkerSigned,
+      );
+      return buildSuperblob([
+        SignatureSlot(type: csslotCodeDirectory, bytes: directory),
+      ], path);
+    }
+
+    final size = alignUp(
+      signature().length,
+      signatureAlignment,
+      path,
+      'LC_CODE_SIGNATURE.datasize',
+    );
+    MachOSigner.adHocIosFramework()._updateSignatureLayout(
+      code,
+      macho,
+      macho.commandsEnd,
+      limit,
+      size,
+      path,
+    );
+    final image = Uint8List(limit + size)
+      ..setAll(0, code)
+      ..setAll(limit, signature());
+    return SingleArm64Image.wrap(image, path);
+  }
+
+  static void _requireEmptyStub(
+    Uint8List bytes,
+    MachOLayout macho,
+    String path,
+  ) {
+    const text = MachHeader64.size;
+    const section = text + SegmentCommand64.size;
+    const page = 1 << _frameworkPageLog2;
+    if (macho.fileType != 6 ||
+        macho.signatureCommand != null ||
+        macho.linkeditCommand != section + Section64.stride ||
+        macho.linkeditFileOffset != page ||
+        macho.textVmSize != page ||
+        readU32le(bytes, text) != lcSegment64 ||
+        readU32le(bytes, text + SegmentCommand64.nsects) != 1 ||
+        readU64le(bytes, text + SegmentCommand64.filesize) != page ||
+        readU64le(bytes, section + Section64.size) != 0 ||
+        readU32le(bytes, section + Section64.offset) != page ||
+        readU32le(bytes, macho.linkeditCommand + SegmentCommand64.nsects) !=
+            0 ||
+        macho.commandsEnd > page ||
+        Uint8List.sublistView(
+          bytes,
+          macho.commandsEnd,
+          page,
+        ).any((b) => b != 0)) {
+      machoFail(path, 'linker stub', 'expected an empty unsigned MH_DYLIB');
+    }
+    const lcSymtab = 2;
+    const lcIdDylib = 0xd;
+    var hasIdentity = false;
+    var hasSymbols = false;
+    var command = macho.linkeditCommand + SegmentCommand64.size;
+    while (command < macho.commandsEnd) {
+      final type = readU32le(bytes, command);
+      final size = readU32le(bytes, command + LoadCommand.cmdsize);
+      if (type == lcSegment64) {
+        machoFail(path, 'linker stub', 'unexpected additional segment');
+      }
+      if (type == lcIdDylib) {
+        if (hasIdentity || size <= 24) {
+          machoFail(path, 'linker stub', 'invalid dylib identity');
+        }
+        hasIdentity = true;
+      }
+      if (type == lcSymtab) {
+        if (hasSymbols ||
+            size != 24 ||
+            readU32le(bytes, command + 12) != 0 ||
+            readU32le(bytes, command + 16) != bytes.length - 8 ||
+            readU32le(bytes, command + 20) != 8) {
+          machoFail(path, 'linker stub', 'expected an empty symbol table');
+        }
+        hasSymbols = true;
+      }
+      command += size;
+    }
+    if (!hasIdentity || !hasSymbols) {
+      machoFail(path, 'linker stub', 'missing dylib identity or symbol table');
+    }
+  }
+
   /// Byte-level signing entry point; returns the signed image.
   Uint8List signBytes({
     required String path,
