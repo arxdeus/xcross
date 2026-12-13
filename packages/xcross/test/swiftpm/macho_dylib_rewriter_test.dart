@@ -8,6 +8,7 @@ import 'dart:typed_data';
 
 import 'package:cli_kit/composition/native_host.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
+import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/host/shared/swiftpm/posix_artifact_filesystem.dart';
@@ -23,6 +24,7 @@ const _loadWeakDylib = 0x80000018;
 const _reexportDylib = 0x8000001f;
 const _loadUpwardDylib = 0x80000023;
 
+@internal
 final class TestRewriteServices
     implements SwiftPmHostBuildServices<PlatformHostInterface> {
   @override
