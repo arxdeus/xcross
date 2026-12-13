@@ -347,7 +347,7 @@ final class AppResourceCompiler {
 
   /// Bumped whenever [AssetsCarWriter] output changes for the same inputs,
   /// so stale cached cars are never reused.
-  static const carCacheVersion = 5;
+  static const carCacheVersion = 6;
 
   /// Cached cars kept per cache directory (the current one and the previous
   /// one, so toggling between two states stays warm).
