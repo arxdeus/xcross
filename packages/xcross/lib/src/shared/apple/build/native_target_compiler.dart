@@ -467,6 +467,11 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
     }
 
     if (request.modulesEnabled) {
+      // The SDK's module maps require the matching Apple builtin headers,
+      // not those of the Windows or Linux host clang.
+      if (toolchain.clangBuiltinsDir case final builtins?) {
+        args.addAll(['-resource-dir', p.dirname(builtins)]);
+      }
       args.addAll(['-fmodules', '-fmodules-cache-path=$moduleCacheDir']);
     }
 

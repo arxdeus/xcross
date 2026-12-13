@@ -60,13 +60,14 @@ void main() {
     );
     write(
       'Plugin.modulemap',
-      'framework module Plugin { header "Shim.h" export * }',
+      'framework module Plugin { umbrella header "Plugin-umbrella.h" export * }',
     );
     write(
       'Aggregate.xcconfig',
       'OTHER_LDFLAGS = -framework Plugin -lBase -framework UIKit',
     );
     write('Shim.h', '');
+    write('Plugin-umbrella.h', '#import "Shim.h"');
   }
 
   Future<PodProducts> build(String app) => buildPods(
@@ -162,6 +163,16 @@ void main() {
       expect(
         File(products.moduleMaps.single).readAsStringSync(),
         startsWith('module Plugin'),
+      );
+      expect(
+        File(
+          h.paths.join(
+            products.headerPaths.first,
+            'Plugin',
+            'Plugin-umbrella.h',
+          ),
+        ).readAsStringSync(),
+        '#import "Shim.h"',
       );
       expect(
         File(

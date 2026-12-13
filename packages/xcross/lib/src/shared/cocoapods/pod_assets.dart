@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/swiftpm/resource_manifest.dart';
+import 'package:yaml/yaml.dart';
 
 /// The selected aggregate's copy phase, not every bundle in Pods.xcodeproj.
 @internal
@@ -33,6 +34,16 @@ podAssets({
   final inputs = list.existsSync()
       ? list.readAsLinesSync()
       : _scriptInputs(script, configuration);
+  late final developmentRoots = _developmentRoots(fileSystem, root);
+  SwiftPmBundleResource resource(String path, Set<String> names) {
+    final source = p.normalize(path);
+    final base = p.isWithin(root, source)
+        ? root
+        : developmentRoots.where((r) => p.isWithin(r, source)).firstOrNull;
+    if (base == null) throw XcrossError('Invalid CocoaPods resource: $path');
+    return _resource(fileSystem, base, source, names);
+  }
+
   final resources = <SwiftPmBundleResource>[];
   final bundles = <SwiftPmResourceBundle>[];
   final occupied = {..._reserved, appTarget.toLowerCase()};
@@ -49,12 +60,12 @@ podAssets({
     if (parts.isEmpty) throw XcrossError('Invalid CocoaPods input: $input');
     if (variable == r'${PODS_ROOT}' || variable == r'$(PODS_ROOT)') {
       // Development pods are commonly siblings of Pods/.
-      for (final part in parts.skip(parts.first == '..' ? 1 : 0)) {
+      for (final part in parts.skipWhile((part) => part == '..')) {
         _validate(part);
       }
       final source = p.normalize(p.joinAll([pods, ...parts]));
       if (source == '$base.sh') continue;
-      resources.add(_resource(fileSystem, root, source, occupied));
+      resources.add(resource(source, occupied));
       continue;
     }
     if (!const {
@@ -102,12 +113,38 @@ podAssets({
         minimumOsVersion: minimumOs,
         resources: [
           for (final path in project.resourcesForTarget(target.id))
-            _resource(fileSystem, root, p.normalize(path), names),
+            resource(path, names),
         ],
       ),
     );
   }
   return (bundles: bundles, resources: resources);
+}
+
+// CocoaPods resolves symlinked development pods to physical paths in the
+// generated project. Accept only the local roots named in the install lock.
+List<String> _developmentRoots(HostFileSystemInterface fs, String root) {
+  final lock = fs.file(p.join(root, 'Pods', 'Manifest.lock'));
+  if (!lock.existsSync()) return const [];
+  final data = loadYaml(lock.readAsStringSync());
+  if (data is! YamlMap) return const [];
+  final sources = data['EXTERNAL SOURCES'];
+  if (sources is! YamlMap) return const [];
+  final roots = <String>{};
+  for (final fields in sources.values) {
+    if (fields is! YamlMap) continue;
+    final local = fields[':path'];
+    if (local is! String || local.isEmpty) continue;
+    final dir = fs.directory(p.normalize(p.join(root, local)));
+    if (!dir.existsSync()) continue;
+    final resolved = dir.resolveSymbolicLinksSync();
+    roots.add(
+      p.normalize(
+        resolved.startsWith(r'\\?\') ? resolved.substring(4) : resolved,
+      ),
+    );
+  }
+  return roots.toList();
 }
 
 // Older Xcode projects inline the same inputs in the copy script. Never run it.

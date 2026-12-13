@@ -41,9 +41,18 @@ String? _prepareHeaders(
       if (!text.contains('framework module')) return source.path;
       // Framework maps search Headers/ in an enclosing framework. Use
       // sibling headers instead when building the framework as an archive.
-      for (final match in RegExp(r'header\s+"([^"/]+)"').allMatches(text)) {
-        final path = paths.join(source.parent.path, match[1]);
-        if (fs.file(path).existsSync()) forward(path);
+      for (final match in RegExp(r'header\s+"([^"/\\]+)"').allMatches(text)) {
+        final name = match[1]!;
+        final path = paths.join(source.parent.path, name);
+        if (!fs.file(path).existsSync()) continue;
+        // CocoaPods' generated umbrella uses quoted sibling imports. A
+        // forwarding include would resolve those in Target Support Files
+        // instead of the flattened public headers, breaking dependent pods.
+        if (name.endsWith('-umbrella.h')) {
+          fs.file(path).copySync(paths.join(dir, name));
+        } else {
+          forward(path);
+        }
       }
       map.writeAsStringSync(text.replaceAll('framework module', 'module'));
       return map.path;

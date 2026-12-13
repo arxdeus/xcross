@@ -200,6 +200,8 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
         productKind: NativeTargetProductKind.staticLibrary,
         minimumOsVersion: minimumOs,
         intermediatesDir: work,
+        // Share SDK modules across all Pods in this configuration.
+        moduleCacheDirOverride: paths.join(out, 'module-cache'),
         moduleOutputDir: modulesDir,
         outputBinaryPath: paths.join(out, 'lib$module.a'),
         workingDirectory: root,

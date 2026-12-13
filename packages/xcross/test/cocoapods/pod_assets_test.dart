@@ -69,6 +69,21 @@ ${PODS_CONFIGURATION_BUILD_DIR}/LocalKit/KitPrivacy.bundle''');
       );
     },
   );
+  test('allows only external development roots recorded by pod install', () {
+    final external = Directory.systemTemp.createTempSync('development pod ');
+    addTearDown(() => external.deleteSync(recursive: true));
+    final path = p.join(external.path, 'sample.txt');
+    File(path).writeAsStringSync('development');
+    final relative = p.relative(path, from: p.join(root.path, 'Pods'));
+    put(inputs, r'${PODS_ROOT}/' + p.split(relative).join('/'));
+    expect(collect, throwsA(isA<XcrossError>()));
+    put('Pods/Manifest.lock', '''
+EXTERNAL SOURCES:
+  Sample:
+    :path: '${external.path.replaceAll(r'\', '/')}'
+''');
+    expect(collect().resources.single.relative, 'sample.txt');
+  });
   test('script fallback selects configuration without executing shell', () {
     put('LocalKit/sample.txt');
     put('$base.sh', r'''
