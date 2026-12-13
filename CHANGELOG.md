@@ -1,5 +1,12 @@
-## Unreleased
+## 2.3.0
 
+- Build, sign, install and run native SwiftPM and Xcode iOS apps on Windows and Linux with `xcross swift`. Start a SwiftUI app with `xcross swift new MyApp` or build an existing project with `xcross swift build`.
+- Use `xcross inspect` to check a bundle's signing, entitlements and binaries, inspect project settings, list connected devices, stream device logs and retrieve crash reports.
+- `xcross upload` shows confirmed upload progress, transfer speed and elapsed time. It displays App Store Connect processing separately, wraps warnings and prints the TestFlight link on its own line.
+- Fix App Store Connect error 90125 for generated iOS static framework stubs, including Sentry, by emitting the encryption information expected for an empty device binary.
+- **Breaking for fastlane:** Replace `xcross_build` with `xcross_flutter_build` or `xcross_compose_build` and remove the `framework` option. Use `xcross_swift_build` for native Swift projects.
+- Windows setup now checks that the linker can target iOS. Device names are decoded as UTF-8, and `xcross tunnel` distinguishes disabled Developer Mode from a USB disconnect.
+- Compose apps preserve their `CFBundleDisplayName` and `UILaunchScreen` settings. Flutter builds summarize bundle warnings and give clearer diagnostics for Windows paths with spaces.
 - Flutter builds now run asset transformers declared by the app and its dependencies. Transformer chains apply to individual files, directory entries and resolution variants. Shader transformers run before `impellerc`.
 - If Maven Central rate-limits a Kotlin/Native download (HTTP 429), `xcross compose` now tries the same archive from JetBrains' official GitHub release.
 - On Windows and Linux, `xcross compose setup` now downloads the iOS libraries directly from the Apple Silicon archive for every Kotlin version, including 2.5.0. Run setup again to refresh caches built with the Intel Mac archive. ([#275](https://github.com/arxdeus/xcross/issues/275))
