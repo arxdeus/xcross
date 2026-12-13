@@ -50,6 +50,7 @@ final class BinaryPlist {
           objects[index] = _string(s);
         case final bool flag:
           objects[index] = [if (flag) 0x09 else 0x08];
+          return scalars.putIfAbsent(flag, () => index);
         case final int n when n >= 0 && n < 256:
           objects[index] = [0x10, n];
         default:

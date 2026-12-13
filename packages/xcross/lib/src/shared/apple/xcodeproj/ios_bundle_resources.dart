@@ -2,6 +2,7 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import 'dart:collection';
 import 'dart:io';
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
@@ -410,8 +411,11 @@ final class IosBundleResources {
 /// --convert binary1`).
 @internal
 List<int> binaryPlistResource(String xml) {
+  final value = PropertyListSerialization.propertyListWithString(xml);
   final data = PropertyListSerialization.dataWithPropertyList(
-    PropertyListSerialization.propertyListWithString(xml),
+    value is Map<Object?, Object?>
+        ? SplayTreeMap<String, Object?>.from(value)
+        : value,
   );
   return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
 }

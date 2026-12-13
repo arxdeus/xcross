@@ -677,6 +677,7 @@ done
         };
         final bytes = BinaryPlist.writeInfo(values);
         expect(ByteData.sublistView(bytes).getUint64(bytes.length - 24), 7);
+        expect(bytes.sublist(13, 19), [0xa5, 3, 3, 1, 5, 5]);
         expect(BundleEntitlements.parsePlist(bytes), values);
       },
     );

@@ -263,6 +263,17 @@ void main() {
     expect(_bundleFile(bundle, 'Excluded.txt').existsSync(), isFalse);
   });
 
+  test('CopyPlistFile sorts the framework keys before encoding', () {
+    const key = '<key>CFBundleName</key>\n  <string>App</string>';
+    final shuffled = _appFrameworkInfo
+        .replaceFirst(key, '')
+        .replaceFirst('<dict>', '<dict>$key');
+    expect(
+      base64.encode(binaryPlistResource(shuffled)),
+      _nativeAppFrameworkInfoBinary,
+    );
+  });
+
   test(
     'excludes target Info.plist but copies another plist resource',
     () async {
