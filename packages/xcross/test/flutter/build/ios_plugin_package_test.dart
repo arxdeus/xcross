@@ -305,6 +305,22 @@ flutter:
   });
 
   group('flutterFrameworkManifest', () {
+    test('only folds release compatibility code in empty shared wrappers', () {
+      final empty = SwiftPmManifest.flutterFrameworkManifest(
+        sharedSource: '// Generated\n  // Wrapper\n',
+      );
+      expect(empty, contains('"--icf=all"], .when(configuration: .release)'));
+      expect(
+        SwiftPmManifest.flutterFrameworkManifest(
+          sharedSource: '// Generated\nfunc identity() {}',
+        ),
+        isNot(contains('--icf')),
+      );
+      expect(
+        SwiftPmManifest.flutterFrameworkManifest(),
+        isNot(contains('--icf')),
+      );
+    });
     test('only promotes a dynamic plugin consuming FlutterFramework', () {
       const manifest = '''
 .library(name: "audio-plugin", type: .dynamic, targets: ["audio_plugin"])

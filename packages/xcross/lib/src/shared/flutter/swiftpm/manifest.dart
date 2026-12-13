@@ -33,8 +33,19 @@ final class SwiftPmManifest<T extends PlatformHostInterface> {
         flutterFrameworkPackageName,
       ).contains(flutterFrameworkPackageName);
 
-  static String flutterFrameworkManifest({bool shared = false}) => shared
-      ? '''
+  static String flutterFrameworkManifest({String? sharedSource}) {
+    final emptyWrapper =
+        sharedSource != null &&
+        sharedSource
+            .split('\n')
+            .every(
+              (line) => line.trim().isEmpty || line.trimLeft().startsWith('//'),
+            );
+    final folding = emptyWrapper
+        ? ', .unsafeFlags(["-Xlinker", "--icf=all"], .when(configuration: .release))'
+        : '';
+    return sharedSource != null
+        ? '''
 // swift-tools-version: 5.9
 import PackageDescription
 
@@ -45,11 +56,11 @@ let package = Package(
         .library(name: "$flutterFrameworkPackageName", type: .dynamic, targets: ["$flutterFrameworkPackageName"])
     ],
     targets: [
-        .target(name: "$flutterFrameworkPackageName", linkerSettings: [.linkedFramework("Foundation")])
+        .target(name: "$flutterFrameworkPackageName", linkerSettings: [.linkedFramework("Foundation")$folding])
     ]
 )
 '''
-      : '''
+        : '''
 // swift-tools-version: 5.9
 import PackageDescription
 
@@ -63,6 +74,7 @@ let package = Package(
     ]
 )
 ''';
+  }
 
   /// `Plugins/Package.swift` contents — aggregates every plugin's SPM package
   /// into one static library product depending on [frameworkDir]'s

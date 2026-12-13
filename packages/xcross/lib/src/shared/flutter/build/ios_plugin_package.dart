@@ -241,14 +241,16 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
       }
       var variant = '';
       if (sharedFrameworkSource != null) {
-        final manifest = SwiftPmManifest.flutterFrameworkManifest(shared: true);
+        final manifest = SwiftPmManifest.flutterFrameworkManifest(
+          sharedSource: sharedFrameworkSource,
+        );
         final digest = sha256.convert(
           utf8.encode('$manifest$sharedFrameworkSource'),
         );
         variant = '$digest:';
       }
       final version = configuration == SwiftPmBuildConfiguration.release
-          ? 'static-v8'
+          ? 'static-v9'
           : 'static-v2';
       final fingerprint = '$version:${configuration.name}:$variant$inputs';
       final fingerprintFile = runtime.artifactFileSystem.file(

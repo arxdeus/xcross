@@ -234,7 +234,7 @@ final class SwiftPmWorkspaceStager<T extends PlatformHostInterface> {
     await filesystem.writeStable(
       p.join(frameworkDir, 'Package.swift'),
       SwiftPmManifest.flutterFrameworkManifest(
-        shared: sharedFrameworkSource != null,
+        sharedSource: sharedFrameworkSource,
       ),
     );
     if (sharedFrameworkSource != null) {
