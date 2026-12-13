@@ -6,7 +6,6 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:darwin_sdk_kit/shared/toolchain/darwin_toolchain_resolver.dart';
 import 'package:meta/meta.dart';
-import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/swiftpm/errors.dart';
 import 'package:xcross/src/shared/swiftpm/filesystem.dart';
 
@@ -47,7 +46,7 @@ final class SwiftPmLibrarianResolver<T extends PlatformHostInterface> {
   final SwiftPmFilesystem<T> filesystem;
   final SwiftPmLlvmToolLookup<T> lookup;
   static const libtool = 'llvm-libtool-darwin';
-  static const librarians = [libtool, 'llvm-ar'];
+  static const librarians = ['llvm-ar', libtool];
   Future<String?> resolveTool(String name) async {
     final path = await lookup.locate(runner.hostExecutableName(name));
     return path == null
@@ -58,17 +57,9 @@ final class SwiftPmLibrarianResolver<T extends PlatformHostInterface> {
   }
 
   Future<String> resolveLibrarian() async {
-    final libtoolPath = await resolveTool(libtool);
-    if (libtoolPath != null) return libtoolPath;
-    final archiver = await resolveTool('llvm-ar');
-    if (archiver != null) {
-      final sibling = p.join(
-        p.dirname(archiver),
-        runner.hostExecutableName(libtool),
-      );
-      return filesystem.artifactFileSystem.file(sibling).existsSync()
-          ? SwiftPmFilesystem.jsonPath(sibling)
-          : archiver;
+    for (final name in librarians) {
+      final path = await resolveTool(name);
+      if (path != null) return path;
     }
     throw SwiftPmError(
       'No Darwin-capable archiver found (${librarians.join(' or ')}). Install LLVM and retry.',

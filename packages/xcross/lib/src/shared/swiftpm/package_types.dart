@@ -71,13 +71,14 @@ enum SwiftPmBuildConfiguration {
   final String manifestName;
 }
 
-/// The products of one SwiftPM build of an aggregate dynamic product.
+/// The products of one SwiftPM build of an aggregate library product.
 @internal
 final class SwiftPmBuildResult {
   const SwiftPmBuildResult({
     required this.libraryPath,
     required this.dylibPaths,
     required this.modulesDir,
+    this.staticLinkArguments = const [],
     this.dynamicProducts = const [],
     this.frameworkPaths = const [],
     this.moduleMapFiles = const [],
@@ -85,8 +86,8 @@ final class SwiftPmBuildResult {
     this.resourceBundles = const [],
   });
 
-  /// The aggregate product's dylib (`lib<productName>.dylib`).
   final String libraryPath;
+  final List<String> staticLinkArguments;
   final List<String> dylibPaths;
 
   /// [dylibPaths] as the frameworks the app embeds them as.

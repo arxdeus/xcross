@@ -40,7 +40,7 @@ let package = Package(
 ''';
 
   /// `Plugins/Package.swift` contents — aggregates every plugin's SPM package
-  /// into one dynamic library product depending on [frameworkDir]'s
+  /// into one static library product depending on [frameworkDir]'s
   /// `FlutterFramework` package plus every entry in [plugins].
   static String pluginsManifest(
     List<IosPlugin> plugins,
@@ -98,7 +98,8 @@ let package = Package(
         .iOS("${deploymentTarget.version}")
     ],
     products: [
-        .library(name: "$pluginsProductName", type: .dynamic, targets: ["$pluginsProductName"])
+        .library(name: "$pluginsProductName", type: .static, targets: ["$pluginsProductName"]),
+        .library(name: "${pluginsProductName}LinkPlan", type: .dynamic, targets: ["$pluginsProductName"])
     ],
     dependencies: [
 $dependencies    ],

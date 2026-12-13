@@ -49,8 +49,9 @@ final class SwiftPmPlanReader {
         throw const FormatException('Missing Swift command descriptions');
       }
       final includes = <String>{};
-      for (final command
-          in (decoded['swiftCommands'] as Map<String, dynamic>).values) {
+      for (final MapEntry(key: name, value: command)
+          in (decoded['swiftCommands'] as Map<String, dynamic>).entries) {
+        if (name.endsWith('-tool.module')) continue;
         if (command is! Map<String, dynamic> ||
             command['otherArguments'] is! List ||
             !(command['otherArguments'] as List).every(

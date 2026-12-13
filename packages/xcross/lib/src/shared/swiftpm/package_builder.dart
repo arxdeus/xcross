@@ -16,7 +16,7 @@ import 'package:xcross/src/target/shared/swiftpm/swiftpm_target_policy.dart';
 /// Builds a Swift package for an iOS target and assembles its products.
 ///
 /// Flutter's generated plugins package and Compose's SwiftUI host packages
-/// stage an aggregate `Package.swift` (declaring a `.dynamic` library product
+/// stage an aggregate `Package.swift` (declaring a library product
 /// named `productName`) and build through [build]. Standalone SwiftPM
 /// apps and app extensions build executable products directly through
 /// [buildExecutable].
@@ -59,7 +59,7 @@ final class SwiftPmPackageBuilder<T extends PlatformHostInterface> {
   ) => targetOutputDirectory(workspace, deploymentTarget);
 
   /// Resolves and builds the package in [packageDir], then assembles the
-  /// dynamic library products of [productName].
+  /// library products of [productName].
   ///
   /// [frameworkSearchPaths] are passed to every Swift and C target as
   /// `-F`, reproducing Xcode's project-wide framework search paths.
@@ -70,6 +70,7 @@ final class SwiftPmPackageBuilder<T extends PlatformHostInterface> {
     required String packageDir,
     required String productName,
     required IosDeploymentTarget deploymentTarget,
+    String? staticLinkPlanProduct,
     SwiftPmBuildConfiguration configuration = SwiftPmBuildConfiguration.debug,
     List<String> frameworkSearchPaths = const [],
     Set<String> interopTargetCandidates = const {},
@@ -91,7 +92,10 @@ final class SwiftPmPackageBuilder<T extends PlatformHostInterface> {
       deploymentTarget: deploymentTarget,
       configuration: configuration,
       allowModuleWarmup: allowModuleWarmup,
-      extraSwiftBuildArguments: extraSwiftBuildArguments,
+      extraSwiftBuildArguments: [
+        if (staticLinkPlanProduct != null) ...['--product', productName],
+        ...extraSwiftBuildArguments,
+      ],
       interopTargetCandidates: interopTargetCandidates,
       interopConsumers: interopConsumers,
       swiftPmArtifactJunctionCapability: swiftPmArtifactJunctionCapability,
@@ -106,6 +110,7 @@ final class SwiftPmPackageBuilder<T extends PlatformHostInterface> {
       deploymentTarget: deploymentTarget,
       configuration: configuration,
       packageIdentities: packageIdentities,
+      staticLinkPlanProduct: staticLinkPlanProduct,
     );
     return result;
   }
@@ -193,12 +198,13 @@ final class SwiftPmPackageBuilder<T extends PlatformHostInterface> {
     );
   }
 
-  /// Collects the dynamic library products of an earlier build of [productName]
+  /// Collects the library products of an earlier build of [productName]
   /// without rebuilding, for callers that cache builds by fingerprint.
   Future<SwiftPmBuildResult> assemble({
     required SwiftPmWorkspace workspace,
     required String productName,
     required IosDeploymentTarget deploymentTarget,
+    String? staticLinkPlanProduct,
     SwiftPmBuildConfiguration configuration = SwiftPmBuildConfiguration.debug,
     Map<String, String> packageIdentities = const {},
   }) => engine.assembly.discoverAndRewriteDylibs(
@@ -211,6 +217,7 @@ final class SwiftPmPackageBuilder<T extends PlatformHostInterface> {
     configuration: configuration,
     manifestName: configuration.manifestName,
     packageIdentities: packageIdentities,
+    staticLinkPlanProduct: staticLinkPlanProduct,
   );
 
   /// Collects the executable and artifacts of an earlier build of

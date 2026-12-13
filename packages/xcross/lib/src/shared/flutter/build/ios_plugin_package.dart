@@ -107,7 +107,7 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         workspace: workspace,
       );
 
-  /// Builds the aggregate dylib for the subset of [plugins] that use Swift
+  /// Builds the aggregate archive for the subset of [plugins] that use Swift
   /// Package Manager. Returns null if there is nothing to build.
   ///
   /// [projectRoot]        — Flutter project root (logging context only).
@@ -121,6 +121,7 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
     required List<IosPlugin> plugins,
     required String flutterXcframework,
     required IosDeploymentTarget deploymentTarget,
+    SwiftPmBuildConfiguration configuration = SwiftPmBuildConfiguration.debug,
     bool verbose = false,
     String? toolchainIdentity,
     String? sdkIdentity,
@@ -148,9 +149,10 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         'spmPlugins=${[for (final plugin in spmPlugins) plugin.name]}',
       );
 
-      final targetDebugDir = builder.targetDebugDirectory(
+      final targetOutputDir = builder.targetOutputDirectory(
         workspace,
         deploymentTarget,
+        configuration: configuration,
       );
       final pluginIdentities = {
         for (final MapEntry(:key, :value) in flutterPluginSwiftPmIdentities({
@@ -159,7 +161,7 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         }).entries)
           key.toLowerCase(): value,
       };
-      final fingerprint = await staging.discovery.incrementalBuildFingerprint(
+      final inputs = await staging.discovery.incrementalBuildFingerprint(
         plugins: spmPlugins,
         flutterXcframework: flutterXcframework,
         deploymentTarget: deploymentTarget,
@@ -167,27 +169,35 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         toolchainIdentity: toolchainIdentity,
         sdkIdentity: sdkIdentity,
       );
+      final fingerprint = 'static-v1:${configuration.name}:$inputs';
       final fingerprintFile = runtime.artifactFileSystem.file(
         p.join(outputDir, '.xcross-build-fingerprint'),
       );
-      final pluginsDylib = runtime.artifactFileSystem.file(
-        p.join(targetDebugDir, 'lib$pluginsProductName.dylib'),
+      final pluginsArchive = runtime.artifactFileSystem.file(
+        p.join(targetOutputDir, 'lib$pluginsProductName.a'),
       );
       final fingerprintMatches =
           fingerprintFile.existsSync() &&
           await fingerprintFile.readAsString() == fingerprint;
-      if (fingerprintMatches && pluginsDylib.existsSync()) {
+      if (fingerprintMatches &&
+          pluginsArchive.existsSync() &&
+          await pluginsArchive.length() > 0 &&
+          runtime.artifactFileSystem
+              .file(p.join(workspace.scratch, configuration.manifestName))
+              .existsSync()) {
         runtime.runner.log.logTrace('reusing unchanged SwiftPM plugin build');
         final reused = await builder.assemble(
           workspace: workspace,
           productName: pluginsProductName,
+          configuration: configuration,
+          staticLinkPlanProduct: '${pluginsProductName}LinkPlan',
           deploymentTarget: deploymentTarget,
           packageIdentities: pluginIdentities,
         );
         return reused;
       }
       final targetDirectory = runtime.artifactFileSystem.directory(
-        targetDebugDir,
+        targetOutputDir,
       );
       if (targetDirectory.existsSync()) {
         await targetDirectory.delete(recursive: true);
@@ -239,6 +249,8 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         workspace: workspace,
         packageDir: pluginsDir,
         productName: pluginsProductName,
+        configuration: configuration,
+        staticLinkPlanProduct: '${pluginsProductName}LinkPlan',
         // Real `Flutter.framework` (not our FlutterFramework binary-target
         // wrapper). Our own aggregate target resolves `import Flutter` via
         // that wrapper's declared package dependency, but individual

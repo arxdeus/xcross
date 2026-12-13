@@ -105,6 +105,7 @@ final class AppExtensionBuilder<T extends PlatformHostInterface> {
     required String flutterXcframework,
     required IosBundleVersions versions,
     String? pluginsLibrary,
+    List<String> pluginLinkArguments = const [],
     String? pluginModulesDir,
   }) async {
     final buildable = extensions.where(_isBuildable).toList();
@@ -132,6 +133,7 @@ final class AppExtensionBuilder<T extends PlatformHostInterface> {
             flutterXcframework: flutterXcframework,
             versions: versions,
             pluginsLibrary: pluginsLibrary,
+            pluginLinkArguments: pluginLinkArguments,
             pluginModulesDir: pluginModulesDir,
           ),
         ),
@@ -149,6 +151,7 @@ final class AppExtensionBuilder<T extends PlatformHostInterface> {
     required String flutterXcframework,
     required IosBundleVersions versions,
     String? pluginsLibrary,
+    List<String> pluginLinkArguments = const [],
     String? pluginModulesDir,
   }) async {
     // Non-Swift and missing sources are filtered by [_isBuildable].
@@ -178,6 +181,7 @@ final class AppExtensionBuilder<T extends PlatformHostInterface> {
       deploymentTarget: target,
       flutterXcframework: flutterXcframework,
       pluginsLibrary: pluginsLibrary,
+      pluginLinkArguments: pluginLinkArguments,
       pluginModulesDir: pluginModulesDir,
       moduleCache: p.join(outputDir, '.module-cache'),
       moduleName: extension.moduleName,
@@ -209,6 +213,7 @@ final class AppExtensionBuilder<T extends PlatformHostInterface> {
     required String moduleCache,
     required String moduleName,
     String? pluginsLibrary,
+    List<String> pluginLinkArguments = const [],
     String? pluginModulesDir,
   }) async {
     final swiftc = await _resolveSwiftc();
@@ -279,6 +284,7 @@ final class AppExtensionBuilder<T extends PlatformHostInterface> {
         swiftIncludePaths: [?pluginModulesDir],
         linkedFrameworks: const ['Foundation', 'UIKit'],
         linkerInputPaths: [?pluginsLibrary],
+        otherLdFlags: pluginLinkArguments,
         linkObjcFlag: false,
         deadStrip: false,
         includeSubframeworksDir: false,

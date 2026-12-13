@@ -420,11 +420,11 @@ void main() {
 
     test('RunnerMode.parse handles empty, shim, project, and typos', () {
       expect(RunnerMode.parse(null), (
-        mode: RunnerMode.shim,
+        mode: RunnerMode.project,
         invalidValue: null,
       ));
       expect(RunnerMode.parse('  '), (
-        mode: RunnerMode.shim,
+        mode: RunnerMode.project,
         invalidValue: null,
       ));
       expect(RunnerMode.parse('shim'), (
@@ -440,7 +440,7 @@ void main() {
         invalidValue: null,
       ));
       expect(RunnerMode.parse(' native '), (
-        mode: RunnerMode.shim,
+        mode: RunnerMode.project,
         invalidValue: 'native',
       ));
     });
@@ -478,9 +478,9 @@ void main() {
       expect(compiled, hasLength(1));
     });
 
-    test('by default the generic runner is kept and nothing runs', () async {
+    test('only explicit shim skips discovery', () async {
       templateProject();
-      expect(await runner(environment: const {}).build(), isNull);
+
       expect(
         await runner(environment: const {'XCROSS_RUNNER': 'shim'}).build(),
         isNull,
@@ -489,31 +489,28 @@ void main() {
       expect(output.messages, isEmpty);
     });
 
-    test(
-      'unrecognized XCROSS_RUNNER value warns and falls back to shim',
-      () async {
-        templateProject();
-        final log = Log(output: output);
-        final warnings = BuildWarnings(log);
-        final result = await runner(
-          environment: const {'XCROSS_RUNNER': 'native'},
-          warnings: warnings,
-        ).build();
-        expect(result, isNull);
-        expect(compiled, isEmpty);
-        expect(text(), contains('[build.runner_mode_unknown]'));
-        expect(text(), contains('XCROSS_RUNNER="native"'));
-        expect(text(), contains('hint: '));
-        expect(
-          warnings.takeSummary(),
-          'Build finished with 1 warning: build.runner_mode_unknown ×1',
-        );
-      },
-    );
-
-    test('XCROSS_RUNNER=project compiles the template quietly', () async {
+    test('unrecognized XCROSS_RUNNER value warns and uses project', () async {
       templateProject();
-      expect(await runner().build(), '/out/Runner');
+      final log = Log(output: output);
+      final warnings = BuildWarnings(log);
+      final result = await runner(
+        environment: const {'XCROSS_RUNNER': 'native'},
+        warnings: warnings,
+      ).build();
+      expect(result, '/out/Runner');
+      expect(compiled, hasLength(1));
+      expect(text(), contains('[build.runner_mode_unknown]'));
+      expect(text(), contains('XCROSS_RUNNER="native"'));
+      expect(text(), contains('hint: '));
+      expect(
+        warnings.takeSummary(),
+        'Build finished with 1 warning: build.runner_mode_unknown ×1',
+      );
+    });
+
+    test('default compiles the template quietly', () async {
+      templateProject();
+      expect(await runner(environment: const {}).build(), '/out/Runner');
       expect(compiled.single.swift, hasLength(2));
       expect(
         text(),
@@ -521,70 +518,40 @@ void main() {
       );
     });
 
-    test(
-      'discover failure warns, traces full error when verbose, and falls back',
-      () async {
-        final result = await runner(
-          discoverOverride: () => throw const FileSystemException(
-            'permission denied',
-            '/project/ios/Runner/AppDelegate.swift',
+    test('discovery errors stop the build', () async {
+      await expectLater(
+        runner(
+          discoverOverride: () =>
+              throw const FileSystemException('permission denied'),
+        ).build(),
+        throwsA(
+          isA<FlutterBuildError>().having(
+            (e) => e.message,
+            'message',
+            contains('permission denied'),
           ),
-          verbose: true,
-        ).build();
-        expect(result, isNull);
-        expect(compiled, isEmpty);
-        expect(text(), contains('[build.runner_project_failed]'));
-        expect(text(), contains('its sources could not be read'));
-        expect(text(), contains('Runner: source discovery failed:'));
-        expect(text(), contains('permission denied'));
-        expect(text(), contains('hint: '));
-      },
-    );
-
-    test(
-      'compile failure warns with first errors, traces full output when verbose, and falls back',
-      () async {
-        templateProject();
-        final log = Log(output: output, verbose: true);
-        final warnings = BuildWarnings(log);
-        final result = await runner(
-          compile: (_) async => throw FlutterBuildError(
-            'swiftc failed (exit 1)\n'
-            "AppDelegate.swift:9:5: error: cannot find 'GMSServices' in scope\n"
-            'AppDelegate.swift:9:5: note: did you mean ...\n'
-            "AppDelegate.swift:12:1: error: expected '}'\n",
-          ),
-          verbose: true,
-          warnings: warnings,
-        ).build();
-        expect(result, isNull);
-        expect(text(), contains('[build.runner_project_failed]'));
-        expect(text(), contains("cannot find 'GMSServices' in scope"));
-        expect(text(), contains("expected '}'"));
-        expect(text(), contains('Runner: full build output:'));
-        expect(text(), contains('note: did you mean ...'));
-        expect(text(), contains('hint: '));
-        expect(
-          warnings.takeSummary(),
-          'Build finished with 1 warning: build.runner_project_failed ×1',
-        );
-      },
-    );
-
-    test('compile failure omits trace details when not verbose', () async {
-      templateProject();
-      final result = await runner(
-        compile: (_) async => throw FlutterBuildError(
-          'swiftc failed (exit 1)\n'
-          "AppDelegate.swift:9:5: error: cannot find 'GMSServices' in scope\n"
-          'AppDelegate.swift:9:5: note: did you mean ...\n'
-          "AppDelegate.swift:12:1: error: expected '}'\n",
         ),
-      ).build();
-      expect(result, isNull);
-      expect(text(), contains('[build.runner_project_failed]'));
-      expect(text(), isNot(contains('note: did you mean')));
-      expect(text(), isNot(contains('Runner: full build output:')));
+      );
+      expect(compiled, isEmpty);
+    });
+
+    test('compile errors stop the build and preserve diagnostics', () async {
+      templateProject();
+      await expectLater(
+        runner(
+          compile: (_) async => throw FlutterBuildError(
+            "AppDelegate.swift:3: error: no such module 'example_plugin'",
+          ),
+        ).build(),
+        throwsA(
+          isA<FlutterBuildError>().having(
+            (e) => e.message,
+            'message',
+            contains("no such module 'example_plugin'"),
+          ),
+        ),
+      );
+      expect(text(), isNot(contains('generic runner')));
     });
 
     test('no sources warns and falls back', () async {
@@ -616,33 +583,25 @@ void main() {
       },
     );
 
-    test(
-      'compile failure suppresses legacy registration and scene delegate warnings',
-      () async {
-        templateProject(appDelegate: _legacyAppDelegate);
-        write(
-          'ios/Runner/SceneDelegate.swift',
-          'class SceneDelegate: FlutterSceneDelegate { var x = 1 }',
-        );
-        final log = Log(output: output);
-        final warnings = BuildWarnings(log);
-        final result = await runner(
-          compile: (_) async => throw FlutterBuildError('swiftc failed'),
-          warnings: warnings,
-        ).build();
-        expect(result, isNull);
-        expect(text(), contains('[build.runner_project_failed]'));
-        expect(text(), isNot(contains('[build.runner_legacy_registration]')));
-        expect(
-          text(),
-          isNot(contains('[build.runner_scene_delegate_replaced]')),
-        );
-        expect(
-          warnings.takeSummary(),
-          'Build finished with 1 warning: build.runner_project_failed ×1',
-        );
-      },
-    );
+    test('storyboard keeps project scene and registration', () async {
+      templateProject(appDelegate: _legacyAppDelegate);
+      write(
+        'ios/Runner/SceneDelegate.swift',
+        'class SceneDelegate: FlutterSceneDelegate { var x = 1 }',
+      );
+      expect(
+        await runner().build(usesMainStoryboard: () => true),
+        '/out/Runner',
+      );
+      expect(text(), isNot(contains('[build.runner_')));
+      final support = ProjectRunnerBuilder.supportSource(
+        hasPlugins: true,
+        useMainStoryboard: true,
+      );
+      expect(support, contains('@implementation GeneratedPluginRegistrant'));
+      expect(support, isNot(contains('SceneDelegate')));
+      expect(support, isNot(contains('willConnectToSession')));
+    });
 
     test('firstErrors keeps marked lines, or the first lines', () {
       expect(ProjectRunner.firstErrors('a\n\nb\nc\nd'), ['a', 'b', 'c']);

@@ -391,7 +391,7 @@ let package = Package(
       expect(
         manifest,
         contains(
-          '.library(name: "FlutterPluginsGenerated", type: .dynamic, '
+          '.library(name: "FlutterPluginsGenerated", type: .static, '
           'targets: ["FlutterPluginsGenerated"])',
         ),
       );
@@ -2458,6 +2458,37 @@ framework module FallbackKit {
   });
 
   group('removeMissingResources', () {
+    test('preserves AppMetrica privacy appends across rewrites', () {
+      const manifest = '''
+var resources: [Resource] = []
+if includePrivacyManifest {
+    resources.append(.copy("Resources/PrivacyInfo.xcprivacy"))
+    resources.append(
+        .process("PrivacyInfo.xcprivacy")
+    )
+}
+return .target(name: target.name, path: target.path, resources: resources)
+''';
+      final normalizer = _swiftPmRuntime.sourceNormalizer;
+      final first = normalizer.removeMissingResources(manifest, tmp.path);
+      expect(first, manifest);
+      expect(normalizer.removeMissingResources(first, tmp.path), manifest);
+    });
+
+    test('drops a final missing array item but preserves Swift text', () {
+      const manifest = '''
+let sample = #"[.copy("PrivacyInfo.xcprivacy")]"#
+resources: [.process("Missing.xcprivacy")]
+''';
+      expect(
+        _swiftPmRuntime.sourceNormalizer.removeMissingResources(
+          manifest,
+          tmp.path,
+        ),
+        manifest.replaceFirst('.process("Missing.xcprivacy")', ''),
+      );
+    });
+
     test('drops missing resources and preserves existing resources', () {
       final package = Directory(p.join(tmp.path, 'resources'))
         ..createSync(recursive: true);
@@ -3691,6 +3722,7 @@ let package = Package(
             );
 
         expect(requested, [
+          'llvm-ar.exe',
           'llvm-libtool-darwin.exe',
           'clang.exe',
           'clang++.exe',
@@ -3723,7 +3755,7 @@ let package = Package(
       },
     );
 
-    test('writes only a librarian on Linux, falling back to llvm-ar', () async {
+    test('writes only an ar-compatible librarian on Linux', () async {
       final toolPaths = <String, String>{};
       createTools(['llvm-ar'], toolPaths);
       final requested = <String>[];
@@ -3736,7 +3768,7 @@ let package = Package(
         return toolPaths[name];
       }).writeToolset(outputDir: outputDir, linkerPath: toolPaths['llvm-ar']!);
 
-      expect(requested, ['llvm-libtool-darwin', 'llvm-ar']);
+      expect(requested, ['llvm-ar']);
       final toolset =
           jsonDecode(File(toolsetPath).readAsStringSync())
               as Map<String, dynamic>;
@@ -3749,32 +3781,32 @@ let package = Package(
       );
     });
 
-    test('prefers the llvm-libtool-darwin sitting next to llvm-ar', () async {
-      final toolPaths = <String, String>{};
-      createTools(['llvm-ar', 'llvm-libtool-darwin'], toolPaths);
+    test(
+      'prefers llvm-ar for SwiftPM crs even when libtool is present',
+      () async {
+        final toolPaths = <String, String>{};
+        createTools(['llvm-ar', 'llvm-libtool-darwin'], toolPaths);
 
-      final toolsetPath =
-          await testPosixToolchainLookup(
-            _swiftPmRuntime,
-            (name) async => name == 'llvm-ar' ? toolPaths[name] : null,
-          ).writeToolset(
-            outputDir: p.join(tmp.path, 'sibling output'),
-            linkerPath: toolPaths['llvm-ar']!,
-          );
+        final toolsetPath =
+            await testPosixToolchainLookup(
+              _swiftPmRuntime,
+              (name) async => toolPaths[name],
+            ).writeToolset(
+              outputDir: p.join(tmp.path, 'sibling output'),
+              linkerPath: toolPaths['llvm-ar']!,
+            );
 
-      final toolset =
-          jsonDecode(File(toolsetPath).readAsStringSync())
-              as Map<String, dynamic>;
-      expect(
-        (toolset['librarian'] as Map<String, dynamic>)['path'],
-        p
-            .join(
-              p.dirname(File(toolPaths['llvm-ar']!).resolveSymbolicLinksSync()),
-              'llvm-libtool-darwin',
-            )
-            .replaceAll(r'\', '/'),
-      );
-    });
+        final toolset =
+            jsonDecode(File(toolsetPath).readAsStringSync())
+                as Map<String, dynamic>;
+        expect(
+          (toolset['librarian'] as Map<String, dynamic>)['path'],
+          File(
+            toolPaths['llvm-ar']!,
+          ).resolveSymbolicLinksSync().replaceAll(r'\', '/'),
+        );
+      },
+    );
 
     test('fails when no Darwin-capable archiver exists', () {
       expect(
@@ -3964,6 +3996,17 @@ let package = Package(
               },
             'duplicate': {
               'otherArguments': ['-emit-objc-header-path', headers[0]],
+            },
+            'C.Helper-arm64-apple-macosx-debug-tool.module': {
+              'otherArguments': [
+                '-emit-objc-header-path',
+                p.join(
+                  tmp.path,
+                  'arm64-apple-macosx',
+                  'debug',
+                  'Helper-Swift.h',
+                ),
+              ],
             },
             'noInterop': {
               'otherArguments': ['-module-name', 'NoInterop'],
@@ -5252,6 +5295,55 @@ module FirebaseFirestore {
       );
     });
   });
+
+  test(
+    'static plugins link dependencies but only embed dynamic products',
+    () async {
+      final output = Directory(p.join(tmp.path, 'arm64-apple-ios', 'debug'))
+        ..createSync(recursive: true);
+      final archive = File(p.join(output.path, 'libPlugins.a'))
+        ..writeAsStringSync('!<arch>\n');
+      final dependency = File(p.join(output.path, 'libAudio.dylib'))
+        ..writeAsBytesSync(_emptyMachO());
+      final modules = Directory(p.join(output.path, 'Modules'))..createSync();
+      final bundle = Directory(p.join(output.path, 'Foo_Foo.bundle'))
+        ..createSync();
+      File(p.join(output.path, 'Vendor.framework', 'Vendor'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('!<arch>\n');
+      final plan = p.join(output.path, 'libPluginsLinkPlan.dylib');
+      final flags = [
+        '-F',
+        output.path,
+        '-framework',
+        'Vendor',
+        '-L',
+        output.path,
+        '-lAudio',
+        '-lc++',
+        '-Xlinker',
+        '-weak_framework',
+        '-Xlinker',
+        'Metal',
+      ];
+      File(p.join(tmp.path, 'debug.yaml')).writeAsStringSync(
+        'commands:\n  "Link":\n    tool: shell\n'
+        '    args: ${jsonEncode(['swiftc', '-o', plan, '-emit-library', ...flags, '-lc++', '-load-plugin-executable', 'Host', '-Xlinker', '-install_name', '-Xlinker', '@rpath/libPluginsLinkPlan.dylib'])}\n',
+      );
+      final result = await _swiftPmRuntime.assembly.discoverAndRewriteDylibs(
+        output.path,
+        productName: 'Plugins',
+        staticLinkPlanProduct: 'PluginsLinkPlan',
+      );
+      expect(result.libraryPath, archive.path);
+      expect(result.staticLinkArguments, flags);
+      expect(result.dylibPaths, [dependency.path]);
+      expect(result.dynamicProducts.single.name, 'Audio');
+      expect(result.frameworkPaths, isEmpty);
+      expect(result.modulesDir, modules.path);
+      expect(result.resourceBundles.single.bundlePath, bundle.path);
+    },
+  );
 
   group('built dylibs', () {
     test('returns the aggregate and every produced dynamic library', () async {

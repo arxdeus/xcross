@@ -11,27 +11,27 @@ import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
 /// Which executable a Flutter build ships as `Runner`.
 @internal
 enum RunnerMode {
-  /// xcross's generic Objective-C runner (the default).
+  /// xcross's generic Objective-C runner.
   shim,
 
   /// The project's own Runner target sources (`XCROSS_RUNNER=project`).
   project;
 
-  /// Environment variable that opts into [project].
+  /// Environment variable that opts into [shim].
   static const environmentKey = 'XCROSS_RUNNER';
 
-  /// Parses [rawValue] (`XCROSS_RUNNER`), returning [shim] by default and
+  /// Parses [rawValue] (`XCROSS_RUNNER`), returning [project] by default and
   /// surfacing any unrecognized non-empty value as `invalidValue` so the
   /// caller can emit a coded warning instead of silently ignoring typos.
   static ({RunnerMode mode, String? invalidValue}) parse(String? rawValue) {
     final trimmed = rawValue?.trim();
     if (trimmed == null || trimmed.isEmpty) {
-      return (mode: shim, invalidValue: null);
+      return (mode: project, invalidValue: null);
     }
     return switch (trimmed.toLowerCase()) {
       'project' => (mode: project, invalidValue: null),
       'shim' => (mode: shim, invalidValue: null),
-      _ => (mode: shim, invalidValue: trimmed),
+      _ => (mode: project, invalidValue: trimmed),
     };
   }
 }

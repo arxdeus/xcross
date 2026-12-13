@@ -45,6 +45,7 @@ final class RunnerShim<T extends PlatformHostInterface> {
     required String outputDir,
     required IosDeploymentTarget deploymentTarget,
     String? pluginsLibrary,
+    List<String> pluginLinkArguments = const [],
     List<String> nativeAssetFrameworks = const [],
     bool verbose = false,
   }) => runtime.runner.log.logStep('Compiling Runner', () async {
@@ -131,7 +132,11 @@ final class RunnerShim<T extends PlatformHostInterface> {
         linkedLibraries: const ['objc', 'c'],
         neededFrameworks: nativeAssetFrameworks,
         linkerInputPaths: [?pluginsLibrary],
-        linkObjcFlag: false,
+        otherLdFlags: [
+          for (final flag in pluginLinkArguments)
+            if (flag != '-Xlinker') flag,
+        ],
+        linkObjcFlag: pluginsLibrary?.endsWith('.a') ?? false,
         deadStrip: false,
         emitMinimumVersionFlagToClang: true,
         emitExplicitClangLanguage: false,

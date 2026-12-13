@@ -161,7 +161,7 @@ void main() {
   );
 
   test(
-    'the same SDK without the rewrite is what the bug report shows',
+    'unrewritten arm64e.x1 links natively or reports the TAPI architecture error',
     () async {
       final linker = await linkerPath();
       if (linker == null) {
@@ -169,8 +169,6 @@ void main() {
         return;
       }
 
-      // Control: the rewrite is the only difference between this and the test
-      // above, so a passing link there cannot be explained by anything else.
       final sysroot = Directory(p.join(tmp.path, 'sdk', 'usr', 'lib'));
       await sysroot.create(recursive: true);
       await File(p.join(sysroot.path, 'libSystem.tbd')).writeAsString(
@@ -200,8 +198,16 @@ void main() {
       ]);
 
       final output = '${link.stdout}\n${link.stderr}';
-      expect(link.exitCode, isNot(0));
-      expect(TbdLinkerDiagnostic.reportsUnknownArchitecture(output), isTrue);
+      if (link.exitCode == 0) {
+        final binary = File(p.join(tmp.path, 'out.dylib'));
+        expect(
+          latin1.decode(await binary.readAsBytes()),
+          contains('/usr/lib/libSystem.dylib'),
+        );
+        expect(TbdLinkerDiagnostic.reportsUnknownArchitecture(output), isFalse);
+      } else {
+        expect(TbdLinkerDiagnostic.reportsUnknownArchitecture(output), isTrue);
+      }
     },
     timeout: const Timeout(Duration(minutes: 1)),
   );

@@ -33,9 +33,6 @@ typedef ProjectRunnerRunChecked =
       required String label,
     });
 
-/// Decides whether a build uses the project's Runner and never lets that
-/// choice fail the build: any problem falls back to the generic runner with
-/// a coded warning.
 @internal
 final class ProjectRunner {
   ProjectRunner({
@@ -80,9 +77,7 @@ final class ProjectRunner {
 
   static const _subject = 'Runner';
 
-  /// The Runner linked from the project's sources, or null when the generic
-  /// runner should be used (the default, or after a coded warning).
-  Future<String?> build() async {
+  Future<String?> build({bool Function()? usesMainStoryboard}) async {
     final parsed = RunnerMode.parse(
       environmentValue(RunnerMode.environmentKey),
     );
@@ -92,13 +87,9 @@ final class ProjectRunner {
         subject: invalid,
         message:
             '$_subject: Unrecognized ${RunnerMode.environmentKey}="$invalid". '
-            "Using xcross's generic runner.",
-        hint:
-            'Set ${RunnerMode.environmentKey}=project to compile the '
-            "project's Runner sources, or ${RunnerMode.environmentKey}=shim "
-            '(or unset it) for the generic runner.',
+            "Using the project's Runner.",
+        hint: 'Set ${RunnerMode.environmentKey}=shim for the generic runner.',
       );
-      return null;
     }
     if (parsed.mode != RunnerMode.project) {
       return null;
@@ -108,8 +99,7 @@ final class ProjectRunner {
       sources = discover();
     } on Exception catch (error) {
       log.logTrace('Runner: source discovery failed:\n$error');
-      _failed('its sources could not be read ($error)');
-      return null;
+      throw FlutterBuildError('Runner: source discovery failed: $error');
     }
     if (sources.isEmpty) {
       _failed('the app target has no Swift or Objective-C sources');
@@ -125,12 +115,11 @@ final class ProjectRunner {
     } on Exception catch (error) {
       log.logTrace('Runner: full build output:\n$error');
       final errors = firstErrors('$error');
-      _failed(
-        'they did not build'
-        '${errors.isEmpty ? '' : ':\n    ${errors.join('\n    ')}'}',
+      throw FlutterBuildError(
+        'Runner: project compilation failed:\n${errors.join('\n')}',
       );
-      return null;
     }
+    if (usesMainStoryboard?.call() ?? false) return runnerPath;
     if (sources.registersPluginsAtLaunch && !sources.usesImplicitEngine) {
       warnings.warn(
         'build.runner_legacy_registration',
@@ -173,7 +162,7 @@ final class ProjectRunner {
   );
 
   /// The compiler's first error lines (or the first lines of [output] when
-  /// none is marked `error:`), shortened for a warning.
+  /// none is marked `error:`), shortened for display.
   ///
   /// Preserves leading [TbdLinkerDiagnostic] guidance lines when present so
   /// filtering for `error:` never strips the actionable SDK rewrite hint.
@@ -250,8 +239,10 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
     required String flutterXcframework,
     required String outputDir,
     required IosDeploymentTarget deploymentTarget,
+    bool useMainStoryboard = false,
     FlutterBuildMode buildMode = FlutterBuildMode.debug,
     String? pluginsLibrary,
+    List<String> pluginLinkArguments = const [],
     String? pluginModulesDir,
     List<String> pluginFrameworkPaths = const [],
     List<String> pluginModuleMapFiles = const [],
@@ -287,7 +278,12 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
     final supportSourcePath = p.join(supportDir, 'XcrossRunnerSupport.m');
     await files
         .file(supportSourcePath)
-        .writeAsString(supportSource(hasPlugins: pluginsLibrary != null));
+        .writeAsString(
+          supportSource(
+            hasPlugins: pluginsLibrary != null,
+            useMainStoryboard: useMainStoryboard,
+          ),
+        );
     final includeDirectories = [...sources.headerDirectories, supportDir];
     final hasSwift = sources.swift.isNotEmpty;
     if (!hasSwift && !sources.hasObjcMainFile) {
@@ -363,7 +359,9 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
         moduleName: sources.moduleName,
         productKind: NativeTargetProductKind.application,
         minimumOsVersion: deploymentTarget.version,
-        configuration: NativeBuildConfiguration.unspecified,
+        configuration: isDebug
+            ? NativeBuildConfiguration.debug
+            : NativeBuildConfiguration.release,
         intermediatesDir: outputDir,
         outputBinaryPath: outputPath,
         swiftCompilationMode: SwiftCompilationMode.combinedCompileAndLink,
@@ -395,9 +393,15 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
         linkedLibraries: hasSwift ? const [] : const ['objc', 'c'],
         neededFrameworks: nativeAssetFrameworks,
         linkerInputPaths: [?pluginsLibrary],
-        linkObjcFlag: false,
+        otherLdFlags: hasSwift
+            ? pluginLinkArguments
+            : [
+                for (final flag in pluginLinkArguments)
+                  if (flag != '-Xlinker') flag,
+              ],
+        linkObjcFlag: pluginsLibrary?.endsWith('.a') ?? false,
         forceLinkCpp: sources.usesCpp,
-        deadStrip: false,
+        deadStrip: !isDebug,
         emitMinimumVersionFlagToClang: true,
         emitExplicitClangLanguage: false,
         emitArchArm64ToClang: false,
@@ -418,8 +422,6 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
     return outputPath;
   }
 
-  /// Captured (not streamed), so a failure's message carries the compiler
-  /// errors that [ProjectRunner] puts in its warning.
   Future<void> _run(
     String executable,
     List<String> arguments, {
@@ -688,8 +690,12 @@ NS_ASSUME_NONNULL_END
   ///   scene's engine after the window is attached so plugins inspecting
   ///   `window.rootViewController` never see `nil`.
   @visibleForTesting
-  static String supportSource({required bool hasPlugins}) =>
-      '''
+  static String supportSource({
+    required bool hasPlugins,
+    bool useMainStoryboard = false,
+  }) {
+    final registrant =
+        '''
 // Generated by xcross (XCROSS_RUNNER=project).
 #import <UIKit/UIKit.h>
 #import <Flutter/Flutter.h>
@@ -701,7 +707,10 @@ ${hasPlugins ? 'extern void ${GeneratedPluginsConstants.registrantSymbol}(NSObje
 ${hasPlugins ? '  ${GeneratedPluginsConstants.registrantSymbol}(registry);\n' : ''}}
 @end
 
-@interface $sceneDelegateClass : FlutterSceneDelegate
+''';
+    if (useMainStoryboard) return registrant;
+    return '''
+$registrant@interface $sceneDelegateClass : FlutterSceneDelegate
 @end
 
 @implementation $sceneDelegateClass
@@ -724,4 +733,5 @@ ${hasPlugins ? '  ${GeneratedPluginsConstants.registrantSymbol}(registry);\n' : 
 }
 @end
 ''';
+  }
 }
