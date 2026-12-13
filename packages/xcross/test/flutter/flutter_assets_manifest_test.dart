@@ -29,10 +29,12 @@ void main() {
 
   late Directory tmp;
   late String app;
+  late String out;
 
   setUp(() {
     tmp = Directory.systemTemp.createTempSync('xcross_assets_manifest_');
     app = p.join(tmp.path, 'app');
+    out = p.join(tmp.path, 'out');
   });
   tearDown(() => tmp.deleteSync(recursive: true));
 
@@ -103,7 +105,7 @@ $appAssets''');
     );
   }
 
-  Future<(Map<String, List<String>>, String)> bundle() async {
+  Future<Map<String, List<String>>> bundle() async {
     // The host's own file system and path style, so the test also runs on
     // Windows (the iPhone test runtime is a Linux host).
     final host = detectPlatformHost();
@@ -113,7 +115,6 @@ $appAssets''');
       projectRoot: app,
       flutterRoot: p.join(tmp.path, 'flutter'),
     );
-    final out = p.join(tmp.path, 'out');
     Directory(out).createSync();
     final manifest = await compiler.copyPubspecAssets(
       out,
@@ -139,14 +140,14 @@ $appAssets''');
       ),
     );
     compiler.writeManifests(out, manifest, const []);
-    return (manifest, out);
+    return manifest;
   }
 
   test(
     'bundles dependency assets, variants and filters like flutter_tools',
     () async {
       writeProject();
-      final (manifest, out) = await bundle();
+      final manifest = await bundle();
 
       expect(manifest, {
         'assets/img/x.png': ['assets/img/x.png', 'assets/img/3.0x/x.png'],
@@ -213,6 +214,8 @@ void main(List<String> args) {
 ''');
       write(p.join(app, 'assets', 'filtered.txt'), 'filtered');
       write(p.join(app, 'assets', 'selected.txt'), 'original');
+      write(p.join(dep, 'lib', 'art', 'label.txt'), 'label');
+      write(p.join(dep, 'lib', 'art', '2.0x', 'label.txt'), 'larger');
       writeProject(
         appAssets: '''
     - path: assets/selected.txt
@@ -225,6 +228,14 @@ void main(List<String> args) {
       platforms: [web]
       transformers:
         - package: must_not_run
+    - path: packages/dep/art/
+      transformers:
+        - package: dep
+          args: [directory]
+    - path: packages/dep/art/2.0x/label.txt
+      transformers:
+        - package: dep
+          args: [explicit]
 ''',
         depAssets: '''
     - path: assets/
@@ -232,8 +243,13 @@ void main(List<String> args) {
         - package: dep
           args: ['variant']''',
       );
-      final (manifest, out) = await bundle();
+      final manifest = await bundle();
       expect(manifest, {
+        'packages/dep/art/label.txt': [
+          'packages/dep/art/label.txt',
+          'packages/dep/art/2.0x/label.txt',
+        ],
+        'packages/dep/art/2.0x/label.txt': ['packages/dep/art/2.0x/label.txt'],
         'assets/selected.txt': ['assets/selected.txt'],
         'assets/img/x.png': ['assets/img/x.png', 'assets/img/3.0x/x.png'],
         'packages/dep/assets/a.json': [
@@ -248,6 +264,14 @@ void main(List<String> args) {
         'original|first stage:one@release|second@release',
       );
       expect(read(out, 'assets/img/x.png'), 'i');
+      expect(
+        read(out, 'packages/dep/art/label.txt'),
+        'label|directory@release',
+      );
+      expect(
+        read(out, 'packages/dep/art/2.0x/label.txt'),
+        'larger|explicit@release',
+      );
       expect(read(out, 'packages/dep/assets/a.json'), 'd|variant@release');
       expect(
         read(out, 'packages/dep/assets/2.0x/a.json'),

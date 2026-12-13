@@ -368,10 +368,12 @@ flutter:
       expect(Directory(assets).existsSync(), isFalse);
     });
 
-    for (final (assetsEntry, reason) in [
-      ('shaders/glow.frag', 'is also defined as an asset'),
-      ('shaders/', 'is included in the asset directory'),
-    ]) {
+    for (final conflict in const {
+      'shaders/glow.frag': 'is also defined as an asset',
+      'shaders/': 'is included in the asset directory',
+    }.entries) {
+      final assetsEntry = conflict.key;
+      final reason = conflict.value;
       test('rejects a shader declared as an asset ($assetsEntry)', () async {
         File(p.join(tmp.path, 'shaders', 'glow.frag'))
           ..createSync(recursive: true)
@@ -458,10 +460,12 @@ printf 'mutated' > "$input"
         );
       });
 
-      for (final (code, reason) in [
-        (7, 'exited with code 7'),
-        (0, 'did not produce an output file'),
-      ]) {
+      for (final failure in const {
+        7: 'exited with code 7',
+        0: 'did not produce an output file',
+      }.entries) {
+        final code = failure.key;
+        final reason = failure.value;
         test(
           'reports when a transformer $reason and skips compilation',
           () async {

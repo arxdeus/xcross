@@ -10,6 +10,7 @@ import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/flutter/models/internal/pubspec_asset_transformer.dart';
+import 'package:xcross/src/shared/flutter/models/internal/resolved_flutter_asset.dart';
 
 /// Runs the app's Dart asset transformers before bundling or shader compilation.
 @internal
@@ -28,14 +29,12 @@ final class FlutterAssetTransformer<T extends PlatformHostInterface> {
 
   /// Keeps intermediate files alive only until [consume] finishes. Like
   /// flutter_tools, give the first transformer a copy, never the source file.
-  Future<void> process({
-    required String key,
-    required String source,
-    required List<PubspecAssetTransformer> transformers,
+  Future<void> process(
+    ResolvedFlutterAsset asset, {
     required Future<void> Function(String) consume,
   }) async {
-    if (transformers.isEmpty) {
-      await consume(source);
+    if (asset.transformers.isEmpty) {
+      await consume(asset.source);
       return;
     }
 
@@ -45,16 +44,21 @@ final class FlutterAssetTransformer<T extends PlatformHostInterface> {
         .directory(runner.host.paths.temporaryRoot)
         .createTemp('xcross-asset-');
     try {
-      final name = paths.basename(source);
-      final extension = paths.extension(source);
+      final name = paths.basename(asset.source);
+      final extension = paths.extension(asset.source);
       String stage(int index) =>
           paths.join(temp.path, '$name-transformOutput$index$extension');
 
       var input = stage(0);
-      await fileSystem.file(source).copy(input);
-      for (final (index, transformer) in transformers.indexed) {
+      await fileSystem.file(asset.source).copy(input);
+      for (var index = 0; index < asset.transformers.length; index++) {
         final output = stage(index + 1);
-        await _run(transformer, key: key, input: input, output: output);
+        await _run(
+          asset.transformers[index],
+          key: asset.key,
+          input: input,
+          output: output,
+        );
         input = output;
       }
       await consume(input);
