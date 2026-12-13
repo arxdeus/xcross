@@ -1,0 +1,262 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import 'dart:convert';
+
+import 'package:cli_kit/shared/platform/platform_host.dart';
+import 'package:crypto/crypto.dart';
+import 'package:meta/meta.dart';
+import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/errors/errors.dart';
+import 'package:xcross/src/shared/flutter/cocoapods/pod_resolver_cache.dart';
+import 'package:xcross/src/shared/flutter/cocoapods/pod_spec.dart';
+import 'package:xcross/src/shared/flutter/cocoapods/pod_spec_parser.dart';
+import 'package:yaml/yaml.dart';
+
+/// Resolve metadata first, so a later constraint can replace a version without
+/// downloading obsolete sources or retaining its dependencies.
+@internal
+Future<List<PodInput>> resolvePodDependencies({
+  required HostFileSystemInterface fileSystem,
+  required String projectRoot,
+  required String cacheRoot,
+  required List<PodInput> pods,
+  required Set<String> pluginNames,
+}) async {
+  final provided = {
+    'Flutter',
+    ...pluginNames,
+    for (final pod in pods) pod.spec.name,
+  };
+  final ios = p.join(projectRoot, 'ios');
+  final cache = PodResolverCache(fileSystem, p.join(cacheRoot, 'cocoapods'));
+  final selected = <String, PodSelection>{};
+  Map<String, String>? pins;
+  for (var round = 0; round < 64; round++) {
+    final requests = <String, PodRequest>{};
+    final pending = pods.map((pod) => pod.spec).toList();
+    for (var i = 0; i < pending.length; i++) {
+      final spec = pending[i];
+      for (final entry in spec.dependencies.entries) {
+        final parts = entry.key.split('/');
+        final name = parts.first;
+        if (provided.contains(name)) continue;
+        if (!RegExp(r'^[A-Za-z0-9_][A-Za-z0-9_.+-]*$').hasMatch(name) ||
+            name.endsWith('.')) {
+          throw XcrossError('Invalid pod name: $name');
+        }
+        final request = requests.putIfAbsent(name, () {
+          final previous = selected[name];
+          if (previous != null) pending.add(previous.spec);
+          return PodRequest();
+        });
+        if (parts.length > 1) request.subspecs.add(parts.skip(1).join('/'));
+        request.constraints.addAll(
+          entry.value
+              .expand((s) => s.split(','))
+              .map((s) => s.trim())
+              .where((s) => s.isNotEmpty),
+        );
+      }
+    }
+    final before = selected.length;
+    selected.removeWhere((name, _) => !requests.containsKey(name));
+    var changed = before != selected.length;
+    for (final entry in requests.entries) {
+      final name = entry.key;
+      final request = entry.value;
+      final key = request.key;
+      if (selected[name]?.key == key) continue;
+      pins ??= await _pins(fileSystem, ios);
+      final local = p.join(ios, 'Pods', name);
+      final installed = fileSystem.directory(local).existsSync();
+      final metadata = await _metadata(
+        fileSystem,
+        cache,
+        local,
+        name,
+        request,
+        pins[name],
+        installed,
+      );
+      final spec = parsePodSpec(
+        metadata.text,
+        path: metadata.path,
+        subspecs: request.subspecs,
+      );
+      if (spec.name != name ||
+          (metadata.version != null && spec.version != metadata.version) ||
+          (request.constraints.isNotEmpty &&
+              (spec.version == null || !request.accepts(spec.version!))) ||
+          (pins[name] != null && pins[name] != spec.version)) {
+        throw XcrossError(
+          'Incompatible pod $name at ${metadata.path}: got ${spec.name} ${spec.version}, required ${request.constraints}, locked ${pins[name]}. Check ios/Podfile.lock and ios/Pods.',
+        );
+      }
+      selected[name] = PodSelection(
+        key,
+        spec,
+        installed ? local : null,
+        metadata.text,
+      );
+      changed = true;
+    }
+    if (!changed) {
+      return [
+        for (final item in selected.values)
+          (
+            spec: item.spec,
+            root: item.local ?? await cache.sources(item.spec.name, item.text),
+          ),
+      ];
+    }
+  }
+  throw XcrossError(
+    'CocoaPods dependencies did not converge. Supply a compatible ios/Podfile.lock.',
+  );
+}
+
+@internal
+final class PodSelection {
+  const PodSelection(this.key, this.spec, this.local, this.text);
+  final String key;
+  final PodSpec spec;
+  final String? local;
+  final String text;
+}
+
+Future<Map<String, String>> _pins(
+  HostFileSystemInterface fs,
+  String ios,
+) async {
+  final file = fs.file(p.join(ios, 'Podfile.lock'));
+  if (!file.existsSync()) return {};
+  final document = loadYaml(await file.readAsString());
+  final result = <String, String>{};
+  if (document case {'PODS': final YamlList list}) {
+    for (final item in list) {
+      final label = item is YamlMap ? item.keys.first : item;
+      final match = RegExp(
+        r'^([^/ ]+)(?:/[^ ]+)? \((\d+(?:\.\d+)*)\)$',
+      ).firstMatch('$label');
+      if (match != null) result[match[1]!] = match[2]!;
+    }
+  }
+  return result;
+}
+
+Future<({String text, String path, String? version})> _metadata(
+  HostFileSystemInterface fs,
+  PodResolverCache cache,
+  String local,
+  String name,
+  PodRequest request,
+  String? pin,
+  bool installed,
+) async {
+  if (installed) {
+    for (final path in [
+      p.join(p.dirname(local), 'Local Podspecs', '$name.podspec.json'),
+      p.join(local, '$name.podspec.json'),
+      p.join(local, '$name.podspec'),
+    ]) {
+      final file = fs.file(path);
+      if (file.existsSync()) {
+        final text = await file.readAsString();
+        return (path: path, text: text, version: pin);
+      }
+    }
+    if (pin == null) {
+      throw XcrossError(
+        'Missing podspec and Podfile.lock version for installed pod $name.',
+      );
+    }
+  }
+  final shard = md5
+      .convert(utf8.encode(name))
+      .toString()
+      .substring(0, 3)
+      .split('');
+  var version = pin;
+  if (version == null) {
+    final index = await cache.metadata(
+      'all_pods_versions_${shard.join('_')}.txt',
+      index: true,
+    );
+    final line = const LineSplitter()
+        .convert(index)
+        .where((s) => s.startsWith('$name/'))
+        .firstOrNull;
+    final versions =
+        line
+            ?.split('/')
+            .skip(1)
+            .where(_numeric.hasMatch)
+            .where(request.accepts)
+            .toList() ??
+        [];
+    versions.sort(_compare);
+    version = versions.lastOrNull;
+  }
+  if (version == null || !request.accepts(version)) {
+    throw XcrossError(
+      'No matching CocoaPods version for $name ${request.constraints}${pin == null ? '' : ' (locked $pin)'}. Check ios/Podfile.lock or supply ios/Pods/$name with a podspec.',
+    );
+  }
+  final path = 'Specs/${shard.join('/')}/$name/$version/$name.podspec.json';
+  return (text: await cache.metadata(path), path: path, version: version);
+}
+
+final _numeric = RegExp(r'^\d+(?:\.\d+)*$');
+int _compare(String a, String b) {
+  final left = a.split('.');
+  final right = b.split('.');
+  for (var i = 0; i < left.length || i < right.length; i++) {
+    final order = int.parse(
+      left.elementAtOrNull(i) ?? '0',
+    ).compareTo(int.parse(right.elementAtOrNull(i) ?? '0'));
+    if (order != 0) return order;
+  }
+  return 0;
+}
+
+@internal
+final class PodRequest {
+  final subspecs = <String>{};
+  final constraints = <String>{};
+  String get key =>
+      jsonEncode([subspecs.toList()..sort(), constraints.toList()..sort()]);
+  bool accepts(String version) => constraints.every((constraint) {
+    final match = RegExp(
+      r'^(~>|>=|<=|!=|==|=|<|>)?\s*(\d+(?:\.\d+)*)$',
+    ).firstMatch(constraint);
+    if (match == null || !_numeric.hasMatch(version)) {
+      throw XcrossError(
+        'Unsupported CocoaPods version requirement: $constraint against $version',
+      );
+    }
+    final target = match[2]!;
+    final order = _compare(version, target);
+    switch (match[1]) {
+      case '>':
+        return order > 0;
+      case '>=':
+        return order >= 0;
+      case '<':
+        return order < 0;
+      case '<=':
+        return order <= 0;
+      case '!=':
+        return order != 0;
+      case '~>':
+        // ~> 1.2 permits 1.x, whereas ~> 1.2.3 permits only 1.2.x.
+        final upper = target.split('.');
+        if (upper.length > 1) upper.removeLast();
+        upper.last = '${int.parse(upper.last) + 1}';
+        return order >= 0 && _compare(version, upper.join('.')) < 0;
+      default:
+        return order == 0;
+    }
+  });
+}
