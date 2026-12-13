@@ -140,6 +140,7 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
               .basenameWithoutExtension(library)
               .replaceFirst(RegExp('^lib'), ''),
       };
+      final libraryPaths = search('LIBRARY_SEARCH_PATHS');
       final ld = list('OTHER_LDFLAGS');
       for (var i = 0; i < ld.length; i++) {
         final flag = ld[i];
@@ -150,8 +151,22 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
             linkedFrameworks.add(dep);
             flags.addAll([flag, dep]);
           }
-        } else if (!flag.startsWith('-l') ||
-            !local.contains(flag.substring(2))) {
+        } else if (flag.startsWith('-l') && flag.length > 2) {
+          final name = flag.substring(2);
+          if (local.contains(name)) continue;
+          // Resolve only named archives in aggregate search order. Leave
+          // SDK libraries (e.g. -lz) to the host linker.
+          final archive = libraryPaths
+              .map((dir) => paths.join(dir, 'lib$name.a'))
+              .where((path) => fs.file(path).existsSync())
+              .firstOrNull;
+          if (archive == null) {
+            flags.add(flag);
+          } else {
+            libraries.add(archive);
+            local.add(name);
+          }
+        } else {
           flags.add(flag);
         }
       }

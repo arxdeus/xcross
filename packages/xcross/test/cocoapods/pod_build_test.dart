@@ -182,6 +182,21 @@ void main() {
       );
     },
   );
+  test('resolves named archives in order and retains SDK libraries', () async {
+    setupProject();
+    write('Aggregate.xcconfig', r'''
+LIBRARY_SEARCH_PATHS = $(inherited) "${PODS_ROOT}/Vendor Kit" Backup
+OTHER_LDFLAGS = -l"Vendor" -lVendor -lBase -lz -lc++
+''');
+    write('Vendor Kit/libVendor.a', '!<arch>\n');
+    write('Vendor Kit/libUnused.a', '!<arch>\n');
+    write('Backup/libVendor.a', '!<arch>\n');
+    final products = await build('App');
+    expect(products.libraries.skip(2), [
+      h.paths.join(h.rootDir.path, 'Pods', 'Vendor Kit', 'libVendor.a'),
+    ]);
+    expect(products.linkFlags, ['-lz', '-lc++']);
+  });
   test('rejects ambiguous aggregate', () async {
     setupProject();
     await expectLater(build('Missing'), throwsA(isA<XcrossError>()));

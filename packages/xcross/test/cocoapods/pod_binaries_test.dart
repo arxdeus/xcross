@@ -68,8 +68,13 @@ void main() {
     A = {isa = PBXAggregateTarget; name = Pods-App; dependencies = (DB);};
     DB = {isa = PBXTargetDependency; target = B;};
     B = {isa = PBXNativeTarget; name = Selected; buildPhases = (F,S);};
-    C = {isa = PBXNativeTarget; name = Other;};
-    F = {isa = PBXFrameworksBuildPhase; files = (BF);};
+    C = {isa = PBXNativeTarget; name = Other; buildPhases = (OF);};
+    OF = {isa = PBXFrameworksBuildPhase; files = (OB);};
+    OB = {isa = PBXBuildFile; fileRef = OtherRef;};
+    OtherRef = {isa = PBXFileReference; path = libOther.a; sourceTree = SOURCE_ROOT;};
+    F = {isa = PBXFrameworksBuildPhase; files = (BF,AB);};
+    AB = {isa = PBXBuildFile; fileRef = ArchiveRef;};
+    ArchiveRef = {isa = PBXFileReference; path = "Vendor Kit/libDirect.a"; sourceTree = SOURCE_ROOT;};
     BF = {isa = PBXBuildFile; fileRef = Ref;};
     Ref = {isa = PBXFileReference; path = Direct.xcframework; sourceTree = SOURCE_ROOT;};
     S = {isa = PBXShellScriptBuildPhase; name = "[CP] Copy XCFrameworks"; inputPaths = ("${PODS_ROOT}/Static.xcframework"); inputFileListPaths = ("$(PODS_ROOT)/$(CONFIGURATION).xcfilelist");};
@@ -84,6 +89,8 @@ void main() {
         'install_xcframework "\${PODS_ROOT}/$name Kit.xcframework" "$name" "framework"\n',
       );
     }
+    file('Vendor Kit/libDirect.a').writeAsStringSync('!<arch>\n');
+    file('libOther.a').writeAsStringSync('!<arch>\n');
     bundle('Direct');
     bundle('Static');
     bundle('Archive', archive: true);
@@ -109,6 +116,7 @@ void main() {
           'Selected Kit.framework',
         );
         expect(result.libraries, [
+          h.paths.join(root, 'Vendor Kit', 'libDirect.a'),
           h.paths.join(slice('Archive'), 'libArchive.a'),
         ]);
         expect(result.frameworkPaths, [

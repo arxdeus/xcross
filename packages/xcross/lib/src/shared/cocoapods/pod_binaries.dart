@@ -32,6 +32,7 @@ PodBinaries podBinaries<T extends PlatformHostInterface>({
   final paths = platform.host.paths.context;
   final fs = platform.host.fileSystem;
   final pods = paths.absolute(root);
+  final libraries = <String>{};
   final bundles = <String>{};
   final scripts = <String>{};
   String expand(String raw) {
@@ -70,7 +71,12 @@ PodBinaries podBinaries<T extends PlatformHostInterface>({
       'PBXFrameworksBuildPhase',
       paths: paths,
     )) {
-      input(path);
+      if (path.endsWith('.a')) {
+        final archive = expand(path);
+        if (fs.file(archive).existsSync()) libraries.add(archive);
+      } else {
+        input(path);
+      }
     }
     if (name != null) {
       scripts.add(
@@ -101,7 +107,6 @@ PodBinaries podBinaries<T extends PlatformHostInterface>({
     }
   }
   final resolver = XcframeworkResolver(fileSystem: fs, paths: paths);
-  final libraries = <String>{};
   final frameworks = <String>{};
   final names = <String>{};
   final headers = <String>{};
