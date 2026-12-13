@@ -127,10 +127,16 @@ function Install-Toolchain {
 
   # A config file switches xcross into declarative mode, so the directories
   # setup records go to a scratch file. xcross only records into an existing
-  # config, so seed an empty mapping.
+  # config, so initialize it before running setup.
   $setupConfig = Join-Path $ciHome 'setup-config.yaml'
   New-Item -ItemType Directory -Force -Path $ciHome | Out-Null
-  Set-Content -Path $setupConfig -Value '{}' -Encoding ascii
+  $setupConfigText = if ($env:XCROSS_CI_WINDOWS_SETUP_MANIFEST) {
+    $manifest = (Resolve-Path -LiteralPath $env:XCROSS_CI_WINDOWS_SETUP_MANIFEST).Path.Replace("'", "''")
+    "setup_managers: '$manifest'"
+  } else {
+    '{}'
+  }
+  [IO.File]::WriteAllText($setupConfig, $setupConfigText)
   $env:XCROSS_CONFIG = $setupConfig
   # xcross runs the setup script with Windows PowerShell 5.1. Inheriting
   # pwsh's PSModulePath hides 5.1's built-in modules (Get-FileHash is not

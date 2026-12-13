@@ -50,6 +50,13 @@ class WorkflowTest(unittest.TestCase):
         for command in ("install-xcross", "install-toolchain", "sdk-cache-key"):
             self.assertIn(f"bash ci/xcross-ci.sh {command}", driver)
 
+    def test_windows_driver_uses_checkout_setup_manifest(self):
+        driver = self.jobs.split("- name: install-toolchain\n")[1].split("- name:")[0]
+        self.assertIn("XCROSS_CI_WINDOWS_SETUP_MANIFEST: ${{ github.workspace }}/setup/managers.yaml", driver)
+        powershell = (ROOT / "ci/xcross-ci.ps1").read_text()
+        self.assertIn("Resolve-Path -LiteralPath $env:XCROSS_CI_WINDOWS_SETUP_MANIFEST", powershell)
+        self.assertIn("setup_managers: '$manifest'", powershell)
+
     def test_unsigned_smoke_requires_opt_in(self):
         checks, publish = self.jobs.split("  publish-gem:\n")
         self.assertNotIn("secrets.", checks)
