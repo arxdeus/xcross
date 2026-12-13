@@ -16,9 +16,11 @@ import 'package:path/path.dart' as p;
 import 'package:record_use/record_use.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/errors/build_error.dart';
+import 'package:xcross/src/shared/flutter/build/flutter_asset_transformer.dart';
 import 'package:xcross/src/shared/flutter/build/icon_tree_shaker.dart';
 import 'package:xcross/src/shared/flutter/build/impeller_shader_compiler.dart';
 import 'package:xcross/src/shared/flutter/flutter_assets_compiler.dart';
+import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 
 import '../flutter_test_log.dart';
 import '../flutter_test_runtime.dart';
@@ -159,6 +161,27 @@ printf 'spirv' > "$spirv"
       flavor: flavor,
     );
 
+    Future<void> compileShaders(
+      Map<String, List<String>> manifest, {
+      String? flavor,
+      String dart = '/unused/dart',
+    }) => compiler(flavor: flavor).compileShaders(
+      assets,
+      testIPhoneRuntime().pubspecs.loadSync(tmp.path),
+      ImpellerShaderCompiler(
+        runner: runner,
+        impellerc: impellerc(),
+        shaderLib: '/engine/shader_lib',
+      ),
+      manifest,
+      transformer: FlutterAssetTransformer(
+        runner: runner,
+        dart: dart,
+        buildMode: FlutterBuildMode.profile,
+        projectRoot: tmp.path,
+      ),
+    );
+
     test('bundles the framework shaders, preferring the widgets layer', () {
       frameworkShader('material', 'ink_sparkle.frag');
       frameworkShader('material', 'stretch_effect.frag');
@@ -252,16 +275,7 @@ flutter:
       platforms: [web]
 ''');
         final manifest = <String, List<String>>{};
-        await compiler(flavor: 'dark').compileShaders(
-          assets,
-          testIPhoneRuntime().pubspecs.loadSync(tmp.path),
-          ImpellerShaderCompiler(
-            runner: runner,
-            impellerc: impellerc(),
-            shaderLib: '/engine/shader_lib',
-          ),
-          manifest,
-        );
+        await compileShaders(manifest, flavor: 'dark');
         String read(String key) =>
             File(p.joinAll([assets, ...p.url.split(key)])).readAsStringSync();
         expect(read('shaders/glow.frag'), 'IPLR:glow');
@@ -325,16 +339,7 @@ dependencies:
   material_ui: any
 ''');
         final manifest = <String, List<String>>{};
-        await compiler().compileShaders(
-          assets,
-          testIPhoneRuntime().pubspecs.loadSync(tmp.path),
-          ImpellerShaderCompiler(
-            runner: runner,
-            impellerc: impellerc(),
-            shaderLib: '/engine/shader_lib',
-          ),
-          manifest,
-        );
+        await compileShaders(manifest);
         const key = 'packages/material_ui/shaders/ink_sparkle.frag';
         expect(
           File(p.joinAll([assets, ...p.url.split(key)])).readAsStringSync(),
@@ -358,16 +363,7 @@ flutter:
       flavors: [dark]
 ''');
       final manifest = <String, List<String>>{};
-      await compiler().compileShaders(
-        assets,
-        testIPhoneRuntime().pubspecs.loadSync(tmp.path),
-        ImpellerShaderCompiler(
-          runner: runner,
-          impellerc: impellerc(),
-          shaderLib: '/engine/shader_lib',
-        ),
-        manifest,
-      );
+      await compileShaders(manifest);
       expect(manifest, isEmpty);
       expect(Directory(assets).existsSync(), isFalse);
     });
@@ -389,16 +385,7 @@ flutter:
     - shaders/glow.frag
 ''');
         await expectLater(
-          compiler().compileShaders(
-            assets,
-            testIPhoneRuntime().pubspecs.loadSync(tmp.path),
-            ImpellerShaderCompiler(
-              runner: runner,
-              impellerc: impellerc(),
-              shaderLib: '/engine/shader_lib',
-            ),
-            {},
-          ),
+          compileShaders({}),
           throwsA(
             isA<XcrossBuildError>().having(
               (e) => e.toString(),
@@ -417,52 +404,87 @@ flutter:
   shaders:
     - shaders/missing.frag
 ''');
-      await expectLater(
-        compiler().compileShaders(
-          assets,
-          testIPhoneRuntime().pubspecs.loadSync(tmp.path),
-          ImpellerShaderCompiler(
-            runner: runner,
-            impellerc: impellerc(),
-            shaderLib: '/engine/shader_lib',
-          ),
-          {},
-        ),
-        throwsA(isA<XcrossBuildError>()),
-      );
+      await expectLater(compileShaders({}), throwsA(isA<XcrossBuildError>()));
     });
 
-    test('refuses shader transformers instead of skipping them', () async {
-      File(p.join(tmp.path, 'shaders', 'glow.frag'))
-        ..createSync(recursive: true)
-        ..writeAsStringSync('glow');
-      File(p.join(tmp.path, 'pubspec.yaml')).writeAsStringSync('''
+    group('shader transformers', () {
+      const key = 'shaders/glow.frag';
+      late File source;
+      setUp(() {
+        source = File(p.join(tmp.path, 'shaders', 'glow.frag'))
+          ..createSync(recursive: true)
+          ..writeAsStringSync('glow');
+        File(p.join(tmp.path, 'pubspec.yaml')).writeAsStringSync('''
 name: demo
 flutter:
   shaders:
-    - path: shaders/glow.frag
+    - path: $key
       transformers:
         - package: shader_minifier
 ''');
-      await expectLater(
-        compiler().compileShaders(
-          assets,
-          testIPhoneRuntime().pubspecs.loadSync(tmp.path),
-          ImpellerShaderCompiler(
-            runner: runner,
-            impellerc: impellerc(),
-            shaderLib: '/engine/shader_lib',
+      });
+
+      tearDown(() {
+        expect(source.readAsStringSync(), 'glow');
+        expect(
+          tmp.listSync().where(
+            (e) => p.basename(e.path).startsWith('xcross-asset-'),
           ),
-          {},
-        ),
-        throwsA(
-          isA<XcrossBuildError>().having(
-            (e) => e.toString(),
-            'message',
-            contains('transformers'),
-          ),
-        ),
-      );
+          isEmpty,
+        );
+      });
+
+      test('transforms before compilation and keeps local includes', () async {
+        final dart = script('dart', r'''
+set -eu
+[ "$1" = run ] && [ "$2" = shader_minifier ] || exit 1
+input="${3#--input=}"
+output="${4#--output=}"
+printf '%s:%s' "$FLUTTER_BUILD_MODE" "$(cat "$input")" > "$output"
+printf 'mutated' > "$input"
+''');
+        final manifest = <String, List<String>>{};
+        await compileShaders(manifest, dart: dart);
+        expect(manifest, {
+          key: [key],
+        });
+        expect(
+          File(p.join(assets, 'shaders', 'glow.frag')).readAsStringSync(),
+          'IPLR:profile:glow',
+        );
+        expect(
+          File(p.join(tmp.path, 'tools', 'impellerc.log')).readAsStringSync(),
+          contains('--include=${source.parent.path} '),
+        );
+      });
+
+      for (final (code, reason) in [
+        (7, 'exited with code 7'),
+        (0, 'did not produce an output file'),
+      ]) {
+        test(
+          'reports when a transformer $reason and skips compilation',
+          () async {
+            final dart = script('dart', 'echo diagnostic >&2\nexit $code\n');
+            await expectLater(
+              compileShaders({}, dart: dart),
+              throwsA(
+                isA<XcrossBuildError>().having(
+                  (e) => e.message,
+                  'message',
+                  allOf(
+                    contains('shader_minifier'),
+                    contains(key),
+                    contains(reason),
+                    contains('diagnostic'),
+                  ),
+                ),
+              ),
+            );
+            expect(Directory(assets).existsSync(), isFalse);
+          },
+        );
+      }
     });
   });
 

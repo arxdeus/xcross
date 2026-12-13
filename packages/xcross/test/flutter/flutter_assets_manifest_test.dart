@@ -5,10 +5,9 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:cli_kit/host/linux/linux_host.dart';
-import 'package:cli_kit/host/macos/macos_host.dart';
-import 'package:cli_kit/host/windows/windows_host.dart';
+import 'package:cli_kit/composition/native_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
+import 'package:cli_kit/shared/process/process_models.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_asset_transformer.dart';
@@ -16,7 +15,6 @@ import 'package:xcross/src/shared/flutter/flutter_assets_compiler.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/flutter/project/pubspec_info_reader.dart';
 
-import '../apple/support/native_test_file_system.dart';
 import 'flutter_test_log.dart';
 
 void main() {
@@ -108,35 +106,29 @@ $appAssets''');
   Future<(Map<String, List<String>>, String)> bundle() async {
     // The host's own file system and path style, so the test also runs on
     // Windows (the iPhone test runtime is a Linux host).
-    const fileSystem = NativeTestFileSystem();
+    final host = detectPlatformHost();
     final compiler = FlutterAssetsCompiler(
-      fileSystem: fileSystem,
-      paths: p.context,
+      fileSystem: host.fileSystem,
+      paths: host.paths.context,
       projectRoot: app,
       flutterRoot: p.join(tmp.path, 'flutter'),
     );
     final out = p.join(tmp.path, 'out');
     Directory(out).createSync();
-    final environment = {
-      ...Platform.environment,
-      'PUB_CACHE': p.join(tmp.path, 'pub-cache'),
-    };
-    final host = Platform.isWindows
-        ? WindowsHost(
-            currentDirectory: app,
-            environment: environment,
-            temporaryDirectory: tmp.path,
-          )
-        : Platform.isMacOS
-        ? MacOSHost(environment: environment, temporaryDirectory: tmp.path)
-        : LinuxHost(environment: environment, temporaryDirectory: tmp.path);
     final manifest = await compiler.copyPubspecAssets(
       out,
-      PubspecInfoReader(fileSystem, p.context).loadSync(app),
+      PubspecInfoReader(host.fileSystem, host.paths.context).loadSync(app),
       transformer: FlutterAssetTransformer(
         runner: ProcessRunner(
           host,
           log: testFlutterLog(),
+          configuration: ProcessConfiguration(
+            normalizedTools: const {},
+            effectiveChildEnvironment: {
+              ...host.environment.values,
+              'PUB_CACHE': p.join(tmp.path, 'pub-cache'),
+            },
+          ),
           stdinStream: const Stream<List<int>>.empty(),
           stdoutSink: stdout,
           stderrSink: stderr,
@@ -205,8 +197,16 @@ $appAssets''');
 import 'dart:io';
 
 void main(List<String> args) {
+  if (!args[0].startsWith('--input=') || !args[1].startsWith('--output=')) {
+    throw ArgumentError('Expected input and output flags');
+  }
   final input = File(args[0].substring('--input='.length));
   final output = File(args[1].substring('--output='.length));
+  final extension = args.last == 'variant' ? '.json' : '.txt';
+  if (!input.path.endsWith(extension) || !output.path.endsWith(extension)) {
+    throw ArgumentError('Missing file extension');
+  }
+  if (!File('assets/selected.txt').existsSync()) throw StateError('Not in app');
   final mode = Platform.environment['FLUTTER_BUILD_MODE'];
   output.writeAsStringSync('${input.readAsStringSync()}|${args.skip(2).join(':')}@$mode');
 }

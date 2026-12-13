@@ -11,12 +11,19 @@ import 'package:meta/meta.dart';
 import 'package:package_config/package_config.dart';
 import 'package:path/path.dart' as p;
 import 'package:standard_message_codec/standard_message_codec.dart';
+import 'package:xcross/src/shared/flutter/build/flutter_asset_transformer.dart';
 import 'package:xcross/src/shared/flutter/build/icon_tree_shaker.dart';
 import 'package:xcross/src/shared/flutter/build/impeller_shader_compiler.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
+import 'package:xcross/src/shared/flutter/models/internal/pubspec_asset_transformer.dart';
 import 'package:xcross/src/shared/flutter/models/pubspec_info.dart';
 import 'package:xcross/src/shared/flutter/project/pubspec_info_reader.dart';
 import 'package:xcross/src/shared/packages/package_config_resolver.dart';
+
+typedef _AssetSource = ({
+  String source,
+  List<PubspecAssetTransformer> transformers,
+});
 
 @internal
 final class FlutterAssetsCompiler {
@@ -36,7 +43,7 @@ final class FlutterAssetsCompiler {
   final String projectRoot;
   final String flutterRoot;
 
-  /// `--flavor`, which selects flavored `shaders:` entries.
+  /// `--flavor`, which selects flavored asset and shader entries.
   final String? flavor;
 
   /// Fragment programs Flutter bundles for every app, as asset key to the
@@ -73,6 +80,7 @@ final class FlutterAssetsCompiler {
     required String vmSnapshotData,
     required String isolateSnapshotData,
     required PubspecInfo pubspec,
+    required FlutterAssetTransformer<T> transformer,
     required ImpellerShaderCompiler<T> shaders,
     IconTreeShaker<T>? icons,
     bool precompiled = false,
@@ -85,9 +93,19 @@ final class FlutterAssetsCompiler {
         appDill,
       );
     }
-    final manifest = await copyPubspecAssets(assetsDir, pubspec);
+    final manifest = await copyPubspecAssets(
+      assetsDir,
+      pubspec,
+      transformer: transformer,
+    );
     final fonts = await copyFonts(assetsDir, pubspec);
-    await compileShaders(assetsDir, pubspec, shaders, manifest);
+    await compileShaders(
+      assetsDir,
+      pubspec,
+      shaders,
+      manifest,
+      transformer: transformer,
+    );
     await icons?.shake(
       assetsDir: assetsDir,
       appDill: appDill,
@@ -103,51 +121,42 @@ final class FlutterAssetsCompiler {
     String assetsDir,
     PubspecInfo pubspec,
     ImpellerShaderCompiler<T> compiler,
-    Map<String, List<String>> manifest,
-  ) async {
-    final sources = <String, String>{};
-    Future<void> declare(String shader, String root, String? package) async {
-      final (:key, :source) = await _resolveEntry(shader, root, package);
-      if (!fileSystem.file(source).existsSync()) {
-        throw FlutterBuildError(
-          '${package ?? '.'}/pubspec.yaml: shader not found: $key',
-        );
+    Map<String, List<String>> manifest, {
+    required FlutterAssetTransformer<T> transformer,
+  }) async {
+    final sources = <String, _AssetSource>{};
+    Future<void> declare(PubspecInfo info, String root, String? package) async {
+      final owner = package == null ? 'pubspec.yaml' : '$package/pubspec.yaml';
+      for (final shader in info.shaders) {
+        if (!shader.appliesTo(flavor: flavor, platform: 'ios')) continue;
+        _rejectShaderAsset(info, shader.path, owner);
+        final (:key, :source) = await _resolveEntry(shader.path, root, package);
+        if (!fileSystem.file(source).existsSync()) {
+          throw FlutterBuildError('$owner: shader not found: $key');
+        }
+        sources[key] = (source: source, transformers: shader.transformers);
+        manifest[key] = [key];
       }
-      sources[key] = source;
-      manifest[key] = [key];
     }
 
-    for (final shader in _selected(pubspec, 'pubspec.yaml')) {
-      _rejectShaderAsset(pubspec, shader, 'pubspec.yaml');
-      await declare(shader, projectRoot, null);
-    }
+    await declare(pubspec, projectRoot, null);
     for (final (:name, :root, :info) in await _dependencyPubspecs(pubspec)) {
-      for (final shader in _selected(info, '$name/pubspec.yaml')) {
-        _rejectShaderAsset(info, shader, '$name/pubspec.yaml');
-        await declare(shader, root, name);
-      }
+      await declare(info, root, name);
     }
     for (final MapEntry(:key, :value) in frameworkShaders().entries) {
-      sources.putIfAbsent(key, () => value);
+      sources.putIfAbsent(key, () => (source: value, transformers: const []));
     }
     for (final MapEntry(:key, :value) in sources.entries) {
-      await compiler.compile(
-        source: value,
-        output: paths.joinAll([assetsDir, ...p.url.split(key)]),
+      await transformer.process(
+        key: key,
+        source: value.source,
+        transformers: value.transformers,
+        consume: (input) => compiler.compile(
+          source: input,
+          includeDirectory: paths.dirname(value.source),
+          output: paths.joinAll([assetsDir, ...p.url.split(key)]),
+        ),
       );
-    }
-  }
-
-  Iterable<String> _selected(PubspecInfo pubspec, String owner) sync* {
-    for (final shader in pubspec.shaders) {
-      if (!shader.appliesTo(flavor: flavor, platform: 'ios')) continue;
-      if (shader.hasTransformers) {
-        throw FlutterBuildError(
-          '$owner: shader "${shader.path}" declares transformers, which xcross '
-          'does not run yet.',
-        );
-      }
-      yield shader.path;
     }
   }
 
@@ -241,35 +250,45 @@ final class FlutterAssetsCompiler {
   /// `flavors:`/`platforms:` filter entries, and font files join the manifest.
   /// Dependency entries get `packages/<name>/` keys.
   @visibleForTesting
-  Future<Map<String, List<String>>> copyPubspecAssets(
+  Future<Map<String, List<String>>>
+  copyPubspecAssets<T extends PlatformHostInterface>(
     String assetsDir,
-    PubspecInfo pubspec,
-  ) async {
-    final variants = <String, ({List<String> keys, List<String> sources})>{};
+    PubspecInfo pubspec, {
+    required FlutterAssetTransformer<T> transformer,
+  }) async {
+    final variants = <String, Map<String, _AssetSource>>{};
     await _collectAssets(variants, pubspec, projectRoot, null);
     for (final (:name, :root, :info) in await _dependencyPubspecs(pubspec)) {
       await _collectAssets(variants, info, root, name);
     }
     final manifest = <String, List<String>>{};
     for (final key in variants.keys.toList()..sort()) {
-      final (:keys, :sources) = variants[key]!;
-      for (final (index, variant) in keys.indexed) {
-        await _copyAssetFile(sources[index], assetsDir, variant);
+      final files = variants[key]!;
+      for (final MapEntry(key: variant, :value) in files.entries) {
+        await transformer.process(
+          key: variant,
+          source: value.source,
+          transformers: value.transformers,
+          consume: (input) => _copyAssetFile(input, assetsDir, variant),
+        );
       }
-      manifest[key] = keys;
+      manifest[key] = files.keys.toList();
     }
     return manifest;
   }
 
   Future<void> _collectAssets(
-    Map<String, ({List<String> keys, List<String> sources})> result,
+    Map<String, Map<String, _AssetSource>> result,
     PubspecInfo info,
     String root,
     String? package,
   ) async {
     final owner = package == null ? 'pubspec.yaml' : '$package/pubspec.yaml';
     final directories = <String, List<String>>{};
-    Future<void> addFile(String entry) async {
+    Future<void> addFile(
+      String entry,
+      List<PubspecAssetTransformer> transformers,
+    ) async {
       final (:key, :source) = await _resolveEntry(entry, root, package);
       final sources = [
         if (fileSystem.file(source).existsSync()) source,
@@ -281,26 +300,19 @@ final class FlutterAssetsCompiler {
       // Variant keys keep the entry's key prefix, as flutter_tools'
       // `symbolicPrefixUri` does.
       final base = paths.dirname(source);
-      result[key] = (
-        keys: [
-          for (final file in sources)
-            p.url.normalize(
-              p.url.join(p.url.dirname(key), _relativeUrl(file, base)),
-            ),
-        ],
-        sources: sources,
-      );
+      result[key] = {
+        for (final file in sources)
+          p.url.normalize(
+            p.url.join(p.url.dirname(key), _relativeUrl(file, base)),
+          ): (
+            source: file,
+            transformers: transformers,
+          ),
+      };
     }
 
     for (final asset in info.assetEntries) {
       if (!asset.appliesTo(flavor: flavor, platform: 'ios')) continue;
-      if (asset.hasTransformers) {
-        throw FlutterBuildError(
-          '$owner: asset "${asset.path}" declares transformers, which xcross '
-          'does not run yet. Remove the transformers or pre-transform the '
-          'asset.',
-        );
-      }
       if (asset.isDirectory) {
         final dir = fileSystem.directory(
           paths.joinAll([root, ...p.url.split(asset.path)]),
@@ -314,10 +326,13 @@ final class FlutterAssetsCompiler {
         final files = dir.listSync().whereType<File>().toList()
           ..sort((a, b) => a.path.compareTo(b.path));
         for (final file in files) {
-          await addFile('${asset.path}${paths.basename(file.path)}');
+          await addFile(
+            '${asset.path}${paths.basename(file.path)}',
+            asset.transformers,
+          );
         }
       } else {
-        await addFile(asset.path);
+        await addFile(asset.path, asset.transformers);
       }
     }
     for (final family in info.fonts) {
@@ -328,7 +343,7 @@ final class FlutterAssetsCompiler {
             '$owner: font asset not found: ${font.asset}',
           );
         }
-        result[key] = (keys: [key], sources: [source]);
+        result[key] = {key: (source: source, transformers: const [])};
       }
     }
   }
