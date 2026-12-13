@@ -397,7 +397,34 @@ void main() {
     return json.cast();
   }
 
-  test('actool output passes the CoreUI verifier (control)', () {
+  List<Map<String, Object?>> logicalAssets(String car) {
+    final result = Process.runSync('xcrun', ['assetutil', '--info', car]);
+    expect(result.exitCode, 0, reason: '${result.stderr}');
+    final rows = (jsonDecode(result.stdout as String) as List).cast<Map>();
+    return [
+      for (final row in rows)
+        if (row['AssetType'] != 'PackedImage')
+          {
+            for (final key in const [
+              'Platform',
+              'PlatformVersion',
+              'Appearances',
+              'AssetType',
+              'Name',
+              'RenditionName',
+              'Idiom',
+              'Subtype',
+              'Scale',
+              'PixelWidth',
+              'PixelHeight',
+              'Template Mode',
+            ])
+              if (row.containsKey(key)) key: row[key],
+          },
+    ];
+  }
+
+  test('xcross matches actool logical assets and CoreUI control', () {
     final out = p.join(work.path, 'actool');
     Directory(out).createSync(recursive: true);
     final r = Process.runSync('xcrun', [
@@ -420,7 +447,11 @@ void main() {
     ]);
     if (r.exitCode != 0) markTestSkipped('actool unavailable: ${r.stderr}');
     if (r.exitCode != 0) return;
-    verify(p.join(out, 'Assets.car'), 'actool');
+    final control = p.join(out, 'Assets.car');
+    verify(control, 'actool');
+    final car = p.join(work.path, 'metadata', 'Assets.car');
+    writeXcrossCar(xcassets, car);
+    expect(logicalAssets(car), unorderedEquals(logicalAssets(control)));
   }, skip: skip);
 
   test('xcross output renders identically through CoreUI', () {
