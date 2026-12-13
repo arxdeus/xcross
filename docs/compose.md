@@ -106,7 +106,7 @@ Full list: [CLI reference](cli.md#compose). Every flag with its default: [Build 
 ## Limits
 
 ```cards
-alert | No CocoaPods | A SwiftUI host can use Swift packages from its Xcode project, not pods. | compose-swiftui.md
+package | CocoaPods | SwiftUI hosts can use iosApp/Podfile. | requirements.md#cocoapods
 alert | No hot reload | Kotlin/Native always compiles ahead of time, in both `debug` and `release`. You get a fast restart instead. | compose-run.md
 alert | No Kotlin DAP | Launches are supervised for logs, without source breakpoints.
 alert | No ARM64 Linux or Windows | Kotlin/Native publishes no Linux or Windows ARM64 compiler host. | kotlin-native.md

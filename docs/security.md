@@ -5,6 +5,8 @@ description: Know exactly what xcross stores, what it verifies before running an
 
 xcross handles Apple credentials, signing keys and downloaded executables. This page lists what it keeps on disk, how it protects it, what it checks before it trusts a download, and every network endpoint it contacts.
 
+> **Build only trusted projects.** A [project Podfile](requirements.md#cocoapods) triggers CocoaPods automatically. Review the Podfile, Ruby dependencies and installation hooks before building, especially on CI runners with access to signing keys. These scripts can access files, environment variables and network endpoints available to the build account.
+
 ```cards
 lock | Sealed sessions | Apple ID sessions are AES-256-GCM encrypted, keyed to this machine and user.
 key | Owner-only files | Credentials and keys are written atomically, mode 600 on POSIX.

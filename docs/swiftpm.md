@@ -31,7 +31,7 @@ Pinned by | plugin manifests or pod constraints and applicable `ios/Podfile.lock
 Commands | `xcross flutter build`, `xcross flutter run` | `xcross compose build`, `compose run`
 ```
 
-For Flutter iOS builds on Windows and Linux, xcross resolves [plugin pod dependencies](flutter-plugins.md#cocoapods-only-plugins) before SwiftPM runs. Compose skips packages used only by test or extension targets and does not support CocoaPods.
+For Flutter iOS builds without `ios/Podfile` on Windows and Linux, xcross resolves [plugin pod dependencies](flutter-plugins.md#cocoapods-only-plugins) before SwiftPM runs. Compose skips packages used only by test or extension targets. Project Podfiles use [CocoaPods](requirements.md#cocoapods) separately.
 
 ## The workspace
 

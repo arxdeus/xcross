@@ -142,7 +142,7 @@ Yes, for building and signing. The official [GitHub Action, GitLab component and
 <details>
 <summary>CocoaPods plugins?</summary>
 
-Flutter iOS builds on Windows and Linux prefer `Package.swift` but also accept [supported plugin podspecs](flutter-plugins.md#cocoapods-only-plugins). xcross does not run a Podfile.
+With `ios/Podfile`, Flutter runs [CocoaPods](requirements.md#cocoapods). Otherwise, Flutter iOS builds on Windows and Linux prefer `Package.swift` but also accept [supported plugin podspecs](flutter-plugins.md#cocoapods-only-plugins).
 
 </details>
 

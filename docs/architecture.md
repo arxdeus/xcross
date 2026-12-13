@@ -50,7 +50,7 @@ xcross compose run
 - **Engine**: downloads exactly what `flutter` would cache for your SDK's engine hash. The engine is never modified. On Linux and Windows, SDK iOS artifacts are reused only when the `FlutterEngine` revision matches, so a stale `precache` can't ship an "Invalid SDK hash" black screen.
 - **Kernel**: `frontend_server` compiles your Dart to `app.dill`. Debug builds are JIT and need no `gen_snapshot`.
 - **AOT**: profile and release builds compile a whole-program kernel. `FlutterAotSnapshotter` lets `gen_snapshot` write `App.framework/App`, then extracts its dSYM and strips it, as `flutter build ios` does.
-- **Plugins**: On Windows and Linux, xcross stages supported Flutter podspecs as Swift packages and statically links the plugin aggregate and generated registrant into Runner.
+- **Plugins**: On Windows and Linux, without `ios/Podfile`, xcross stages supported Flutter podspecs as Swift packages and statically links the plugin aggregate and generated registrant into Runner.
 - **Dependencies**: since 2.0, SwiftPM resolves the whole plugin graph natively. An xcross manifest compiler applies host fixes to every manifest SwiftPM evaluates, without touching `Package.swift`.
 - **Macros**: SwiftUI, `#Preview` and FoundationModels macros expand through the [Open Apple Macros](https://github.com/xtool-org/OpenAppleMacros) server. Release bundles ship it prebuilt. See [Swift macros](swift-macros.md).
 - **Assets**: a pure-Dart `actool` writes `Assets.car` and a pure-Dart `ibtool` compiles simple launch storyboards. Shaders compile with the host `impellerc`.

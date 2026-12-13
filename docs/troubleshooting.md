@@ -199,7 +199,7 @@ Saved sessions are bound to the machine id, which some containers regenerate on 
 <details>
 <summary>Flutter iOS plugin podspec fails to build</summary>
 
-On Windows and Linux, check the [supported podspec inputs](flutter-plugins.md#cocoapods-only-plugins). For an incompatible dependency, compare the plugin’s constraints with `ios/Podfile.lock` and the installed version in `ios/Pods`. For a pod that needs Ruby scripts, use a plugin release with `Package.swift`.
+With `ios/Podfile`, check the [CocoaPods setup](requirements.md#cocoapods) and the `pod install` output. Without it, on Windows and Linux, check the [supported podspec inputs](flutter-plugins.md#cocoapods-only-plugins). For an incompatible dependency, compare the plugin’s constraints with `ios/Podfile.lock` and the installed version in `ios/Pods`. For a pod that needs Ruby scripts, use a plugin release with `Package.swift`.
 
 </details>
 
@@ -302,7 +302,7 @@ xcross compose run --ios-app-dir app/iosApp --entry swift
 <details>
 <summary>Compose: a Swift import fails before the Kotlin compile</summary>
 
-Imports in a SwiftUI host are checked against the Darwin SDK and the declared Swift packages, with `file:line`. CocoaPods modules are not supported. Implementation-detail modules such as `SwiftUICore` must be imported through their public module (`SwiftUI`). `xcross compose doctor` lists them under `Swift imports`.
+Imports in a SwiftUI host are checked against the Darwin SDK and the declared Swift packages, with `file:line`. For pods, check the [host Podfile and CocoaPods installation](requirements.md#cocoapods). Implementation-detail modules such as `SwiftUICore` must be imported through their public module (`SwiftUI`). `xcross compose doctor` lists them under `Swift imports`.
 
 </details>
 

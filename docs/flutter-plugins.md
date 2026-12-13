@@ -3,7 +3,9 @@ title: Flutter plugins
 description: How Flutter iOS builds on Windows and Linux discover, compile and register SwiftPM and CocoaPods plugins.
 ---
 
-On Windows and Linux, xcross builds native Flutter iOS plugins through Swift Package Manager (SwiftPM). It uses the plugin's own manifest when available. Otherwise, it can generate a Swift package from a supported CocoaPods podspec. You don't need Ruby or `pod install` for this step.
+**With `ios/Podfile`**, xcross runs [CocoaPods](requirements.md#cocoapods) in `ios/`. Keep Flutter's `podhelper` calls in the Podfile. Plugins installed through CocoaPods are not registered a second time through Swift Package Manager (SwiftPM).
+
+**Without `ios/Podfile`**, xcross builds native Flutter iOS plugins on Windows and Linux through SwiftPM. It uses the plugin's own manifest when available. Otherwise, it can generate a Swift package from a supported CocoaPods podspec. You don't need Ruby or `pod install` for this step.
 
 ```matrix
 Plugin ships | Result
@@ -108,7 +110,7 @@ Like Xcode's "Copy Swift Standard Libraries" step, when the app or one of its fr
 
 ### CocoaPods-only plugins
 
-This support is specific to Flutter iOS builds on Windows and Linux. xcross follows dependencies declared by Flutter plugins. It does not evaluate the app's `Podfile`, run installation hooks or add pod support to Compose or SwiftUI hosts.
+The following limits apply only to the Flutter podspec adapter on Windows and Linux **without `ios/Podfile`**.
 
 For example, a plugin named `example_plugin` can supply `ios/example_plugin.podspec` with literal build inputs:
 

@@ -289,7 +289,7 @@ xcross swift build --target-platform simulator --configuration release
 | Non-launch `.storyboard` UI files                       | Skipped with warning (`ibtool`)  | Build UI in SwiftUI or programmatic UIKit, use supported `.xib` files, or ship precompiled `.storyboardc` |
 | Complex `.xib` tags/attributes                          | Skipped with warning             | Stick to Auto Layout `view`, `label`, `button`, `imageView`, `stackView` or build UI in Swift           |
 | Unit & UI test targets (`unitTest`, `uiTest`)           | Skipped from app build graph     | Build and test platform-independent SwiftPM logic with `swift test` on host                             |
-| CocoaPods dependencies                                  | Not supported                    | Migrate dependencies to Swift Package Manager (`Package.swift` or Xcode Swift package references)       |
+| CocoaPods dependencies                                  | Static linking from `Pods.xcodeproj` | Put `Podfile` at the Xcode project or workspace root and [install CocoaPods](requirements.md#cocoapods)       |
 | SwiftData / AppIntents / TipKit macros on Linux/Windows | Require macOS SDK plugins        | Build targets using `@Model` or `@AppIntent` on macOS, or use OpenAppleMacros-supported modules (`SwiftUI`, `#Preview`, `FoundationModels`). See [Swift macros](swift-macros.md) |
 | Unsupported `.xcassets` sets & device-specific `.xcstrings` | Skipped with warning         | Use image, color and app icon sets in `.xcassets`; avoid device-specific `.xcstrings` variations        |
 

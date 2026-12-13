@@ -279,7 +279,7 @@ xcross uses the Xcode build configuration `<Mode>-<flavor>` (for example `Releas
 
 ```cards
 play | flutter run | Debug with hot reload on a device. | flutter-run.md
-layers | Flutter plugins | How SwiftPM plugins become one dylib. | flutter-plugins.md
+layers | Flutter plugins | SwiftPM and CocoaPods plugin registration. | flutter-plugins.md
 key | Code signing | Profiles, certificates, entitlements. | code-signing.md
 archive | Caching | Engine cache, AOT compilers, prune. | caching.md
 ```
