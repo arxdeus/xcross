@@ -195,6 +195,78 @@ final class NativeAssetFrameworks<T extends PlatformHostInterface> {
     }
   }
 
+  /// Flutter already stripped active assemble outputs with matching symbols.
+  /// Check the staged arm64 slice, not the possibly universal source binary.
+  Future<bool> stageMatchingDsym(
+    String source,
+    String staged,
+    String outputDirectory,
+  ) async {
+    final active = paths.join(outputDirectory, 'native_assets');
+    final symbols = '$source.dSYM';
+    if (!paths.equals(paths.dirname(source), active) ||
+        fileSystem.link(active).existsSync() ||
+        fileSystem.link(source).existsSync() ||
+        fileSystem.link(symbols).existsSync() ||
+        !fileSystem.directory(symbols).existsSync()) {
+      return false;
+    }
+    await _validateFrameworkLinks(symbols);
+    final name = paths.basenameWithoutExtension(staged);
+    final dwarf = paths.join(symbols, 'Contents', 'Resources', 'DWARF', name);
+    final uuid = await _arm64Uuid(paths.join(staged, name), 0x6); // MH_DYLIB
+    if (uuid == null || uuid != await _arm64Uuid(dwarf, 0xa)) {
+      return false;
+    } // MH_DSYM
+    await copier.copy(symbols, '$staged.dSYM');
+    return true;
+  }
+
+  // Read only the header and load commands, even for large DWARF files.
+  Future<(int, int)?> _arm64Uuid(String path, int fileType) async {
+    final file = fileSystem.file(path);
+    if (!file.existsSync()) return null;
+    final input = await file.open();
+    try {
+      const le = Endian.little;
+      final header = ByteData.sublistView(await input.read(32));
+      if (header.lengthInBytes != 32 ||
+          header.getUint32(0, le) != 0xfeedfacf ||
+          header.getUint32(4, le) != 0x0100000c ||
+          header.getUint32(12, le) != fileType) {
+        return null;
+      }
+      final count = header.getUint32(16, le);
+      final size = header.getUint32(20, le);
+      if (size > 16 * 1024 * 1024 || size > await input.length() - 32) {
+        return null;
+      }
+      final commands = ByteData.sublistView(await input.read(size));
+      if (commands.lengthInBytes != size) return null;
+      (int, int)? uuid;
+      var offset = 0;
+      for (var i = 0; i < count; i++) {
+        if (offset + 8 > size) return null;
+        final length = commands.getUint32(offset + 4, le);
+        if (length < 8 || length % 8 != 0 || offset + length > size) {
+          return null;
+        }
+        if (commands.getUint32(offset, le) == 0x1b) {
+          // LC_UUID
+          if (length != 24 || uuid != null) return null;
+          uuid = (
+            commands.getUint64(offset + 8),
+            commands.getUint64(offset + 16),
+          );
+        }
+        offset += length;
+      }
+      return offset == size && uuid != (0, 0) ? uuid : null;
+    } finally {
+      await input.close();
+    }
+  }
+
   Future<bool> isFat(String path) async {
     final file = fileSystem.file(path);
     if (!file.existsSync() || await file.length() < 4) return false;

@@ -25,6 +25,62 @@ void main() {
   );
 
   test(
+    'only stages safe active dSYMs matching the thin arm64 slice',
+    testOn: '!windows',
+    () async {
+      final root = Directory.systemTemp.createTempSync('xcross-dsym-');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final source = p.join(root.path, 'native_assets', 'foo.framework');
+      Directory(source).createSync(recursive: true);
+      File('$source/foo').writeAsBytesSync([0xca, 0xfe, 0xba, 0xbe]);
+      final staged = (await frameworkService.stage([source], root.path)).single;
+      final binary = File('$staged/foo');
+      const suffix = '.dSYM/Contents/Resources/DWARF/foo';
+      final dwarf = File('$source$suffix');
+      Future<bool> reuse() =>
+          frameworkService.stageMatchingDsym(source, staged, root.path);
+      Uint8List image(int type, int uuid) =>
+          (ByteData(56)
+                ..setUint32(0, 0xfeedfacf, Endian.little)
+                ..setUint32(4, 0x0100000c, Endian.little)
+                ..setUint32(12, type, Endian.little)
+                ..setUint32(16, 1, Endian.little)
+                ..setUint32(20, 24, Endian.little)
+                ..setUint32(32, 0x1b, Endian.little)
+                ..setUint32(36, 24, Endian.little)
+                ..setUint8(55, uuid))
+              .buffer
+              .asUint8List();
+      binary.writeAsBytesSync(image(6, 0));
+      expect(await reuse(), isFalse);
+      dwarf.parent.createSync(recursive: true);
+      dwarf.writeAsBytesSync(image(10, 0));
+      expect(await reuse(), isFalse);
+      binary.writeAsBytesSync(image(6, 1));
+      dwarf.writeAsBytesSync(image(10, 2));
+      expect(await reuse(), isFalse);
+      dwarf.writeAsBytesSync(image(6, 1));
+      expect(await reuse(), isFalse);
+      dwarf.writeAsBytesSync(image(10, 1));
+      expect(
+        await frameworkService.stageMatchingDsym(
+          source,
+          staged,
+          '${root.path}/other',
+        ),
+        isFalse,
+      );
+      final escape = Link('$source.dSYM/escape')..createSync(binary.path);
+      await expectLater(reuse(), throwsA(isA<XcrossBuildError>()));
+      escape.deleteSync();
+      expect(Directory('$staged.dSYM').existsSync(), isFalse);
+      expect(await reuse(), isTrue);
+      expect(File('$staged$suffix').readAsBytesSync(), image(10, 1));
+      expect(binary.readAsBytesSync(), image(6, 1));
+    },
+  );
+
+  test(
     'excludes only proven lazy-only plugin bindings',
     testOn: '!windows',
     () async {
