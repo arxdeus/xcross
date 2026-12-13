@@ -184,8 +184,9 @@ final class LaunchStoryboardReader {
         if (backgroundImage != null) {
           unsupported.add('multiple full-screen images ($image)');
         } else if (mode == 'scaleToFill') {
-          if (imageName != null)
+          if (imageName != null) {
             unsupported.add('background $image above foreground');
+          }
           backgroundImage = image;
         } else {
           unsupported.add('full-screen image $image with $mode');

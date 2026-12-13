@@ -13,6 +13,7 @@ import 'package:xcross/src/shared/apple/launch_screen/launch_screen_plist.dart';
 import 'package:xcross/src/shared/apple/launch_screen/launch_storyboard_locator.dart';
 import 'package:xcross/src/shared/apple/launch_screen/launch_storyboard_reader.dart';
 
+import '../support/native_splash_storyboard.dart';
 import '../support/native_test_file_system.dart';
 
 String _sb(String view, {String resources = ''}) =>
@@ -46,27 +47,10 @@ const _splash = '''
 <constraint firstItem="IV" firstAttribute="centerY" secondItem="V" secondAttribute="centerY" id="b"/>
 </constraints>''';
 
-const _nativeSplash = '''
-<subviews>
-<imageView contentMode="scaleToFill" image="LaunchBackground" id="BG"/>
-<imageView contentMode="center" image="LaunchImage" id="IV"/>
-</subviews>
-<color key="backgroundColor" red="1" green="1" blue="1" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
-<constraints>
-<constraint firstItem="IV" firstAttribute="leading" secondItem="V" secondAttribute="leading"/>
-<constraint firstItem="BG" firstAttribute="bottom" secondItem="V" secondAttribute="bottom"/>
-<constraint firstItem="BG" firstAttribute="top" secondItem="V" secondAttribute="top"/>
-<constraint firstAttribute="trailing" secondItem="BG" secondAttribute="trailing"/>
-<constraint firstAttribute="trailing" secondItem="IV" secondAttribute="trailing"/>
-<constraint firstItem="IV" firstAttribute="bottom" secondItem="V" secondAttribute="bottom"/>
-<constraint firstItem="BG" firstAttribute="leading" secondItem="V" secondAttribute="leading"/>
-<constraint firstItem="IV" firstAttribute="top" secondItem="V" secondAttribute="top"/>
-</constraints>''';
-
 void main() {
   group('splash reader', () {
     test('recognizes implicit parent trailing constraints and keeps color', () {
-      final s = LaunchStoryboardReader.read(_sb(_nativeSplash))!;
+      final s = LaunchStoryboardReader.read(nativeSplashStoryboard)!;
       expect(s.backgroundImageName, 'LaunchBackground');
       expect(s.imageName, 'LaunchImage');
       expect(s.imageContentMode, 'center');
@@ -77,10 +61,11 @@ void main() {
     });
 
     test('rejects reversed layers', () {
-      final lines = _nativeSplash.split('\n');
-      lines.insert(2, lines.removeAt(1));
+      final lines = nativeSplashStoryboard.split('\n');
+      final bg = lines.indexWhere((line) => line.contains('id="BG"'));
+      lines.insert(bg + 1, lines.removeAt(bg));
       expect(
-        LaunchStoryboardReader.read(_sb(lines.join('\n')))!.unsupported,
+        LaunchStoryboardReader.read(lines.join('\n'))!.unsupported,
         isNotEmpty,
       );
     });
@@ -97,11 +82,8 @@ void main() {
         ),
       ]) {
         test('rejects invalid $id trailing: $replacement', () {
-          final xml = _nativeSplash.replaceFirst(edge, replacement);
-          expect(
-            LaunchStoryboardReader.read(_sb(xml))!.unsupported,
-            isNotEmpty,
-          );
+          final xml = nativeSplashStoryboard.replaceFirst(edge, replacement);
+          expect(LaunchStoryboardReader.read(xml)!.unsupported, isNotEmpty);
         });
       }
     }

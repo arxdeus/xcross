@@ -16,6 +16,7 @@ import 'package:xcross/src/shared/apple/asset_catalog/asset_catalog.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/assets_car_writer.dart';
 
 import '../flutter/flutter_test_log.dart';
+import 'support/native_splash_storyboard.dart';
 import 'support/native_test_file_system.dart';
 
 const _storyboard = '''
@@ -155,6 +156,53 @@ void main() {
     expect(car.existsSync(), isTrue);
     expect(ascii.decode(car.readAsBytesSync().sublist(0, 8)), 'BOMStore');
   });
+
+  test(
+    'keeps both splash layers in the native storyboard and catalog',
+    () async {
+      const cat = 'Assets.xcassets';
+      const images = ['LaunchBackground', 'LaunchImage'];
+      for (final name in images) {
+        final dir = p.join(cat, '$name.imageset');
+        write(
+          p.join(dir, 'Contents.json'),
+          jsonEncode({
+            'images': [
+              {'idiom': 'universal', 'filename': '$name.png', 'scale': '1x'},
+            ],
+          }),
+        );
+        write(
+          p.join(dir, '$name.png'),
+          png(name == 'LaunchBackground' ? 1 : 16),
+        );
+      }
+      final source = p.join('Base.lproj', 'LaunchScreen.storyboard');
+      write(source, nativeSplashStoryboard);
+      final bundle = Directory(p.join(tmp.path, 'Runner.app'))..createSync();
+      final xml = await compiler().compile(
+        bundleDir: bundle.path,
+        infoPlistXml: _plist,
+        catalogs: [p.join(tmp.path, cat)],
+        deploymentTarget: '15.0',
+        launchStoryboard: p.join(tmp.path, source),
+      );
+      expect(xml, contains('<key>UILaunchStoryboardName</key>'));
+      expect(xml, isNot(contains('<key>UILaunchScreen</key>')));
+      final view = File(
+        p.join(bundle.path, '${source}c', '01J-lp-oVM-view-Ze5-6b-2t3.nib'),
+      );
+      final nib = latin1.decode(view.readAsBytesSync());
+      final car = latin1.decode(
+        File(p.join(bundle.path, 'Assets.car')).readAsBytesSync(),
+      );
+      for (final name in images) {
+        expect(nib, contains(name));
+        expect(car, contains(name));
+      }
+      expect(car, isNot(contains('XCrossLaunchBackground')));
+    },
+  );
 
   test('skips unsupported assets but still writes Assets.car', () async {
     const cat = 'Assets.xcassets';
