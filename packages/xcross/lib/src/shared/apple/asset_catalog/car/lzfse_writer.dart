@@ -5,9 +5,9 @@
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/car/lzfse_v2.dart';
 
-/// Writes LZFSE streams made of LZVN (`bvxn`) blocks, the container CoreUI
-/// decodes for `lzfse` renditions.
+/// Writes LZFSE streams for CoreUI renditions.
 ///
 /// The LZVN opcode layout follows Apple's open-source lzfse project
 /// (https://github.com/lzfse/lzfse, BSD-3-Clause, `lzvn_decode_base.c`).
@@ -24,7 +24,7 @@ abstract final class LzfseWriter {
   /// same stream fine. Callers split larger data into separate streams.
   static const maxInputBytes = 0xC0000;
 
-  /// [data] as an LZFSE stream: one `bvxn` block followed by `bvx$`.
+  /// [data] as an LZFSE stream: `bvx2` or `bvxn` blocks followed by `bvx$`.
   static Uint8List compress(Uint8List data) {
     if (data.length > maxInputBytes) {
       throw ArgumentError.value(
@@ -33,7 +33,12 @@ abstract final class LzfseWriter {
         'exceeds LzfseWriter.maxInputBytes ($maxInputBytes)',
       );
     }
-    final payload = lzvn(data);
+    final v2 = data.length >= 4096 ? LzfseV2Encoder(data) : null;
+    final payload = _lzvn(data, v2);
+    if (v2 != null) {
+      final encoded = v2.finish();
+      if (encoded.length < payload.length + 16) return encoded;
+    }
     final out = BytesBuilder(copy: false)
       ..add('bvxn'.codeUnits)
       ..add(_u32(data.length))
@@ -45,9 +50,12 @@ abstract final class LzfseWriter {
 
   /// [data] as a raw LZVN opcode stream, terminated by the end-of-stream
   /// opcode.
-  static Uint8List lzvn(Uint8List data) {
+  static Uint8List lzvn(Uint8List data) => _lzvn(data, null);
+
+  static Uint8List _lzvn(Uint8List data, LzfseV2Encoder? v2) {
     final out = BytesBuilder();
     final table = Int32List(1 << _hashBits)..fillRange(0, 1 << _hashBits, -1);
+    final history = data.length >= 4096 ? Int32List(_maxDistance + 1) : null;
     var literalStart = 0;
     var previousDistance = -1;
     var i = 0;
@@ -62,6 +70,14 @@ abstract final class LzfseWriter {
       return ((v * 2654435761) & 0xFFFFFFFF) >> (32 - _hashBits);
     }
 
+    int index(int position) {
+      final h = hash(position);
+      final candidate = table[h];
+      history?[position & _maxDistance] = candidate;
+      table[h] = position;
+      return candidate;
+    }
+
     while (i + 4 <= end) {
       // Try the previous distance (cheap to extend), then a hashed
       // candidate.
@@ -71,15 +87,19 @@ abstract final class LzfseWriter {
         length = _matchLength(data, i - previousDistance, i);
         if (length >= _minMatch) distance = previousDistance;
       }
-      final h = hash(i);
-      final candidate = table[h];
-      table[h] = i;
-      if (candidate >= 0 && i - candidate <= _maxDistance) {
+      var candidate = index(i);
+      for (
+        var depth = 0;
+        depth < 8 && candidate >= 0 && i - candidate <= _maxDistance;
+        depth++
+      ) {
         final candidateLength = _matchLength(data, candidate, i);
         if (candidateLength >= _minMatch && candidateLength > length + 1) {
           length = candidateLength;
           distance = i - candidate;
         }
+        if (history == null || length >= 128) break;
+        candidate = history[candidate & _maxDistance];
       }
       if (length < _minMatch) {
         i++;
@@ -87,6 +107,7 @@ abstract final class LzfseWriter {
       }
 
       final literals = i - literalStart;
+      v2?.add(literalStart, literals, length, distance);
       if (literals > 0) _literals(out, data, literalStart, literals);
       var rest = length;
       if (distance != previousDistance) {
@@ -124,12 +145,13 @@ abstract final class LzfseWriter {
         k < matchEnd && k + 4 <= end;
         k += 1 + (length >> 4)
       ) {
-        table[hash(k)] = k;
+        index(k);
       }
       i = matchEnd;
       literalStart = i;
     }
 
+    v2?.add(literalStart, end - literalStart, 0, 1);
     _literals(out, data, literalStart, end - literalStart);
     out
       ..addByte(0x06)

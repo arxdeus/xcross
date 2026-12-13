@@ -9,30 +9,32 @@ import 'package:meta/meta.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/lzfse_writer.dart';
 
-/// Test-side LZFSE decoder for the block kinds [LzfseWriter] emits (`bvxn`,
+/// Test-side LZFSE decoder for the block kinds [LzfseWriter] emits (`bvx2`, `bvxn`,
 /// `bvx-`, `bvx$`), implementing the full LZVN opcode table so it also
 /// rejects encoder output that would hit an opcode we did not mean to emit.
 @internal
 abstract final class LzfseTestDecoder {
   static Uint8List decode(Uint8List stream) {
-    final out = BytesBuilder();
+    final out = <int>[];
     final data = ByteData.sublistView(stream);
     var p = 0;
     while (true) {
       final magic = String.fromCharCodes(stream, p, p + 4);
       switch (magic) {
         case r'bvx$':
-          return out.toBytes();
+          return Uint8List.fromList(out);
         case 'bvx-':
           final n = data.getUint32(p + 4, Endian.little);
-          out.add(stream.sublist(p + 8, p + 8 + n));
+          out.addAll(stream.sublist(p + 8, p + 8 + n));
           p += 8 + n;
+        case 'bvx2':
+          p = _decodeV2(data, p, out);
         case 'bvxn':
           final raw = data.getUint32(p + 4, Endian.little);
           final size = data.getUint32(p + 8, Endian.little);
           final block = _lzvn(stream.sublist(p + 12, p + 12 + size));
           expect(block.length, raw);
-          out.add(block);
+          out.addAll(block);
           p += 12 + size;
         default:
           fail('unexpected block $magic at $p');
@@ -116,6 +118,105 @@ abstract final class LzfseTestDecoder {
   }
 }
 
+int _decodeV2(ByteData data, int at, List<int> out) {
+  final start = out.length;
+  final a = data.getUint64(at + 8, Endian.little);
+  final b = data.getUint64(at + 16, Endian.little);
+  final c = data.getUint64(at + 24, Endian.little);
+  final headerEnd = at + (c & 0xffffffff);
+  final literalEnd = headerEnd + ((a >> 20) & 0xfffff);
+  final end = literalEnd + ((b >> 40) & 0xfffff);
+  var cursor = (at + 32) * 8;
+  int read(int width) {
+    var value = 0;
+    for (var i = 0; i < width; i++) {
+      value |= ((data.getUint8(cursor >> 3) >> (cursor & 7)) & 1) << i;
+      cursor++;
+    }
+    return value;
+  }
+
+  int frequency() {
+    if (read(1) == 0) return read(1);
+    if (read(1) == 0) return 2 + read(1);
+    if (read(1) == 0) return 4 + read(2);
+    if (read(1) == 0) return 8 + read(4);
+    return 24 + read(10);
+  }
+
+  List<(int, int)> table(int n, int states) {
+    final entries = <(int, int)>[];
+    for (var symbol = 0; symbol < n; symbol++) {
+      final f = frequency();
+      for (var j = 0; j < f; j++) {
+        entries.add((symbol, f + j));
+      }
+    }
+    expect(entries.length, states);
+    return entries;
+  }
+
+  final lengths = table(20, 64);
+  final matches = table(20, 64);
+  final distances = table(64, 256);
+  final bytes = table(256, 1024);
+  expect((cursor + 7) ~/ 8, headerEnd);
+  int pop(int width) {
+    cursor -= width;
+    final value = read(width);
+    cursor -= width;
+    return value;
+  }
+
+  final states = [
+    for (var i = 0; i < 4; i++) (b >> (10 * i)) & 1023,
+    for (var i = 0; i < 3; i++) (c >> (32 + 10 * i)) & 1023,
+  ];
+  int symbol(int lane, List<(int, int)> table) {
+    final (value, index) = table[states[lane]];
+    var next = index;
+    while (next < table.length) {
+      next = (next << 1) | pop(1);
+    }
+    states[lane] = next - table.length;
+    return value;
+  }
+
+  cursor = literalEnd * 8 - 7 + (a >> 60);
+  final literals = [
+    for (var i = 0; i < (a & 0xfffff); i++) symbol(i % 4, bytes),
+  ];
+  expect(cursor, headerEnd * 8);
+  cursor = end * 8 - 7 + (b >> 60);
+  var d = 0;
+  var offset = 0;
+  for (var i = 0; i < ((a >> 40) & 0xfffff); i++) {
+    final l = symbol(4, lengths);
+    final literalCount = l < 16
+        ? l
+        : const [16, 20, 28, 60][l - 16] + pop(const [2, 3, 5, 8][l - 16]);
+    final m = symbol(5, matches);
+    final matchCount = m < 16
+        ? m
+        : const [16, 24, 56, 312][m - 16] + pop(const [3, 5, 8, 11][m - 16]);
+    final code = symbol(6, distances);
+    if (code != 0) {
+      final width = code ~/ 4;
+      d = ((4 + code % 4) << width) - 4 + pop(width);
+    }
+    out.addAll(literals.getRange(offset, offset + literalCount));
+    offset += literalCount;
+    expect(d, inInclusiveRange(1, out.length));
+    for (var j = 0; j < matchCount; j++) {
+      out.add(out[out.length - d]);
+    }
+  }
+  expect(cursor, (literalEnd + 8) * 8);
+  expect(states, everyElement(0));
+  expect(out.length - start, data.getUint32(at + 4, Endian.little));
+  return end;
+}
+
 void main() {
   Uint8List roundTrip(Uint8List data) =>
       LzfseTestDecoder.decode(LzfseWriter.compress(data));
@@ -142,6 +243,22 @@ void main() {
       expect(roundTrip(bytes), bytes);
     }
   });
+
+  test(
+    'uses v2 for biased literals spanning blocks and keeps tiny LZVN streams',
+    () {
+      final random = Random(72);
+      final data = Uint8List.fromList(
+        List.generate(120000, (_) => random.nextInt(64)),
+      );
+      final encoded = LzfseWriter.compress(data);
+      expect(String.fromCharCodes(encoded, 0, 4), 'bvx2');
+      expect(encoded.length, lessThan(95000));
+      expect(LzfseTestDecoder.decode(encoded), data);
+      final tiny = LzfseWriter.compress(Uint8List(512));
+      expect(String.fromCharCodes(tiny, 0, 4), 'bvxn');
+    },
+  );
 
   test('rejects inputs over the streaming decoder limit', () {
     expect(
