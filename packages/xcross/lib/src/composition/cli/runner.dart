@@ -258,7 +258,7 @@ abstract final class XcrossCli {
                 hostServices: runtime.appleHostServices,
                 prompt: runtime.commandPrompt,
               );
-              return operation.backend.signForDevices(
+              return await operation.backend.signForDevices(
                 appPath,
                 deviceUdids: deviceUdids,
                 bundleId: bundleId,
