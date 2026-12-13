@@ -19,11 +19,11 @@ import 'package:xcross/src/shared/apple/platform/sdk_plist_metadata.dart';
 import 'package:xcross/src/shared/apple/platform/xcode_build_metadata.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/ios_bundle_resources.dart';
 import 'package:xcross/src/shared/artifact/embedded_extension.dart';
-import 'package:xcross/src/shared/diagnostics/xcross_diagnostics.dart';
+import 'package:xcross/src/shared/diagnostics/xcross_diagnostics.dart'
+    as diagnostics;
 import 'package:xcross/src/shared/flutter/build/app_extension_builder.dart';
-import 'package:xcross/src/shared/flutter/build/flutter_app_entitlements.dart';
-import 'package:xcross/src/shared/flutter/build/internal/staged_directory_swap.dart';
 import 'package:xcross/src/shared/flutter/build/build_warnings.dart';
+import 'package:xcross/src/shared/flutter/build/flutter_app_entitlements.dart';
 import 'package:xcross/src/shared/flutter/build/ios_bundle_versions.dart';
 import 'package:xcross/src/shared/flutter/build/xcode_configuration.dart';
 import 'package:xcross/src/shared/flutter/constants.dart';
@@ -449,7 +449,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
       FlutterAppEntitlements.addSigningKeys(infoPlist, entitlements.read(path));
     } on FormatException catch (error) {
       runtime.warnings.warn(
-        XcrossCodes.buildEntitlementsUnreadable,
+        diagnostics.XcrossCodes.buildEntitlementsUnreadable,
         subject: path,
         message:
             '${runtime.host.paths.context.basename(path)} is ignored: '
