@@ -62,15 +62,28 @@ void main() {
       expect(text, contains('Media_Video_SWIFTPM_MODULE_BUNDLER_FINDER'));
       expect(
         text,
-        contains('app.resourceURL, owner.resourceURL, app.bundleURL'),
+        contains('''
+NSArray *roots = @[
+        NSBundle.mainBundle.resourceURL,
+        [NSBundle bundleForClass:[Media_Video_SWIFTPM_MODULE_BUNDLER_FINDER class]].resourceURL,
+        NSBundle.mainBundle.bundleURL
+    ];'''),
       );
       expect(text, contains('NSString *name = @"Media_Video";'));
-      expect(text, contains('stringWithFormat:@"%@.bundle", name'));
-      expect(text, contains('URLByAppendingPathComponent:filename'));
+      expect(
+        text,
+        contains(
+          '''
+for (NSURL *root in roots) {
+        NSURL *url = [root URLByAppendingPathComponent:[NSString stringWithFormat:@"%@.bundle", name]];''',
+        ),
+      );
       expect(text, contains('initWithName:@"SwiftPMResourcesAccessor"'));
       expect(
         text,
-        contains('stringWithFormat:@"unable to find bundle named %@", name'),
+        contains(
+          'reason:[NSString stringWithFormat:@"unable to find bundle named %@", name]',
+        ),
       );
       expect(
         text,
