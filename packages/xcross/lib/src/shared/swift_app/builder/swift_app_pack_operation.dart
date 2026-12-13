@@ -11,6 +11,7 @@ import 'package:darwin_sdk_kit/host/shared/darwin_toolchain_locations.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/build/command_line_spiller.dart';
 import 'package:xcross/src/shared/apple/build/native_target_compiler.dart';
+import 'package:xcross/src/shared/cocoapods/pod_install.dart';
 import 'package:xcross/src/shared/models/pack_result.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_bundle_assembler.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_bundle_resources.dart';
@@ -20,6 +21,7 @@ import 'package:xcross/src/shared/swift_app/builder/swiftpm_app_builder.dart';
 import 'package:xcross/src/shared/swift_app/builder/xcode_project_builder.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_build_options.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_project.dart';
+import 'package:xcross/src/shared/swift_app/project/swift_project_config.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_project_discovery.dart';
 import 'package:xcross/src/shared/swiftpm/package_builder.dart';
 import 'package:xcross/src/target/shared/swift_app/swift_app_target.dart';
@@ -100,6 +102,19 @@ final class SwiftAppPackOperation<T extends PlatformHostInterface> {
       paths.absolute(projectRoot ?? _currentDirectory()),
     );
 
+    // Installation may create the workspace and rewrite the project. Resolve
+    // only the requested container's location before reading either one.
+    final explicit =
+        options.projectPath?.trim() ??
+        SwiftProjectConfigReader(fs, paths).loadIfExists(root)?.project;
+    final container = explicit == null
+        ? root
+        : paths.normalize(paths.absolute(root, explicit));
+    final directory = switch (paths.extension(container).toLowerCase()) {
+      '.xcworkspace' || '.xcodeproj' || '.swift' => paths.dirname(container),
+      _ => container,
+    };
+    final installed = await installPods(runner: runner, directory: directory);
     final SwiftProject project;
     if (_detectProject case final detect?) {
       project = await detect(root, options: options);
@@ -155,16 +170,21 @@ final class SwiftAppPackOperation<T extends PlatformHostInterface> {
           assembler: assembler,
         ).build(project, options: options);
       case SwiftProjectKind.xcodeProject || SwiftProjectKind.xcodeWorkspace:
-        packResult = await XcodeProjectBuilder(
-          runner: runner,
-          target: target,
-          toolchain: toolchain,
-          swiftPmBuilder: swiftPmBuilder,
-          compiler: compiler,
-          resources: resources,
-          infoPlist: infoPlist,
-          assembler: assembler,
-        ).build(project, options: options);
+        packResult =
+            await XcodeProjectBuilder(
+              runner: runner,
+              target: target,
+              toolchain: toolchain,
+              swiftPmBuilder: swiftPmBuilder,
+              compiler: compiler,
+              resources: resources,
+              infoPlist: infoPlist,
+              assembler: assembler,
+            ).build(
+              project,
+              options: options,
+              installedPodsDirectory: installed ? directory : null,
+            );
     }
     return packResult;
   }

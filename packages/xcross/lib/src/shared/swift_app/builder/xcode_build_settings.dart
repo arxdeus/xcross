@@ -94,6 +94,7 @@ final class XcodeBuildSettingsEvaluator {
     required String builtProductsDir,
     required String derivedDir,
     required String sdkPath,
+    bool nativePods = false,
     Map<String, String> extraOverrides = const {},
   }) async {
     final layers = project.configurationLayers(
@@ -147,7 +148,13 @@ final class XcodeBuildSettingsEvaluator {
 
     for (final layer in layers) {
       if (layer.xcconfig case final xcconfigPath?) {
-        if (fileSystem.file(xcconfigPath).existsSync()) {
+        // Native pod products replace Xcode's generated search paths, module
+        // maps and linker inputs. Keep project and target overrides intact.
+        final generatedPods =
+            nativePods &&
+            paths.basename(xcconfigPath).startsWith('Pods-') &&
+            paths.split(xcconfigPath).contains('Target Support Files');
+        if (!generatedPods && fileSystem.file(xcconfigPath).existsSync()) {
           final defaultsForXcconfig = <String, String>{
             ...scalarMap,
             for (final entry in rawListMap.entries)

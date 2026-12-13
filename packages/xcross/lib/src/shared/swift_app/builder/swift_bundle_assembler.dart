@@ -200,6 +200,23 @@ final class SwiftBundleAssembler<T extends PlatformHostInterface> {
     carCacheDirectory: carCacheDirectory,
   );
 
+  Future<void> embedPodBundles(
+    List<SwiftPmResourceBundle> bundles, {
+    required String appPath,
+    required String minimumOsVersion,
+    required String sdkVersion,
+    required String carCacheDirectory,
+  }) => _embedSwiftPmArtifacts(
+    appPath: appPath,
+    libraryPaths: const [],
+    dynamicProducts: const [],
+    frameworkPaths: const [],
+    resourceBundles: bundles,
+    minimumOsVersion: minimumOsVersion,
+    sdkVersion: sdkVersion,
+    carCacheDirectory: carCacheDirectory,
+  );
+
   Future<void> _embedSwiftPmArtifacts({
     required String appPath,
     required List<String> libraryPaths,

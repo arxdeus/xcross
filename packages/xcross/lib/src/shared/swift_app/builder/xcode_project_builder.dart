@@ -17,12 +17,15 @@ import 'package:xcross/src/shared/apple/xcodeproj/pbx_project.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/xcscheme_reader.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/xcworkspace_reader.dart';
+import 'package:xcross/src/shared/cocoapods/pod_install.dart';
+import 'package:xcross/src/shared/cocoapods/pod_products.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/models/pack_result.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_build_helpers.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_bundle_assembler.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_bundle_resources.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_info_plist.dart';
+import 'package:xcross/src/shared/swift_app/builder/swift_pods.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_toolchain.dart';
 import 'package:xcross/src/shared/swift_app/builder/xcframework_resolver.dart';
 import 'package:xcross/src/shared/swift_app/builder/xcode_build_settings.dart';
@@ -144,11 +147,18 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
   Future<PackResult> build(
     SwiftProject project, {
     required SwiftBuildOptions options,
+    String? installedPodsDirectory,
   }) async {
     final fs = runner.host.fileSystem;
     final paths = runner.host.paths.context;
 
-    final projectsByPath = _loadContainers(project);
+    final containerDir = paths.dirname(project.containerPath);
+    var podDirectory =
+        installedPodsDirectory ??
+        (await installPods(runner: runner, directory: containerDir)
+            ? containerDir
+            : null);
+    var projectsByPath = _loadContainers(project);
     final schemes = _discoverSchemes(project, projectsByPath);
     final selectedScheme = _selectScheme(
       schemes,
@@ -160,13 +170,26 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
       configuration: options.configuration,
     );
 
-    final rootNode = _selectRootTarget(
+    var rootNode = _selectRootTarget(
       projectsByPath,
       project: project,
       options: options,
       scheme: selectedScheme,
     );
 
+    // A workspace can reference an app in a subdirectory with its own Podfile.
+    final appDir = rootNode.project.projectDirectory;
+    if (!paths.equals(appDir, containerDir) &&
+        await installPods(runner: runner, directory: appDir)) {
+      podDirectory = appDir;
+      projectsByPath = _loadContainers(project);
+      rootNode = _selectRootTarget(
+        projectsByPath,
+        project: project,
+        options: options,
+        scheme: selectedScheme,
+      );
+    }
     final buildOrder = _computeCrossProjectTopologicalOrder(
       rootNode,
       projectsByPath: projectsByPath,
@@ -210,6 +233,7 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
         builtProductsDir: builtProductsDir,
         derivedDir: paths.join(intermediatesDir, 'derived', node.target.id),
         sdkPath: toolchain.sdkPath,
+        nativePods: isRoot && podDirectory != null,
         extraOverrides: extraOverrides,
       );
     }
@@ -266,6 +290,25 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
           )).swiftcArguments
         : const <String>[];
 
+    final pods = podDirectory == null
+        ? null
+        : await SwiftPods.build(
+            runner: runner,
+            compiler: compiler,
+            swiftPmBuilder: swiftPmBuilder,
+            directory: podDirectory,
+            appTarget: rootNode.target.string('name') ?? rootProductName,
+            configuration: configName,
+            minimumOs: rootMinimumOs,
+            intermediatesDir: intermediatesDir,
+            macroArgs: needsMacroServer ? macroArgs : null,
+            frameworkSearchPaths: SwiftBuildHelpers.expandSearchPaths(
+              rootSettings.list('FRAMEWORK_SEARCH_PATHS'),
+              fileSystem: fs,
+              paths: paths,
+              baseDir: appDir,
+            ),
+          );
     final builtByKey = <String, XcodeBuiltTarget>{};
     final builtAppExtensions = <XcodeBuiltTarget>[];
     final builtBundles = <XcodeBuiltTarget>[];
@@ -290,6 +333,7 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
         builtProductsDir: builtProductsDir,
         intermediatesDir: intermediatesDir,
         carCacheDir: carCacheDir,
+        pods: isRoot ? pods?.products : null,
         swiftPmResult: swiftPmResult,
         macroArgs: macroArgs,
         onDynamicFramework: (fwPath) {
@@ -369,6 +413,15 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
         embedsEntitlements: target.embedsEntitlements,
         relativeEntitlements: bundleEntitlements,
         stageCustomContents: (stagingPath) async {
+          if (pods != null && pods.bundles.isNotEmpty) {
+            await assembler.embedPodBundles(
+              pods.bundles,
+              appPath: stagingPath,
+              minimumOsVersion: rootMinimumOs,
+              sdkVersion: toolchain.sdkVersion,
+              carCacheDirectory: carCacheDir,
+            );
+          }
           if (swiftPmResult != null) {
             await assembler.embedSwiftPmBuildResult(
               swiftPmResult,
@@ -396,7 +449,11 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
             bundleVersion: rootBuilt.bundleVersion,
             devRegion: rootBuilt.developmentRegion,
             settings: rootSettings,
-            rawResources: rootBuilt.rawResources,
+            rawResources: [
+              ...rootBuilt.rawResources,
+              if (pods != null)
+                for (final resource in pods.resources) resource.source,
+            ],
             targetCopyResources: rootBuilt.copyResources,
             bundleDir: stagingPath,
             carCacheDir: carCacheDir,
@@ -437,6 +494,10 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
         );
       }
       for (final projPath in ws.xcodeprojPaths) {
+        if (paths.basename(projPath) == 'Pods.xcodeproj' &&
+            paths.basename(paths.dirname(projPath)) == 'Pods') {
+          continue;
+        }
         final parsed = reader.parseFile(_pbxprojPath(projPath, paths));
         if (parsed != null) {
           result[paths.normalize(projPath)] = parsed;
@@ -1295,6 +1356,7 @@ $depLines
     required String builtProductsDir,
     required String intermediatesDir,
     required String carCacheDir,
+    required PodProducts? pods,
     required SwiftPmBuildResult? swiftPmResult,
     required List<String> macroArgs,
     required void Function(String) onDynamicFramework,
@@ -1309,6 +1371,14 @@ $depLines
 
     for (final script in project.shellScriptPhasesForTarget(targetObj.id)) {
       final phaseName = script.name ?? 'Run Script';
+      if (const {
+        '[CP] Check Pods Manifest.lock',
+        '[CP] Embed Pods Frameworks',
+        '[CP] Copy Pods Resources',
+        '[CP] Prepare Artifacts',
+      }.contains(phaseName)) {
+        continue;
+      }
       runner.log.logWarn(
         'Target "$targetName" has custom PBXShellScriptBuildPhase '
         '"$phaseName" which is not executed automatically off Xcode.',
@@ -1519,6 +1589,12 @@ $depLines
       builtProductsDir: builtProductsDir,
       paths: paths,
     )) {
+      // CocoaPods adds an aggregate stub. The individual archives are linked below.
+      if (pods != null &&
+          (fw.linkName.startsWith('Pods-') ||
+              fw.linkName.startsWith('Pods_'))) {
+        continue;
+      }
       switch (fw.kind) {
         case PbxFrameworkKind.systemFramework:
           (fw.isWeak ? weakFrameworks : linkedFrameworks).add(fw.linkName);
@@ -1592,6 +1668,20 @@ $depLines
       }
     }
 
+    if (pods != null) {
+      linkedLibraries.addAll(pods.libraries);
+      swiftIncludePaths.add(pods.modulesDir);
+      headerSearchPaths.addAll(pods.headerPaths);
+      frameworkSearchPaths.addAll(
+        pods.frameworkPaths.where(
+          (path) => !frameworkSearchPaths.contains(path),
+        ),
+      );
+      for (final map in pods.moduleMaps) {
+        extraSwiftFlags.addAll(['-Xcc', '-fmodule-map-file=$map']);
+        extraCFlags.add('-fmodule-map-file=$map');
+      }
+    }
     if (usesSwiftPm && swiftPmResult != null) {
       linksSwift = true;
       if (swiftPmResult.modulesDir case final modDir?) {
@@ -1758,10 +1848,14 @@ $depLines
           productType == PbxProductType.framework && !isDynamicBinary,
     );
 
-    final predefs = _sanitizePreprocessorDefs(
-      settings.list('GCC_PREPROCESSOR_DEFINITIONS'),
-    );
-    final swiftConds = settings.list('SWIFT_ACTIVE_COMPILATION_CONDITIONS');
+    final predefs = _sanitizePreprocessorDefs([
+      ...settings.list('GCC_PREPROCESSOR_DEFINITIONS'),
+      if (pods != null) 'COCOAPODS=1',
+    ]);
+    final swiftConds = [
+      ...settings.list('SWIFT_ACTIVE_COMPILATION_CONDITIONS'),
+      if (pods != null) 'COCOAPODS',
+    ];
 
     final bridgingHeader = _resolvePathSetting(
       settings.string('SWIFT_OBJC_BRIDGING_HEADER'),
@@ -1808,7 +1902,7 @@ $depLines
         otherCFlags: extraCFlags,
         otherCxxFlags: settings.list('OTHER_CPLUSPLUSFLAGS'),
         otherSwiftFlags: extraSwiftFlags,
-        otherLdFlags: settings.list('OTHER_LDFLAGS'),
+        otherLdFlags: [...settings.list('OTHER_LDFLAGS'), ...?pods?.linkFlags],
         linkedLibraries: linkedLibraries,
         linkedFrameworks: linkedFrameworks,
         weakFrameworks: weakFrameworks,

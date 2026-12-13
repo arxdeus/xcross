@@ -622,7 +622,10 @@ final class SwiftProjectDiscovery {
     final ws = XcworkspaceReader(fileSystem, paths).tryRead(containerPath);
     final referencedProjects = <String>[
       for (final candidate in ws?.xcodeprojPaths ?? const <String>[])
-        if (fileSystem.directory(candidate).existsSync()) candidate,
+        if (!(paths.basename(candidate) == 'Pods.xcodeproj' &&
+                paths.basename(paths.dirname(candidate)) == 'Pods') &&
+            fileSystem.directory(candidate).existsSync())
+          candidate,
     ];
     final schemes = _discoverUniqueSchemes([
       containerPath,

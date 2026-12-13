@@ -21,6 +21,7 @@ import 'package:xcross/src/shared/swift_app/builder/swift_build_helpers.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_bundle_assembler.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_bundle_resources.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_info_plist.dart';
+import 'package:xcross/src/shared/swift_app/builder/swift_pods.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_toolchain.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_build_options.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_project.dart';
@@ -107,9 +108,20 @@ final class SwiftPmAppBuilder<T extends PlatformHostInterface> {
         ? SwiftPmBuildConfiguration.release
         : SwiftPmBuildConfiguration.debug;
 
+    final pods = await SwiftPods.build(
+      runner: runner,
+      compiler: compiler,
+      swiftPmBuilder: swiftPmBuilder,
+      directory: packageRoot,
+      appTarget: productName,
+      configuration: options.configuration.xcodeName,
+      minimumOs: minimumOsVersion,
+      intermediatesDir: intermediatesDir,
+    );
     final SwiftPmExecutableResult execResult;
     if (selectedProduct.kind == SwiftPmProductKind.library) {
       execResult = await _buildLibraryWrapper(
+        pods: pods,
         packageRoot: packageRoot,
         productName: productName,
         workspace: workspace,
@@ -128,6 +140,9 @@ final class SwiftPmAppBuilder<T extends PlatformHostInterface> {
         executableName: productName,
         configuration: swiftPmConfig,
         allowModuleWarmup: false,
+        frameworkSearchPaths: pods?.products.frameworkPaths ?? const [],
+        extraLinkerArguments: pods?.linkerArguments ?? const [],
+        extraSwiftBuildArguments: pods?.swiftBuildArguments ?? const [],
       );
     }
 
@@ -169,6 +184,15 @@ final class SwiftPmAppBuilder<T extends PlatformHostInterface> {
             sdkVersion: toolchain.sdkVersion,
             carCacheDirectory: carCacheDir,
           );
+          if (pods != null && pods.bundles.isNotEmpty) {
+            await assembler.embedPodBundles(
+              pods.bundles,
+              appPath: stagingPath,
+              minimumOsVersion: minimumOsVersion,
+              sdkVersion: toolchain.sdkVersion,
+              carCacheDirectory: carCacheDir,
+            );
+          }
           final extensions = project.projectConfig?.extensions ?? const [];
           if (extensions.isNotEmpty) {
             await _buildExtensions(
@@ -234,10 +258,15 @@ final class SwiftPmAppBuilder<T extends PlatformHostInterface> {
           final launchStoryboardName = rawLaunchStoryboard == null
               ? null
               : expandBuildSettings(rawLaunchStoryboard, buildSettings);
-          final compiledResources = verbatimResources.isEmpty
+          final compiledResources =
+              verbatimResources.isEmpty &&
+                  (pods == null || pods.resources.isEmpty)
               ? null
               : await resources.compileAndStage(
-                  resourcePaths: const [],
+                  resourcePaths: [
+                    if (pods != null)
+                      for (final resource in pods.resources) resource.source,
+                  ],
                   bundleDir: stagingPath,
                   moduleName: sanitizedModule,
                   minimumOsVersion: minimumOsVersion,
@@ -340,6 +369,7 @@ final class SwiftPmAppBuilder<T extends PlatformHostInterface> {
   }
 
   Future<SwiftPmExecutableResult> _buildLibraryWrapper({
+    required SwiftPods? pods,
     required String packageRoot,
     required String productName,
     required SwiftPmWorkspace workspace,
@@ -411,6 +441,9 @@ let package = Package(
         platform: target.buildPlatform,
       ),
       executableName: wrapperTarget,
+      frameworkSearchPaths: pods?.products.frameworkPaths ?? const [],
+      extraLinkerArguments: pods?.linkerArguments ?? const [],
+      extraSwiftBuildArguments: pods?.swiftBuildArguments ?? const [],
       configuration: configuration,
     );
     return execResult;
