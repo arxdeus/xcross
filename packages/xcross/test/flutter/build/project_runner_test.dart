@@ -20,10 +20,12 @@ import 'package:test/test.dart';
 import 'package:xcross/src/host/windows/apple/windows_command_line_spiller.dart';
 import 'package:xcross/src/shared/apple/lld_linker_version.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
+import 'package:xcross/src/shared/cocoapods/pod_products.dart';
 import 'package:xcross/src/shared/flutter/build/build_warnings.dart';
 import 'package:xcross/src/shared/flutter/build/project_runner.dart';
 import 'package:xcross/src/shared/flutter/build/project_runner_sources.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
+import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/target/simulator/flutter/simulator_flutter_target.dart';
@@ -1241,12 +1243,32 @@ void main() {
             '15.0',
             platform: IPhoneBuildPlatform(),
           ),
+          pods: const FlutterPodArtifacts(
+            products: PodProducts(
+              libraries: ['libPod.a'],
+              modulesDir: 'modules',
+            ),
+            registrant: 'libXcrossPodRegistrant.a',
+            bundles: [],
+            resources: [],
+          ),
           buildMode: FlutterBuildMode.release,
         );
 
         expect(result, p.join(outputDir.path, 'Runner'));
         final linkCall = invocations.singleWhere((c) => c.label == 'ld64.lld');
         expect(linkCall.args, contains('-lc++'));
+        expect(
+          linkCall.args,
+          containsAllInOrder([
+            'libXcrossPodRegistrant.a',
+            'libPod.a',
+            '-L',
+            endsWith('iPhoneOS18.5.sdk/usr/lib/swift'),
+            '-L',
+            endsWith('XcodeDefault.xctoolchain/usr/lib/swift/iphoneos'),
+          ]),
+        );
         expect(
           linkCall.args,
           contains(
