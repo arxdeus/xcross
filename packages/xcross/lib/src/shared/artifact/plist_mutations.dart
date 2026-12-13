@@ -14,10 +14,7 @@ import 'package:xcross/src/shared/inspect/plist_reader.dart';
 final class BundlePlist {
   const BundlePlist._(this.xml, this._binary);
 
-  final String xml;
-  final bool _binary;
-
-  static BundlePlist decode(Uint8List bytes) {
+  factory BundlePlist.decode(Uint8List bytes) {
     if (bytes.length < 8 || String.fromCharCodes(bytes, 0, 8) != 'bplist00') {
       return BundlePlist._(utf8.decode(bytes), false);
     }
@@ -30,6 +27,9 @@ final class BundlePlist {
       true,
     );
   }
+
+  final String xml;
+  final bool _binary;
 
   Future<void> write(File file, String updated) async {
     if (updated == xml) return;

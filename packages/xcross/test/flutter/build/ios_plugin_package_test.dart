@@ -2518,6 +2518,21 @@ framework module FallbackKit {
   });
 
   group('removeMissingResources', () {
+    test('preserves resources when the Swift target directory is computed', () {
+      const manifest = '''
+.target(name: Targets.recording, dependencies: [.target(name: "Other")],
+        resources: [.copy("Resources/PrivacyInfo.xcprivacy")]),
+.target(name: "Example", path: paths.example, resources: [.process("Resources")])
+''';
+      expect(
+        _swiftPmRuntime.sourceNormalizer.removeMissingResources(
+          manifest,
+          tmp.path,
+        ),
+        manifest,
+      );
+    });
+
     test('preserves AppMetrica privacy appends across rewrites', () {
       const manifest = '''
 var resources: [Resource] = []

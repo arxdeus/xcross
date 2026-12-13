@@ -198,7 +198,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
             if (fileSystem
                     .directory(paths.join(directory, '_CodeSignature'))
                     .existsSync() ||
-                !await file.exists() ||
+                !file.existsSync() ||
                 utf8.decode(await file.readAsBytes(), allowMalformed: true) !=
                     entry.value) {
               continue;
@@ -426,7 +426,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
       paths: paths,
       bundleDir: bundleDir,
     );
-    return pipeline.write(
+    final xml = await pipeline.write(
       pipeline.finish(
         plist,
         context: context,
@@ -443,6 +443,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
       ),
       bundleDir,
     );
+    return xml;
   }
 
   Future<AppResourceResult?> _compileAppResources(

@@ -242,8 +242,8 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
           ? ''
           : '${sha256.convert(utf8.encode(sharedFrameworkSource))}:';
       final version = configuration == SwiftPmBuildConfiguration.release
-          ? 'static-v3'
-          : 'static-v1';
+          ? 'static-v4'
+          : 'static-v2';
       final fingerprint = '$version:${configuration.name}:$variant$inputs';
       final fingerprintFile = runtime.artifactFileSystem.file(
         p.join(outputDir, '.xcross-build-fingerprint'),
