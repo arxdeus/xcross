@@ -84,6 +84,7 @@ abstract final class CsiWriter {
     required Uint8List bgra,
     bool icon = false,
     bool compress = true,
+    bool deepmap = false,
     int? flags,
   }) {
     final packed = width * 4;
@@ -96,6 +97,14 @@ abstract final class CsiWriter {
     }
     final gray = _isGray(bgra);
     final stride = _stride(gray ? width * 2 : packed);
+    final useDeepmap =
+        deepmap &&
+        compress &&
+        gray &&
+        (stride == width * 2 || height == 1) &&
+        width <= 0xffff &&
+        height <= 0xffff &&
+        width * height * 2 <= LzfseWriter.maxInputBytes;
     final pixels = gray
         ? _grayRows(bgra, width, height, stride)
         : _padRows(bgra, packed, height, stride);
@@ -132,7 +141,14 @@ abstract final class CsiWriter {
       ..u32(4)
       ..u32(stride);
     Uint8List? compressed;
-    if (compress) {
+    if (useDeepmap) {
+      compressed = _deepmapGray(
+        Uint8List.sublistView(pixels, 0, width * height * 2),
+        width,
+        height,
+        opaque,
+      );
+    } else if (compress) {
       try {
         compressed = _lzfsePixels(
           pixels,
@@ -170,6 +186,34 @@ abstract final class CsiWriter {
       tlv: tlv.toBytes(),
       payload: payload,
     );
+  }
+
+  static Uint8List _deepmapGray(
+    Uint8List pixels,
+    int width,
+    int height,
+    bool opaque,
+  ) {
+    final compressed = LzfseWriter.compress(pixels);
+    final raw = compressed.length + 4 >= pixels.length;
+    final length = 12 + (raw ? pixels.length : 4 + compressed.length);
+    final out = CarByteSink()
+      ..ascii('MLEC')
+      ..u32(opaque ? 2 : 0)
+      ..u32(11)
+      ..u32(16 + length)
+      ..u32(1)
+      ..u32(2)
+      ..u32(length)
+      ..u32(0)
+      ..ascii('dmp2')
+      ..u16(raw ? 0x101 : 0x103)
+      ..u16(0x20a)
+      ..u16(width)
+      ..u16(height);
+    if (!raw) out.u32(compressed.length);
+    out.bytes(raw ? pixels : compressed);
+    return out.toBytes();
   }
 
   static Uint8List withScale(Uint8List rendition, int scale) {

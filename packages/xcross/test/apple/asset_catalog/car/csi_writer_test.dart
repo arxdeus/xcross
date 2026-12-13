@@ -120,6 +120,39 @@ void main() {
     },
   );
 
+  test('deepmap2 stores tight GA8 bytes raw or in one LZFSE stream', () {
+    for (final (width, height) in [(1, 1), (32, 8), (33, 8), (65536, 1)]) {
+      final (_, payload) = _parse(
+        CsiWriter.image(
+          name: 'gray',
+          width: width,
+          height: height,
+          scale: 1,
+          opaque: true,
+          deepmap: true,
+          bgra: Uint8List(width * height * 4)
+            ..fillRange(0, width * height * 4, 255),
+        ),
+      );
+      final d = ByteData.sublistView(payload);
+      if (width == 33 || width == 65536) {
+        expect(d.getUint32(8, Endian.little), 4);
+        continue;
+      }
+      expect(d.getUint32(8, Endian.little), 11);
+      expect(d.getUint32(12, Endian.little), payload.length - 16);
+      expect(d.getUint32(24, Endian.little), payload.length - 32);
+      expect(String.fromCharCodes(payload, 32, 36), 'dmp2');
+      expect(payload[36], width == 1 ? 1 : 3);
+      expect(d.getUint16(40, Endian.little), width);
+      expect(d.getUint16(42, Endian.little), height);
+      final bytes = width == 1
+          ? payload.sublist(44)
+          : LzfseTestDecoder.decode(payload.sublist(48));
+      expect(bytes, List.filled(width * height * 2, 255));
+    }
+  });
+
   test('gray alpha rows preserve premultiplication and padding', () {
     final csi = CsiWriter.image(
       name: 'gray',

@@ -71,6 +71,8 @@ base class AssetsCarWriter {
     void Function(String warning)? onWarning,
   }) {
     final platformVersion = deploymentTarget;
+    final supportsDeepmap =
+        (int.tryParse(platformVersion.split('.').first) ?? 0) >= 12;
     final vectors = <String, VectorImage>{};
     final warned = <String>{};
     void warn(String warning) {
@@ -93,6 +95,7 @@ base class AssetsCarWriter {
               readFile,
               vectors,
               warn,
+              deepmap: supportsDeepmap,
               icon: icon,
               pixels: pixels,
               flagsFor: flagsFor,
@@ -482,6 +485,7 @@ base class AssetsCarWriter {
     Uint8List Function(String path) readFile,
     Map<String, VectorImage> vectors,
     void Function(String) warn, {
+    required bool deepmap,
     bool icon = false,
     int? pixels,
     int Function(bool fromVector)? flagsFor,
@@ -520,6 +524,7 @@ base class AssetsCarWriter {
       scale: scale,
       opaque: source.opaque,
       bgra: source.bgra,
+      deepmap: deepmap && !icon && !vectors.containsKey(path),
       icon: icon,
       flags: flagsFor?.call(vectors.containsKey(path)),
     );
