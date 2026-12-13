@@ -119,7 +119,7 @@ $appAssets''');
     Directory(out).createSync();
     final environment = {
       ...Platform.environment,
-      "PUB_CACHE": p.join(tmp.path, "pub-cache"),
+      'PUB_CACHE': p.join(tmp.path, 'pub-cache'),
     };
     final host = Platform.isWindows
         ? WindowsHost(
