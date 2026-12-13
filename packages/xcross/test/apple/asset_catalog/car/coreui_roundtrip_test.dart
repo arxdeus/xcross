@@ -400,7 +400,8 @@ void main() {
   List<Map<String, Object?>> logicalAssets(String car) {
     final result = Process.runSync('xcrun', ['assetutil', '--info', car]);
     expect(result.exitCode, 0, reason: '${result.stderr}');
-    final rows = (jsonDecode(result.stdout as String) as List).cast<Map>();
+    final rows = (jsonDecode(result.stdout as String) as List<Object?>)
+        .cast<Map<String, Object?>>();
     return [
       for (final row in rows)
         if (row['AssetType'] != 'PackedImage')
