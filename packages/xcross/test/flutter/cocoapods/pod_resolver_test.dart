@@ -13,6 +13,7 @@ import 'package:test/test.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/flutter/cocoapods/pod_resolver.dart';
 import 'package:xcross/src/shared/flutter/cocoapods/pod_spec.dart';
+import 'package:xcross/src/shared/flutter/errors.dart';
 
 import '../../support/test_file_system.dart';
 
@@ -59,6 +60,46 @@ void main() {
       );
     },
   );
+  test('transitive requests validate and expand a local plugin', () async {
+    const text = '''
+      {"name":"Local","version":"1.2","default_subspecs":["Core"],
+      "subspecs":[{"name":"Core","source_files":"Core.m"},
+      {"name":"Extra","source_files":"Extra.m","dependencies":{"Leaf":[]}}]}''';
+    await write('Pods/Leaf/Leaf.podspec.json', '{"name":"Leaf"}');
+    Future<List<PodInput>> run(String sub, String constraint) async {
+      await write(
+        'Pods/Middle/Middle.podspec.json',
+        '{"name":"Middle","dependencies":{"Local/$sub":["$constraint"]}}',
+      );
+      final resolved = await resolvePodDependencies(
+        fileSystem: const IoFileSystem(longPathPrefix: true),
+        projectRoot: project.path,
+        cacheRoot: p.join(project.path, 'cache'),
+        pods: [
+          (
+            root: project.path,
+            spec: const PodSpec(name: 'Local', version: '1.2'),
+          ),
+          (
+            root: project.path,
+            spec: const PodSpec(name: 'Plugin', dependencies: {'Middle': []}),
+          ),
+        ],
+        pluginNames: {},
+        localSpecs: const {'Local': (text: text, path: 'Local.podspec.json')},
+      );
+      return resolved;
+    }
+
+    final result = await run('Extra', '~> 1.0');
+    expect(result.map((pod) => pod.spec.name), contains('Leaf'));
+    expect(
+      result.singleWhere((pod) => pod.spec.name == 'Local').spec.sourceFiles,
+      unorderedEquals(['Core.m', 'Extra.m']),
+    );
+    await expectLater(run('Extra', '>= 2'), throwsA(isA<XcrossError>()));
+    await expectLater(run('Missing', '1.2'), throwsA(isA<FlutterBuildError>()));
+  });
   test('only requested non-numeric lockfile pins fail', () async {
     await write('Podfile.lock', 'PODS:\n  - Foo/Core (1.0-beta):\n    - Bar\n');
     await write('Pods/Bar/Bar.podspec.json', '{"name":"Bar"}');

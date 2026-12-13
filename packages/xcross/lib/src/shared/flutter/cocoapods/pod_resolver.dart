@@ -16,6 +16,8 @@ import 'package:yaml/yaml.dart';
 
 /// Resolve metadata first, so a later constraint can replace a version without
 /// downloading obsolete sources or retaining its dependencies.
+/// Returns additional pods and replacements for roots with extra subspecs.
+/// [pluginNames] identifies plugins provided by SwiftPM instead of CocoaPods.
 @internal
 Future<List<PodInput>> resolvePodDependencies({
   required HostFileSystemInterface fileSystem,
@@ -23,25 +25,29 @@ Future<List<PodInput>> resolvePodDependencies({
   required String cacheRoot,
   required List<PodInput> pods,
   required Set<String> pluginNames,
+  Map<String, ({String text, String path})> localSpecs = const {},
+  Map<String, String> aliases = const {},
 }) async {
-  final provided = {
-    'Flutter',
-    ...pluginNames,
-    for (final pod in pods) pod.spec.name,
-  };
+  final roots = {for (final pod in pods) pod.spec.name: pod};
   final ios = p.join(projectRoot, 'ios');
   final cache = PodResolverCache(fileSystem, p.join(cacheRoot, 'cocoapods'));
   final selected = <String, PodSelection>{};
   Map<String, String>? pins;
   for (var round = 0; round < 64; round++) {
-    final requests = <String, PodRequest>{};
-    final pending = pods.map((pod) => pod.spec).toList();
+    // Every discovered plugin is itself a root request, even if another
+    // consumer only asks for one of its non-default subspecs.
+    final requests = {
+      for (final name in roots.keys) name: PodRequest()..subspecs.add(name),
+    };
+    final pending = [
+      for (final pod in pods) selected[pod.spec.name]?.spec ?? pod.spec,
+    ];
     for (var i = 0; i < pending.length; i++) {
       final spec = pending[i];
       for (final entry in spec.dependencies.entries) {
-        final parts = entry.key.split('/');
-        final name = parts.first;
-        if (provided.contains(name)) continue;
+        final base = entry.key.split('/').first;
+        final name = aliases[base] ?? base;
+        if (base == 'Flutter' || pluginNames.contains(base)) continue;
         if (!RegExp(r'^[A-Za-z0-9_][A-Za-z0-9_.+-]*$').hasMatch(name) ||
             name.endsWith('.')) {
           throw XcrossError('Invalid pod name: $name');
@@ -51,7 +57,7 @@ Future<List<PodInput>> resolvePodDependencies({
           if (previous != null) pending.add(previous.spec);
           return PodRequest();
         });
-        request.subspecs.add(entry.key);
+        request.subspecs.add('$name${entry.key.substring(base.length)}');
         request.constraints.addAll(
           entry.value
               .expand((s) => s.split(','))
@@ -68,6 +74,32 @@ Future<List<PodInput>> resolvePodDependencies({
       final request = entry.value;
       final key = request.key;
       if (selected[name]?.key == key) continue;
+      final root = roots[name];
+      if (root != null) {
+        final version = root.spec.version;
+        if (request.constraints.isNotEmpty &&
+            (version == null || !request.accepts(version))) {
+          throw XcrossError(
+            'Incompatible local pod $name: got $version, required ${request.constraints}.',
+          );
+        }
+        if (request.subspecs.length == 1) {
+          if (selected.remove(name) != null) changed = true;
+          continue;
+        }
+        final source = localSpecs[name];
+        if (source == null) {
+          throw XcrossError('Missing local podspec for ${request.subspecs}.');
+        }
+        final spec = parsePodSpec(
+          source.text,
+          path: source.path,
+          subspecs: request.subspecs,
+        );
+        selected[name] = PodSelection(key, spec, root.root, source.text);
+        changed = true;
+        continue;
+      }
       pins ??= await _pins(fileSystem, ios);
       final local = p.join(ios, 'Pods', name);
       final installed = fileSystem.directory(local).existsSync();
@@ -132,14 +164,15 @@ Future<Map<String, String>> _pins(
 ) async {
   final file = fs.file(p.join(ios, 'Podfile.lock'));
   if (!file.existsSync()) return {};
-  final document = loadYaml(await file.readAsString());
+  final Object? document = loadYaml(await file.readAsString());
   final result = <String, String>{};
   if (document case {'PODS': final YamlList list}) {
     for (final item in list) {
-      final label = item is YamlMap ? item.keys.first : item;
+      final Object? label = item is YamlMap ? item.keys.firstOrNull : item;
+      if (label is! String) continue;
       final match = RegExp(
         r'^([^/ ]+)(?:/[^ ]+)? \(([^()]*)\)$',
-      ).firstMatch('$label');
+      ).firstMatch(label);
       if (match != null) result[match[1]!] = match[2]!;
     }
   }

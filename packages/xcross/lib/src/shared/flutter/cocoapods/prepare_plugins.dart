@@ -56,13 +56,19 @@ Future<PreparedPlugins> preparePlugins({
 }) async {
   final swift = <String, IosPlugin>{};
   final local = <String, PodInput>{};
+  final sources = <String, ({String text, String path})>{};
   final names = <String, String>{};
   for (final plugin in plugins) {
     if (plugin.usesSwiftPackageManager) {
       swift[plugin.name] = plugin;
     } else if (plugin.usesCocoaPods) {
       final file = fileSystem.file(plugin.podspecPath);
-      final spec = parsePodSpec(await file.readAsString(), path: file.path);
+      final text = await file.readAsString();
+      final spec = parsePodSpec(text, path: file.path);
+      if (sources.containsKey(spec.name)) {
+        throw FlutterBuildError('Duplicate local pod provider: ${spec.name}');
+      }
+      sources[spec.name] = (text: text, path: file.path);
       local[plugin.name] = (spec: spec, root: p.dirname(plugin.podspecPath));
       names[spec.name] = plugin.name;
     }
@@ -75,9 +81,13 @@ Future<PreparedPlugins> preparePlugins({
     projectRoot: projectRoot,
     cacheRoot: workspace.cacheRoot,
     pods: local.values.toList(),
-    pluginNames: {...swift.keys, ...local.keys},
+    pluginNames: swift.keys.toSet(),
+    localSpecs: sources,
+    aliases: {
+      for (final entry in local.entries) entry.key: entry.value.spec.name,
+    },
   )) {
-    local[pod.spec.name] = pod;
+    local[names[pod.spec.name] ?? pod.spec.name] = pod;
   }
 
   final directory = fileSystem.directory(p.join(workspace.root, 'pods'));
@@ -104,7 +114,7 @@ Future<PreparedPlugins> preparePlugins({
     for (final dependency in pod.spec.dependencies.keys) {
       final base = dependency.split('/').first;
       if (base == 'Flutter' || base == pod.spec.name) continue;
-      final package = names[base] ?? base;
+      final package = swift.containsKey(base) ? base : names[base] ?? base;
       if (!local.containsKey(package) && !swift.containsKey(package)) {
         throw FlutterBuildError(
           'Pod $name has an unresolved dependency: $dependency',

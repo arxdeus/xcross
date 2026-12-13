@@ -21,6 +21,56 @@ void main() {
   final runtime = testSwiftPmRuntime();
   final fs = runtime.host.fileSystem;
   final staging = FlutterSwiftPmStaging(runtime, runtime.flutterPolicy);
+  test('local subspec resources follow the original plugin identity', () async {
+    final dir = await Directory.systemTemp.createTemp('local plugins ');
+    addTearDown(() => dir.delete(recursive: true));
+    void write(String name, String file, String text) {
+      File(p.join(dir.path, name, 'ios', file))
+        ..createSync(recursive: true)
+        ..writeAsStringSync(text);
+    }
+
+    write(
+      'consumer',
+      'consumer.podspec.json',
+      '''
+      {"name":"consumer",
+      "source_files":"Consumer.m","dependencies":{"Native/Extra":["~> 1.0"]}}''',
+    );
+    write('consumer', 'Consumer.m', '');
+    write('provider', 'provider.podspec.json', '''
+      {"name":"Native","version":"1.1",
+      "default_subspecs":["Core"],"subspecs":[{"name":"Core","source_files":"Core.m"},
+      {"name":"Extra","resources":"extra.txt"}]}''');
+    write('provider', 'Core.m', '');
+    write('provider', 'extra.txt', 'extra');
+    final prepared = await preparePlugins(
+      plugins: [
+        for (final name in ['consumer', 'provider'])
+          IosPlugin(
+            name: name,
+            fileSystem: fs,
+            packageRoot: p.join(dir.path, name),
+          ),
+      ],
+      projectRoot: dir.path,
+      workspace: SwiftPmWorkspace.forProject(
+        dir.path,
+        environment: {'XCROSS_CACHE_DIR': dir.path},
+        policy: runtime.flutterPolicy,
+      ),
+      fileSystem: fs,
+    );
+    expect(prepared.plugins.map((plugin) => plugin.name), [
+      'consumer',
+      'provider',
+    ]);
+    expect(prepared.resources.resources.single.relative, 'extra.txt');
+    expect(
+      File(prepared.plugins.first.swiftPackageManifest).readAsStringSync(),
+      contains('.product(name: "provider", package: "provider")'),
+    );
+  });
   test(
     'shared Darwin pod, dual-published plugin and native dependency build together',
     () async {
