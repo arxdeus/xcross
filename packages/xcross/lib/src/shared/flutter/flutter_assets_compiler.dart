@@ -131,6 +131,7 @@ final class FlutterAssetsCompiler {
           root,
           package,
           transformers: shader.transformers,
+          canReuseAssembly: shader.platforms.isEmpty && shader.flavors.isEmpty,
         );
         if (!fileSystem.file(asset.source).existsSync()) {
           throw FlutterBuildError('$owner: shader not found: ${asset.key}');
@@ -153,6 +154,7 @@ final class FlutterAssetsCompiler {
     for (final asset in sources.values) {
       await transformer.process(
         asset,
+        shader: true,
         consume: (input) => compiler.compile(
           source: input,
           includeDirectory: paths.dirname(asset.source),
@@ -197,6 +199,7 @@ final class FlutterAssetsCompiler {
     String root,
     String? package, {
     List<PubspecAssetTransformer> transformers = const [],
+    bool canReuseAssembly = true,
   }) async {
     final segments = p.url.split(entry);
     final local = paths.joinAll([root, ...segments]);
@@ -212,6 +215,7 @@ final class FlutterAssetsCompiler {
           key: entry,
           source: paths.joinAll([paths.fromUri(target), ...segments.skip(2)]),
           transformers: transformers,
+          canReuseAssembly: canReuseAssembly,
         );
       }
     }
@@ -219,6 +223,7 @@ final class FlutterAssetsCompiler {
       key: package == null ? entry : p.url.join('packages', package, entry),
       source: local,
       transformers: transformers,
+      canReuseAssembly: canReuseAssembly,
     );
   }
 
@@ -311,6 +316,7 @@ final class FlutterAssetsCompiler {
             ),
             source: file,
             transformers: asset.transformers,
+            canReuseAssembly: asset.canReuseAssembly,
           ),
       ];
       if (files.isEmpty) {
@@ -326,6 +332,7 @@ final class FlutterAssetsCompiler {
         root,
         package,
         transformers: asset.transformers,
+        canReuseAssembly: asset.platforms.isEmpty && asset.flavors.isEmpty,
       );
       if (asset.isDirectory) {
         final dir = fileSystem.directory(resolved.source);
@@ -343,6 +350,7 @@ final class FlutterAssetsCompiler {
               key: p.url.join(resolved.key, paths.basename(file.path)),
               source: file.path,
               transformers: resolved.transformers,
+              canReuseAssembly: resolved.canReuseAssembly,
             ),
           );
         }

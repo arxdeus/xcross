@@ -13,11 +13,16 @@ final class ResolvedFlutterAsset {
     required this.key,
     required this.source,
     this.transformers = const [],
+    this.canReuseAssembly = true,
   });
 
   final String key;
   final String source;
   final List<PubspecAssetTransformer> transformers;
+
+  /// Flutter's auxiliary bundle may select a different platform or flavor
+  /// for the same key. Run conditional declarations with the iOS selection.
+  final bool canReuseAssembly;
 }
 
 /// A package contributing assets, fonts or shaders to the app.

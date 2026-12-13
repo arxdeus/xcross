@@ -105,7 +105,9 @@ $appAssets''');
     );
   }
 
-  Future<Map<String, List<String>>> bundle() async {
+  Future<Map<String, List<String>>> bundle({
+    Future<String> Function()? assembleAssets,
+  }) async {
     // The host's own file system and path style, so the test also runs on
     // Windows (the iPhone test runtime is a Linux host).
     final host = detectPlatformHost();
@@ -137,6 +139,7 @@ $appAssets''');
         dart: Platform.resolvedExecutable,
         buildMode: FlutterBuildMode.release,
         projectRoot: app,
+        assembleAssets: assembleAssets,
       ),
     );
     compiler.writeManifests(out, manifest, const []);
@@ -191,6 +194,37 @@ $appAssets''');
   });
 
   test(
+    'reuses one Flutter assembly for transformed dependency variants',
+    () async {
+      writeProject(
+        depAssets: '''
+    - path: assets/
+      transformers:
+        - package: must_not_run''',
+      );
+      final assembled = p.join(tmp.path, 'assembled');
+      final assets = p.join(assembled, 'packages', 'dep', 'assets');
+      write(p.join(assets, 'a.json'), 'transformed');
+      write(p.join(assets, '2.0x', 'a.json'), 'scaled');
+      File(fixture).copySync(p.join(assembled, 'AssetManifest.bin'));
+      var calls = 0;
+      await bundle(
+        assembleAssets: () async {
+          calls++;
+          return assembled;
+        },
+      );
+      expect(calls, 1);
+      final output = p.join(out, 'packages', 'dep', 'assets');
+      expect(File(p.join(output, 'a.json')).readAsStringSync(), 'transformed');
+      expect(
+        File(p.join(output, '2.0x', 'a.json')).readAsStringSync(),
+        'scaled',
+      );
+    },
+  );
+
+  test(
     'chains transformers and transforms dependency directory variants',
     () async {
       final dep = p.join(tmp.path, 'dep');
@@ -239,11 +273,21 @@ void main(List<String> args) {
 ''',
         depAssets: '''
     - path: assets/
+      platforms: [ios]
       transformers:
         - package: dep
           args: ['variant']''',
       );
-      final manifest = await bundle();
+      // Stale output absent from the manifest, and an Android assembly's
+      // matching key for an iOS-specific declaration, must both be ignored.
+      final assembled = p.join(tmp.path, 'assembled');
+      write(p.join(assembled, 'assets', 'selected.txt'), 'stale');
+      write(
+        p.join(assembled, 'packages', 'dep', 'assets', 'a.json'),
+        'android',
+      );
+      File(fixture).copySync(p.join(assembled, 'AssetManifest.bin'));
+      final manifest = await bundle(assembleAssets: () async => assembled);
       expect(manifest, {
         'packages/dep/art/label.txt': [
           'packages/dep/art/label.txt',

@@ -41,6 +41,7 @@ final class FlutterDebugBundler<T extends PlatformHostInterface> {
     required this.flutterRoot,
     required this.outputDir,
     required this.deploymentTarget,
+    this.assembleAssets,
     this.entrypoint = 'lib/main.dart',
     this.treeShakeIcons = false,
     this.snapshotter,
@@ -54,6 +55,7 @@ final class FlutterDebugBundler<T extends PlatformHostInterface> {
   final String flutterRoot;
   final String outputDir;
   final IosDeploymentTarget deploymentTarget;
+  final Future<String> Function()? assembleAssets;
 
   /// Dart entrypoint to compile (default: `lib/main.dart`).
   final String entrypoint;
@@ -113,6 +115,7 @@ final class FlutterDebugBundler<T extends PlatformHostInterface> {
           dart: engineCache.dart,
           buildMode: kernel.buildMode,
           projectRoot: projectRoot,
+          assembleAssets: assembleAssets,
         ),
         shaders: ImpellerShaderCompiler(
           runner: runtime.runner,
