@@ -20,11 +20,13 @@ final class PodResolverCache {
   const PodResolverCache(
     this.fs,
     this.root, {
+    required this.createHttpClient,
     this.maxDownload = 128 << 20,
     this.maxEntry = 64 << 20,
     this.maxExpanded = 256 << 20,
     this.maxEntries = 20000,
   });
+  final http.Client Function() createHttpClient;
   final int maxDownload;
   final int maxEntry;
   final int maxExpanded;
@@ -228,53 +230,53 @@ final class PodResolverCache {
       await file.writeAsBytes(entry.value());
     }
   }
-}
 
-Future<Uint8List> _get(Uri initial, int limit) async {
-  var uri = initial;
-  final client = http.Client();
-  try {
-    for (var i = 0; i < 6; i++) {
-      if (uri.scheme != 'https' ||
-          uri.host.isEmpty ||
-          uri.userInfo.isNotEmpty) {
-        throw XcrossError(
-          'Only HTTPS URLs are allowed for CocoaPods downloads.',
-        );
-      }
-      final response = await client
-          .send(http.Request('GET', uri)..followRedirects = false)
-          .timeout(const Duration(seconds: 30));
-      final location = response.headers['location'];
-      if (response.statusCode >= 300 &&
-          response.statusCode < 400 &&
-          location != null) {
-        await response.stream.listen(null).cancel();
-        uri = uri.resolve(location);
-        continue;
-      }
-      if (response.statusCode != 200) {
-        throw XcrossError(
-          'CocoaPods download failed: HTTP ${response.statusCode} from ${uri.host}${uri.path}',
-        );
-      }
-      final bytes = BytesBuilder(copy: false);
-      final timer = Stopwatch()..start();
-      await for (final chunk in response.stream.timeout(
-        const Duration(seconds: 30),
-      )) {
-        if (timer.elapsed > const Duration(minutes: 3)) {
-          throw XcrossError('CocoaPods download timed out');
+  Future<Uint8List> _get(Uri initial, int limit) async {
+    var uri = initial;
+    final client = createHttpClient();
+    try {
+      for (var i = 0; i < 6; i++) {
+        if (uri.scheme != 'https' ||
+            uri.host.isEmpty ||
+            uri.userInfo.isNotEmpty) {
+          throw XcrossError(
+            'Only HTTPS URLs are allowed for CocoaPods downloads.',
+          );
         }
-        if (chunk.length > limit - bytes.length) {
-          throw XcrossError('CocoaPods download exceeds $limit bytes');
+        final response = await client
+            .send(http.Request('GET', uri)..followRedirects = false)
+            .timeout(const Duration(seconds: 30));
+        final location = response.headers['location'];
+        if (response.statusCode >= 300 &&
+            response.statusCode < 400 &&
+            location != null) {
+          await response.stream.listen(null).cancel();
+          uri = uri.resolve(location);
+          continue;
         }
-        bytes.add(chunk);
+        if (response.statusCode != 200) {
+          throw XcrossError(
+            'CocoaPods download failed: HTTP ${response.statusCode} from ${uri.host}${uri.path}',
+          );
+        }
+        final bytes = BytesBuilder(copy: false);
+        final timer = Stopwatch()..start();
+        await for (final chunk in response.stream.timeout(
+          const Duration(seconds: 30),
+        )) {
+          if (timer.elapsed > const Duration(minutes: 3)) {
+            throw XcrossError('CocoaPods download timed out');
+          }
+          if (chunk.length > limit - bytes.length) {
+            throw XcrossError('CocoaPods download exceeds $limit bytes');
+          }
+          bytes.add(chunk);
+        }
+        return bytes.takeBytes();
       }
-      return bytes.takeBytes();
+      throw XcrossError('Too many CocoaPods redirects from ${uri.host}');
+    } finally {
+      client.close();
     }
-    throw XcrossError('Too many CocoaPods redirects from ${uri.host}');
-  } finally {
-    client.close();
   }
 }

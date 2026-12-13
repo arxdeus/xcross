@@ -333,6 +333,7 @@ final class WindowsXcrossHostContext
       resolution: resolution.appleTools,
     );
     return HostFlutterFeatureServices<WindowsHostInterface>(
+      createHttpClient: createHttpClient,
       swiftPm: swiftPm,
       repository: repository,
       toolchain: toolchain,

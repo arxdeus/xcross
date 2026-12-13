@@ -29,6 +29,7 @@ void main() {
   }) => PodResolverCache(
     const IoFileSystem(longPathPrefix: true),
     root.path,
+    createHttpClient: http.Client.new,
     maxDownload: download,
     maxEntry: entry,
     maxExpanded: total,

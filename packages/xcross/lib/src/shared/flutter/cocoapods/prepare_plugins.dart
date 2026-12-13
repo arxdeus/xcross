@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
+import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/flutter/build/ios_plugins.dart';
@@ -53,6 +54,7 @@ Future<PreparedPlugins> preparePlugins({
   required String projectRoot,
   required SwiftPmWorkspace workspace,
   required HostFileSystemInterface fileSystem,
+  required http.Client Function() createHttpClient,
 }) async {
   final swift = <String, IosPlugin>{};
   final local = <String, PodInput>{};
@@ -77,6 +79,7 @@ Future<PreparedPlugins> preparePlugins({
     return PreparedPlugins(swift.values.toList(), const PodResources([], []));
   }
   for (final pod in await resolvePodDependencies(
+    createHttpClient: createHttpClient,
     fileSystem: fileSystem,
     projectRoot: projectRoot,
     cacheRoot: workspace.cacheRoot,

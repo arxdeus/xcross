@@ -6,6 +6,7 @@ import 'dart:convert';
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:crypto/crypto.dart';
+import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/errors/errors.dart';
@@ -21,6 +22,7 @@ import 'package:yaml/yaml.dart';
 @internal
 Future<List<PodInput>> resolvePodDependencies({
   required HostFileSystemInterface fileSystem,
+  required http.Client Function() createHttpClient,
   required String projectRoot,
   required String cacheRoot,
   required List<PodInput> pods,
@@ -30,7 +32,11 @@ Future<List<PodInput>> resolvePodDependencies({
 }) async {
   final roots = {for (final pod in pods) pod.spec.name: pod};
   final ios = p.join(projectRoot, 'ios');
-  final cache = PodResolverCache(fileSystem, p.join(cacheRoot, 'cocoapods'));
+  final cache = PodResolverCache(
+    fileSystem,
+    p.join(cacheRoot, 'cocoapods'),
+    createHttpClient: createHttpClient,
+  );
   final selected = <String, PodSelection>{};
   Map<String, String>? pins;
   for (var round = 0; round < 64; round++) {

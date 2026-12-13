@@ -12,6 +12,7 @@ import 'package:cli_kit/shared/errors/errors.dart';
 import 'package:cli_kit/shared/process/process_models.dart';
 import 'package:crypto/crypto.dart';
 import 'package:darwin_sdk_kit/target/iphone/iphone_build_platform.dart';
+import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:propertylistserialization/propertylistserialization.dart';
@@ -51,6 +52,7 @@ final _windowsRuntime = testWindowsSwiftPmRuntime();
 
 final _plugins = GeneratedPluginsPackage(
   _swiftPmRuntime.flutterPolicy,
+  createHttpClient: http.Client.new,
   runner: _swiftPmRuntime.runner,
   sdkRepository: _swiftPmRuntime.sdkRepository,
   toolchain: _swiftPmRuntime.toolchainResolver,

@@ -14,6 +14,7 @@ import 'package:darwin_sdk_kit/shared/sdk/darwin_sdk_repository.dart';
 import 'package:darwin_sdk_kit/shared/toolchain/darwin_toolchain_resolver.dart';
 import 'package:darwin_sdk_kit/target/iphone/iphone_target.dart';
 import 'package:darwin_sdk_kit/target/simulator/simulator_target.dart';
+import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
 import 'package:xcross/src/composition/swiftpm/swiftpm_checkout.dart';
 import 'package:xcross/src/composition/swiftpm/swiftpm_foundation.dart';
@@ -194,6 +195,7 @@ FlutterBuildRuntime<LinuxHost> testFlutterRuntime(
   );
   final plugins = GeneratedPluginsPackage(
     policy,
+    createHttpClient: http.Client.new,
     runner: runner,
     sdkRepository: repository,
     toolchain: toolchain,

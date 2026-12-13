@@ -10,6 +10,7 @@ import 'package:cli_kit/shared/process/process.dart';
 import 'package:crypto/crypto.dart';
 import 'package:darwin_sdk_kit/shared/sdk/darwin_sdk_repository.dart';
 import 'package:darwin_sdk_kit/shared/toolchain/darwin_toolchain_resolver.dart';
+import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/flutter/build/ios_plugins.dart';
@@ -74,6 +75,7 @@ List<String> flutterPluginBuildArguments(
 final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
   GeneratedPluginsPackage(
     FlutterTargetBuildPolicy<T> policy, {
+    required http.Client Function() createHttpClient,
     required ProcessRunner<T> runner,
     required DarwinSdkRepository<T> sdkRepository,
     required DarwinToolchainResolver<T> toolchain,
@@ -115,17 +117,20 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
              gatePlatform,
            ),
          ),
+         createHttpClient: createHttpClient,
        );
 
   /// Builds Flutter plugins through [builder], whose engine must be
   /// configured for [policy].
   GeneratedPluginsPackage.withBuilder(
     FlutterTargetBuildPolicy<T> policy,
-    this.builder,
-  ) : staging = FlutterSwiftPmStaging<T>(builder.engine, policy);
+    this.builder, {
+    required this.createHttpClient,
+  }) : staging = FlutterSwiftPmStaging<T>(builder.engine, policy);
 
   /// The generic SwiftPM build facade the plugins package builds through.
   final SwiftPmPackageBuilder<T> builder;
+  final http.Client Function() createHttpClient;
   SwiftPmRuntime<T> get runtime => builder.engine;
 
   /// Flutter plugin staging (manifest, registrant, overlays, discovery).
@@ -163,6 +168,7 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
     () async {
       final outputDir = workspace.packages;
       final prepared = await preparePlugins(
+        createHttpClient: createHttpClient,
         plugins: plugins,
         projectRoot: projectRoot,
         workspace: workspace,

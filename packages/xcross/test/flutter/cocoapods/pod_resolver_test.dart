@@ -31,6 +31,7 @@ void main() {
 
   Future<List<PodInput>> resolve(Map<String, List<String>> deps) =>
       resolvePodDependencies(
+        createHttpClient: http.Client.new,
         fileSystem: const IoFileSystem(longPathPrefix: true),
         projectRoot: project.path,
         cacheRoot: p.join(project.path, 'cache'),
@@ -72,6 +73,7 @@ void main() {
         '{"name":"Middle","dependencies":{"Local/$sub":["$constraint"]}}',
       );
       final resolved = await resolvePodDependencies(
+        createHttpClient: http.Client.new,
         fileSystem: const IoFileSystem(longPathPrefix: true),
         projectRoot: project.path,
         cacheRoot: p.join(project.path, 'cache'),

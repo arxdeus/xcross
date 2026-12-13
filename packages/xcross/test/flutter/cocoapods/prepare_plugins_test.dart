@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:darwin_sdk_kit/target/iphone/iphone_build_platform.dart';
+import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/flutter/build/ios_plugins.dart';
@@ -45,6 +46,7 @@ void main() {
     write('provider', 'Core.m', '');
     write('provider', 'extra.txt', 'extra');
     final prepared = await preparePlugins(
+      createHttpClient: http.Client.new,
       plugins: [
         for (final name in ['consumer', 'provider'])
           IosPlugin(
@@ -150,6 +152,7 @@ void main() {
       ).resolve(root, platform: const IPhoneBuildPlatform());
       expect(target.version, '15.2');
       Future<PreparedPlugins> prepare() => preparePlugins(
+        createHttpClient: http.Client.new,
         plugins: PluginDiscovery(fs).discoverSync(root),
         projectRoot: root,
         workspace: workspace,
