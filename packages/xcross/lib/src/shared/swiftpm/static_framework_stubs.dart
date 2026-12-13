@@ -512,7 +512,7 @@ final class StaticFrameworkStubs {
           ..add(
             words([
               fileOffset + fileSize,
-              modern ? 0 : 2,
+              if (modern) 0 else 2,
               0,
               0,
               0x80000400,
