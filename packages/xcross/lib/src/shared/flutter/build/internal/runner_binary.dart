@@ -3,6 +3,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/apple/launch_screen/storyboardc/launch_storyboard_compiler.dart';
+
+@internal
+typedef RunnerStoryboard = ({String directory, CompiledStoryboard compiled});
 
 /// Result of building the ObjC Runner shim: the xcframework used and the
 /// linked Runner binary path.
@@ -15,6 +19,8 @@ final class RunnerBinary {
     required this.sdkName,
     this.sdkPath,
     this.sceneDelegateClass,
+    this.mainStoryboard,
+    this.moduleName,
   });
 
   final String xcframework;
@@ -29,4 +35,6 @@ final class RunnerBinary {
   /// The project's scene delegate when its Runner sources were compiled.
   /// Null means the generic runner shim's delegate is used.
   final String? sceneDelegateClass;
+  final RunnerStoryboard? mainStoryboard;
+  final String? moduleName;
 }

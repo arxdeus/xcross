@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import 'package:apple_developer_kit/host/shared/apple_host_services.dart';
 import 'package:apple_developer_kit/shared/errors/errors.dart';
 import 'package:apple_developer_kit/shared/signing/signing_asset.dart';
+import 'package:apple_developer_kit/src/shared/signing/internal/single_arm64_image.dart';
 import 'package:apple_developer_kit/src/shared/signing/macho_signer.dart';
 import 'package:basic_utils/basic_utils.dart';
 import 'package:crypto/crypto.dart';
@@ -77,6 +78,130 @@ void main() {
       expect(Directory(fixture.logicalRoot).listSync(), isEmpty);
     },
   );
+
+  group('single arm64 FAT dylib', () {
+    const offset = 1 << 14;
+    late File file;
+    late Uint8List original;
+
+    setUp(() {
+      file = File('${temporaryDirectory.path}/Framework');
+      original = SingleArm64Image.wrap(_macho(fileType: _mhDylib), file.path);
+    });
+
+    Future<void> sign() => signer.signFile(
+      file.path,
+      identifier: 'dev.xcross.Framework',
+      teamIdentifier: 'TESTTEAM123',
+      entitlements: const {},
+      signingTime: signingTime,
+    );
+
+    test('preflights unchanged and updates slice size and signature', () async {
+      file.writeAsBytesSync(original);
+      await signer.preflight(file.path);
+      expect(file.readAsBytesSync(), original);
+      await sign();
+      final signed = file.readAsBytesSync();
+      expect(signed.length, greaterThan(original.length));
+      expect(_u32be(signed, 0), 0xcafebabe);
+      expect(_u32be(signed, 4), 1);
+      expect(_u32be(signed, 16), offset);
+      expect(_u32be(signed, 20), signed.length - offset);
+      expect(_u32be(signed, 24), 14);
+      final image = signed.sublist(offset);
+      expect(_u32le(image, 12), _mhDylib);
+      final command = _codeSignatureCommand(image);
+      final limit = _u32le(image, command + 8);
+      expect(limit, original.length - offset);
+      expect(_u32le(image, command + 12), image.length - limit);
+      final directory = _signatureSlots(image, limit)[0]!;
+      expect(_u32be(directory, 32), limit);
+      expect(
+        directory.sublist(_u32be(directory, 16)),
+        sha256.convert(image.sublist(0, limit)).bytes,
+      );
+      await signer.preflight(file.path);
+    });
+
+    final corruptions = <String, void Function(ByteData)>{
+      'padding': (data) => data.setUint8(offset - 1, 1),
+      'zero count': (data) => data.setUint32(4, 0),
+      'multiple slices': (data) => data.setUint32(4, 2),
+      'outer CPU': (data) => data.setUint32(8, 7),
+      'outer subtype': (data) => data.setUint32(12, 2),
+      'offset': (data) => data.setUint32(16, offset - 1),
+      'size': (data) => data.setUint32(20, data.lengthInBytes - offset - 1),
+      'alignment': (data) => data.setUint32(24, 12),
+      'inner subtype': (data) => data.setUint32(offset + 8, 2, Endian.little),
+      'inner executable': (data) =>
+          data.setUint32(offset + 12, _mhExecute, Endian.little),
+      'overlapping slices': (data) {
+        data.setUint32(4, 2);
+        original.setRange(28, 48, original, 8);
+      },
+    };
+    for (final entry in corruptions.entries) {
+      test('rejects ${entry.key} without rewriting', () async {
+        entry.value(ByteData.sublistView(original));
+        file.writeAsBytesSync(original);
+        final rejected = throwsA(
+          isA<AppleError>().having(
+            (error) => error.message,
+            'message',
+            contains('fat_arch'),
+          ),
+        );
+        await expectLater(signer.preflight(file.path), rejected);
+        await expectLater(sign(), rejected);
+        expect(file.readAsBytesSync(), original);
+      });
+    }
+  });
+
+  test('ad hoc iOS framework shrinks the seal and hashes 16K pages', () {
+    final original = _macho(
+      fileType: _mhDylib,
+      linkeditPrefix: 16384,
+      signatureCapacity: 65536,
+    )..[20480 + 1024] = 1;
+    final signer = MachOSigner.adHocIosFramework();
+    Uint8List sign(Uint8List bytes) => signer.signBytes(
+      path: 'Flutter.framework/Flutter',
+      bytes: bytes,
+      identifier: 'io.flutter.flutter',
+      teamIdentifier: null,
+      entitlements: const {},
+    );
+    final signed = sign(original);
+    final command = _codeSignatureCommand(signed);
+    final limit = _u32le(signed, command + 8);
+    expect(limit, 20480);
+    final size = _u32le(signed, command + 12);
+    expect(size, _align(_u32be(signed, limit + 4) + 18000, 16));
+    expect(signed.length, limit + size);
+    expect(signed[limit + 1024], 1);
+    expect(
+      _u64le(signed, command + 16 + 32),
+      _align(signed.length - 4096, 16384),
+    );
+    final slots = _signatureSlots(signed, limit);
+    expect(slots.keys, [0, 2, 0x10000]);
+    expect(slots[2], [0xfa, 0xde, 0x0c, 1, 0, 0, 0, 12, 0, 0, 0, 0]);
+    expect(slots[0x10000]!.length, 8);
+    final directory = slots[0]!;
+    expect(_u32be(directory, 8), 0x20400);
+    expect(_u32be(directory, 12), 2);
+    expect(_u32be(directory, 24), 3);
+    expect(_u32be(directory, 28), 2);
+    expect(directory[39], 14);
+    final hashes = _u32be(directory, 16);
+    expect(directory.sublist(hashes), [
+      ...sha256.convert(signed.sublist(0, 16384)).bytes,
+      ...sha256.convert(signed.sublist(16384, limit)).bytes,
+    ]);
+    expect(sign(signed), signed);
+  });
 
   test('adds LC_CODE_SIGNATURE and builds SHA-256 signing slots', () {
     final original = _macho();

@@ -4,7 +4,9 @@
 
 import 'dart:typed_data';
 
+import 'package:apple_developer_kit/src/shared/signing/adhoc_framework_signer.dart';
 import 'package:apple_developer_kit/src/shared/signing/macho_signer.dart';
+import 'package:cli_kit/shared/platform/platform_host.dart';
 
 /// Writes ad-hoc code signatures (`codesign -s -`) that carry entitlements.
 ///
@@ -31,5 +33,23 @@ abstract final class AdHocSigner {
     teamIdentifier: null,
     entitlements: entitlements,
     infoPlistBytes: infoPlist,
+  );
+
+  static Uint8List signLinkerStub(
+    Uint8List bytes, {
+    required String path,
+    required String identifier,
+  }) => MachOSigner.signLinkerStub(bytes, path: path, identifier: identifier);
+
+  static Future<bool> signFramework(
+    PlatformHostInterface host,
+    String framework, {
+    bool universal = false,
+    Uint8List Function(Uint8List)? prepareForSigning,
+  }) => AdHocFrameworkSigner.signFramework(
+    host,
+    framework,
+    universal: universal,
+    prepareForSigning: prepareForSigning,
   );
 }

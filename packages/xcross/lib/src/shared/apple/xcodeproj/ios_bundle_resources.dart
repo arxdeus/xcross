@@ -2,6 +2,7 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import 'dart:collection';
 import 'dart:io';
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
@@ -87,12 +88,33 @@ final class IosBundleResources {
   final p.Context paths;
   final PbxProjectReader projects;
 
+  Future<StagedIosResources> storyboardInputs({
+    required String projectRoot,
+    required String configuration,
+  }) => _collect(projectRoot: projectRoot, configuration: configuration);
+
   /// Copies the target's resources into [bundleDir] and returns the asset
   /// catalogs and storyboards that need compiling instead.
   Future<StagedIosResources> stage({
     required String projectRoot,
     required String bundleDir,
     String configuration = 'Debug',
+    String? iosDirectory,
+    bool skipDevelopmentAssets = false,
+    void Function(String message)? warn,
+  }) => _collect(
+    projectRoot: projectRoot,
+    bundleDir: bundleDir,
+    configuration: configuration,
+    iosDirectory: iosDirectory,
+    skipDevelopmentAssets: skipDevelopmentAssets,
+    warn: warn,
+  );
+
+  Future<StagedIosResources> _collect({
+    required String projectRoot,
+    required String configuration,
+    String? bundleDir,
     String? iosDirectory,
     bool skipDevelopmentAssets = false,
     void Function(String message)? warn,
@@ -135,6 +157,9 @@ final class IosBundleResources {
         ? _developmentAssetPaths(project, target, configuration)
         : const <String>[];
     for (var source in resources) {
+      if (bundleDir == null && paths.extension(source) != '.storyboard') {
+        continue;
+      }
       if (developmentAssets.any(
         (dir) => paths.equals(dir, source) || paths.isWithin(dir, source),
       )) {
@@ -163,6 +188,7 @@ final class IosBundleResources {
         source = compiled;
       }
 
+      if (bundleDir == null) continue;
       if (paths.extension(source).toLowerCase() == '.xcstrings') {
         final xcstrings = _sourceType(source) != FileSystemEntityType.notFound
             ? source
@@ -286,15 +312,18 @@ final class IosBundleResources {
   StagedIosResources _conventionalResources(String projectRoot) {
     final runner = paths.join(projectRoot, 'ios', 'Runner');
     final catalog = paths.join(runner, 'Assets.xcassets');
-    final launch = paths.join(runner, 'Base.lproj', 'LaunchScreen.storyboard');
+    final base = paths.join(runner, 'Base.lproj');
     return StagedIosResources(
       assetCatalogs: [if (fileSystem.directory(catalog).existsSync()) catalog],
       storyboards: [
-        if (fileSystem.file(launch).existsSync() &&
-            !fileSystem
-                .directory(paths.setExtension(launch, '.storyboardc'))
-                .existsSync())
-          launch,
+        for (final name in ['LaunchScreen', 'Main'])
+          if (fileSystem
+                  .file(paths.join(base, '$name.storyboard'))
+                  .existsSync() &&
+              !fileSystem
+                  .directory(paths.join(base, '$name.storyboardc'))
+                  .existsSync())
+            paths.join(base, '$name.storyboard'),
       ],
     );
   }
@@ -382,8 +411,11 @@ final class IosBundleResources {
 /// --convert binary1`).
 @internal
 List<int> binaryPlistResource(String xml) {
+  final value = PropertyListSerialization.propertyListWithString(xml);
   final data = PropertyListSerialization.dataWithPropertyList(
-    PropertyListSerialization.propertyListWithString(xml),
+    value is Map<Object?, Object?>
+        ? SplayTreeMap<String, Object?>.from(value)
+        : value,
   );
   return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
 }

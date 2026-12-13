@@ -60,11 +60,13 @@ final class StaticFrameworkStubs {
     required this.fileSystem,
     required this.paths,
     required this.copier,
+    this.linkerSignedStubs = false,
   });
 
   final HostFileSystemInterface fileSystem;
   final p.Context paths;
   final RecursiveDirectoryCopier copier;
+  final bool linkerSignedStubs;
 
   /// Entries of a slice framework Xcode does not embed.
   static const excluded = {
@@ -386,18 +388,22 @@ final class StaticFrameworkStubs {
         minimumOs: minimum,
         sdk: sdkVersion ?? minimum,
       );
-      try {
-        stub = AdHocSigner.sign(
-          stub,
-          path: paths.join(destination, name),
-          identifier: name,
-          entitlements: const {},
-          infoPlist: info,
-        );
-      } on AppleError {
-        // Left unsigned: the bundle signer signs every framework anyway.
-      }
       final binary = paths.join(destination, name);
+      if (linkerSignedStubs && !simulator) {
+        stub = AdHocSigner.signLinkerStub(stub, path: binary, identifier: name);
+      } else {
+        try {
+          stub = AdHocSigner.sign(
+            stub,
+            path: binary,
+            identifier: name,
+            entitlements: const {},
+            infoPlist: info,
+          );
+        } on AppleError {
+          // Left unsigned: the bundle signer signs every framework anyway.
+        }
+      }
       await fileSystem.file(binary).writeAsBytes(stub, flush: true);
       fileSystem.makeExecutable(binary);
       embedded.add(destination);
@@ -445,6 +451,11 @@ final class StaticFrameworkStubs {
 
   static const _pageSize = 0x4000;
   static const _lcEncryptionInfo64 = 0x2c;
+  static const _lcDyldChainedFixups = 0x80000034;
+  static const _lcDyldExportsTrie = 0x80000033;
+  static const _lcSourceVersion = 0x2a;
+  static const _lcFunctionStarts = 0x26;
+  static const _lcDataInCode = 0x29;
 
   /// A thin arm64 `MH_DYLIB` with no code and no symbols, linking only
   /// libSystem: what `ld64 -dylib` makes of no objects. Leaves room for the
@@ -456,6 +467,8 @@ final class StaticFrameworkStubs {
     required String sdk,
   }) {
     const libSystem = '/usr/lib/libSystem.B.dylib';
+    final minimum = encodeVersion(minimumOs);
+    final modern = platform == platformIos && minimum >= (15 << 16);
     final commands = BytesBuilder();
     var count = 0;
     void command(int type, List<int> body) {
@@ -502,21 +515,56 @@ final class StaticFrameworkStubs {
           ..add(ascii.encode(name.padRight(16, '\u0000')))
           ..add(words([vmAddress + fileSize, 0], width: 8))
           // S_REGULAR | S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS
-          ..add(words([fileOffset + fileSize, 2, 0, 0, 0x80000400, 0, 0, 0]));
+          ..add(
+            words([
+              fileOffset + fileSize,
+              if (modern) 0 else 2,
+              0,
+              0,
+              0x80000400,
+              0,
+              0,
+              0,
+            ]),
+          );
       }
       return body.toBytes();
     }
 
-    Uint8List dylib(String path, int current, int compatibility) {
+    Uint8List dylib(
+      String path,
+      int current,
+      int compatibility, {
+      int timestamp = 2,
+    }) {
       final body = BytesBuilder()
-        ..add(words([24, 2, current, compatibility]))
+        ..add(words([24, timestamp, current, compatibility]))
         ..add(utf8.encode(path))
         ..addByte(0);
       return body.toBytes();
     }
 
-    // __LINKEDIT holds only an empty string table (one space and padding).
-    const linkeditSize = 8;
+    const startsOffset = 32;
+    const segmentCount = 2;
+    const importsOffset = startsOffset + 4 * (1 + segmentCount);
+    late final fixups = words([
+      0,
+      startsOffset,
+      importsOffset,
+      importsOffset,
+      0,
+      1,
+      0,
+      0,
+      segmentCount,
+      ...List.filled(segmentCount, 0),
+      0,
+    ]);
+    late final exportsOffset = _pageSize + fixups.length;
+    late final functionsOffset = exportsOffset + 8;
+    final symbolsOffset = modern ? functionsOffset + 8 : _pageSize;
+    const stringTableSize = 8;
+    final linkeditSize = symbolsOffset - _pageSize + stringTableSize;
     const vmProtRead = 1;
     const vmProtReadExecute = 5;
     command(
@@ -542,23 +590,39 @@ final class StaticFrameworkStubs {
         vmProtRead,
       ),
     );
-    command(0x22 | 0x80000000, words(List.filled(10, 0))); // LC_DYLD_INFO_ONLY
-    command(0x2, words([_pageSize, 0, _pageSize, linkeditSize])); // LC_SYMTAB
+    if (modern) {
+      command(0xd, dylib(installName, 0, 0, timestamp: 1));
+      command(_lcDyldChainedFixups, words([_pageSize, fixups.length]));
+      command(_lcDyldExportsTrie, words([exportsOffset, 8]));
+    } else {
+      command(
+        0x22 | 0x80000000,
+        words(List.filled(10, 0)),
+      ); // LC_DYLD_INFO_ONLY
+    }
+    command(
+      0x2,
+      words([symbolsOffset, 0, symbolsOffset, stringTableSize]),
+    ); // LC_SYMTAB
     command(0xb, words(List.filled(18, 0))); // LC_DYSYMTAB
-    command(0xd, dylib(installName, 0x10000, 0x10000)); // LC_ID_DYLIB
-    final digest = sha256.convert(utf8.encode('$installName\u0000$platform'));
-    final uuid = Uint8List.fromList(digest.bytes.sublist(0, 16));
-    uuid[6] = (uuid[6] & 0x0f) | 0x30;
-    uuid[8] = (uuid[8] & 0x3f) | 0x80;
-    command(0x1b, uuid); // LC_UUID
+    if (!modern) {
+      command(0xd, dylib(installName, 0x10000, 0x10000)); // LC_ID_DYLIB
+    }
+    final uuidOffset = 32 + commands.length + 8;
+    command(0x1b, Uint8List(16));
     command(
       0x32, // LC_BUILD_VERSION
-      words([platform, encodeVersion(minimumOs), encodeVersion(sdk), 0]),
+      words([platform, minimum, encodeVersion(sdk), 0]),
     );
+    if (modern) command(_lcSourceVersion, words([0, 0]));
     if (platform == platformIos) {
       command(_lcEncryptionInfo64, words([_pageSize, 0, 0, 0]));
     }
     command(0xc, dylib(libSystem, 0x054c0000, 0x10000)); // LC_LOAD_DYLIB
+    if (modern) {
+      command(_lcFunctionStarts, words([functionsOffset, 8]));
+      command(_lcDataInCode, words([symbolsOffset, 0]));
+    }
     final loadCommands = commands.toBytes();
     final header = ByteData(32)
       ..setUint32(0, 0xfeedfacf, Endian.little)
@@ -572,7 +636,13 @@ final class StaticFrameworkStubs {
     final file = Uint8List(_pageSize + linkeditSize)
       ..setRange(0, 32, header.buffer.asUint8List())
       ..setRange(32, 32 + loadCommands.length, loadCommands);
-    file[_pageSize] = 0x20;
+    if (modern) file.setRange(_pageSize, exportsOffset, fixups);
+    file[symbolsOffset] = 0x20;
+    final digest = sha256.convert(file);
+    final uuid = Uint8List.sublistView(file, uuidOffset, uuidOffset + 16)
+      ..setRange(0, 16, digest.bytes);
+    uuid[6] = (uuid[6] & 0x0f) | 0x30;
+    uuid[8] = (uuid[8] & 0x3f) | 0x80;
     return file;
   }
 }

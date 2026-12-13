@@ -8,6 +8,7 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:xcross/src/shared/apple/mach_o_code_signature.dart';
+import 'package:xcross/src/shared/artifact/plist_mutations.dart';
 
 /// The entitlements a Compose build recorded in the app's `Info.plist`.
 ///
@@ -49,7 +50,9 @@ final class AppEntitlements {
     if (!plist.existsSync()) return const {};
     final String xml;
     try {
-      xml = plist.readAsStringSync();
+      xml = BundlePlist.decode(plist.readAsBytesSync()).xml;
+    } on FormatException {
+      return const {};
     } on FileSystemException {
       return const {};
     }

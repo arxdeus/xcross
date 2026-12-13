@@ -19,7 +19,11 @@ import 'package:dart_mobile_device/shared/device/models/device.dart';
 import 'package:dart_mobile_device/target/iphone/device/pymd/pymd.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:test/test.dart';
+import 'package:xcross/src/shared/artifact/app_capabilities.dart';
+import 'package:xcross/src/shared/artifact/app_entitlements.dart';
+import 'package:xcross/src/shared/artifact/plist_mutations.dart';
 import 'package:xcross/src/shared/auth/signing_session.dart';
 import 'package:xcross/src/shared/cli/command_prompt.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
@@ -41,6 +45,78 @@ void main() {
     );
   });
   tearDown(() => fixture.deleteSync(recursive: true));
+
+  test(
+    'release plist survives signing, group and scheme mutations as binary',
+    () async {
+      final app = Directory(p.join(fixture.path, 'Release.app'))..createSync();
+      final file = File(p.join(app.path, 'Info.plist'));
+      final data = PropertyListSerialization.dataWithPropertyList({
+        'CFBundleIdentifier': 'com.test',
+        'CFBundleURLTypes': [
+          {
+            'CFBundleURLSchemes': ['com.test.login', 'other'],
+          },
+        ],
+        'AppGroupId': 'group.test',
+        AppCapabilities.infoPlistKey: ['APP_GROUPS'],
+        AppEntitlements.infoPlistKey: {'aps-environment': 'development'},
+        'UIRequiresFullScreen': true,
+      });
+      file.writeAsBytesSync(
+        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+      );
+      final preparer = SignedBundlePreparer(
+        fileSystem: host.fileSystem,
+        paths: host.paths,
+      );
+      expect(
+        PlistMutations.readBundleIdentifier(
+          BundlePlist.decode(file.readAsBytesSync()).xml,
+        ),
+        'com.test',
+      );
+      expect(
+        AppCapabilities(
+          fileSystem: host.fileSystem,
+          paths: host.paths,
+        ).of(app.path),
+        ['APP_GROUPS'],
+      );
+      expect(
+        AppEntitlements(
+          fileSystem: host.fileSystem,
+          paths: host.paths,
+        ).of(app.path),
+        {'aps-environment': 'development'},
+      );
+      await preparer.rewriteBundleIdentifier(app.path, 'team.com.test');
+      await preparer.rewriteUrlSchemes(
+        app.path,
+        from: 'com.test',
+        to: 'team.com.test',
+      );
+      await preparer.rewriteAppGroupId(app.path, 'group.team.test');
+      await preparer.stripPrivateKeys(app.path);
+      final bytes = file.readAsBytesSync();
+      expect(bytes.take(8), 'bplist00'.codeUnits);
+      expect(
+        PropertyListSerialization.propertyListWithData(
+          bytes.buffer.asByteData(),
+        ),
+        {
+          'CFBundleIdentifier': 'team.com.test',
+          'CFBundleURLTypes': [
+            {
+              'CFBundleURLSchemes': ['team.com.test.login', 'other'],
+            },
+          ],
+          'AppGroupId': 'group.team.test',
+          'UIRequiresFullScreen': true,
+        },
+      );
+    },
+  );
 
   for (final target in [
     'Info.plist',

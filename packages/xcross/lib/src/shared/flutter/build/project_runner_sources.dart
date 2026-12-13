@@ -5,33 +5,35 @@
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/apple/build_settings/build_setting_expander.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
+import 'package:xcross/src/shared/flutter/project/runner_build_settings.dart';
 
 /// Which executable a Flutter build ships as `Runner`.
 @internal
 enum RunnerMode {
-  /// xcross's generic Objective-C runner (the default).
+  /// xcross's generic Objective-C runner.
   shim,
 
   /// The project's own Runner target sources (`XCROSS_RUNNER=project`).
   project;
 
-  /// Environment variable that opts into [project].
+  /// Environment variable that opts into [shim].
   static const environmentKey = 'XCROSS_RUNNER';
 
-  /// Parses [rawValue] (`XCROSS_RUNNER`), returning [shim] by default and
+  /// Parses [rawValue] (`XCROSS_RUNNER`), returning [project] by default and
   /// surfacing any unrecognized non-empty value as `invalidValue` so the
   /// caller can emit a coded warning instead of silently ignoring typos.
   static ({RunnerMode mode, String? invalidValue}) parse(String? rawValue) {
     final trimmed = rawValue?.trim();
     if (trimmed == null || trimmed.isEmpty) {
-      return (mode: shim, invalidValue: null);
+      return (mode: project, invalidValue: null);
     }
     return switch (trimmed.toLowerCase()) {
       'project' => (mode: project, invalidValue: null),
       'shim' => (mode: shim, invalidValue: null),
-      _ => (mode: shim, invalidValue: trimmed),
+      _ => (mode: project, invalidValue: trimmed),
     };
   }
 }
@@ -51,6 +53,11 @@ final class ProjectRunnerSources {
     required this.registersPluginsAtLaunch,
     required this.sceneDelegateHasCode,
     this.bridgingHeader,
+    this.deadCodeStripping,
+    this.privateExtern,
+    this.linkObjc = false,
+    this.chainedFixups,
+    this.assetCatalogs = const [],
   });
 
   /// Reads the application target of `<projectRoot>/ios/*.xcodeproj`
@@ -67,6 +74,7 @@ final class ProjectRunnerSources {
     required p.Context paths,
     required PbxProjectReader projects,
     String baseConfiguration = 'Debug',
+    String sdk = 'iphoneos',
     String? flavor,
   }) {
     final iosDir = paths.join(projectRoot, 'ios');
@@ -120,7 +128,67 @@ final class ProjectRunnerSources {
     bool anySource(RegExp pattern) =>
         texts.values.any((text) => pattern.hasMatch(text));
 
+    final settings = project == null || target == null
+        ? const <String, String>{}
+        : runnerBuildSettings(
+            project: project,
+            target: target,
+            fileSystem: fileSystem,
+            paths: paths,
+            baseConfiguration: baseConfiguration,
+            flavor: flavor,
+            sdk: sdk,
+          );
+    String resolved(String key) {
+      try {
+        return expandBuildSettings(
+          settings[key] ?? '',
+          settings,
+          preserveUnknown: true,
+        ).trim();
+      } on FormatException {
+        return '';
+      }
+    }
+
+    bool? flag(String key) => switch (resolved(key).toUpperCase()) {
+      'YES' || 'TRUE' || '1' => true,
+      'NO' || 'FALSE' || '0' => false,
+      _ => null,
+    };
+    final ld = resolved('OTHER_LDFLAGS').split(RegExp(r'[\s,]+'));
     return ProjectRunnerSources(
+      assetCatalogs: [
+        if (swift.isNotEmpty &&
+            project != null &&
+            target != null &&
+            flag('ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS') != false &&
+            flag(
+                  'ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS',
+                ) !=
+                false &&
+            !swift.any(
+              (file) => paths.basename(file) == 'GeneratedAssetSymbols.swift',
+            ))
+          for (final resource in project.resourcesForTarget(
+            target.id,
+            fileSystem: fileSystem,
+            paths: paths,
+          ))
+            if (paths.extension(resource) == '.xcassets' &&
+                fileSystem.directory(resource).existsSync())
+              resource,
+      ],
+      deadCodeStripping: flag('DEAD_CODE_STRIPPING'),
+      privateExtern: flag('GCC_SYMBOLS_PRIVATE_EXTERN'),
+      linkObjc: ld.contains('-ObjC'),
+      chainedFixups: switch (ld
+          .where((f) => f == '-fixup_chains' || f == '-no_fixup_chains')
+          .lastOrNull) {
+        '-fixup_chains' => true,
+        '-no_fixup_chains' => false,
+        _ => null,
+      },
       swift: swift,
       objc: objc,
       headerDirectories: {
@@ -181,6 +249,11 @@ final class ProjectRunnerSources {
 
   /// Swift module name (`Runner`).
   final String moduleName;
+  final bool? deadCodeStripping;
+  final bool? privateExtern;
+  final bool linkObjc;
+  final bool? chainedFixups;
+  final List<String> assetCatalogs;
 
   /// The app delegate registers plugins in `didInitializeImplicitFlutterEngine`
   /// (Flutter's UIScene template).

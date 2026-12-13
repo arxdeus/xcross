@@ -224,7 +224,7 @@ final class FlutterInstallCommand<T extends PlatformHostInterface>
       throw XcrossError('Missing Info.plist in "$appPath".');
     }
     final bundleId = PlistMutations.readBundleIdentifier(
-      await infoPlist.readAsString(),
+      BundlePlist.decode(await infoPlist.readAsBytes()).xml,
     );
     if (bundleId == null || bundleId.trim().isEmpty) {
       throw XcrossError(

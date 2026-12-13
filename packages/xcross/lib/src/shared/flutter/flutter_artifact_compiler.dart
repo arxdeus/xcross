@@ -234,6 +234,9 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
       policy: runtime.policy,
     );
     final builtPlugins = await runtime.plugins.build(
+      configuration: options.buildMode.isPrecompiled
+          ? SwiftPmBuildConfiguration.release
+          : SwiftPmBuildConfiguration.debug,
       projectRoot: projectRoot,
       workspace: workspace,
       plugins: spmPlugins,

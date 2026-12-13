@@ -276,4 +276,66 @@ let package = Package(
       expect(IosDeploymentTarget.fallbackVersion, '13.0');
     },
   );
+  Future<void> writeRunner(String devSettings) => writePbxproj('''
+{ rootObject = P; objects = {
+ P = { isa = PBXProject; targets = (OTHER, APP); buildConfigurationList = PL; };
+ PL = { isa = XCConfigurationList; buildConfigurations = (PC); };
+ PC = { isa = XCBuildConfiguration; name = Release-dev; buildSettings = { IPHONEOS_DEPLOYMENT_TARGET = 15.6; }; };
+ OTHER = { isa = PBXNativeTarget; name = Other; productType = com.apple.product-type.application; buildConfigurationList = OL; };
+ OL = { isa = XCConfigurationList; buildConfigurations = (OC); };
+ OC = { isa = XCBuildConfiguration; name = Release-dev; buildSettings = {
+ IPHONEOS_DEPLOYMENT_TARGET = 19.0;
+ }; };
+ APP = { isa = PBXNativeTarget; name = Runner; productType = com.apple.product-type.application; buildConfigurationList = TL; };
+ TL = { isa = XCConfigurationList; buildConfigurations = (D,R,F); };
+ D = { isa = XCBuildConfiguration; name = Debug-dev; buildSettings = { IPHONEOS_DEPLOYMENT_TARGET = 16.0; }; };
+ R = { isa = XCBuildConfiguration; name = Release; buildSettings = { IPHONEOS_DEPLOYMENT_TARGET = 17.0; }; };
+ F = { isa = XCBuildConfiguration; name = Release-dev; baseConfigurationReference = XC; buildSettings = { $devSettings }; };
+ XC = { isa = PBXFileReference; path = Dev.xcconfig; sourceTree = SOURCE_ROOT; };
+}; }
+''');
+
+  test('selects Runner configuration before applying plugin floors', () async {
+    await writeRunner('IPHONEOS_DEPLOYMENT_TARGET = 15.1;');
+    final resolver = testIPhoneRuntime().deployments;
+    String version({String? flavor, String base = 'Release'}) => resolver
+        .resolve(
+          tmp.path,
+          platform: const IPhoneBuildPlatform(),
+          flavor: flavor,
+          baseConfiguration: base,
+        )
+        .version;
+    expect(version(flavor: 'dev'), '15.1');
+    expect(version(flavor: 'dev', base: 'Debug'), '16.0');
+    expect(version(), '17.0');
+    await writePluginPackage('plugin', '.iOS("15.3")');
+    await writePluginDependencies(['plugin']);
+    expect(version(flavor: 'dev'), '15.3');
+  });
+
+  test(
+    'layers project, target xcconfig includes and inline overrides',
+    () async {
+      await writeRunner(r'IPHONEOS_DEPLOYMENT_TARGET = "$(inherited)";');
+      String version() => testIPhoneRuntime().deployments
+          .resolve(
+            tmp.path,
+            platform: const IPhoneBuildPlatform(),
+            flavor: 'dev',
+          )
+          .version;
+      expect(version(), '15.6');
+      await File(
+        p.join(tmp.path, 'ios', 'Dev.xcconfig'),
+      ).writeAsString('#include "Base.xcconfig"\n');
+      await File(p.join(tmp.path, 'ios', 'Base.xcconfig')).writeAsString(r'''
+MIN_OS = 14.5
+IPHONEOS_DEPLOYMENT_TARGET[sdk=iphoneos*][config=Release-dev] = $(MIN_OS)
+''');
+      expect(version(), '14.5');
+      await writeRunner('IPHONEOS_DEPLOYMENT_TARGET = 14.1;');
+      expect(version(), '14.1');
+    },
+  );
 }

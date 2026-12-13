@@ -159,7 +159,19 @@ final class IosNativeAssetsBuilder<T extends PlatformHostInterface> {
     );
     final frameworks = await nativeAssetFrameworks.stage(sources, output);
     await nativeAssetFrameworks.thin(frameworks, lipo: config.lipo);
-    await stripFrameworks(frameworks);
+    if (engineCache.mode.isPrecompiled) {
+      final pending = <String>[];
+      for (var i = 0; i < frameworks.length; i++) {
+        if (!await nativeAssetFrameworks.stageMatchingDsym(
+          sources[i],
+          frameworks[i],
+          output,
+        )) {
+          pending.add(frameworks[i]);
+        }
+      }
+      if (pending.isNotEmpty) await stripFrameworks(pending);
+    }
     await nativeAssetFrameworks.align(frameworks);
     await nativeAssetFrameworks.normalize(frameworks);
 

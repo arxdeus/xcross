@@ -53,6 +53,7 @@ final class AppleSwiftPmEmbedding {
     this.carCacheDirectory,
     this.onEmbeddedFrameworks,
     this.skipExistingDynamicProducts = false,
+    this.linkerSignedStubs = false,
   });
 
   final List<String> libraryPaths;
@@ -70,6 +71,7 @@ final class AppleSwiftPmEmbedding {
   final String? carCacheDirectory;
   final Future<void> Function(List<String> embedded)? onEmbeddedFrameworks;
   final bool skipExistingDynamicProducts;
+  final bool linkerSignedStubs;
 }
 
 /// Embeds frameworks, dynamic libraries, app extensions, resource bundles, and
@@ -254,6 +256,7 @@ final class AppleBundleEmbedder {
         fileSystem: fileSystem,
         paths: paths,
         copier: copier,
+        linkerSignedStubs: embedding.linkerSignedStubs,
       ).embedLinked(
         embedding.libraryPaths,
         frameworksDir,

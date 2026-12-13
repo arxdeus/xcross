@@ -4,6 +4,8 @@
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/apple/info_plist/info_plist_context.dart';
+import 'package:xcross/src/shared/apple/info_plist/info_plist_pipeline.dart';
 import 'package:xcross/src/shared/flutter/build/app_extension_builder.dart';
 import 'package:xcross/src/shared/flutter/build/build_warnings.dart';
 import 'package:xcross/src/shared/flutter/build/internal/runner_binary.dart';
@@ -83,6 +85,8 @@ final class FlutterBuildContext<T extends PlatformHostInterface> {
     : deploymentTarget = request.runtime.deployments.resolve(
         request.projectRoot,
         platform: request.runtime.target.buildPlatform,
+        baseConfiguration: xcodeBaseConfiguration(request.options.buildMode),
+        flavor: request.options.flavor,
       ),
       appName = request.appName,
       versions = request.versions,
@@ -99,6 +103,43 @@ final class FlutterBuildContext<T extends PlatformHostInterface> {
 
   /// Coded warnings collected across link and assemble steps of this build.
   late final BuildWarnings warnings = BuildWarnings(runtime.runner.log);
+
+  String get xcodeConfiguration {
+    final base = xcodeBaseConfiguration(options.buildMode);
+    final path = runtime.projects.findPbxproj(projectRoot);
+    return path == null
+        ? base
+        : runtime.projects
+                  .parseFile(path)
+                  ?.configurationName(base, options.flavor) ??
+              base;
+  }
+
+  /// Read the target's `INFOPLIST_FILE` ([targetPlist]), else
+  /// `ios/Runner/Info.plist`; null (the pipeline's fallback plist) when the
+  /// project has neither. A missing `INFOPLIST_FILE` warns and falls back to
+  /// `ios/Runner/Info.plist` rather than the minimal fallback.
+  Future<InfoPlistDict?> loadPlistTemplate(String? targetPlist) async {
+    final files = runtime.host.fileSystem;
+    final runnerPlist = runtime.host.paths.context.join(
+      projectRoot,
+      'ios',
+      'Runner',
+      'Info.plist',
+    );
+    var plistFile = files.file(targetPlist ?? runnerPlist);
+    if (targetPlist != null && !plistFile.existsSync()) {
+      runtime.runner.log.logWarn(
+        'INFOPLIST_FILE $targetPlist does not exist. Using $runnerPlist.',
+      );
+      plistFile = files.file(runnerPlist);
+    }
+    if (!plistFile.existsSync()) return null;
+    return InfoPlistPipeline.parseBytes(
+      await plistFile.readAsBytes(),
+      source: plistFile.path,
+    );
+  }
 
   static List<String> _resolveDartDefines<T extends PlatformHostInterface>(
     FlutterBuildRequest<T> request,

@@ -276,6 +276,114 @@ Map<String, Set<String>> parseSwiftPmLinkedTargets(
   return result;
 }
 
+@internal
+List<String>? parseSwiftPmStaticLinkArguments(
+  String manifest,
+  String product,
+  p.Context paths,
+) {
+  final binary = 'lib$product.dylib';
+  for (final line in const LineSplitter().convert(manifest)) {
+    final trimmed = line.trimLeft();
+    if (!trimmed.startsWith('args:') || !trimmed.contains(binary)) continue;
+    final args = _jsonList(trimmed.substring('args:'.length));
+    if (args == null) continue;
+    final output = args.indexOf('-o');
+    if (output < 0 ||
+        output + 1 >= args.length ||
+        paths.basename(args[output + 1]) != binary) {
+      continue;
+    }
+    final flags = <String>[];
+    final seen = <String>{};
+    for (var i = 1; i < args.length; i++) {
+      final flag = args[i];
+      if (flag == '-Xlinker' && i + 1 < args.length) {
+        final option = args[++i];
+        if (const {
+              '-weak_framework',
+              '-framework',
+              '-force_load',
+              '-weak_library',
+            }.contains(option) &&
+            i + 2 < args.length &&
+            args[i + 1] == '-Xlinker') {
+          flags.addAll([flag, option, flag, args[i + 2]]);
+          i += 2;
+        } else if (option.startsWith('-l') && !option.startsWith('-load')) {
+          flags.addAll([flag, option]);
+        }
+      } else if (const {
+            '-framework',
+            '-weak_framework',
+            '-F',
+            '-L',
+            '-l',
+          }.contains(flag) &&
+          i + 1 < args.length) {
+        final value = args[++i];
+        if (seen.add('$flag\u0000$value')) flags.addAll([flag, value]);
+      } else if ((flag.startsWith('-l') && !flag.startsWith('-load')) ||
+          flag.startsWith('-F') ||
+          flag.startsWith('-L') ||
+          (paths.isAbsolute(flag) && paths.extension(flag) == '.a')) {
+        if (seen.add(flag)) flags.add(flag);
+      }
+    }
+    if (_usesDynamicLookup(args) ||
+        _linkedLibraryUsesDynamicLookup(manifest, flags, paths)) {
+      flags.add('-no_fixup_chains');
+    }
+    return List.unmodifiable(flags);
+  }
+  return null;
+}
+
+bool _usesDynamicLookup(List<String> arguments) {
+  for (var i = 0; i + 3 < arguments.length; i++) {
+    if (arguments[i] == '-Xlinker' &&
+        arguments[i + 1] == '-undefined' &&
+        arguments[i + 2] == '-Xlinker' &&
+        arguments[i + 3] == 'dynamic_lookup') {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool _linkedLibraryUsesDynamicLookup(
+  String manifest,
+  List<String> flags,
+  p.Context paths,
+) {
+  final libraries = <String>{};
+  for (var i = 0; i < flags.length; i++) {
+    final flag = flags[i];
+    if (flag == '-l' && i + 1 < flags.length) {
+      libraries.add('lib${flags[++i]}.dylib');
+    } else if (flag.startsWith('-l') && flag.length > 2) {
+      libraries.add('lib${flag.substring(2)}.dylib');
+    }
+  }
+  if (libraries.isEmpty) return false;
+  for (final line in const LineSplitter().convert(manifest)) {
+    final trimmed = line.trimLeft();
+    if (!trimmed.startsWith('args:') || !trimmed.contains('dynamic_lookup')) {
+      continue;
+    }
+    final args = _jsonList(trimmed.substring('args:'.length));
+    if (args == null) continue;
+    final output = args.indexOf('-o');
+    if (output >= 0 &&
+        output + 1 < args.length &&
+        libraries.contains(paths.basename(args[output + 1])) &&
+        _usesDynamicLookup(args)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 bool _isLinkedProductBinary(
   String output,
   List<String> inputs,

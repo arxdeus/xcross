@@ -25,6 +25,150 @@ void main() {
   );
 
   test(
+    'only stages safe active dSYMs matching the thin arm64 slice',
+    testOn: '!windows',
+    () async {
+      final root = Directory.systemTemp.createTempSync('xcross-dsym-');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final source = p.join(root.path, 'native_assets', 'foo.framework');
+      Directory(source).createSync(recursive: true);
+      File('$source/foo').writeAsBytesSync([0xca, 0xfe, 0xba, 0xbe]);
+      final staged = (await frameworkService.stage([source], root.path)).single;
+      final binary = File('$staged/foo');
+      const suffix = '.dSYM/Contents/Resources/DWARF/foo';
+      final dwarf = File('$source$suffix');
+      Future<bool> reuse() =>
+          frameworkService.stageMatchingDsym(source, staged, root.path);
+      Uint8List image(int type, int uuid) =>
+          (ByteData(56)
+                ..setUint32(0, 0xfeedfacf, Endian.little)
+                ..setUint32(4, 0x0100000c, Endian.little)
+                ..setUint32(12, type, Endian.little)
+                ..setUint32(16, 1, Endian.little)
+                ..setUint32(20, 24, Endian.little)
+                ..setUint32(32, 0x1b, Endian.little)
+                ..setUint32(36, 24, Endian.little)
+                ..setUint8(55, uuid))
+              .buffer
+              .asUint8List();
+      binary.writeAsBytesSync(image(6, 0));
+      expect(await reuse(), isFalse);
+      dwarf.parent.createSync(recursive: true);
+      dwarf.writeAsBytesSync(image(10, 0));
+      expect(await reuse(), isFalse);
+      binary.writeAsBytesSync(image(6, 1));
+      dwarf.writeAsBytesSync(image(10, 2));
+      expect(await reuse(), isFalse);
+      dwarf.writeAsBytesSync(image(6, 1));
+      expect(await reuse(), isFalse);
+      dwarf.writeAsBytesSync(image(10, 1));
+      expect(
+        await frameworkService.stageMatchingDsym(
+          source,
+          staged,
+          '${root.path}/other',
+        ),
+        isFalse,
+      );
+      final escape = Link('$source.dSYM/escape')..createSync(binary.path);
+      await expectLater(reuse(), throwsA(isA<XcrossBuildError>()));
+      escape.deleteSync();
+      expect(Directory('$staged.dSYM').existsSync(), isFalse);
+      expect(await reuse(), isTrue);
+      expect(File('$staged$suffix').readAsBytesSync(), image(10, 1));
+      expect(binary.readAsBytesSync(), image(6, 1));
+    },
+  );
+
+  test(
+    'excludes only proven lazy-only plugin bindings',
+    testOn: '!windows',
+    () async {
+      final root = Directory.systemTemp.createTempSync('xcross-bindings-');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final provider = p.join(root.path, 'provider.framework');
+      Directory(provider).createSync();
+      _writeMachO(
+        p.join(provider, 'provider'),
+        '_needed',
+        undefined: false,
+        fileSystem: frameworkService.fileSystem,
+      );
+      final plugin = p.join(root.path, 'plugin.dylib');
+      List<int> bind(String name) => [
+        0x72,
+        0x80,
+        1,
+        0x3e,
+        0x40,
+        ...name.codeUnits,
+        0,
+        0x90,
+        0,
+      ];
+      final needed = bind('_needed');
+      final other = bind('_other');
+      Future<List<String>> requiredFor({
+        List<int> eager = const [],
+        List<int> weak = const [],
+        List<int>? lazy,
+        bool chained = false,
+        int command = 0x80000022,
+      }) {
+        _writeMachO(
+          plugin,
+          '_needed',
+          undefined: true,
+          ordinal: 0xfe,
+          fileSystem: frameworkService.fileSystem,
+          trieExport: '',
+          chained: chained,
+          dyldCommand: command,
+          bindings: [eager, weak, lazy ?? needed],
+        );
+        return frameworkService.requiredByPlugins([provider], [plugin]);
+      }
+
+      expect(
+        await requiredFor(
+          command: 0x22,
+          eager: other,
+          lazy: [...other, ...needed, 0, 0],
+        ),
+        isEmpty,
+      );
+      expect(await requiredFor(eager: needed), [provider]);
+      expect(await requiredFor(weak: needed), [provider]);
+      expect(await requiredFor(lazy: other), [provider]);
+      expect(await requiredFor(chained: true), [provider]);
+      expect(await requiredFor(), isEmpty);
+      final truncated = File(plugin).readAsBytesSync();
+      File(plugin).writeAsBytesSync(truncated.sublist(0, truncated.length - 1));
+      expect(await frameworkService.requiredByPlugins([provider], [plugin]), [
+        provider,
+      ]);
+      for (final malformed in [
+        [0xd0, 0],
+        [0x70, 0x80],
+        [0x40, 65],
+        [0x90, 0],
+        [...other, 0x90],
+        [0x20, ...List.filled(11, 0xff)],
+      ]) {
+        expect(await requiredFor(eager: malformed), [provider]);
+        expect(await requiredFor(weak: malformed), [provider]);
+        expect(await requiredFor(lazy: [...needed, ...malformed]), [provider]);
+      }
+      expect(await requiredFor(lazy: needed.sublist(0, needed.length - 1)), [
+        provider,
+      ]);
+      expect(await requiredFor(lazy: [...needed.take(needed.length - 2), 0]), [
+        provider,
+      ]);
+    },
+  );
+
+  test(
     testOn: '!windows',
 
     'links only native frameworks needed by SwiftPM plugin symbols',
@@ -413,6 +557,9 @@ void _writeMachO(
   int? symbolType,
   String? trieExport,
   bool separateTrieCommand = false,
+  bool chained = false,
+  int dyldCommand = 0x80000022,
+  List<List<int>> bindings = const [],
 }) {
   const headerSize = 32;
   const commandSize = 24;
@@ -437,6 +584,7 @@ void _writeMachO(
         ];
   final commandsSize =
       commandSize +
+      (chained ? 16 : 0) +
       (trieExport == null
           ? 0
           : separateTrieCommand
@@ -445,12 +593,22 @@ void _writeMachO(
   final symbolOffset = headerSize + commandsSize;
   final stringsOffset = symbolOffset + symbolSize;
   final trieOffset = stringsOffset + strings.length;
-  final bytes = Uint8List(trieOffset + trie.length);
+  final bytes = Uint8List(
+    trieOffset + trie.length + bindings.expand((stream) => stream).length,
+  );
   final data = ByteData.sublistView(bytes);
   data.setUint32(0, 0xFEED_FACF, Endian.little);
   data.setUint32(4, 0x0100_000c, Endian.little);
   data.setUint32(12, 0x6, Endian.little);
-  data.setUint32(16, trieExport == null ? 1 : 2, Endian.little);
+  data.setUint32(
+    16,
+    trieExport == null
+        ? 1
+        : chained
+        ? 3
+        : 2,
+    Endian.little,
+  );
   data.setUint32(20, commandsSize, Endian.little);
   if (ordinal != null) data.setUint32(24, 0x80, Endian.little);
   data.setUint32(headerSize, 0x2, Endian.little);
@@ -474,7 +632,7 @@ void _writeMachO(
     const dyld = headerSize + commandSize;
     data.setUint32(
       dyld,
-      separateTrieCommand ? 0x80000033 : 0x80000022,
+      separateTrieCommand ? 0x80000033 : dyldCommand,
       Endian.little,
     );
     data.setUint32(
@@ -492,7 +650,19 @@ void _writeMachO(
       trie.length,
       Endian.little,
     );
-    bytes.setRange(trieOffset, bytes.length, trie);
+    bytes.setRange(trieOffset, trieOffset + trie.length, trie);
+    var offset = trieOffset + trie.length;
+    for (final (index, stream) in bindings.indexed) {
+      final field = dyld + 16 + index * 8;
+      data.setUint32(field, offset, Endian.little);
+      data.setUint32(field + 4, stream.length, Endian.little);
+      bytes.setAll(offset, stream);
+      offset += stream.length;
+    }
+    if (chained) {
+      data.setUint32(dyld + dyldCommandSize, 0x80000034, Endian.little);
+      data.setUint32(dyld + dyldCommandSize + 4, 16, Endian.little);
+    }
   }
   fileSystem.file(path).writeAsBytesSync(bytes);
 }

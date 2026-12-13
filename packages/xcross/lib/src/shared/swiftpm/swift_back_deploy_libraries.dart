@@ -82,13 +82,18 @@ final class SwiftBackDeployLibraries {
     final pending = <String>{};
     final architectures = <(int, int)>{};
     final mainExecutable = _executable(bundleDir, executableName);
+    Set<String>? systemLibraries;
     for (final binary in binaries) {
       final slices = _slices(fileSystem.file(binary).readAsBytesSync());
       if (binary == mainExecutable) {
         architectures.addAll(slices.map((slice) => slice.architecture));
       }
       for (final slice in slices) {
-        pending.addAll(_rpathSwiftLibraries(slice.bytes));
+        final direct = binary == mainExecutable ? <String>{} : null;
+        pending.addAll(_rpathSwiftLibraries(slice.bytes, systemLoads: direct));
+        if (direct != null) {
+          systemLibraries = systemLibraries?.intersection(direct) ?? direct;
+        }
       }
     }
     if (pending.isEmpty) return const [];
@@ -98,7 +103,7 @@ final class SwiftBackDeployLibraries {
         ? const <String>[]
         : _sourceDirectories(sdkRoot, platform);
     final written = <String>[];
-    final done = <String>{};
+    final done = <String>{...?systemLibraries};
     final missing = <String>[];
     while (pending.isNotEmpty) {
       final name = pending.first;
@@ -303,7 +308,10 @@ final class SwiftBackDeployLibraries {
   }
 
   /// The `@rpath/libswift*.dylib` libraries one thin slice loads.
-  static List<String> _rpathSwiftLibraries(Uint8List slice) {
+  static List<String> _rpathSwiftLibraries(
+    Uint8List slice, {
+    Set<String>? systemLoads,
+  }) {
     final MachOFile file;
     try {
       file = MachOFile.parse(
@@ -329,6 +337,9 @@ final class SwiftBackDeployLibraries {
         );
       } on FormatException {
         continue;
+      }
+      if (command.type == _lcLoadDylib && name.startsWith('/usr/lib/swift/')) {
+        systemLoads?.add(name.substring('/usr/lib/swift/'.length));
       }
       final match = _rpathSwiftLibrary.firstMatch(name);
       if (match != null) names.add(match.group(1)!);

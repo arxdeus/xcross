@@ -238,6 +238,7 @@ Uint8List buildCodeDirectory({
   required List<Uint8List> specialSlots,
   required String path,
   int flags = 0,
+  int pageSizeLog2 = csPageSizeLog2,
 }) {
   final identifierBytes = Uint8List.fromList([...utf8.encode(identifier), 0]);
   // An ad-hoc signature has no team: `teamOffset` stays 0 and no string is
@@ -245,7 +246,8 @@ Uint8List buildCodeDirectory({
   final teamBytes = teamIdentifier == null
       ? Uint8List(0)
       : Uint8List.fromList([...utf8.encode(teamIdentifier), 0]);
-  final codeSlots = (codeLimit + machoPageSize - 1) ~/ machoPageSize;
+  final pageSize = 1 << pageSizeLog2;
+  final codeSlots = (codeLimit + pageSize - 1) ~/ pageSize;
   final hashOffset = checkedAdd(
     CodeDirectoryField.size + identifierBytes.length + teamBytes.length,
     specialSlots.length * csSha256Length,
@@ -269,6 +271,7 @@ Uint8List buildCodeDirectory({
     hashOffset: hashOffset,
     specialSlotCount: specialSlots.length,
     codeSlots: codeSlots,
+    pageSizeLog2: pageSizeLog2,
     codeLimit: codeLimit,
     teamOffset: teamIdentifier == null ? 0 : teamOffset,
     flags: flags,
@@ -278,7 +281,14 @@ Uint8List buildCodeDirectory({
   output.setRange(CodeDirectoryField.size, teamOffset, identifierBytes);
   output.setRange(teamOffset, specialSlotsOffset, teamBytes);
   _writeSpecialSlots(output, specialSlotsOffset, specialSlots, path);
-  _writeCodePageHashes(output, hashOffset, code, codeLimit, codeSlots);
+  _writeCodePageHashes(
+    output,
+    hashOffset,
+    code,
+    codeLimit,
+    codeSlots,
+    pageSize,
+  );
   return output;
 }
 
@@ -288,6 +298,7 @@ void _writeCodeDirectoryHeader(
   required int hashOffset,
   required int specialSlotCount,
   required int codeSlots,
+  required int pageSizeLog2,
   required int codeLimit,
   required int teamOffset,
   required int flags,
@@ -305,7 +316,7 @@ void _writeCodeDirectoryHeader(
   writeU32be(output, CodeDirectoryField.codeLimit, codeLimit);
   output[CodeDirectoryField.hashSize] = csSha256Length;
   output[CodeDirectoryField.hashType] = csHashTypeSha256;
-  output[CodeDirectoryField.pageSize] = csPageSizeLog2;
+  output[CodeDirectoryField.pageSize] = pageSizeLog2;
   writeU32be(output, CodeDirectoryField.teamOffset, teamOffset);
   writeU64be(output, CodeDirectoryField.execSegBase, 0);
   writeU64be(output, CodeDirectoryField.execSegLimit, execSegmentLimit);
@@ -338,11 +349,12 @@ void _writeCodePageHashes(
   Uint8List code,
   int codeLimit,
   int codeSlots,
+  int pageSize,
 ) {
   // The final page is hashed short rather than zero-padded.
   for (var slot = 0; slot < codeSlots; slot++) {
-    final start = slot * machoPageSize;
-    final fullPageEnd = start + machoPageSize;
+    final start = slot * pageSize;
+    final fullPageEnd = start + pageSize;
     final end = fullPageEnd < codeLimit ? fullPageEnd : codeLimit;
     final hash = sha256Digest(Uint8List.sublistView(code, start, end));
     output.setRange(

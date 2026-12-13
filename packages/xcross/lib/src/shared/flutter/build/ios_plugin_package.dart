@@ -3,15 +3,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
+import 'package:crypto/crypto.dart';
 import 'package:darwin_sdk_kit/shared/sdk/darwin_sdk_repository.dart';
 import 'package:darwin_sdk_kit/shared/toolchain/darwin_toolchain_resolver.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/flutter/build/ios_plugins.dart';
 import 'package:xcross/src/shared/flutter/swiftpm/flutter_staging.dart';
+import 'package:xcross/src/shared/flutter/swiftpm/manifest.dart';
 import 'package:xcross/src/shared/swiftpm/apple_tool_shims.dart';
 import 'package:xcross/src/shared/swiftpm/artifact_copy_policy.dart';
 import 'package:xcross/src/shared/swiftpm/artifact_filesystem.dart';
@@ -39,6 +42,32 @@ import 'package:xcross/src/target/shared/flutter/flutter_target_build_policy.dar
 const String flutterFrameworkPackageName = 'FlutterFramework';
 @internal
 const String pluginsProductName = 'FlutterPluginsGenerated';
+
+@internal
+List<String> flutterPluginBuildArguments(
+  SwiftPmBuildConfiguration configuration,
+) => switch (configuration) {
+  SwiftPmBuildConfiguration.debug => const [],
+  SwiftPmBuildConfiguration.release => const [
+    '--disable-local-rpath',
+    '-Xcc',
+    '-Os',
+    '-Xcxx',
+    '-Os',
+    '-Xcc',
+    '-g',
+    '-Xcxx',
+    '-g',
+    '-Xswiftc',
+    '-Xfrontend',
+    '-Xswiftc',
+    '-g',
+    '-Xswiftc',
+    '-Xlinker',
+    '-Xswiftc',
+    '-S',
+  ],
+};
 
 @internal
 final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
@@ -107,10 +136,10 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         workspace: workspace,
       );
 
-  /// Builds the aggregate dylib for the subset of [plugins] that use Swift
+  /// Builds the aggregate archive for the subset of [plugins] that use Swift
   /// Package Manager. Returns null if there is nothing to build.
   ///
-  /// [projectRoot]        — Flutter project root (logging context only).
+  /// [projectRoot]        — Flutter project containing generated packages.
   /// [flutterXcframework] — Path to the real `Flutter.xcframework` (from
   ///                         `IosEngineCache.flutterXcframework`).
   /// [workspace] owns the stable generated-package and scratch directories
@@ -121,6 +150,7 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
     required List<IosPlugin> plugins,
     required String flutterXcframework,
     required IosDeploymentTarget deploymentTarget,
+    SwiftPmBuildConfiguration configuration = SwiftPmBuildConfiguration.debug,
     bool verbose = false,
     String? toolchainIdentity,
     String? sdkIdentity,
@@ -148,9 +178,10 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         'spmPlugins=${[for (final plugin in spmPlugins) plugin.name]}',
       );
 
-      final targetDebugDir = builder.targetDebugDirectory(
+      final targetOutputDir = builder.targetOutputDirectory(
         workspace,
         deploymentTarget,
+        configuration: configuration,
       );
       final pluginIdentities = {
         for (final MapEntry(:key, :value) in flutterPluginSwiftPmIdentities({
@@ -159,7 +190,7 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         }).entries)
           key.toLowerCase(): value,
       };
-      final fingerprint = await staging.discovery.incrementalBuildFingerprint(
+      final inputs = await staging.discovery.incrementalBuildFingerprint(
         plugins: spmPlugins,
         flutterXcframework: flutterXcframework,
         deploymentTarget: deploymentTarget,
@@ -167,38 +198,17 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         toolchainIdentity: toolchainIdentity,
         sdkIdentity: sdkIdentity,
       );
-      final fingerprintFile = runtime.artifactFileSystem.file(
-        p.join(outputDir, '.xcross-build-fingerprint'),
-      );
-      final pluginsDylib = runtime.artifactFileSystem.file(
-        p.join(targetDebugDir, 'lib$pluginsProductName.dylib'),
-      );
-      final fingerprintMatches =
-          fingerprintFile.existsSync() &&
-          await fingerprintFile.readAsString() == fingerprint;
-      if (fingerprintMatches && pluginsDylib.existsSync()) {
-        runtime.runner.log.logTrace('reusing unchanged SwiftPM plugin build');
-        final reused = await builder.assemble(
-          workspace: workspace,
-          productName: pluginsProductName,
-          deploymentTarget: deploymentTarget,
-          packageIdentities: pluginIdentities,
-        );
-        return reused;
-      }
-      final targetDirectory = runtime.artifactFileSystem.directory(
-        targetDebugDir,
-      );
-      if (targetDirectory.existsSync()) {
-        await targetDirectory.delete(recursive: true);
-      }
-
       final interopProductsByPlugin = <String, Set<String>>{};
 
+      var sharesFramework = false;
       for (final plugin in spmPlugins) {
         final manifest = await runtime.artifactFileSystem
             .file(p.join(plugin.swiftPackageDir, 'Package.swift'))
             .readAsString();
+        sharesFramework |= SwiftPmManifest.sharesFlutterFramework(
+          manifest,
+          plugin.name,
+        );
         final products = SwiftPmManifestDependencies.dependencyProductNames(
           manifest,
         );
@@ -206,6 +216,82 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
           interopProductsByPlugin[plugin.name] = products;
         }
       }
+      final source = runtime.artifactFileSystem.file(
+        p.joinAll([
+          projectRoot,
+          'ios',
+          'Flutter',
+          'ephemeral',
+          'Packages',
+          '.packages',
+          flutterFrameworkPackageName,
+          'Sources',
+          flutterFrameworkPackageName,
+          '$flutterFrameworkPackageName.swift',
+        ]),
+      );
+      final sharedFrameworkSource = sharesFramework && source.existsSync()
+          ? await source.readAsString()
+          : null;
+      final promotedProducts = <String>{
+        if (sharedFrameworkSource != null) flutterFrameworkPackageName,
+      };
+      for (final product in promotedProducts) {
+        pluginIdentities[product.toLowerCase()] = product.toLowerCase();
+      }
+      var variant = '';
+      if (sharedFrameworkSource != null) {
+        final manifest = SwiftPmManifest.flutterFrameworkManifest(
+          sharedSource: sharedFrameworkSource,
+        );
+        final digest = sha256.convert(
+          utf8.encode('$manifest$sharedFrameworkSource'),
+        );
+        variant = '$digest:';
+      }
+      final version = configuration == SwiftPmBuildConfiguration.release
+          ? 'static-v9'
+          : 'static-v2';
+      final fingerprint = '$version:${configuration.name}:$variant$inputs';
+      final fingerprintFile = runtime.artifactFileSystem.file(
+        p.join(outputDir, '.xcross-build-fingerprint'),
+      );
+      final pluginsArchive = runtime.artifactFileSystem.file(
+        p.join(targetOutputDir, 'lib$pluginsProductName.a'),
+      );
+      final fingerprintMatches =
+          fingerprintFile.existsSync() &&
+          await fingerprintFile.readAsString() == fingerprint;
+      if (fingerprintMatches &&
+          pluginsArchive.existsSync() &&
+          promotedProducts.every(
+            (name) => runtime.artifactFileSystem
+                .file(p.join(targetOutputDir, 'lib$name.dylib'))
+                .existsSync(),
+          ) &&
+          await pluginsArchive.length() > 0 &&
+          runtime.artifactFileSystem
+              .file(p.join(workspace.scratch, configuration.manifestName))
+              .existsSync()) {
+        runtime.runner.log.logTrace('reusing unchanged SwiftPM plugin build');
+        final reused = await builder.assemble(
+          workspace: workspace,
+          productName: pluginsProductName,
+          configuration: configuration,
+          staticLinkPlanProduct: '${pluginsProductName}LinkPlan',
+          deploymentTarget: deploymentTarget,
+          packageIdentities: pluginIdentities,
+          promotedProducts: promotedProducts,
+        );
+        return reused;
+      }
+      final targetDirectory = runtime.artifactFileSystem.directory(
+        targetOutputDir,
+      );
+      if (targetDirectory.existsSync()) {
+        await targetDirectory.delete(recursive: true);
+      }
+
       final interopTargetCandidates = {
         for (final products in interopProductsByPlugin.values) ...products,
       };
@@ -215,6 +301,7 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         plugins: spmPlugins,
         flutterXcframework: flutterXcframework,
         copyFlutterXcframework: true,
+        sharedFrameworkSource: sharedFrameworkSource,
         copyPluginPackages: spmPlugins.map((plugin) => plugin.name).toSet(),
         deploymentTarget: deploymentTarget,
         verbose: verbose,
@@ -239,6 +326,9 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         workspace: workspace,
         packageDir: pluginsDir,
         productName: pluginsProductName,
+        configuration: configuration,
+        staticLinkPlanProduct: '${pluginsProductName}LinkPlan',
+        extraSwiftBuildArguments: flutterPluginBuildArguments(configuration),
         // Real `Flutter.framework` (not our FlutterFramework binary-target
         // wrapper). Our own aggregate target resolves `import Flutter` via
         // that wrapper's declared package dependency, but individual
@@ -288,6 +378,7 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
                     : reconciled.consumedProducts;
               },
         packageIdentities: pluginIdentities,
+        promotedProducts: promotedProducts,
       );
       await runtime.filesystem.writeStable(fingerprintFile.path, fingerprint);
       return result;

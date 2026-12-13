@@ -692,7 +692,7 @@ final class NativeBackend implements DeviceBackend {
     );
     final signedBundleId = signedInfoPlist.existsSync()
         ? PlistMutations.readBundleIdentifier(
-            await signedInfoPlist.readAsString(),
+            BundlePlist.decode(await signedInfoPlist.readAsBytes()).xml,
           )
         : null;
     bundleIdentity.verifyArtifact(signedBundleId);

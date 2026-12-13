@@ -11,6 +11,7 @@ import 'package:apple_developer_kit/shared/signing/signing_asset.dart';
 import 'package:apple_developer_kit/src/shared/signing/code_signature.dart';
 import 'package:apple_developer_kit/src/shared/signing/entitlements_encoding.dart';
 import 'package:apple_developer_kit/src/shared/signing/internal/signature_inputs.dart';
+import 'package:apple_developer_kit/src/shared/signing/internal/single_arm64_image.dart';
 import 'package:apple_developer_kit/src/shared/signing/macho_format.dart';
 import 'package:meta/meta.dart';
 
@@ -20,7 +21,8 @@ class MachOSigner {
   MachOSigner(
     SigningAsset this.signingAsset, {
     required AppleHostServices hostServices,
-  }) : _hostServices = hostServices;
+  }) : _hostServices = hostServices,
+       _iosFramework = false;
 
   /// A signer that writes ad-hoc signatures (`codesign -s -`): a code
   /// directory flagged `CS_ADHOC`, no team, an empty requirement set and an
@@ -32,7 +34,17 @@ class MachOSigner {
   /// [hostServices] is only needed by [signFile]; [signBytes] is pure.
   MachOSigner.adHoc({AppleHostServices? hostServices})
     : _hostServices = hostServices,
+      _iosFramework = false,
       signingAsset = null;
+
+  MachOSigner.adHocIosFramework()
+    : _hostServices = null,
+      _iosFramework = true,
+      signingAsset = null;
+
+  static const _frameworkPageLog2 = 14;
+  static const _frameworkSignatureReserve = 18000;
+  final bool _iosFramework;
 
   final AppleHostServices? _hostServices;
 
@@ -48,7 +60,7 @@ class MachOSigner {
   /// Validates the complete Mach-O structure without changing [path].
   Future<void> preflight(String path) async {
     final bytes = await _read(path);
-    MachOLayout.parse(bytes, path);
+    MachOLayout.parse(SingleArm64Image.read(bytes, path), path);
   }
 
   /// Signs [path] through a sibling temporary file and an atomic rename.
@@ -65,9 +77,10 @@ class MachOSigner {
     DateTime? signingTime,
   }) async {
     final original = await _read(path);
+    final image = SingleArm64Image.read(original, path);
     final signed = signBytes(
       path: path,
-      bytes: original,
+      bytes: image,
       identifier: identifier,
       teamIdentifier: teamIdentifier,
       entitlements: entitlements,
@@ -88,12 +101,135 @@ class MachOSigner {
       '$path.xcross-sign-$pid-${DateTime.now().microsecondsSinceEpoch}.tmp',
     );
     try {
-      await temporary.writeAsBytes(signed, flush: true);
+      await temporary.writeAsBytes(
+        identical(image, original)
+            ? signed
+            : SingleArm64Image.wrap(signed, path),
+        flush: true,
+      );
       hostServices.permissions.preserve(temporary.path, mode);
       await temporary.rename(hostServices.host.fileSystem.file(path).path);
     } on Object catch (error) {
       if (temporary.existsSync()) temporary.deleteSync();
       throw AppleError('Could not atomically replace "$path": $error');
+    }
+  }
+
+  static Uint8List signLinkerStub(
+    Uint8List bytes, {
+    required String path,
+    required String identifier,
+  }) {
+    final macho = MachOLayout.parse(bytes, path);
+    _requireEmptyStub(bytes, macho, path);
+    if (identifier.isEmpty || identifier.contains('\x00')) {
+      machoFail(path, 'identifier', 'expected a nonempty string without NUL');
+    }
+    final limit = _signatureDataOffset(macho, bytes, path);
+    final code = _buildCodeImage(
+      bytes: bytes,
+      macho: macho,
+      dataOffset: limit,
+      commandOffset: macho.commandsEnd,
+      path: path,
+    );
+    Uint8List signature() {
+      const csLinkerSigned = 0x20000;
+      final directory = buildCodeDirectory(
+        code: code,
+        codeLimit: limit,
+        execSegmentLimit: macho.textVmSize,
+        execSegmentFlags: 0,
+        identifier: identifier,
+        teamIdentifier: null,
+        specialSlots: const [],
+        path: path,
+        flags: csAdhocFlag | csLinkerSigned,
+      );
+      return buildSuperblob([
+        SignatureSlot(type: csslotCodeDirectory, bytes: directory),
+      ], path);
+    }
+
+    final size = alignUp(
+      signature().length,
+      linkerSignatureSizeAlignment,
+      path,
+      'LC_CODE_SIGNATURE.datasize',
+    );
+    MachOSigner.adHocIosFramework()._updateSignatureLayout(
+      code,
+      macho,
+      macho.commandsEnd,
+      limit,
+      size,
+      path,
+    );
+    final image = Uint8List(limit + size)
+      ..setAll(0, code)
+      ..setAll(limit, signature());
+    return SingleArm64Image.wrap(image, path);
+  }
+
+  static void _requireEmptyStub(
+    Uint8List bytes,
+    MachOLayout macho,
+    String path,
+  ) {
+    const text = MachHeader64.size;
+    const section = text + SegmentCommand64.size;
+    const page = 1 << _frameworkPageLog2;
+    if (macho.fileType != 6 ||
+        macho.signatureCommand != null ||
+        macho.linkeditCommand != section + Section64.stride ||
+        macho.linkeditFileOffset != page ||
+        macho.textVmSize != page ||
+        readU32le(bytes, text) != lcSegment64 ||
+        readU32le(bytes, text + SegmentCommand64.nsects) != 1 ||
+        readU64le(bytes, text + SegmentCommand64.filesize) != page ||
+        readU64le(bytes, section + Section64.size) != 0 ||
+        readU32le(bytes, section + Section64.offset) != page ||
+        readU32le(bytes, macho.linkeditCommand + SegmentCommand64.nsects) !=
+            0 ||
+        macho.commandsEnd > page ||
+        Uint8List.sublistView(
+          bytes,
+          macho.commandsEnd,
+          page,
+        ).any((b) => b != 0)) {
+      machoFail(path, 'linker stub', 'expected an empty unsigned MH_DYLIB');
+    }
+    const lcSymtab = 2;
+    const lcIdDylib = 0xd;
+    var hasIdentity = false;
+    var hasSymbols = false;
+    var command = macho.linkeditCommand + SegmentCommand64.size;
+    while (command < macho.commandsEnd) {
+      final type = readU32le(bytes, command);
+      final size = readU32le(bytes, command + LoadCommand.cmdsize);
+      if (type == lcSegment64) {
+        machoFail(path, 'linker stub', 'unexpected additional segment');
+      }
+      if (type == lcIdDylib) {
+        if (hasIdentity || size <= 24) {
+          machoFail(path, 'linker stub', 'invalid dylib identity');
+        }
+        hasIdentity = true;
+      }
+      if (type == lcSymtab) {
+        if (hasSymbols ||
+            size != 24 ||
+            readU32le(bytes, command + 12) != 0 ||
+            readU32le(bytes, command + 16) != bytes.length - 8 ||
+            readU32le(bytes, command + 20) != 8) {
+          machoFail(path, 'linker stub', 'expected an empty symbol table');
+        }
+        hasSymbols = true;
+      }
+      command += size;
+    }
+    if (!hasIdentity || !hasSymbols) {
+      machoFail(path, 'linker stub', 'missing dylib identity or symbol table');
     }
   }
 
@@ -112,6 +248,9 @@ class MachOSigner {
     DateTime? signingTime,
   }) {
     final macho = MachOLayout.parse(bytes, path);
+    if (_iosFramework && macho.fileType != 0x6) {
+      machoFail(path, 'framework', 'expected MH_DYLIB');
+    }
     final inputs = _collectInputs(
       macho: macho,
       path: path,
@@ -147,8 +286,9 @@ class MachOSigner {
     // Pass one only measures: the signature covers __LINKEDIT sizes that are
     // not final until the signature's own length is known.
     final provisional = _buildEmbeddedSignature(code, dataOffset, inputs);
+    final reserve = _iosFramework ? _frameworkSignatureReserve : 0;
     final needed = alignUp(
-      provisional.length,
+      provisional.length + reserve,
       signatureAlignment,
       path,
       'LC_CODE_SIGNATURE.datasize',
@@ -156,7 +296,10 @@ class MachOSigner {
     // An existing signature area is reused whenever it is already big enough,
     // which keeps the file length unchanged.
     final canReuseSignatureArea =
-        macho.signatureCommand != null && macho.signatureDataSize >= needed;
+        !_iosFramework &&
+        macho.signatureCommand != null &&
+        macho.signatureDataSize % signatureAlignment == 0 &&
+        macho.signatureDataSize >= needed;
     final dataSize = canReuseSignatureArea ? macho.signatureDataSize : needed;
     final finalLength = checkedAdd(
       dataOffset,
@@ -180,7 +323,7 @@ class MachOSigner {
     final cmsSizeChanged =
         signature.length > dataSize ||
         alignUp(
-              signature.length,
+              signature.length + reserve,
               signatureAlignment,
               path,
               'signature length',
@@ -190,7 +333,11 @@ class MachOSigner {
       machoFail(path, 'CMS size', 'changed while finalizing the Mach-O layout');
     }
     final output = Uint8List(finalLength)..setRange(0, code.length, code);
-    output.setRange(dataOffset, dataOffset + signature.length, signature);
+    final signatureEnd = dataOffset + signature.length;
+    output.setRange(dataOffset, signatureEnd, signature);
+    if (_iosFramework && macho.signatureDataSize >= dataSize) {
+      output.setRange(signatureEnd, finalLength, bytes, signatureEnd);
+    }
     return output;
   }
 
@@ -370,7 +517,7 @@ class MachOSigner {
     }
   }
 
-  static void _updateSignatureLayout(
+  void _updateSignatureLayout(
     Uint8List code,
     MachOLayout macho,
     int commandOffset,
@@ -405,7 +552,7 @@ class MachOSigner {
   /// Grows `__LINKEDIT` to cover the signature. `vmsize` is only rounded up
   /// when the file actually grew, so linker output with an unrounded `vmsize`
   /// survives a re-sign that fits in place.
-  static void _updateLinkedit(
+  void _updateLinkedit(
     Uint8List code,
     MachOLayout macho,
     int finalLength,
@@ -416,7 +563,9 @@ class MachOSigner {
       machoFail(path, '__LINKEDIT.filesize', 'would become negative');
     }
     final growth = finalLength - macho.originalLength;
-    final vmSize = growth <= 0
+    final vmSize = _iosFramework
+        ? alignUp(fileSize, 1 << _frameworkPageLog2, path, '__LINKEDIT.vmsize')
+        : growth <= 0
         ? macho.linkeditVmSize
         : alignUp(
             checkedAdd(
@@ -469,6 +618,7 @@ class MachOSigner {
       teamIdentifier: inputs.teamIdentifier,
       specialSlots: specialSlots,
       path: path,
+      pageSizeLog2: _iosFramework ? _frameworkPageLog2 : csPageSizeLog2,
       flags: _isAdHoc ? csAdhocFlag : 0,
     );
     final signingAsset = this.signingAsset;
@@ -489,7 +639,8 @@ class MachOSigner {
     return buildSuperblob([
       SignatureSlot(type: csslotCodeDirectory, bytes: codeDirectory),
       SignatureSlot(type: csslotRequirements, bytes: inputs.requirement),
-      SignatureSlot(type: csslotEntitlements, bytes: inputs.xmlEntitlements),
+      if (!_iosFramework)
+        SignatureSlot(type: csslotEntitlements, bytes: inputs.xmlEntitlements),
       if (derEntitlements != null)
         SignatureSlot(type: csslotDerEntitlements, bytes: derEntitlements),
       SignatureSlot(type: csslotSignature, bytes: _cmsWrapper(cms, path)),
@@ -501,13 +652,15 @@ class MachOSigner {
 
   /// Special slots run from -7 up to -1 and are written in that order, so the
   /// unused -6 and -4 slots must still be present as all-zero hashes.
-  static List<Uint8List> _specialSlots(SignatureInputs inputs) {
+  List<Uint8List> _specialSlots(SignatureInputs inputs) {
     final derEntitlements = inputs.derEntitlements;
     return <Uint8List>[
       if (inputs.isExecutable) sha256Digest(derEntitlements!),
       if (inputs.isExecutable) Uint8List(csSha256Length),
-      sha256Digest(inputs.xmlEntitlements),
-      Uint8List(csSha256Length),
+      if (!_iosFramework) ...[
+        sha256Digest(inputs.xmlEntitlements),
+        Uint8List(csSha256Length),
+      ],
       inputs.resourcesHash,
       sha256Digest(inputs.requirement),
       inputs.infoHash,

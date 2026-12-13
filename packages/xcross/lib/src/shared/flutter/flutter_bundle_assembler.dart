@@ -2,8 +2,11 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import 'dart:collection';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:apple_developer_kit/shared/signing/adhoc_signer.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
@@ -14,13 +17,19 @@ import 'package:xcross/src/shared/apple/bundle/apple_resource_stager.dart';
 import 'package:xcross/src/shared/apple/info_plist/info_plist_context.dart';
 import 'package:xcross/src/shared/apple/info_plist/info_plist_contributor.dart';
 import 'package:xcross/src/shared/apple/info_plist/info_plist_pipeline.dart';
+import 'package:xcross/src/shared/apple/info_plist/privacy_tracking_domains.dart';
 import 'package:xcross/src/shared/apple/info_plist/vm_service_discovery.dart';
+import 'package:xcross/src/shared/apple/launch_screen/storyboardc/binary_plist.dart';
+import 'package:xcross/src/shared/apple/mach_o_source_version.dart';
 import 'package:xcross/src/shared/apple/platform/sdk_plist_metadata.dart';
 import 'package:xcross/src/shared/apple/platform/xcode_build_metadata.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/ios_bundle_resources.dart';
 import 'package:xcross/src/shared/artifact/embedded_extension.dart';
 import 'package:xcross/src/shared/flutter/build/app_extension_builder.dart';
 import 'package:xcross/src/shared/flutter/build/build_warnings.dart';
+import 'package:xcross/src/shared/flutter/build/internal/aot_symbol_table.dart';
+import 'package:xcross/src/shared/flutter/build/internal/native_asset_linkage.dart';
+import 'package:xcross/src/shared/flutter/build/internal/runner_binary.dart';
 import 'package:xcross/src/shared/flutter/build/ios_bundle_versions.dart';
 import 'package:xcross/src/shared/flutter/build/xcode_configuration.dart';
 import 'package:xcross/src/shared/flutter/constants.dart';
@@ -53,7 +62,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
         runnerBinary: linked.runner.runnerBinary,
         sdkName: linked.runner.sdkName,
         sdkPath: linked.runner.sdkPath,
-        sceneDelegateClass: linked.runner.sceneDelegateClass,
+        runner: linked.runner,
         pluginLibraries: linked.compiled.plugins?.dylibPaths ?? const [],
         pluginProducts: linked.compiled.plugins?.dynamicProducts ?? const [],
         pluginFrameworks: linked.compiled.plugins?.frameworkPaths ?? const [],
@@ -69,7 +78,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
     required String runnerBinary,
     required String sdkName,
     required String? sdkPath,
-    required String? sceneDelegateClass,
+    required RunnerBinary runner,
     required List<String> pluginLibraries,
     required List<SwiftPmDynamicProduct> pluginProducts,
     required List<String> pluginFrameworks,
@@ -92,6 +101,19 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
       'xcross-asset-catalog',
     );
     final device = sdkName.startsWith('iphoneos');
+
+    final releaseDevice =
+        device && options.buildMode == FlutterBuildMode.release;
+    final generated = <String, String>{};
+    String pluginPlist(String directory, String xml) {
+      final result = runtime.policy.transformPlist(
+        xml,
+        sdkName: sdkName,
+        build: build,
+      );
+      if (releaseDevice) generated[directory] = result;
+      return result;
+    }
 
     final assembler = AppleAppBundleAssembler(
       fileSystem: fileSystem,
@@ -119,6 +141,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
           );
         },
         swiftPm: AppleSwiftPmEmbedding(
+          linkerSignedStubs: releaseDevice,
           libraryPaths: pluginLibraries,
           dynamicProducts: pluginProducts,
           nativeAssetFrameworks: nativeAssetFrameworks,
@@ -128,27 +151,24 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
           sdkName: sdkName,
           sdkVersion: StaticFrameworkStubs.sdkVersionOf(sdkName),
           device: device,
-          dynamicProductInfoPlist: (product) => runtime.policy.transformPlist(
+          dynamicProductInfoPlist: (product) => pluginPlist(
+            paths.join('Frameworks', product.frameworkName),
             swiftPmDynamicProductInfoPlist(
               product,
               deploymentTarget: deploymentTarget.version,
               device: device,
             ),
-            sdkName: sdkName,
-            build: build,
           ),
-          resourceBundleInfoPlist: (bundle, region) =>
-              runtime.policy.transformPlist(
-                swiftPmResourceBundleInfoPlist(
-                  bundle,
-                  developmentRegion: region,
-                  deploymentTarget: deploymentTarget.version,
-                  device: device,
-                  paths: paths,
-                ),
-                sdkName: sdkName,
-                build: build,
-              ),
+          resourceBundleInfoPlist: (bundle, region) => pluginPlist(
+            paths.basename(bundle.bundlePath),
+            swiftPmResourceBundleInfoPlist(
+              bundle,
+              developmentRegion: region,
+              deploymentTarget: deploymentTarget.version,
+              device: device,
+              paths: paths,
+            ),
+          ),
           carCacheDirectory: carCacheDirectory,
           onEmbeddedFrameworks: (embedded) =>
               runtime.nativeAssetFrameworks.thinEmbedded(
@@ -176,10 +196,45 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
           'refreshed ad-hoc signature of $binary',
         ),
         stageResourcesAndInfoPlist: (stagingAppDir) async {
+          if (releaseDevice) {
+            for (final path in [
+              paths.join(stagingAppDir, 'Runner'),
+              for (final product in pluginProducts)
+                paths.join(
+                  stagingAppDir,
+                  'Frameworks',
+                  product.frameworkName,
+                  product.name,
+                ),
+            ]) {
+              final binary = fileSystem.file(path);
+              if (!binary.existsSync()) continue;
+              final bytes = await binary.readAsBytes();
+              final reordered =
+                  pluginProducts.any((product) => product.promoted) &&
+                  orderSwiftPmRuntimeDylibs(bytes);
+              if (emitDefaultSourceVersion(bytes) || reordered) {
+                await binary.writeAsBytes(bytes);
+              }
+            }
+          }
+          for (final entry in generated.entries) {
+            final directory = paths.join(stagingAppDir, entry.key);
+            final file = fileSystem.file(paths.join(directory, 'Info.plist'));
+            if (fileSystem
+                    .directory(paths.join(directory, '_CodeSignature'))
+                    .existsSync() ||
+                !file.existsSync() ||
+                utf8.decode(await file.readAsBytes(), allowMalformed: true) !=
+                    entry.value) {
+              continue;
+            }
+            await file.writeAsBytes(_binaryInfoPlist(entry.value));
+          }
           final staged = await runtime.resources.stage(
             projectRoot: projectRoot,
             bundleDir: stagingAppDir,
-            configuration: _xcodeConfiguration,
+            configuration: context.xcodeConfiguration,
             warn: (message) => warnings.warn(
               'build.resource_missing',
               subject: message,
@@ -188,20 +243,43 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
                   'Restore the file or remove its stale Xcode project reference.',
             ),
           );
-          await _writeInfoPlist(
+          final xml = await _writeInfoPlist(
             stagingAppDir,
             deploymentTarget: deploymentTarget,
             sdkName: sdkName,
             sdkPath: sdkPath,
-            sceneDelegateClass: sceneDelegateClass,
+            runner: runner,
             resources: staged,
             warnings: warnings,
           );
+          if (releaseDevice) {
+            await fileSystem
+                .file(paths.join(stagingAppDir, 'Info.plist'))
+                .writeAsBytes(_binaryInfoPlist(xml));
+          }
+          if (device && options.buildMode.isPrecompiled) {
+            for (final name in [
+              'App.framework',
+              if (releaseDevice) 'Flutter.framework',
+              if (releaseDevice) ...nativeAssetFrameworks.map(paths.basename),
+            ]) {
+              final framework = paths.join(stagingAppDir, 'Frameworks', name);
+              await runtime.signatures.refresh(framework);
+              await AdHocSigner.signFramework(
+                runtime.host,
+                framework,
+                universal: releaseDevice && name != 'Flutter.framework',
+                prepareForSigning: releaseDevice && name == 'App.framework'
+                    ? AotSymbolTable.prepare
+                    : null,
+              );
+            }
+          }
           if (!runtime.policy.embedsEntitlements) return const {};
           final entitled = runtime.entitlements.resolve(
             projectRoot: projectRoot,
             bundleDir: stagingAppDir,
-            configuration: _xcodeConfiguration,
+            configuration: context.xcodeConfiguration,
           );
           return {
             for (final item in entitled)
@@ -293,44 +371,30 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
     return lines.join('\n');
   }
 
-  /// The Xcode build configuration this build corresponds to, as
-  /// `flutter build ios` picks it: `Release-<flavor>` when the project
-  /// declares one for the flavor, otherwise `Debug`/`Profile`/`Release`.
-  String get _xcodeConfiguration {
-    final base = switch (options.buildMode) {
-      FlutterBuildMode.debug => 'Debug',
-      FlutterBuildMode.profile => 'Profile',
-      FlutterBuildMode.release => 'Release',
-    };
-    final flavor = options.flavor;
-    if (flavor == null || flavor.isEmpty) return base;
-    final flavored = '$base-$flavor';
-    final pbxproj = runtime.projects.findPbxproj(projectRoot);
-    final project = pbxproj == null
-        ? null
-        : runtime.projects.parseFile(pbxproj);
-    final declared = project
-        ?.byIsa('XCBuildConfiguration')
-        .any((configuration) => configuration.string('name') == flavored);
-    return declared ?? false ? flavored : base;
+  static List<int> _binaryInfoPlist(String xml) {
+    final plist = InfoPlistPipeline.parse(xml);
+    return BinaryPlist.writeInfo(SplayTreeMap<String, Object?>.from(plist));
   }
 
   /// Generate and write `Info.plist` into [bundleDir] through the shared
   /// [InfoPlistPipeline]: `$(VAR)` substitution, mandatory iOS keys,
   /// compiled app icon and launch screen, storyboard stripping, the scene
   /// manifest and ObjC class name normalization.
-  Future<void> _writeInfoPlist(
+  Future<String> _writeInfoPlist(
     String bundleDir, {
     required IosDeploymentTarget deploymentTarget,
     required String sdkName,
     required String? sdkPath,
-    required String? sceneDelegateClass,
+    required RunnerBinary runner,
     required StagedIosResources resources,
     required BuildWarnings warnings,
   }) async {
     final fileSystem = runtime.host.fileSystem;
     final paths = runtime.host.paths.context;
     final substitutions = await buildSubstitutionMap(sdkName: sdkName);
+    if (runner.moduleName case final name?) {
+      substitutions['PRODUCT_MODULE_NAME'] = name;
+    }
     final pipeline = InfoPlistPipeline(fileSystem: fileSystem, paths: paths);
     final context = InfoPlistContext(
       bundleId: bundleId,
@@ -346,10 +410,13 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
             ? null
             : XcodeBuildMetadata.load(fileSystem, paths, sdkPath),
       ).keys(runtime.target.buildPlatform),
-      scene: ScenePolicy.insertRole(
-        delegateClass: sceneDelegateClass ?? 'SceneDelegate',
-        configurationName: 'flutter',
-      ),
+      normalizeObjCClassNames: runner.mainStoryboard == null,
+      scene: runner.mainStoryboard != null
+          ? null
+          : ScenePolicy.insertRole(
+              delegateClass: runner.sceneDelegateClass ?? 'SceneDelegate',
+              configurationName: 'flutter',
+            ),
       expand: (value) => expandBuildSettings(
         value,
         substitutions,
@@ -357,7 +424,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
       ),
     );
     final plist = pipeline.resolve(
-      source: await _loadPlistTemplate(resources.infoPlistPath),
+      source: await this.context.loadPlistTemplate(resources.infoPlistPath),
       context: context,
       contributor: FlutterInfoPlistContributor(
         vmServiceDiscovery: options.buildMode != FlutterBuildMode.release,
@@ -376,7 +443,22 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
       resources: resources,
       substitutions: substitutions,
     );
-    await pipeline.write(
+    if (runner.mainStoryboard case final main?) {
+      final directory = paths.join(bundleDir, main.directory);
+      await fileSystem.directory(directory).create(recursive: true);
+      for (final file in main.compiled.files.entries) {
+        await fileSystem
+            .file(paths.join(directory, file.key))
+            .writeAsBytes(file.value);
+      }
+    }
+    await PrivacyTrackingDomains.merge(
+      plist,
+      fileSystem: fileSystem,
+      paths: paths,
+      bundleDir: bundleDir,
+    );
+    final xml = await pipeline.write(
       pipeline.finish(
         plist,
         context: context,
@@ -393,6 +475,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
       ),
       bundleDir,
     );
+    return xml;
   }
 
   Future<AppResourceResult?> _compileAppResources(
@@ -438,32 +521,6 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
       projectRoot,
     );
     return runtime.extensions.readAppGroups(extensionGroups);
-  }
-
-  /// Read the target's `INFOPLIST_FILE` ([targetPlist]), else
-  /// `ios/Runner/Info.plist`; null (the pipeline's fallback plist) when the
-  /// project has neither. A missing `INFOPLIST_FILE` warns and falls back to
-  /// `ios/Runner/Info.plist` rather than the minimal fallback.
-  Future<InfoPlistDict?> _loadPlistTemplate(String? targetPlist) async {
-    final files = runtime.host.fileSystem;
-    final runnerPlist = runtime.host.paths.context.join(
-      projectRoot,
-      'ios',
-      'Runner',
-      'Info.plist',
-    );
-    var plistFile = files.file(targetPlist ?? runnerPlist);
-    if (targetPlist != null && !plistFile.existsSync()) {
-      runtime.runner.log.logWarn(
-        'INFOPLIST_FILE $targetPlist does not exist. Using $runnerPlist.',
-      );
-      plistFile = files.file(runnerPlist);
-    }
-    if (!plistFile.existsSync()) return null;
-    return InfoPlistPipeline.parse(
-      await plistFile.readAsString(),
-      source: plistFile.path,
-    );
   }
 
   void _warnUnknownSetting(String name) => runtime.runner.log.logWarn(

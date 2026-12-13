@@ -11,6 +11,7 @@ import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:darwin_sdk_kit/shared/tbd/tbd_bundle_patch.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:xcross/src/shared/flutter/build/bundle_entitlements.dart';
 import 'package:xcross/src/shared/flutter/build/internal/runner_binary.dart';
 import 'package:xcross/src/shared/flutter/build/ios_native_assets.dart';
 import 'package:xcross/src/shared/flutter/build/project_runner.dart';
@@ -20,8 +21,10 @@ import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
 import 'package:xcross/src/shared/flutter/flutter_bundle_assembler.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
+import 'package:xcross/src/shared/swiftpm/dynamic_product.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
 
+import '../../apple/support/flutter_main_storyboard.dart';
 import '../../log_fixture.dart';
 import '../flutter_test_runtime.dart';
 
@@ -238,6 +241,13 @@ void main() {
             resolveClang: (_) async => '/bin/clang',
             resolveLd64Lld: () async => '/bin/ld64.lld',
             locateSwiftc: () async => '/bin/swiftc',
+            extractSymbols: (binary, dsym) async {
+              expect(File(binary).readAsStringSync(), 'runner-bin');
+              invocations.add((label: 'dsymutil', args: [binary, dsym]));
+              Directory(dsym).createSync();
+              return true;
+            },
+            locateStrip: () async => '/bin/llvm-strip',
             runChecked: (executable, arguments, {required label}) async {
               invocations.add((label: label, args: arguments));
               final outIndex = arguments.indexOf('-o');
@@ -256,6 +266,7 @@ void main() {
                 required outputDir,
                 required deploymentTarget,
                 pluginsLibrary,
+                pluginLinkArguments = const [],
                 nativeAssetFrameworks = const [],
                 verbose = false,
               }) async {
@@ -267,7 +278,8 @@ void main() {
         final linked = await linker.link(
           compiledArtifacts(
             plugins: const SwiftPmBuildResult(
-              libraryPath: '/plugins/libFlutterPluginsGenerated.dylib',
+              libraryPath: '/plugins/libFlutterPluginsGenerated.a',
+              staticLinkArguments: ['-framework', 'CoreMotion', '-lsqlite3'],
               dylibPaths: [],
               modulesDir: '/plugins/Modules',
               frameworkPaths: ['/plugins/debug/BinaryPlugin.framework'],
@@ -282,7 +294,34 @@ void main() {
           ProjectRunnerBuilder.sceneDelegateClass,
         );
         expect(File(linked.runner.runnerBinary).existsSync(), isTrue);
-        final swiftCall = invocations.singleWhere((c) => c.label == 'swiftc');
+        final binary = linked.runner.runnerBinary;
+        final dsym = p.join(
+          runtime.policy.outputDirectory(project.path),
+          'fixture.app.dSYM',
+        );
+        expect(invocations[invocations.length - 2].args, [binary, dsym]);
+        expect(invocations.last.label, 'llvm-strip');
+        expect(invocations.last.args, ['-S', binary, '-o', binary]);
+        final swiftCall = invocations.singleWhere(
+          (c) =>
+              c.args.contains('-c') && c.args.any((a) => a.endsWith('.swift')),
+        );
+        final object = p.join(p.dirname(binary), 'obj', 'swift_AppDelegate.o');
+        expect(swiftCall.args, containsAllInOrder(['-o', object]));
+        expect(swiftCall.args, containsAll(['-O', '-g']));
+        final link = invocations.singleWhere((c) => c.label == 'swiftc');
+        expect(
+          link.args,
+          containsAllInOrder([
+            '-use-ld=/bin/ld64.lld',
+            '-Xlinker',
+            '-rpath',
+            '-Xlinker',
+            '@executable_path/Frameworks',
+            object,
+          ]),
+        );
+        expect(link.args.any((a) => a.endsWith('.swift')), isFalse);
         expect(swiftCall.args, containsAllInOrder(['-F', '/plugins/debug']));
         expect(
           swiftCall.args,
@@ -293,18 +332,198 @@ void main() {
         );
         // Release build omits DEBUG defines.
         expect(swiftCall.args, isNot(contains('-DDEBUG=1')));
+        expect(
+          link.args,
+          containsAll([
+            '-dead_strip',
+            '-ObjC',
+            '/plugins/libFlutterPluginsGenerated.a',
+            '-lsqlite3',
+          ]),
+        );
+        expect(link.args, containsAllInOrder(['-framework', 'CoreMotion']));
+
+        File(p.join(project.path, 'ios', 'Runner.xcodeproj', 'project.pbxproj'))
+          ..createSync(recursive: true)
+          ..writeAsStringSync('''
+        {
+          archiveVersion = 1; objectVersion = 54; objects = {
+            AA01 = { isa = PBXNativeTarget; buildConfigurationList = BB01; name = Runner; productType = "com.apple.product-type.application"; };
+            BB01 = { isa = XCConfigurationList; buildConfigurations = (CC01,); };
+            CC01 = { isa = XCBuildConfiguration; name = Release; buildSettings = { DEAD_CODE_STRIPPING = NO; }; };
+            DD01 = { isa = PBXProject; targets = (AA01,); };
+          }; rootObject = DD01;
+        }''');
+        invocations.clear();
+        const archive = '/plugins/libFlutterPluginsGenerated.a';
+        await linker.link(
+          compiledArtifacts(
+            plugins: const SwiftPmBuildResult(
+              libraryPath: archive,
+              modulesDir: '/plugins/Modules',
+              staticLinkArguments: ['-no_fixup_chains'],
+              dylibPaths: [],
+            ),
+          ),
+        );
+        final relink = invocations.singleWhere((c) => c.label == 'swiftc').args;
+        expect(link.args, isNot(contains('-runtime-compatibility-version')));
+        expect(
+          relink,
+          containsAllInOrder([
+            '-runtime-compatibility-version',
+            'none',
+            '-lSystem',
+          ]),
+        );
+        expect(relink, isNot(contains('-dead_strip')));
+        expect(relink, isNot(contains('-ObjC')));
+        expect(
+          relink,
+          containsAllInOrder(['-Xlinker', '-force_load', '-Xlinker', archive]),
+        );
+        expect(relink.where((a) => a == archive), hasLength(1));
+        invocations.clear();
+        await linker.link(
+          compiledArtifacts(
+            plugins: const SwiftPmBuildResult(
+              libraryPath: archive,
+              modulesDir: '/plugins/Modules',
+              staticLinkArguments: [
+                '-lc++',
+                '-lPlugin',
+                '-lShared',
+                '-no_fixup_chains',
+              ],
+              dynamicProducts: [
+                SwiftPmDynamicProduct(
+                  libraryPath: '/plugins/libPlugin.dylib',
+                  packageIdentity: 'plugin',
+                ),
+                SwiftPmDynamicProduct(
+                  libraryPath: '/plugins/libShared.dylib',
+                  packageIdentity: 'shared',
+                  promoted: true,
+                ),
+              ],
+              dylibPaths: [],
+            ),
+          ),
+        );
+        final ordered = invocations
+            .singleWhere((c) => c.label == 'swiftc')
+            .args;
+        expect(
+          ordered,
+          containsAllInOrder([
+            '-lc++',
+            '-lShared',
+            '-lPlugin',
+            '-framework',
+            'Foundation',
+            '-lobjc',
+            '-lSystem',
+            '-force_load',
+            archive,
+          ]),
+        );
+        for (final flag in ['-lc++', '-lShared', '-lPlugin', '-lSystem']) {
+          expect(ordered.where((arg) => arg == flag), hasLength(1));
+        }
+        expect(relink, contains('-no_fixup_chains'));
+        expect(
+          invocations.any((c) => c.args.contains('-fvisibility=hidden')),
+          isTrue,
+        );
       },
     );
 
     test(
-      'XCROSS_RUNNER=project falls back to RunnerShim on compile error and records warning summary',
+      'default Runner preserves compiled Main and the project scene',
+      () async {
+        final runner = p.join(project.path, 'ios', 'Runner');
+        final main = File(p.join(runner, 'Base.lproj', 'Main.storyboard'))
+          ..parent.createSync(recursive: true)
+          ..writeAsStringSync(flutterMainStoryboard);
+        File(p.join(runner, 'Info.plist')).writeAsStringSync('''
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>UIMainStoryboardFile</key><string>Main</string>
+<key>UIApplicationSceneManifest</key><dict>
+<key>UISceneConfigurations</key><dict>
+<key>UIWindowSceneSessionRoleApplication</key><array><dict>
+<key>UISceneDelegateClassName</key><string>FlutterSceneDelegate</string>
+<key>UISceneStoryboardFile</key><string>Main</string>
+</dict></array></dict></dict></dict></plist>''');
+        final runtime = testIPhoneRuntime(
+          environment: {
+            'XDG_CONFIG_HOME': configRoot.path,
+            'XDG_CACHE_HOME': cacheRoot.path,
+          },
+        );
+        final context = FlutterBuildContext(
+          request: FlutterBuildRequest(
+            runtime: runtime,
+            projectRoot: project.path,
+            bundleId: 'com.example.fixture',
+            options: const FlutterBuildOptions(
+              pub: false,
+              buildMode: FlutterBuildMode.release,
+            ),
+          ),
+          flutterRoot: flutterRoot.path,
+        );
+        final linker = FlutterArtifactLinker(
+          context,
+          projectRunnerBuilder: ProjectRunnerBuilder.withSeams(
+            runtime,
+            resolveClang: (_) async => '/bin/clang',
+            resolveLd64Lld: () async => '/bin/ld64.lld',
+            locateSwiftc: () async => '/bin/swiftc',
+            extractSymbols: (_, _) async => false,
+            locateStrip: () async => '/bin/llvm-strip',
+            runChecked: (_, args, {required label}) async {
+              File(args[args.indexOf('-o') + 1])
+                ..parent.createSync(recursive: true)
+                ..writeAsStringSync('runner-bin');
+            },
+          ),
+        );
+        final linked = await linker.link(compiledArtifacts());
+        expect(linked.runner.mainStoryboard, isNotNull);
+        final bundle = await FlutterBundleAssembler(context).assemble(linked);
+        final plist = BundleEntitlements.parsePlist(
+          File(p.join(bundle, 'Info.plist')).readAsBytesSync(),
+        ).toString();
+        expect(plist, contains('FlutterSceneDelegate'));
+        expect(plist, isNot(contains('XcrossSceneDelegate')));
+        expect(plist, contains('UIMainStoryboardFile'));
+        expect(plist, contains('UISceneStoryboardFile'));
+        expect(
+          Directory(
+            p.join(bundle, 'Base.lproj', 'Main.storyboardc'),
+          ).listSync(),
+          hasLength(3),
+        );
+        main.writeAsStringSync('<unsupported/>');
+        final unsupported = await linker.link(compiledArtifacts());
+        expect(unsupported.runner.mainStoryboard, isNull);
+        expect(
+          unsupported.runner.sceneDelegateClass,
+          ProjectRunnerBuilder.sceneDelegateClass,
+        );
+      },
+    );
+
+    test(
+      'default propagates compiler failures without invoking RunnerShim',
       () async {
         final logOutput = TestLogOutput();
         final runtime = testIPhoneRuntime(
           environment: {
             'XDG_CONFIG_HOME': configRoot.path,
             'XDG_CACHE_HOME': cacheRoot.path,
-            'XCROSS_RUNNER': 'project',
           },
           log: Log(output: logOutput),
         );
@@ -344,6 +563,7 @@ void main() {
                 required outputDir,
                 required deploymentTarget,
                 pluginsLibrary,
+                pluginLinkArguments = const [],
                 nativeAssetFrameworks = const [],
                 verbose = false,
               }) async {
@@ -352,39 +572,29 @@ void main() {
               },
         );
 
-        final linked = await linker.link(compiledArtifacts());
-        expect(shimCalled, isTrue);
-        expect(linked.runner.runnerBinary, shimBinary.path);
-        expect(linked.runner.sceneDelegateClass, isNull);
-        expect(
-          logOutput.messages.join('\n'),
-          contains('[build.runner_project_failed]'),
-        );
-
-        // Assembling the linked artifacts summarizes the link-step warning.
-        final bundle = await FlutterBundleAssembler(context).assemble(linked);
-        expect(
-          File(p.join(bundle, 'Info.plist')).readAsStringSync(),
-          contains('<string>SceneDelegate</string>'),
-        );
-        expect(
-          logOutput.messages.join('\n'),
-          contains(
-            'Build finished with 1 warning: build.runner_project_failed ×1',
+        await expectLater(
+          linker.link(compiledArtifacts()),
+          throwsA(
+            isA<FlutterBuildError>().having(
+              (e) => e.message,
+              'message',
+              contains("cannot find 'Foo'"),
+            ),
           ),
         );
+        expect(shimCalled, isFalse);
       },
     );
 
     test(
-      'unrecognized XCROSS_RUNNER warns and uses RunnerShim without compiling project sources',
+      'explicit shim uses RunnerShim without compiling project sources',
       () async {
         final logOutput = TestLogOutput();
         final runtime = testIPhoneRuntime(
           environment: {
             'XDG_CONFIG_HOME': configRoot.path,
             'XDG_CACHE_HOME': cacheRoot.path,
-            'XCROSS_RUNNER': 'native',
+            'XCROSS_RUNNER': 'shim',
           },
           log: Log(output: logOutput),
         );
@@ -398,6 +608,12 @@ void main() {
           flutterRoot: flutterRoot.path,
         );
 
+        final stale = Directory(
+          p.join(
+            runtime.policy.outputDirectory(project.path),
+            'fixture.app.dSYM',
+          ),
+        )..createSync(recursive: true);
         var projectBuilderCalled = false;
         var shimCalled = false;
         final linker = FlutterArtifactLinker(
@@ -420,6 +636,7 @@ void main() {
                 required outputDir,
                 required deploymentTarget,
                 pluginsLibrary,
+                pluginLinkArguments = const [],
                 nativeAssetFrameworks = const [],
                 verbose = false,
               }) async {
@@ -430,11 +647,12 @@ void main() {
 
         final linked = await linker.link(compiledArtifacts());
         expect(projectBuilderCalled, isFalse);
+        expect(stale.existsSync(), isFalse);
         expect(shimCalled, isTrue);
         expect(linked.runner.sceneDelegateClass, isNull);
         expect(
           logOutput.messages.join('\n'),
-          contains('[build.runner_mode_unknown]'),
+          isNot(contains('[build.runner_mode_unknown]')),
         );
       },
     );

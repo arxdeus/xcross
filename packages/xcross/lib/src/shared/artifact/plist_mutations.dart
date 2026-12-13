@@ -2,7 +2,46 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:meta/meta.dart';
+import 'package:propertylistserialization/propertylistserialization.dart';
+import 'package:xcross/src/shared/inspect/plist_reader.dart';
+
+@internal
+final class BundlePlist {
+  const BundlePlist._(this.xml, this._binary);
+
+  factory BundlePlist.decode(Uint8List bytes) {
+    if (bytes.length < 8 || String.fromCharCodes(bytes, 0, 8) != 'bplist00') {
+      return BundlePlist._(utf8.decode(bytes), false);
+    }
+    final dictionary = readPlist(bytes)?.dictionary;
+    if (dictionary == null) {
+      throw const FormatException('Invalid binary bundle property list');
+    }
+    return BundlePlist._(
+      PropertyListSerialization.stringWithPropertyList(dictionary),
+      true,
+    );
+  }
+
+  final String xml;
+  final bool _binary;
+
+  Future<void> write(File file, String updated) async {
+    if (updated == xml) return;
+    if (!_binary) {
+      await file.writeAsString(updated);
+      return;
+    }
+    final root = PropertyListSerialization.propertyListWithString(updated);
+    final data = PropertyListSerialization.dataWithPropertyList(root);
+    await file.writeAsBytes(Uint8List.sublistView(data));
+  }
+}
 
 @internal
 abstract final class PlistMutations {

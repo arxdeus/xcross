@@ -35,6 +35,7 @@ import 'package:xcross/src/shared/swiftpm/module_files.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
 import 'package:xcross/src/shared/swiftpm/plan_reader.dart';
 import 'package:xcross/src/shared/swiftpm/process_policy.dart';
+import 'package:xcross/src/shared/swiftpm/resource_manifest.dart';
 import 'package:xcross/src/shared/swiftpm/runtime.dart';
 import 'package:xcross/src/shared/swiftpm/source_fallback.dart';
 import 'package:xcross/src/shared/swiftpm/swiftpm_binary_artifact_preparer.dart';
@@ -89,6 +90,33 @@ SwiftPmBinaryArtifactProvenance binaryProvenance(
 }
 
 void main() {
+  test(
+    'only linked dynamic lookup products request classic fixups without relaxing undefined symbols',
+    () {
+      String command(List<String> args) =>
+          'args: ${jsonEncode(['swiftc', ...args])}';
+      final audio = command([
+        '-o',
+        'libAudio.dylib',
+        '-Xlinker',
+        '-undefined',
+        '-Xlinker',
+        'dynamic_lookup',
+      ]);
+      List<String>? flags(String library) => parseSwiftPmStaticLinkArguments(
+        [
+          command(['-o', 'libPluginsLinkPlan.dylib', ...library.split(' ')]),
+          audio,
+        ].join('\n'),
+        'PluginsLinkPlan',
+        p.context,
+      );
+      expect(flags('-lAudio'), ['-lAudio', '-no_fixup_chains']);
+      expect(flags('-lOther'), ['-lOther']);
+      expect(flags('-l Audio'), ['-l', 'Audio', '-no_fixup_chains']);
+    },
+  );
+
   test(
     'simulator SwiftPM invocation selects simulator target instead of device',
     () {
@@ -277,6 +305,83 @@ flutter:
   });
 
   group('flutterFrameworkManifest', () {
+    test('only folds release compatibility code in empty shared wrappers', () {
+      final empty = SwiftPmManifest.flutterFrameworkManifest(
+        sharedSource: '// Generated\n  // Wrapper\n',
+      );
+      expect(empty, contains('"--icf=all"], .when(configuration: .release)'));
+      expect(
+        SwiftPmManifest.flutterFrameworkManifest(
+          sharedSource: '// Generated\nfunc identity() {}',
+        ),
+        isNot(contains('--icf')),
+      );
+      expect(
+        SwiftPmManifest.flutterFrameworkManifest(),
+        isNot(contains('--icf')),
+      );
+    });
+    test('only promotes a dynamic plugin consuming FlutterFramework', () {
+      const manifest = '''
+.library(name: "audio-plugin", type: .dynamic, targets: ["audio_plugin"])
+.product(name: "FlutterFramework", package: "FlutterFramework")
+''';
+      expect(
+        SwiftPmManifest.sharesFlutterFramework(manifest, 'audio_plugin'),
+        isTrue,
+      );
+      expect(
+        SwiftPmManifest.sharesFlutterFramework(manifest, 'other'),
+        isFalse,
+      );
+      for (final other in [
+        manifest.replaceAll('.dynamic', '.static'),
+        manifest.replaceAll('FlutterFramework', 'Other'),
+        manifest.replaceFirst('.library', '// .library'),
+      ]) {
+        expect(
+          SwiftPmManifest.sharesFlutterFramework(other, 'audio_plugin'),
+          isFalse,
+        );
+      }
+    });
+
+    test(
+      'stages the real shared Swift target and retains the engine search path',
+      () async {
+        final engine = Directory(p.join(tmp.path, 'Flutter.xcframework'))
+          ..createSync();
+        final framework = p.join(tmp.path, 'Packages', 'FlutterFramework');
+        const source = 'public struct Example {}';
+        await _plugins.staging.workspaceStager.writeFlutterFrameworkPackage(
+          frameworkDir: framework,
+          flutterXcframework: engine.path,
+          copyFlutterXcframework: true,
+          sharedFrameworkSource: source,
+        );
+        final manifest = File(
+          p.join(framework, 'Package.swift'),
+        ).readAsStringSync();
+        expect(manifest, contains('type: .dynamic'));
+        expect(manifest, contains('.linkedFramework("Foundation")'));
+        expect(manifest, isNot(contains('.binaryTarget')));
+        expect(
+          File(
+            p.join(
+              framework,
+              'Sources',
+              'FlutterFramework',
+              'FlutterFramework.swift',
+            ),
+          ).readAsStringSync(),
+          source,
+        );
+        expect(
+          Directory(p.join(framework, 'Flutter.xcframework')).existsSync(),
+          isTrue,
+        );
+      },
+    );
     test('matches the exact wrapper manifest', () {
       expect(SwiftPmManifest.flutterFrameworkManifest(), '''
 // swift-tools-version: 5.9
@@ -391,7 +496,7 @@ let package = Package(
       expect(
         manifest,
         contains(
-          '.library(name: "FlutterPluginsGenerated", type: .dynamic, '
+          '.library(name: "FlutterPluginsGenerated", type: .static, '
           'targets: ["FlutterPluginsGenerated"])',
         ),
       );
@@ -2458,6 +2563,52 @@ framework module FallbackKit {
   });
 
   group('removeMissingResources', () {
+    test('preserves resources when the Swift target directory is computed', () {
+      const manifest = '''
+.target(name: Targets.recording, dependencies: [.target(name: "Other")],
+        resources: [.copy("Resources/PrivacyInfo.xcprivacy")]),
+.target(name: "Example", path: paths.example, resources: [.process("Resources")])
+''';
+      expect(
+        _swiftPmRuntime.sourceNormalizer.removeMissingResources(
+          manifest,
+          tmp.path,
+        ),
+        manifest,
+      );
+    });
+
+    test('preserves AppMetrica privacy appends across rewrites', () {
+      const manifest = '''
+var resources: [Resource] = []
+if includePrivacyManifest {
+    resources.append(.copy("Resources/PrivacyInfo.xcprivacy"))
+    resources.append(
+        .process("PrivacyInfo.xcprivacy")
+    )
+}
+return .target(name: target.name, path: target.path, resources: resources)
+''';
+      final normalizer = _swiftPmRuntime.sourceNormalizer;
+      final first = normalizer.removeMissingResources(manifest, tmp.path);
+      expect(first, manifest);
+      expect(normalizer.removeMissingResources(first, tmp.path), manifest);
+    });
+
+    test('drops a final missing array item but preserves Swift text', () {
+      const manifest = '''
+let sample = #"[.copy("PrivacyInfo.xcprivacy")]"#
+resources: [.process("Missing.xcprivacy")]
+''';
+      expect(
+        _swiftPmRuntime.sourceNormalizer.removeMissingResources(
+          manifest,
+          tmp.path,
+        ),
+        manifest.replaceFirst('.process("Missing.xcprivacy")', ''),
+      );
+    });
+
     test('drops missing resources and preserves existing resources', () {
       final package = Directory(p.join(tmp.path, 'resources'))
         ..createSync(recursive: true);
@@ -2588,7 +2739,14 @@ let package = Package(targets: [
       expect(source, contains('PluginA.register(with: registrar)'));
       // Exactly one registration block: only plugin_a has a pluginClass.
       expect('if let registrar'.allMatches(source).length, 1);
-      expect(source, contains('@_cdecl("XcrossRegisterGeneratedPlugins")'));
+      expect(
+        source,
+        contains(
+          '@_cdecl("XcrossRegisterGeneratedPlugins")\n'
+          'internal func xcrossRegisterGeneratedPlugins(_ registry: '
+          'FlutterPluginRegistry)',
+        ),
+      );
       expect(source, isNot(contains('[xcross] registering plugin')));
     });
 
@@ -2913,7 +3071,7 @@ API_AVAILABLE(macos(10.15), ios(17.0))
         expect(
           source,
           contains(
-            'public func xcrossRegisterGeneratedPlugins(_ registry: '
+            'internal func xcrossRegisterGeneratedPlugins(_ registry: '
             'FlutterPluginRegistry) {\n}',
           ),
         );
@@ -3691,6 +3849,7 @@ let package = Package(
             );
 
         expect(requested, [
+          'llvm-ar.exe',
           'llvm-libtool-darwin.exe',
           'clang.exe',
           'clang++.exe',
@@ -3723,7 +3882,7 @@ let package = Package(
       },
     );
 
-    test('writes only a librarian on Linux, falling back to llvm-ar', () async {
+    test('writes only an ar-compatible librarian on Linux', () async {
       final toolPaths = <String, String>{};
       createTools(['llvm-ar'], toolPaths);
       final requested = <String>[];
@@ -3736,7 +3895,7 @@ let package = Package(
         return toolPaths[name];
       }).writeToolset(outputDir: outputDir, linkerPath: toolPaths['llvm-ar']!);
 
-      expect(requested, ['llvm-libtool-darwin', 'llvm-ar']);
+      expect(requested, ['llvm-ar']);
       final toolset =
           jsonDecode(File(toolsetPath).readAsStringSync())
               as Map<String, dynamic>;
@@ -3749,32 +3908,32 @@ let package = Package(
       );
     });
 
-    test('prefers the llvm-libtool-darwin sitting next to llvm-ar', () async {
-      final toolPaths = <String, String>{};
-      createTools(['llvm-ar', 'llvm-libtool-darwin'], toolPaths);
+    test(
+      'prefers llvm-ar for SwiftPM crs even when libtool is present',
+      () async {
+        final toolPaths = <String, String>{};
+        createTools(['llvm-ar', 'llvm-libtool-darwin'], toolPaths);
 
-      final toolsetPath =
-          await testPosixToolchainLookup(
-            _swiftPmRuntime,
-            (name) async => name == 'llvm-ar' ? toolPaths[name] : null,
-          ).writeToolset(
-            outputDir: p.join(tmp.path, 'sibling output'),
-            linkerPath: toolPaths['llvm-ar']!,
-          );
+        final toolsetPath =
+            await testPosixToolchainLookup(
+              _swiftPmRuntime,
+              (name) async => toolPaths[name],
+            ).writeToolset(
+              outputDir: p.join(tmp.path, 'sibling output'),
+              linkerPath: toolPaths['llvm-ar']!,
+            );
 
-      final toolset =
-          jsonDecode(File(toolsetPath).readAsStringSync())
-              as Map<String, dynamic>;
-      expect(
-        (toolset['librarian'] as Map<String, dynamic>)['path'],
-        p
-            .join(
-              p.dirname(File(toolPaths['llvm-ar']!).resolveSymbolicLinksSync()),
-              'llvm-libtool-darwin',
-            )
-            .replaceAll(r'\', '/'),
-      );
-    });
+        final toolset =
+            jsonDecode(File(toolsetPath).readAsStringSync())
+                as Map<String, dynamic>;
+        expect(
+          (toolset['librarian'] as Map<String, dynamic>)['path'],
+          File(
+            toolPaths['llvm-ar']!,
+          ).resolveSymbolicLinksSync().replaceAll(r'\', '/'),
+        );
+      },
+    );
 
     test('fails when no Darwin-capable archiver exists', () {
       expect(
@@ -3819,6 +3978,45 @@ let package = Package(
       expect(
         _swiftPmRuntime.planReader.resolveTargetBuildDir(scratch.path),
         triple.path,
+      );
+    });
+
+    test('Flutter Release appends size and debug map overrides last', () {
+      const configuration = SwiftPmBuildConfiguration.release;
+      final arguments = _windowsRuntime.buildPlan.swiftBuildArguments(
+        packageDir: 'plugins',
+        scratchPath: 'scratch',
+        swiftSdksPath: 'sdks',
+        iosSdk: 'iPhoneOS.sdk',
+        frameworkSearchPaths: const [],
+        configuration: configuration,
+        extraSwiftBuildArguments: flutterPluginBuildArguments(configuration),
+      );
+      expect(arguments.sublist(arguments.length - 17), [
+        '--disable-local-rpath',
+        '-Xcc',
+        '-Os',
+        '-Xcxx',
+        '-Os',
+        '-Xcc',
+        '-g',
+        '-Xcxx',
+        '-g',
+        '-Xswiftc',
+        '-Xfrontend',
+        '-Xswiftc',
+        '-g',
+        '-Xswiftc',
+        '-Xlinker',
+        '-Xswiftc',
+        '-S',
+      ]);
+    });
+
+    test('Flutter Debug adds no compiler overrides', () {
+      expect(
+        flutterPluginBuildArguments(SwiftPmBuildConfiguration.debug),
+        isEmpty,
       );
     });
 
@@ -3964,6 +4162,17 @@ let package = Package(
               },
             'duplicate': {
               'otherArguments': ['-emit-objc-header-path', headers[0]],
+            },
+            'C.Helper-arm64-apple-macosx-debug-tool.module': {
+              'otherArguments': [
+                '-emit-objc-header-path',
+                p.join(
+                  tmp.path,
+                  'arm64-apple-macosx',
+                  'debug',
+                  'Helper-Swift.h',
+                ),
+              ],
             },
             'noInterop': {
               'otherArguments': ['-module-name', 'NoInterop'],
@@ -5252,6 +5461,55 @@ module FirebaseFirestore {
       );
     });
   });
+
+  test(
+    'static plugins link dependencies but only embed dynamic products',
+    () async {
+      final output = Directory(p.join(tmp.path, 'arm64-apple-ios', 'debug'))
+        ..createSync(recursive: true);
+      final archive = File(p.join(output.path, 'libPlugins.a'))
+        ..writeAsStringSync('!<arch>\n');
+      final dependency = File(p.join(output.path, 'libAudio.dylib'))
+        ..writeAsBytesSync(_emptyMachO());
+      final modules = Directory(p.join(output.path, 'Modules'))..createSync();
+      final bundle = Directory(p.join(output.path, 'Foo_Foo.bundle'))
+        ..createSync();
+      File(p.join(output.path, 'Vendor.framework', 'Vendor'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('!<arch>\n');
+      final plan = p.join(output.path, 'libPluginsLinkPlan.dylib');
+      final flags = [
+        '-F',
+        output.path,
+        '-framework',
+        'Vendor',
+        '-L',
+        output.path,
+        '-lAudio',
+        '-lc++',
+        '-Xlinker',
+        '-weak_framework',
+        '-Xlinker',
+        'Metal',
+      ];
+      File(p.join(tmp.path, 'debug.yaml')).writeAsStringSync(
+        'commands:\n  "Link":\n    tool: shell\n'
+        '    args: ${jsonEncode(['swiftc', '-o', plan, '-emit-library', ...flags, '-lc++', '-load-plugin-executable', 'Host', '-Xlinker', '-install_name', '-Xlinker', '@rpath/libPluginsLinkPlan.dylib'])}\n',
+      );
+      final result = await _swiftPmRuntime.assembly.discoverAndRewriteDylibs(
+        output.path,
+        productName: 'Plugins',
+        staticLinkPlanProduct: 'PluginsLinkPlan',
+      );
+      expect(result.libraryPath, archive.path);
+      expect(result.staticLinkArguments, flags);
+      expect(result.dylibPaths, [dependency.path]);
+      expect(result.dynamicProducts.single.name, 'Audio');
+      expect(result.frameworkPaths, isEmpty);
+      expect(result.modulesDir, modules.path);
+      expect(result.resourceBundles.single.bundlePath, bundle.path);
+    },
+  );
 
   group('built dylibs', () {
     test('returns the aggregate and every produced dynamic library', () async {

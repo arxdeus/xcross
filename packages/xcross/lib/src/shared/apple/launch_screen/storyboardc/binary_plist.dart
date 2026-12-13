@@ -6,53 +6,62 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
+import 'package:propertylistserialization/propertylistserialization.dart';
 
-/// Minimal `bplist00` writer for what `ibtool` puts in a `.storyboardc`
-/// `Info.plist`: nested string-keyed dictionaries of strings and small
-/// integers. Objects are numbered the way `plutil` numbers them: a dictionary,
-/// then its keys, then its values in order, each nested dictionary taking its
-/// own keys and values right after itself.
 @internal
 final class BinaryPlist {
   const BinaryPlist._();
 
-  static Uint8List write(Map<String, Object> root) {
+  static Uint8List write(Map<String, Object> root) =>
+      _encode(root, intern: false);
+
+  static Uint8List writeInfo(Map<String, Object?> root) {
+    try {
+      return _encode(root, intern: true);
+    } on FormatException {
+      final data = PropertyListSerialization.dataWithPropertyList(root);
+      return Uint8List.sublistView(data);
+    }
+  }
+
+  static Uint8List _encode(Map<String, Object?> root, {required bool intern}) {
     final objects = <List<int>?>[];
     final refs = <int, List<int>>{};
+    final scalars = <Object, int>{};
 
-    int reserve() {
+    int emit(Object? value) {
+      final index = objects.length;
+      if (intern && (value is String || value is int)) {
+        final existing = scalars.putIfAbsent(value!, () => index);
+        if (existing != index) return existing;
+      }
       objects.add(null);
-      return objects.length - 1;
-    }
-
-    void emit(int index, Object value) {
       switch (value) {
-        case final Map<String, Object> map:
-          final keyIdx = [for (final _ in map.keys) reserve()];
-          var k = 0;
-          for (final key in map.keys) {
-            objects[keyIdx[k++]] = _string(key);
-          }
-          final valIdx = <int>[];
-          for (final v in map.values) {
-            final i = reserve();
-            valIdx.add(i);
-            emit(i, v);
-          }
-          refs[index] = [...keyIdx, ...valIdx];
+        case final Map<Object?, Object?> map:
           objects[index] = _header(0xd0, map.length);
+          refs[index] = [...map.keys.map(emit), ...map.values.map(emit)];
+        case final List<Object?> list:
+          objects[index] = _header(0xa0, list.length);
+          refs[index] = list.map(emit).toList();
         case final String s:
+          if (s.codeUnits.any((unit) => unit > 127)) {
+            throw const FormatException('Non-ASCII string');
+          }
           objects[index] = _string(s);
+        case final bool flag:
+          objects[index] = [if (flag) 0x09 else 0x08];
+          return scalars.putIfAbsent(flag, () => index);
         case final int n when n >= 0 && n < 256:
           objects[index] = [0x10, n];
         default:
-          throw ArgumentError('Unsupported plist value $value');
+          throw FormatException('Unsupported plist type: ${value.runtimeType}');
       }
+      return index;
     }
 
-    emit(reserve(), root);
-
+    emit(root);
     final total = objects.length;
+    if (total > 0xffff) throw const FormatException('Too many plist objects');
     final refSize = total <= 0xff ? 1 : 2;
     final body = BytesBuilder()..add(ascii.encode('bplist00'));
     final offsets = <int>[];
@@ -65,6 +74,9 @@ final class BinaryPlist {
       }
     }
     final tableOffset = body.length;
+    if (tableOffset > 0xffff) {
+      throw const FormatException('Large plist offsets');
+    }
     final offsetSize = tableOffset <= 0xff ? 1 : 2;
     for (final o in offsets) {
       if (offsetSize == 2) body.addByte(o >> 8);
@@ -79,8 +91,10 @@ final class BinaryPlist {
     return body.toBytes();
   }
 
-  static List<int> _header(int marker, int length) =>
-      length < 15 ? [marker | length] : [marker | 0x0f, 0x10, length];
+  static List<int> _header(int marker, int length) {
+    if (length > 255) throw const FormatException('Large plist item');
+    return length < 15 ? [marker | length] : [marker | 0x0f, 0x10, length];
+  }
 
   static List<int> _string(String s) => [
     ..._header(0x50, s.length),

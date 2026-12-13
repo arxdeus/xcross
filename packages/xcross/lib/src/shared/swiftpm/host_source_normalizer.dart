@@ -67,28 +67,37 @@ final class SwiftPmHostSourceNormalizer {
 
   String removeMissingResources(String manifest, String packageDir) {
     final targets = SwiftPmManifestLexer.swiftCalls(manifest, '.target');
+    final code = SwiftPmManifestLexer.swiftCodeMask(manifest);
     final resourcePattern = RegExp(
-      r'\.((?:process|copy))\(\s*"([^"]+)"\s*\)\s*,?',
+      r'\.(?:process|copy)\(\s*"([^"]+)"\s*\)\s*(?:,|(?=\]))',
     );
     var result = manifest;
+    resources:
     for (final match
         in resourcePattern.allMatches(manifest).toList().reversed) {
+      if (!code[match.start]) continue;
       var root = packageDir;
       for (final target in targets) {
         if (target.start > match.start || target.end < match.end) continue;
-        final explicitPath = SwiftPmManifestLexer.namedString(
-          target.text,
-          'path',
-        );
-        final name = SwiftPmManifestLexer.namedString(target.text, 'name');
-        if (explicitPath != null) {
-          root = p.joinAll([packageDir, ...explicitPath.split('/')]);
+        if (!code[target.start]) continue;
+        final name = RegExp(
+          r'^\.target\s*\(\s*name\s*:\s*"([^"\\]+)"\s*[,)]',
+        ).firstMatch(target.text)?[1];
+        final path = RegExp(r'\bpath\s*:').firstMatch(target.text);
+        if (path != null) {
+          final literal = RegExp(
+            r'^\s*"([^"\\]+)"\s*[,)]',
+          ).firstMatch(target.text.substring(path.end))?[1];
+          if (literal == null) continue resources;
+          root = p.joinAll([packageDir, ...literal.split('/')]);
         } else if (name != null) {
           root = p.join(packageDir, 'Sources', name);
+        } else {
+          continue resources;
         }
         break;
       }
-      final resource = p.joinAll([root, ...match.group(2)!.split('/')]);
+      final resource = p.joinAll([root, ...match.group(1)!.split('/')]);
       if (fileSystem.typeSync(resource) == FileSystemEntityType.notFound) {
         result = result.replaceRange(match.start, match.end, '');
       }

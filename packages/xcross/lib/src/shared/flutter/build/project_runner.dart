@@ -2,21 +2,28 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import 'dart:io';
+
 import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:darwin_sdk_kit/shared/sdk/darwin_sdk.dart';
 import 'package:darwin_sdk_kit/shared/tbd/tbd_linker_diagnostic.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/apple/asset_catalog/asset_catalog.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/asset_catalog_reader.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/swift_asset_symbols.dart';
 import 'package:xcross/src/shared/apple/build/apple_native_toolchain.dart';
 import 'package:xcross/src/shared/apple/build/native_target_compiler.dart';
 import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
 import 'package:xcross/src/shared/flutter/build/build_warnings.dart';
+import 'package:xcross/src/shared/flutter/build/internal/native_asset_linkage.dart';
 import 'package:xcross/src/shared/flutter/build/project_runner_sources.dart';
 import 'package:xcross/src/shared/flutter/constants.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
+import 'package:xcross/src/shared/swiftpm/dynamic_product.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 
 /// Builds the Runner from [ProjectRunnerSources] and returns its path.
@@ -33,9 +40,6 @@ typedef ProjectRunnerRunChecked =
       required String label,
     });
 
-/// Decides whether a build uses the project's Runner and never lets that
-/// choice fail the build: any problem falls back to the generic runner with
-/// a coded warning.
 @internal
 final class ProjectRunner {
   ProjectRunner({
@@ -64,6 +68,7 @@ final class ProjectRunner {
       fileSystem: runtime.host.fileSystem,
       paths: runtime.host.paths.context,
       projects: runtime.projects,
+      sdk: runtime.target.buildPlatform.sdkName,
       baseConfiguration: baseConfiguration,
       flavor: flavor,
     ),
@@ -80,9 +85,7 @@ final class ProjectRunner {
 
   static const _subject = 'Runner';
 
-  /// The Runner linked from the project's sources, or null when the generic
-  /// runner should be used (the default, or after a coded warning).
-  Future<String?> build() async {
+  Future<String?> build({bool Function()? usesMainStoryboard}) async {
     final parsed = RunnerMode.parse(
       environmentValue(RunnerMode.environmentKey),
     );
@@ -92,13 +95,9 @@ final class ProjectRunner {
         subject: invalid,
         message:
             '$_subject: Unrecognized ${RunnerMode.environmentKey}="$invalid". '
-            "Using xcross's generic runner.",
-        hint:
-            'Set ${RunnerMode.environmentKey}=project to compile the '
-            "project's Runner sources, or ${RunnerMode.environmentKey}=shim "
-            '(or unset it) for the generic runner.',
+            "Using the project's Runner.",
+        hint: 'Set ${RunnerMode.environmentKey}=shim for the generic runner.',
       );
-      return null;
     }
     if (parsed.mode != RunnerMode.project) {
       return null;
@@ -108,8 +107,7 @@ final class ProjectRunner {
       sources = discover();
     } on Exception catch (error) {
       log.logTrace('Runner: source discovery failed:\n$error');
-      _failed('its sources could not be read ($error)');
-      return null;
+      throw FlutterBuildError('Runner: source discovery failed: $error');
     }
     if (sources.isEmpty) {
       _failed('the app target has no Swift or Objective-C sources');
@@ -125,12 +123,11 @@ final class ProjectRunner {
     } on Exception catch (error) {
       log.logTrace('Runner: full build output:\n$error');
       final errors = firstErrors('$error');
-      _failed(
-        'they did not build'
-        '${errors.isEmpty ? '' : ':\n    ${errors.join('\n    ')}'}',
+      throw FlutterBuildError(
+        'Runner: project compilation failed:\n${errors.join('\n')}',
       );
-      return null;
     }
+    if (usesMainStoryboard?.call() ?? false) return runnerPath;
     if (sources.registersPluginsAtLaunch && !sources.usesImplicitEngine) {
       warnings.warn(
         'build.runner_legacy_registration',
@@ -173,7 +170,7 @@ final class ProjectRunner {
   );
 
   /// The compiler's first error lines (or the first lines of [output] when
-  /// none is marked `error:`), shortened for a warning.
+  /// none is marked `error:`), shortened for display.
   ///
   /// Preserves leading [TbdLinkerDiagnostic] guidance lines when present so
   /// filtering for `error:` never strips the actionable SDK rewrite hint.
@@ -219,6 +216,8 @@ final class ProjectRunner {
 final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
   ProjectRunnerBuilder(this.runtime)
     : _runChecked = null,
+      _extractSymbols = null,
+      _locateStrip = null,
       _locateSwiftc = null,
       _resolveClang = null,
       _resolveLd64Lld = null;
@@ -227,16 +226,22 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
   ProjectRunnerBuilder.withSeams(
     this.runtime, {
     required ProjectRunnerRunChecked runChecked,
+    Future<bool> Function(String, String)? extractSymbols,
+    Future<String?> Function()? locateStrip,
     Future<String> Function()? locateSwiftc,
     Future<String> Function(String iosSdk)? resolveClang,
     Future<String> Function()? resolveLd64Lld,
   }) : _runChecked = runChecked,
+       _extractSymbols = extractSymbols,
+       _locateStrip = locateStrip,
        _locateSwiftc = locateSwiftc,
        _resolveClang = resolveClang,
        _resolveLd64Lld = resolveLd64Lld;
 
   final FlutterBuildRuntime<T> runtime;
   final ProjectRunnerRunChecked? _runChecked;
+  final Future<bool> Function(String, String)? _extractSymbols;
+  final Future<String?> Function()? _locateStrip;
   final Future<String> Function()? _locateSwiftc;
   final Future<String> Function(String iosSdk)? _resolveClang;
   final Future<String> Function()? _resolveLd64Lld;
@@ -250,8 +255,11 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
     required String flutterXcframework,
     required String outputDir,
     required IosDeploymentTarget deploymentTarget,
+    bool useMainStoryboard = false,
     FlutterBuildMode buildMode = FlutterBuildMode.debug,
     String? pluginsLibrary,
+    List<String> pluginLinkArguments = const [],
+    List<SwiftPmDynamicProduct> pluginProducts = const [],
     String? pluginModulesDir,
     List<String> pluginFrameworkPaths = const [],
     List<String> pluginModuleMapFiles = const [],
@@ -266,6 +274,7 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
     final subframeworks = darwinSubframeworksDir(iosSdk);
     final sdkVersion = darwinSdkVersion(iosSdk) ?? defaultDarwinSdkVersion;
     final isDebug = buildMode == FlutterBuildMode.debug;
+    final isRelease = buildMode == FlutterBuildMode.release;
     final pluginFrameworkSearchPaths = {
       for (final framework in pluginFrameworkPaths) p.dirname(framework),
     }.toList();
@@ -287,9 +296,25 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
     final supportSourcePath = p.join(supportDir, 'XcrossRunnerSupport.m');
     await files
         .file(supportSourcePath)
-        .writeAsString(supportSource(hasPlugins: pluginsLibrary != null));
+        .writeAsString(
+          supportSource(
+            hasPlugins: pluginsLibrary != null,
+            useMainStoryboard: useMainStoryboard,
+          ),
+        );
     final includeDirectories = [...sources.headerDirectories, supportDir];
     final hasSwift = sources.swift.isNotEmpty;
+    final swiftFiles = [...sources.swift];
+    if (hasSwift && sources.assetCatalogs.isNotEmpty) {
+      final reader = AssetCatalogReader(files, runtime.host.paths.context);
+      final catalog = AssetCatalog.merge(
+        sources.assetCatalogs.first,
+        sources.assetCatalogs.map((path) => reader.read(path).catalog),
+      );
+      final symbols = p.join(supportDir, 'GeneratedAssetSymbols.swift');
+      await files.file(symbols).writeAsString(swiftAssetSymbols(catalog));
+      swiftFiles.add(symbols);
+    }
     if (!hasSwift && !sources.hasObjcMainFile) {
       throw FlutterBuildError(
         'error: the Objective-C Runner has no main.m (UIApplicationMain).',
@@ -356,6 +381,55 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
     final moduleCache = p.join(outputDir, 'module-cache');
     await files.directory(moduleCache).create(recursive: true);
 
+    final strip = sources.deadCodeStripping ?? !isDebug;
+    final staticPlugins =
+        pluginsLibrary != null && pluginsLibrary.endsWith('.a');
+    final loadObjects = staticPlugins && sources.deadCodeStripping == false;
+    final productsByFlag = {
+      for (final product in pluginProducts) '-l${product.productName}': product,
+    };
+    final orderedProducts = <String>{
+      for (final promoted in [true, false])
+        for (final flag in pluginLinkArguments)
+          if (productsByFlag[flag]?.promoted == promoted) flag,
+    };
+    final orderedLink =
+        isRelease &&
+        hasSwift &&
+        loadObjects &&
+        deploymentTarget.linkerPlatform == 'ios' &&
+        nativeAssetFrameworks.isEmpty &&
+        sources.chainedFixups != true &&
+        (sources.chainedFixups == false ||
+            pluginLinkArguments.contains('-no_fixup_chains')) &&
+        pluginProducts.any((product) => product.promoted) &&
+        orderedProducts.length == pluginProducts.length &&
+        !pluginLinkArguments.contains('-Xlinker') &&
+        !pluginLinkArguments.contains('-l');
+    final orderedInputs = <String>[
+      if (orderedLink) ...[
+        if (pluginLinkArguments.contains('-lc++') ||
+            sources.usesCpp ||
+            cxxFiles.isNotEmpty ||
+            objcxxFiles.isNotEmpty)
+          '-lc++',
+        ...orderedProducts,
+        '-framework',
+        'Foundation',
+        '-lobjc',
+      ],
+    ];
+    final flags = <String>[
+      if (loadObjects) ...['-force_load', pluginsLibrary],
+      if (sources.chainedFixups case final chained?)
+        if (chained) '-fixup_chains' else '-no_fixup_chains',
+      for (final flag in pluginLinkArguments)
+        if (!(orderedLink &&
+                (orderedProducts.contains(flag) || flag == '-lc++')) &&
+            (hasSwift || flag != '-Xlinker') &&
+            (sources.chainedFixups == null || flag != '-no_fixup_chains'))
+          flag,
+    ];
     await compiler.compileAndLink(
       NativeTargetRequest(
         targetName: sources.moduleName,
@@ -363,14 +437,25 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
         moduleName: sources.moduleName,
         productKind: NativeTargetProductKind.application,
         minimumOsVersion: deploymentTarget.version,
-        configuration: NativeBuildConfiguration.unspecified,
+        configuration: isDebug
+            ? NativeBuildConfiguration.debug
+            : NativeBuildConfiguration.release,
         intermediatesDir: outputDir,
         outputBinaryPath: outputPath,
-        swiftCompilationMode: SwiftCompilationMode.combinedCompileAndLink,
+        swiftCompilationMode: isRelease
+            ? SwiftCompilationMode.twoStep
+            : SwiftCompilationMode.combinedCompileAndLink,
+        otherCFlags: [
+          if (isRelease) '-g',
+          if (sources.privateExtern ?? isRelease) '-fvisibility=hidden',
+        ],
+        otherSwiftFlags: [if (isRelease) '-g'],
         linkerMode: hasSwift
             ? NativeLinkerMode.driver
             : NativeLinkerMode.directLd64Lld,
-        swiftFiles: sources.swift,
+        useObjectRuntimeAutolinking: isRelease && loadObjects,
+        orderedRuntimeInputs: orderedInputs,
+        swiftFiles: swiftFiles,
         objcFiles: objcFiles,
         objcxxFiles: objcxxFiles,
         cFiles: cFiles,
@@ -391,13 +476,16 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
         moduleMapFiles: pluginModuleMapFiles,
         preprocessorDefinitions: [if (isDebug) 'DEBUG=1'],
         swiftConditions: [if (isDebug) 'DEBUG'],
-        linkedFrameworks: const ['Flutter', 'Foundation', 'UIKit'],
+        linkedFrameworks: orderedLink
+            ? const []
+            : const ['Flutter', 'Foundation', 'UIKit'],
         linkedLibraries: hasSwift ? const [] : const ['objc', 'c'],
         neededFrameworks: nativeAssetFrameworks,
-        linkerInputPaths: [?pluginsLibrary],
-        linkObjcFlag: false,
+        linkerInputPaths: [if (!loadObjects) ?pluginsLibrary],
+        otherLdFlags: flags,
+        linkObjcFlag: sources.linkObjc || (staticPlugins && !loadObjects),
         forceLinkCpp: sources.usesCpp,
-        deadStrip: false,
+        deadStrip: strip,
         emitMinimumVersionFlagToClang: true,
         emitExplicitClangLanguage: false,
         emitArchArm64ToClang: false,
@@ -414,12 +502,52 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
     if (!files.file(outputPath).existsSync()) {
       throw FlutterBuildError('error: the linker did not produce $outputPath');
     }
+    if (isRelease) {
+      final executable = files.file(outputPath);
+      final bytes = await executable.readAsBytes();
+      final changed = restoreMovedWeakImports(
+        bytes,
+        readStub: (name) {
+          final stub = files.file(
+            p.join(
+              iosSdk,
+              'usr',
+              'lib',
+              'swift',
+              '${p.posix.basenameWithoutExtension(name)}.tbd',
+            ),
+          );
+          try {
+            return stub.readAsStringSync();
+          } on FileSystemException {
+            return null;
+          }
+        },
+      );
+      final reordered = orderedLink && orderFlutterRunnerDylibs(bytes);
+      if (changed > 0 || reordered) await executable.writeAsBytes(bytes);
+    }
     runtime.runner.makeExecutable(outputPath);
     return outputPath;
   }
 
-  /// Captured (not streamed), so a failure's message carries the compiler
-  /// errors that [ProjectRunner] puts in its warning.
+  Future<void> extractAndStrip(String binary, String dsym) async {
+    await runtime.host.fileSystem
+        .directory(dsym)
+        .parent
+        .create(recursive: true);
+    await (_extractSymbols ?? runtime.debugSymbols.extract)(binary, dsym);
+    final strip =
+        await (_locateStrip?.call() ??
+            runtime.toolchain.locateLlvmTool('llvm-strip'));
+    if (strip == null) {
+      throw FlutterBuildError(
+        'Install LLVM to remove build paths from the Release Runner with llvm-strip.',
+      );
+    }
+    await _run(strip, ['-S', binary, '-o', binary], label: 'llvm-strip');
+  }
+
   Future<void> _run(
     String executable,
     List<String> arguments, {
@@ -688,8 +816,12 @@ NS_ASSUME_NONNULL_END
   ///   scene's engine after the window is attached so plugins inspecting
   ///   `window.rootViewController` never see `nil`.
   @visibleForTesting
-  static String supportSource({required bool hasPlugins}) =>
-      '''
+  static String supportSource({
+    required bool hasPlugins,
+    bool useMainStoryboard = false,
+  }) {
+    final registrant =
+        '''
 // Generated by xcross (XCROSS_RUNNER=project).
 #import <UIKit/UIKit.h>
 #import <Flutter/Flutter.h>
@@ -701,7 +833,10 @@ ${hasPlugins ? 'extern void ${GeneratedPluginsConstants.registrantSymbol}(NSObje
 ${hasPlugins ? '  ${GeneratedPluginsConstants.registrantSymbol}(registry);\n' : ''}}
 @end
 
-@interface $sceneDelegateClass : FlutterSceneDelegate
+''';
+    if (useMainStoryboard) return registrant;
+    return '''
+$registrant@interface $sceneDelegateClass : FlutterSceneDelegate
 @end
 
 @implementation $sceneDelegateClass
@@ -724,4 +859,5 @@ ${hasPlugins ? '  ${GeneratedPluginsConstants.registrantSymbol}(registry);\n' : 
 }
 @end
 ''';
+  }
 }

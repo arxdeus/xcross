@@ -3,10 +3,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:cli_kit/composition/native_host.dart';
+import 'package:cli_kit/shared/platform/platform_host.dart';
+import 'package:meta/meta.dart';
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:xcross/src/host/shared/swiftpm/posix_artifact_filesystem.dart';
 import 'package:xcross/src/shared/errors/build_error.dart';
+import 'package:xcross/src/shared/swiftpm/assembly.dart';
+import 'package:xcross/src/shared/swiftpm/dynamic_product.dart';
+import 'package:xcross/src/shared/swiftpm/host_build_services.dart';
 import 'package:xcross/src/shared/swiftpm/macho_dylib_rewriter.dart';
 
 const _idDylib = 0x0d;
@@ -15,7 +24,145 @@ const _loadWeakDylib = 0x80000018;
 const _reexportDylib = 0x8000001f;
 const _loadUpwardDylib = 0x80000023;
 
+@internal
+final class TestRewriteServices
+    implements SwiftPmHostBuildServices<PlatformHostInterface> {
+  @override
+  Future<void> rewriteDylib(String path, Set<String> names) async {}
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
+  const rpath = 0x8000001c;
+  const swift = '/usr/lib/swift';
+  const sibling = '@rpath/Sibling.framework/Sibling';
+  bool normalize(Uint8List bytes) => MachODylibRewriter.rewriteBytes(
+    bytes,
+    dylibName: 'libNative.dylib',
+    producedDylibNames: const {},
+    producedInstallNames: const {'libSibling.dylib': sibling},
+    omitUnusedSwiftRpath: true,
+  );
+
+  test('omits only the unused Swift runpath in a native product', () {
+    final bytes = _macho([
+      (_idDylib, '@rpath/libNative.dylib'),
+      (rpath, swift),
+      (rpath, '@loader_path'),
+      (_loadDylib, sibling),
+    ]);
+    ByteData.sublistView(bytes).setUint32(12, 6, Endian.little);
+    expect(normalize(bytes), isTrue);
+    expect(_dylibNames(bytes), [
+      '@rpath/libNative.dylib',
+      '@loader_path',
+      sibling,
+    ]);
+    expect(normalize(bytes), isFalse);
+  });
+
+  test('preserves Swift metadata even without a runtime load', () {
+    final header = _macho([(rpath, swift)]);
+    final bytes = Uint8List(header.length + 152)..setAll(0, header);
+    ByteData.sublistView(bytes)
+      ..setUint32(12, 6, Endian.little)
+      ..setUint32(16, 2, Endian.little)
+      ..setUint32(20, bytes.length - 32, Endian.little);
+    _putSegment(
+      bytes,
+      header.length,
+      segment: '__TEXT',
+      vmAddress: 0,
+      fileOffset: 0,
+      fileSize: bytes.length,
+      sections: [('__swift5_types', 0, 0, 0)],
+    );
+    expect(normalize(bytes), isFalse);
+  });
+
+  test('leaves executable runpaths alone', () {
+    final bytes = _macho([(rpath, swift)]);
+    ByteData.sublistView(bytes).setUint32(12, 2, Endian.little);
+    expect(normalize(bytes), isFalse);
+  });
+
+  for (final load in [
+    (_loadDylib, '@rpath/libswiftCore.dylib'),
+    (_loadWeakDylib, '/usr/lib/swift/libswiftCore.dylib'),
+    (_reexportDylib, '@rpath/Unknown.framework/Unknown'),
+  ]) {
+    test('preserves Swift search path for $load', () {
+      final bytes = _macho([(rpath, swift), load]);
+      ByteData.sublistView(bytes).setUint32(12, 6, Endian.little);
+      expect(normalize(bytes), isFalse);
+      expect(_dylibNames(bytes), [swift, load.$2]);
+    });
+  }
+
+  for (final (enabled, mapped) in [
+    (true, true),
+    (false, true),
+    (true, false),
+  ]) {
+    test(
+      'framework ID and load with promotion=$enabled identity=$mapped',
+      () async {
+        final root = await Directory.systemTemp.createTemp();
+        addTearDown(() => root.delete(recursive: true));
+        final dir = await Directory(
+          p.join(root.path, 'target', 'debug'),
+        ).create(recursive: true);
+        const dylib = 'libFlutterFramework.dylib';
+        const original = '@rpath/$dylib';
+        Future<File> write(String filename, int command) {
+          final bytes = _macho([(command, original)]);
+          return File(
+            p.join(dir.path, filename),
+          ).writeAsBytes([...bytes, ...Uint8List(88)]);
+        }
+
+        final library = await write(dylib, _idDylib);
+        final consumer = await write('libApp.dylib', _loadDylib);
+        final assembly = SwiftPmAssembly(
+          hostBuildServices: TestRewriteServices(),
+          fileSystem: PosixSwiftPmArtifactFileSystem(detectPlatformHost()),
+        );
+        final result = await assembly.discoverAndRewriteDylibs(
+          dir.path,
+          productName: 'App',
+          promotedProducts: {if (enabled) 'FlutterFramework'},
+          packageIdentities: {
+            if (mapped) 'flutterframework': 'flutterframework',
+          },
+        );
+        final product = result.dynamicProducts.last;
+        final name = enabled && mapped
+            ? 'FlutterFramework_-35AC8DEE1728A85C_PackageProduct'
+            : 'FlutterFramework';
+        expect(product.frameworkName, '$name.framework');
+        expect(product.bundleIdentifier, 'flutterframework.FlutterFramework');
+        final plist = swiftPmDynamicProductInfoPlist(
+          product,
+          deploymentTarget: '15.0',
+          device: true,
+        );
+        for (final key in ['CFBundleExecutable', 'CFBundleName']) {
+          expect(plist, contains('<key>$key</key>\n\t<string>$name</string>'));
+        }
+        expect(
+          plist,
+          contains('<string>flutterframework.FlutterFramework</string>'),
+        );
+        for (final file in [library, consumer]) {
+          expect(_dylibNames(await file.readAsBytes()), [
+            '@rpath/$name.framework/$name',
+          ]);
+        }
+      },
+    );
+  }
+
   test('rewrites the dylib ID and produced dylib dependencies', () {
     final bytes = _macho([
       (_idDylib, '/private/tmp/build/libAggregate.dylib'),

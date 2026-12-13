@@ -28,6 +28,7 @@ import 'package:xcross/src/shared/swiftpm/interop_consumer_repair.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/shared/swiftpm/manifest_target_alias.dart';
 import 'package:xcross/src/shared/swiftpm/module_warmup.dart';
+import 'package:xcross/src/shared/swiftpm/objc_bundle_accessors.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
 import 'package:xcross/src/shared/swiftpm/plan_reader.dart';
 import 'package:xcross/src/shared/swiftpm/process_policy.dart';
@@ -240,7 +241,16 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
         ),
       );
 
-      await sourceRepair.buildTranslatingSdkMismatch(
+      final accessors =
+          configuration == SwiftPmBuildConfiguration.release &&
+              deploymentTarget.linkerPlatform == 'ios'
+          ? ObjcBundleAccessors(
+              files: planReader.fileSystem,
+              write: buildPlan.filesystem.writeStable,
+            )
+          : null;
+      await accessors?.refresh(targetBuildDir);
+      Future<void> compile() => sourceRepair.buildTranslatingSdkMismatch(
         () =>
             SwiftPmInteropBuildRecovery<T>(
               session: operation,
@@ -255,6 +265,10 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
               skipInitialRecovery: true,
             ),
       );
+      await compile();
+      if (accessors != null && await accessors.refresh(targetBuildDir) > 0) {
+        await compile();
+      }
     } finally {
       if (!allowModuleWarmup &&
           !hadPackageResolved &&

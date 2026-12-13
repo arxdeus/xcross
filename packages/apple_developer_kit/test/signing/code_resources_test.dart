@@ -69,7 +69,12 @@ void main() {
         (files['resource.bin'] as ByteData).buffer.asUint8List(),
         sha1.convert([1, 2, 3]).bytes,
       );
+      expect((plist['rules'] as Map)[r'^version\.plist$'], isTrue);
       final hashes = files2['resource.bin'] as Map;
+      expect(
+        Uint8List.sublistView(hashes['hash'] as ByteData),
+        sha1.convert([1, 2, 3]).bytes,
+      );
       expect(
         (hashes['hash2'] as ByteData).buffer.asUint8List(),
         sha256.convert([1, 2, 3]).bytes,

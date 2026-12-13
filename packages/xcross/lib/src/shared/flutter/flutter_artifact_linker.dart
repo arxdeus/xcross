@@ -6,6 +6,7 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:darwin_sdk_kit/shared/sdk/darwin_sdk.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/apple/interface_builder/main_storyboard_compiler.dart';
 import 'package:xcross/src/shared/flutter/build/app_extension_builder.dart';
 import 'package:xcross/src/shared/flutter/build/internal/runner_binary.dart';
 import 'package:xcross/src/shared/flutter/build/ios_app_extensions.dart';
@@ -17,7 +18,9 @@ import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/extensions/app_extension_resources.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
+import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
+import 'package:xcross/src/shared/swiftpm/dynamic_product.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
 
@@ -31,6 +34,7 @@ typedef RunnerShimBuild =
       required String outputDir,
       required IosDeploymentTarget deploymentTarget,
       String? pluginsLibrary,
+      List<String> pluginLinkArguments,
       List<String> nativeAssetFrameworks,
       bool verbose,
     });
@@ -67,6 +71,8 @@ final class FlutterArtifactLinker<T extends PlatformHostInterface>
       flutterRoot,
       deploymentTarget: deploymentTarget,
       pluginsLibrary: compiled.plugins?.libraryPath,
+      pluginLinkArguments: compiled.plugins?.staticLinkArguments ?? const [],
+      pluginProducts: compiled.plugins?.dynamicProducts ?? const [],
       pluginModulesDir: compiled.plugins?.modulesDir,
       pluginFrameworkPaths: compiled.plugins?.frameworkPaths ?? const [],
       pluginModuleMapFiles: compiled.plugins?.moduleMapFiles ?? const [],
@@ -126,19 +132,58 @@ final class FlutterArtifactLinker<T extends PlatformHostInterface>
           versions: _versions,
           flutterXcframework: flutterXcframework,
           pluginsLibrary: pluginsBuild?.libraryPath,
+          pluginLinkArguments: pluginsBuild?.staticLinkArguments ?? const [],
           pluginModulesDir: pluginsBuild?.modulesDir,
         );
     return builtExtensions;
   }
 
-  /// Compile the Runner executable (project Runner when `XCROSS_RUNNER=project`
-  /// succeeds, otherwise the ObjC Runner shim) and return both the xcframework
-  /// path and the linked Runner binary path.
+  Future<RunnerStoryboard?> _mainStoryboard() async {
+    final inputs = await runtime.resources.storyboardInputs(
+      projectRoot: projectRoot,
+      configuration: context.xcodeConfiguration,
+    );
+    if (inputs.storyboards.isEmpty) return null;
+    final plist = await context.loadPlistTemplate(inputs.infoPlistPath);
+    if (plist == null) return null;
+    final names = <String>{};
+    if (plist['UIMainStoryboardFile'] case final String name) names.add(name);
+    if (plist['UIApplicationSceneManifest'] case {
+      'UISceneConfigurations': {
+        'UIWindowSceneSessionRoleApplication': final List<Object?> scenes,
+      },
+    }) {
+      for (final scene in scenes) {
+        if (scene case {'UISceneStoryboardFile': final String name}) {
+          names.add(name);
+        }
+      }
+    }
+    if (names.length != 1) return null;
+    final paths = runtime.host.paths.context;
+    final source = inputs.storyboard(names.single, paths);
+    if (source == null) return null;
+    final compiled = MainStoryboardCompiler.compile(
+      await runtime.host.fileSystem.file(source).readAsString(),
+    );
+    if (compiled == null) return null;
+    final parent = paths.basename(paths.dirname(source));
+    final folder = paths.basename(paths.setExtension(source, '.storyboardc'));
+    return (
+      directory: parent.endsWith('.lproj')
+          ? paths.join(parent, folder)
+          : folder,
+      compiled: compiled,
+    );
+  }
+
   Future<RunnerBinary> _buildRunnerBinary(
     String flutterRoot, {
     required IosDeploymentTarget deploymentTarget,
     required bool verbose,
     String? pluginsLibrary,
+    List<String> pluginLinkArguments = const [],
+    List<SwiftPmDynamicProduct> pluginProducts = const [],
     String? pluginModulesDir,
     List<String> pluginFrameworkPaths = const [],
     List<String> pluginModuleMapFiles = const [],
@@ -156,6 +201,8 @@ final class FlutterArtifactLinker<T extends PlatformHostInterface>
       );
     }
 
+    RunnerStoryboard? mainStoryboard;
+    String? moduleName;
     final projectRunnerBuilder =
         _projectRunnerBuilder ?? ProjectRunnerBuilder(runtime);
     final projectRunner = await ProjectRunner.forRuntime(
@@ -164,20 +211,39 @@ final class FlutterArtifactLinker<T extends PlatformHostInterface>
       baseConfiguration: xcodeBaseConfiguration(options.buildMode),
       flavor: options.flavor,
       warnings: context.warnings,
-      compile: (sources) => projectRunnerBuilder.build(
-        sources: sources,
-        sdk: darwin,
-        flutterXcframework: xcframework,
-        outputDir: _buildDirectory('xcross-flutter-runner-project'),
-        deploymentTarget: deploymentTarget,
-        buildMode: options.buildMode,
-        pluginsLibrary: pluginsLibrary,
-        pluginModulesDir: pluginModulesDir,
-        pluginFrameworkPaths: pluginFrameworkPaths,
-        pluginModuleMapFiles: pluginModuleMapFiles,
-        nativeAssetFrameworks: nativeAssetFrameworks,
+      compile: (sources) async {
+        mainStoryboard = await _mainStoryboard();
+        final binary = await projectRunnerBuilder.build(
+          sources: sources,
+          useMainStoryboard: mainStoryboard != null,
+          sdk: darwin,
+          flutterXcframework: xcframework,
+          outputDir: _buildDirectory('xcross-flutter-runner-project'),
+          deploymentTarget: deploymentTarget,
+          buildMode: options.buildMode,
+          pluginsLibrary: pluginsLibrary,
+          pluginLinkArguments: pluginLinkArguments,
+          pluginProducts: pluginProducts,
+          pluginModulesDir: pluginModulesDir,
+          pluginFrameworkPaths: pluginFrameworkPaths,
+          pluginModuleMapFiles: pluginModuleMapFiles,
+          nativeAssetFrameworks: nativeAssetFrameworks,
+        );
+        moduleName = sources.moduleName;
+        return binary;
+      },
+    ).build(usesMainStoryboard: () => mainStoryboard != null);
+    final dsym = runtime.host.fileSystem.directory(
+      runtime.host.paths.context.join(
+        runtime.policy.outputDirectory(projectRoot),
+        '${context.appName}.app.dSYM',
       ),
-    ).build();
+    );
+    if (dsym.existsSync()) await dsym.delete(recursive: true);
+    if (projectRunner != null &&
+        options.buildMode == FlutterBuildMode.release) {
+      await projectRunnerBuilder.extractAndStrip(projectRunner, dsym.path);
+    }
     final runnerBinary =
         projectRunner ??
         await (_buildRunnerShim ?? RunnerShim(runtime).buildRunnerBinary)(
@@ -187,6 +253,7 @@ final class FlutterArtifactLinker<T extends PlatformHostInterface>
           outputDir: _buildDirectory('xcross-flutter-runner-bin'),
           deploymentTarget: deploymentTarget,
           pluginsLibrary: pluginsLibrary,
+          pluginLinkArguments: pluginLinkArguments,
           nativeAssetFrameworks: nativeAssetFrameworks,
           verbose: verbose,
         );
@@ -200,7 +267,9 @@ final class FlutterArtifactLinker<T extends PlatformHostInterface>
       runnerBinary: runnerBinary,
       sdkName: p.basenameWithoutExtension(iosSdk).toLowerCase(),
       sdkPath: iosSdk,
-      sceneDelegateClass: projectRunner == null
+      mainStoryboard: mainStoryboard,
+      moduleName: moduleName,
+      sceneDelegateClass: projectRunner == null || mainStoryboard != null
           ? null
           : ProjectRunnerBuilder.sceneDelegateClass,
     );

@@ -4,6 +4,7 @@
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/artifact/plist_mutations.dart';
 
 /// An app extension already embedded in a built `.app`, as seen at
 /// sign-and-install time.
@@ -54,7 +55,7 @@ final class AppExtensionEntitlements {
     final array = RegExp(
       '<key>\\s*$appGroupsInfoKey\\s*</key>\\s*<array>(.*?)</array>',
       dotAll: true,
-    ).firstMatch(plist.readAsStringSync());
+    ).firstMatch(BundlePlist.decode(plist.readAsBytesSync()).xml);
     if (array == null) return const [];
 
     return [

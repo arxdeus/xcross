@@ -9,7 +9,12 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/mach_o.dart';
+import 'package:xcross/src/shared/flutter/build/internal/previous_install_names.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
+
+part 'dyld_bindings.dart';
+part 'dylib_order.dart';
+part 'moved_imports.dart';
 
 // mach_header_64 flags.
 const _headerFlagsOffset = 24;
@@ -111,6 +116,7 @@ final class NativeAssetLinkage {
       }
       imports.add(table.symbolName(index, symbol));
     }
+    if (imports.isNotEmpty) imports.removeAll(_lazyOnlyBindings(file));
     return imports;
   }
 
@@ -210,6 +216,7 @@ final class ExportTrieReader {
   final int _size;
   final _exports = <String>{};
   final _activeNodes = <int>{};
+  bool hasReexports = false;
 
   int get _end => _offset + _size;
 
@@ -249,7 +256,10 @@ final class ExportTrieReader {
     if (terminalSize > _end - cursor) {
       _file.invalid('exports trie terminal exceeds bounds');
     }
-    if (terminalSize > 0) _exports.add(prefix);
+    if (terminalSize > 0) {
+      if (_file.bytes[cursor] & 8 != 0) hasReexports = true;
+      _exports.add(prefix);
+    }
     cursor += terminalSize;
     if (cursor >= _end) _file.invalid('exports trie child count missing');
     final children = _file.bytes[cursor++];
