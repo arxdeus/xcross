@@ -50,6 +50,31 @@ class GateTests(unittest.TestCase):
                 self.assertEqual(gate.resolve({**env, **change}, self.fail), DENIED)
         self.assertEqual(gate.resolve(dict(MAIN, EVENT_NAME='unknown'), self.fail), DENIED)
 
+    def test_release_tag_push(self):
+        ref = 'refs/tags/v12.0.34'
+        release = f'{REPO}/.github/workflows/release.yml'
+        env = dict(COMMENT, EVENT_NAME='push', GITHUB_REF=ref, GITHUB_WORKFLOW_REF=f'{release}@{ref}')
+        self.assertEqual(gate.resolve(env, self.fail), dict(APPROVED, sha=MAIN['EVENT_SHA'], pr=''))
+        for event in ('workflow_dispatch', 'schedule', 'issue_comment'):
+            self.assertEqual(gate.resolve(dict(env, EVENT_NAME=event), self.fail), DENIED)
+        for caller in (f'{release}@refs/tags/v12.0.35', f'{release}@refs/heads/main',
+                       f'{REPO}/.github/workflows/ci-full.yml@{ref}',
+                       f'{REPO}/.github/workflows/integration.yml@{ref}',
+                       f'fork/repo/.github/workflows/release.yml@{ref}'):
+            with self.subTest(caller=caller):
+                self.assertEqual(gate.resolve(dict(env, GITHUB_WORKFLOW_REF=caller), self.fail), DENIED)
+        for bad in ('refs/heads/v1.2.3', 'refs/tags/v1.2', 'refs/tags/v1.2.3-rc', 'refs/tags/v1x2x3'):
+            with self.subTest(ref=bad):
+                changed = dict(env, GITHUB_REF=bad, GITHUB_WORKFLOW_REF=f'{release}@{bad}')
+                self.assertEqual(gate.resolve(changed, self.fail), DENIED)
+
+    def test_release_main_dispatch_only(self):
+        env = dict(COMMENT, GITHUB_WORKFLOW_REF=f'{REPO}/.github/workflows/release.yml@refs/heads/main')
+        self.assertEqual(gate.resolve(dict(env, EVENT_NAME='workflow_dispatch'), self.fail),
+                         dict(APPROVED, sha=MAIN['EVENT_SHA'], pr=''))
+        for event in ('push', 'schedule', 'issue_comment'):
+            self.assertEqual(gate.resolve(dict(env, EVENT_NAME=event), self.fail), DENIED)
+
     def test_full_workflow_is_not_an_approval_authority(self):
         env = dict(COMMENT, GITHUB_WORKFLOW_REF=f'{REPO}/.github/workflows/ci-full.yml@refs/heads/main')
         for event in ('workflow_dispatch', 'schedule'):

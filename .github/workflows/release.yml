@@ -22,10 +22,19 @@ env:
 
 jobs:
   preflight:
+    if: >-
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !github.event.deleted) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected)
+    uses: ./.github/workflows/ci-release-preflight.yml
+
+  full-ci:
+    name: Full CI
+    needs: preflight
     permissions:
       actions: read
       contents: read
-    uses: ./.github/workflows/ci-release-preflight.yml
+      pull-requests: read
+    uses: ./.github/workflows/ci-full.yml
 
   build:
     needs: preflight
@@ -140,7 +149,7 @@ jobs:
         # v7
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: ${{ matrix.asset }}
+          name: release-${{ matrix.asset }}
           path: dist/${{ matrix.asset }}.tar.gz
           if-no-files-found: error
 
@@ -352,14 +361,30 @@ jobs:
         # v7
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: ${{ matrix.asset }}
+          name: release-${{ matrix.asset }}
           path: ${{ matrix.asset }}.zip
           if-no-files-found: error
 
+  verify-release:
+    name: Verify tested release tag
+    needs: [full-ci, build, build-windows]
+    if: >-
+      github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') &&
+      needs.full-ci.result == 'success' && needs.full-ci.outputs.verified == github.sha
+    uses: ./.github/workflows/ci-release-preflight.yml
+
+  packages:
+    needs: verify-release
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/publish.yml
+    secrets:
+      RUBYGEMS_API_KEY: ${{ secrets.RUBYGEMS_API_KEY }}
+
   release:
     name: Publish GitHub release
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.preflight.result == 'success'
-    needs: [preflight, build, build-windows]
+    needs: verify-release
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -377,6 +402,7 @@ jobs:
         # v8
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
+          pattern: release-xcross-*
           path: dist
           merge-multiple: true
 
@@ -489,12 +515,11 @@ jobs:
   # the website skeleton (arxdeus/xcross_website) plus docs/ at this tag.
   website:
     name: Publish xcross.sh
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.preflight.result == 'success'
-    needs: [preflight, release]
+    needs: release
     permissions:
       contents: write
     uses: ./.github/workflows/website.yml
     with:
-      ref: ${{ github.ref_name }}
+      ref: ${{ github.sha }}
     secrets:
       XCROSS_WEBSITE_DEPLOY_KEY: ${{ secrets.XCROSS_WEBSITE_DEPLOY_KEY }}

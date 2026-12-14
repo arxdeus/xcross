@@ -2,7 +2,7 @@
 # xcross: https://github.com/arxdeus/xcross
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""Contracts for the release verifier's Full CI run and job names."""
+"""Contracts for the native release and Full CI dependency graph."""
 
 import re
 import subprocess
@@ -16,36 +16,31 @@ PARTS = re.split(r'^  ([\w-]+):$', JOBS, flags=re.M)
 BLOCKS = dict(zip(PARTS[1::2], PARTS[2::2]))
 COMPOSE = (WORKFLOWS.parent / 'actions/compose-build-case/action.yml').read_text()
 MAIN = "github.ref == 'refs/heads/main' && github.ref_protected"
-EXPECTED = '(!inputs.expected_sha || github.sha == inputs.expected_sha)'
 SUITES = ['integration', 'architecture', 'unit', 'nix', 'ci-integrations']
 
 
 class FullWorkflowTest(unittest.TestCase):
     def test_triggers_and_permissions(self):
         self.assertEqual(re.findall(r'^  ([\w-]+):', HEADER.split('permissions:')[0], re.M),
-                         ['schedule', 'workflow_dispatch', 'push'])
+                         ['schedule', 'workflow_dispatch', 'workflow_call'])
         self.assertIn("cron: '17 3 * * *'", HEADER)
-        self.assertIn("  push:\n    tags:\n      - 'v[0-9]+.[0-9]+.[0-9]+'\n", HEADER)
-        self.assertRegex(HEADER, r'workflow_dispatch:\n    inputs:\n      expected_sha:')
+        self.assertIn('value: ${{ jobs.verdict.outputs.verified }}', HEADER)
         self.assertCountEqual(HEADER.split('permissions:')[1].strip().split('\n  '),
                               ['contents: read', 'actions: read', 'pull-requests: read'])
         self.assertNotIn('secrets:', JOBS)
 
-    def test_only_tag_dispatcher_can_write_actions(self):
-        dispatch = BLOCKS['dispatch-release']
-        self.assertIn("if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')", dispatch)
-        self.assertIn('ref: refs/heads/main\n', dispatch)
-        self.assertIn('persist-credentials: false\n', dispatch)
-        self.assertIn('actions: write\n', dispatch)
-        self.assertEqual(JOBS.count('actions: write'), 1)
-        self.assertIn('verify_release_ci.py --dispatch\n', dispatch)
-
-    def test_calls_on_protected_main(self):
+    def test_calls_only_on_protected_main_or_release_push(self):
+        self.assertIn('if: &trusted', BLOCKS['integration'])
+        self.assertIn(MAIN, BLOCKS['integration'])
+        self.assertIn("github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')", BLOCKS['integration'])
+        self.assertIn("github.workflow_ref == format('{0}/.github/workflows/release.yml@{1}'", BLOCKS['integration'])
         for suite in SUITES:
             with self.subTest(suite=suite):
                 file = 'unit-tests' if suite == 'unit' else suite
                 self.assertIn(f'uses: ./.github/workflows/{file}.yml\n', BLOCKS[suite])
-                self.assertIn(f'if: {MAIN} && {EXPECTED}\n', BLOCKS[suite])
+                if suite != 'integration':
+                    self.assertIn('if: *trusted\n', BLOCKS[suite])
+                self.assertNotIn('needs:', BLOCKS[suite])
                 self.assertIn('\n  workflow_call:\n', (WORKFLOWS / f'{file}.yml').read_text())
         self.assertIn('name: Integration\n', BLOCKS['integration'])
         self.assertIn('with:\n      end_to_end: true\n', BLOCKS['ci-integrations'])
@@ -80,14 +75,62 @@ class FullWorkflowTest(unittest.TestCase):
     def test_verdict_fails_closed(self):
         verdict = BLOCKS['verdict']
         self.assertIn('name: Full CI verdict\n', verdict)
-        self.assertIn("if: always() && github.event_name != 'push'\n", verdict)
+        self.assertIn('if: always()\n', verdict)
         self.assertCountEqual(re.search(r'needs: \[(.*?)\]', verdict)[1].split(', '), SUITES)
         condition = re.search(r'PASSED: >-\s+\$\{\{(.*?)\}\}', verdict, re.S)[1]
-        required = MAIN.split(' && ') + [EXPECTED, "needs.integration.outputs.verified == 'true'"]
+        required = ["needs.integration.outputs.verified == 'true'"]
         required.extend(f"needs.{suite}.result == 'success'" for suite in SUITES)
         self.assertCountEqual([term.strip() for term in condition.split('&&')], required)
-        self.assertIn('run: test "$PASSED" = true\n', verdict)
+        self.assertIn('verified: ${{ steps.verdict.outputs.verified }}', verdict)
+        self.assertIn('test "$PASSED" = true\n          echo "verified=$GITHUB_SHA" >> "$GITHUB_OUTPUT"', verdict)
         self.assertNotIn('continue-on-error', JOBS)
+
+
+class ReleaseGraphTest(unittest.TestCase):
+    release = (WORKFLOWS / 'release.yml').read_text()
+    parts = re.split(r'^  ([\w-]+):$', release.split('\njobs:\n')[1], flags=re.M)
+    jobs = dict(zip(parts[1::2], parts[2::2]))
+
+    def test_only_release_owns_the_tag_trigger(self):
+        self.assertIn('v[0-9]+.[0-9]+.[0-9]+', self.release)
+        for name in ('ci-full', 'ci-release-preflight', 'ci-integrations', 'publish', 'release'):
+            workflow = (WORKFLOWS / f'{name}.yml').read_text()
+            if name != 'release':
+                self.assertNotIn('tags:', workflow.split('\njobs:\n')[0])
+            for forbidden in ('actions: write', '--dispatch', '--wait', 'gh workflow run'):
+                self.assertNotIn(forbidden, workflow)
+        guard = (WORKFLOWS / 'ci-release-preflight.yml').read_text()
+        self.assertIn('ref: refs/heads/main\n', guard)
+        self.assertIn('timeout-minutes: 5\n', guard)
+        self.assertIn('run: python3 -I .github/scripts/verify_release_ci.py\n', guard)
+
+    def test_parallel_builds_share_a_single_ci_run(self):
+        jobs = self.jobs
+        self.assertIn('!github.event.deleted', jobs['preflight'])
+        self.assertIn(MAIN, jobs['preflight'])
+        self.assertIn('name: Full CI\n', jobs['full-ci'])
+        self.assertEqual(self.release.count('uses: ./.github/workflows/ci-full.yml'), 1)
+        for name in ('full-ci', 'build', 'build-windows'):
+            self.assertIn('needs: preflight\n', jobs[name])
+        self.assertEqual(self.release.count('name: release-${{ matrix.asset }}'), 2)
+        self.assertIn('pattern: release-xcross-*\n', jobs['release'])
+        self.assertIn('--signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"', jobs['release'])
+
+    def test_all_publishers_require_verified_commit_and_live_tag(self):
+        jobs = self.jobs
+        for name in ('preflight', 'verify-release'):
+            self.assertIn('uses: ./.github/workflows/ci-release-preflight.yml', jobs[name])
+        gate = jobs['verify-release']
+        self.assertIn('needs: [full-ci, build, build-windows]', gate)
+        self.assertIn("github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')", gate)
+        self.assertIn("needs.full-ci.result == 'success' && needs.full-ci.outputs.verified == github.sha", gate)
+        for name in ('release', 'packages'):
+            self.assertIn('needs: verify-release\n', jobs[name])
+            self.assertNotIn('always()', jobs[name])
+        self.assertIn('uses: ./.github/workflows/publish.yml', jobs['packages'])
+        self.assertIn('Move the major tag', jobs['release'])
+        self.assertIn('needs: release\n', jobs['website'])
+        self.assertIn('ref: ${{ github.sha }}', jobs['website'])
 
 
 if __name__ == '__main__':

@@ -8,9 +8,6 @@ name: CI integrations
 on:
   push:
     branches: [main]
-    # Path filters are not evaluated for tags, so every release tag runs
-    # publish-gem.
-    tags: ['v[0-9]+.[0-9]+.[0-9]+']
     paths:
       - action.yml
       - ci/**
@@ -151,7 +148,7 @@ jobs:
 
   action:
     name: Action end to end
-    if: (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && inputs.end_to_end
+    if: inputs.end_to_end
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -199,40 +196,3 @@ jobs:
           sudo gem install bundler --no-document
           bundle install --jobs 4
           bundle exec ruby -Ilib spec/unsigned_flutter_smoke.rb
-
-  preflight:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    permissions:
-      actions: read
-      contents: read
-    uses: ./.github/workflows/ci-release-preflight.yml
-
-  publish-gem:
-    name: Publish fastlane-plugin-xcross
-    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push' && needs.preflight.result == 'success'
-    needs: [fastlane, preflight]
-    runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: ci/fastlane
-    steps:
-      - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - name: Push the gem when its version is new
-        env:
-          GEM_HOST_API_KEY: ${{ secrets.RUBYGEMS_API_KEY }}
-        run: |
-          set -euo pipefail
-          if [ -z "$GEM_HOST_API_KEY" ]; then
-            echo "::notice::RUBYGEMS_API_KEY is not set; skipping the gem release"
-            exit 0
-          fi
-          version="$(ruby -Ilib -e 'require "fastlane/plugin/xcross/version"; print Fastlane::Xcross::VERSION')"
-          if gem list --remote --exact fastlane-plugin-xcross --all | grep -q "[( ]${version}[,)]"; then
-            echo "fastlane-plugin-xcross $version is already on rubygems.org"
-            exit 0
-          fi
-          gem build fastlane-plugin-xcross.gemspec
-          gem push "fastlane-plugin-xcross-$version.gem"

@@ -31,6 +31,12 @@ class ResolveTest(unittest.TestCase):
         self.assertEqual(self.resolve([dict(PRODUCER, name=JOB + ' extra')],
                                       [previous], [OLD]), 12)
 
+    def test_release_producer(self):
+        nested = dict(PRODUCER, name='Full CI / Integration / ' + JOB)
+        self.assertEqual(self.resolve([nested], [ART]), 17)
+        with self.assertRaises(ValueError):
+            self.resolve([dict(nested, name='Other / Integration / ' + JOB)], [])
+
     def test_later_hook_failure(self):
         failure = dict(name='Native hook', conclusion='failure')
         job = dict(PRODUCER, conclusion='failure', steps=[STEP, failure])

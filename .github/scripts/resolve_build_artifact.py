@@ -51,7 +51,8 @@ def resolve(name, producer, run, attempt):
     # Only absence of the job allows looking back (consumer-only rerun).
     for number in range(attempt, 0, -1):
         jobs = records(f'{run}/attempts/{number}/jobs', 'jobs')
-        matches = [job for job in jobs if job['name'] in (producer, 'Integration / ' + producer)]
+        names = (producer, 'Integration / ' + producer, 'Full CI / Integration / ' + producer)
+        matches = [job for job in jobs if job['name'] in names]
         if not matches:
             continue
         job = single(matches, producer)

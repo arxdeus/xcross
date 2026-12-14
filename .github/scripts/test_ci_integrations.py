@@ -58,11 +58,17 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("setup_managers: '$manifest'", powershell)
 
     def test_unsigned_smoke_requires_opt_in(self):
-        checks, publish = self.jobs.split("  publish-gem:\n")
+        checks = self.jobs
+        publish = (ROOT / '.github/workflows/publish.yml').read_text()
         self.assertNotIn("secrets.", checks)
-        self.assertIn("if: startsWith(github.ref, 'refs/tags/v')", publish)
+        self.assertNotIn('publish-gem:', checks)
+        self.assertIn('  publish-gem:', publish)
+        self.assertIn('on:\n  workflow_call:', publish)
+        self.assertEqual(publish.count("github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')"), 2)
+        self.assertIn('id-token: write', publish)
+        self.assertIn('secrets.RUBYGEMS_API_KEY', publish)
         smoke = checks.split("  action:\n")[1]
-        self.assertIn("if: (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && inputs.end_to_end\n", smoke)
+        self.assertIn("if: inputs.end_to_end\n", smoke)
         self.assertIn("uses: ./\n", smoke)
         self.assertIn("sdk-cache-key: xcross-darwin-linux-x64", smoke)
         self.assertIn('test "$CACHE_HIT" = true', smoke)
