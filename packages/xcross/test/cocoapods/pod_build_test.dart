@@ -56,7 +56,7 @@ void main() {
  ''');
     write(
       'Pod.xcconfig',
-      'PRODUCT_MODULE_NAME = Plugin\nGCC_PREPROCESSOR_DEFINITIONS = CUSTOM=1\nMODULEMAP_FILE = Plugin.modulemap\n',
+      'PRODUCT_MODULE_NAME = Plugin\nGCC_PREPROCESSOR_DEFINITIONS = CUSTOM=1\nMODULEMAP_FILE = Plugin.modulemap\nSWIFT_VERSION = 5.5\n',
     );
     write(
       'Plugin.modulemap',
@@ -151,11 +151,13 @@ void main() {
           h.paths.join(products.modulesDir, 'Plugin.swiftmodule'),
         ]),
       );
+      expect(calls[2].arguments, containsAllInOrder(['-swift-version', '5']));
       expect(
         calls[3].arguments,
         containsAll([
           '-DCOCOAPODS=1',
           '-DCUSTOM=1',
+          '-fmodule-name=Plugin',
           '-include',
           h.paths.join(h.rootDir.path, 'Pods', 'Support Files', 'prefix.pch'),
         ]),
@@ -163,6 +165,10 @@ void main() {
       expect(
         File(products.moduleMaps.single).readAsStringSync(),
         startsWith('module Plugin'),
+      );
+      expect(
+        products.headerPaths,
+        contains(h.paths.join(products.headerPaths.first, 'Plugin')),
       );
       expect(
         File(

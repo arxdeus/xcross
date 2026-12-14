@@ -198,7 +198,12 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
       settings['MODULEMAP_FILE'],
       swift.isNotEmpty,
     );
-    if (map != null) maps.add(map);
+    if (map != null) {
+      maps.add(map);
+      // The module's public headers are stubs including the real ones, whose
+      // quoted imports of each other resolve only through this directory.
+      headers.add(paths.join(include, module));
+    }
     final prefix = settings['GCC_PREFIX_HEADER'];
     final result = await compiler.compileAndLink(
       NativeTargetRequest(
@@ -248,6 +253,9 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
           ..._compileFlags(list('OTHER_SWIFT_FLAGS')),
         ],
         otherCFlags: [
+          // As Xcode does for a target with a module: its own headers stay
+          // textual instead of loading as the module being built.
+          if (map != null) '-fmodule-name=$module',
           if (prefix != null && prefix.isNotEmpty) ...[
             '-include',
             paths.normalize(paths.join(root, prefix)),
