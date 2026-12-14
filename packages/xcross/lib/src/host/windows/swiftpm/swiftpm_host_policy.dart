@@ -55,6 +55,15 @@ final class WindowsSwiftPmHostPolicy implements SwiftPmHostPolicy {
   ];
   @override
   List<String> get linkerArguments => const [];
+  // Swift 6.4 on Windows can assert in IRGenDebugInfo for optimized
+  // SentrySwift. Keep -g but skip round-tripping debug types.
+  @override
+  List<String> get optimizedDebugInfoArguments => const [
+    '-Xswiftc',
+    '-Xfrontend',
+    '-Xswiftc',
+    '-disable-round-trip-debug-types',
+  ];
   @override
   List<String> get fingerprintArguments => const [];
   @override
