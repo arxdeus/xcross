@@ -287,22 +287,37 @@ flutter:
       final framework = Directory(p.join(tmp.path, 'Flutter.xcframework'))
         ..createSync();
 
-      Future<String> fingerprint({required bool verbose}) =>
-          _plugins.staging.discovery.incrementalBuildFingerprint(
-            plugins: [plugin],
-            flutterXcframework: framework.path,
-            deploymentTarget: const IosDeploymentTarget(
-              '15.0',
-              platform: IPhoneBuildPlatform(),
-            ),
-            verbose: verbose,
-            toolchainIdentity: 'swift',
-            sdkIdentity: 'sdk',
-          );
+      Future<String> fingerprint({
+        required bool verbose,
+        List<String> arguments = const [],
+      }) => _plugins.staging.discovery.incrementalBuildFingerprint(
+        extraSwiftBuildArguments: arguments,
+        plugins: [plugin],
+        flutterXcframework: framework.path,
+        deploymentTarget: const IosDeploymentTarget(
+          '15.0',
+          platform: IPhoneBuildPlatform(),
+        ),
+        verbose: verbose,
+        toolchainIdentity: 'swift',
+        sdkIdentity: 'sdk',
+      );
 
       expect(
         await fingerprint(verbose: true),
         isNot(await fingerprint(verbose: false)),
+      );
+      final release = flutterPluginBuildArguments(
+        SwiftPmBuildConfiguration.release,
+        _swiftPmRuntime.hostPolicy,
+      );
+      final windows = flutterPluginBuildArguments(
+        SwiftPmBuildConfiguration.release,
+        _windowsRuntime.hostPolicy,
+      );
+      expect(
+        await fingerprint(verbose: false, arguments: windows),
+        isNot(await fingerprint(verbose: false, arguments: release)),
       );
     });
   });
@@ -4096,7 +4111,6 @@ let package = Package(
         '-Xswiftc',
         '-disable-round-trip-debug-types',
       ];
-      expect(_windowsRuntime.hostPolicy.fingerprintArguments, workaround);
       expect(
         _windowsRuntime.hostPolicy.buildArguments,
         isNot(contains(workaround.last)),

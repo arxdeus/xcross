@@ -42,6 +42,7 @@ final class SwiftPmDiscovery<T extends PlatformHostInterface> {
     required String flutterXcframework,
     required IosDeploymentTarget deploymentTarget,
     required bool verbose,
+    List<String> extraSwiftBuildArguments = const [],
     bool individualRegistrants = false,
     String? toolchainIdentity,
     String? sdkIdentity,
@@ -61,6 +62,9 @@ final class SwiftPmDiscovery<T extends PlatformHostInterface> {
     add('xcross-swiftpm-build-v9-open-apple-macros');
     add(objectiveCLinkerSwiftDriverArguments.join('\u0001'));
     add(hostPolicy.fingerprintArguments.join('\u0001'));
+    for (final argument in extraSwiftBuildArguments) {
+      add(argument);
+    }
     add(deploymentTarget.version);
     add(deploymentTarget.swiftSdkTriple);
     add(verbose.toString());

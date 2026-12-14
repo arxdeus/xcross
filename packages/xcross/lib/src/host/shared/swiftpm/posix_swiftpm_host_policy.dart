@@ -29,6 +29,8 @@ abstract class PosixSwiftPmHostPolicy implements SwiftPmHostPolicy {
   @override
   List<String> get buildArguments => const [];
   @override
+  List<String> get optimizedDebugInfoArguments => const [];
+  @override
   List<String> get linkerArguments => objectiveCSmallStubSwiftDriverArguments;
   @override
   List<String> get fingerprintArguments => const [];

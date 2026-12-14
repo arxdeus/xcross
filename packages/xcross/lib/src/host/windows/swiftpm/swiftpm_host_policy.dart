@@ -14,7 +14,7 @@ import 'package:xcross/src/shared/swiftpm/manifest_compiler.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
 
 @internal
-final class WindowsSwiftPmHostPolicy implements FlutterPluginReleasePolicy {
+final class WindowsSwiftPmHostPolicy implements SwiftPmHostPolicy {
   WindowsSwiftPmHostPolicy(this.runner, {required this.swiftEnvironment})
     : repairs = WindowsSwiftPlanRepair(runner);
   final ProcessRunner runner;
@@ -58,14 +58,14 @@ final class WindowsSwiftPmHostPolicy implements FlutterPluginReleasePolicy {
   // Swift 6.4 on Windows can assert in IRGenDebugInfo for optimized
   // SentrySwift. Keep -g but skip round-tripping debug types.
   @override
-  List<String> get flutterPluginReleaseArguments => const [
+  List<String> get optimizedDebugInfoArguments => const [
     '-Xswiftc',
     '-Xfrontend',
     '-Xswiftc',
     '-disable-round-trip-debug-types',
   ];
   @override
-  List<String> get fingerprintArguments => flutterPluginReleaseArguments;
+  List<String> get fingerprintArguments => const [];
   @override
   List<String> get gitConfiguration => const [
     'core.symlinks',

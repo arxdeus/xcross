@@ -65,8 +65,7 @@ List<String> flutterPluginBuildArguments(
     '-Xfrontend',
     '-Xswiftc',
     '-g',
-    if (hostPolicy is FlutterPluginReleasePolicy)
-      ...hostPolicy.flutterPluginReleaseArguments,
+    ...hostPolicy.optimizedDebugInfoArguments,
     '-Xswiftc',
     '-Xlinker',
     '-Xswiftc',
@@ -205,7 +204,12 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         }).entries)
           key.toLowerCase(): value,
       };
+      final buildArguments = flutterPluginBuildArguments(
+        configuration,
+        runtime.hostPolicy,
+      );
       final inputs = await staging.discovery.incrementalBuildFingerprint(
+        extraSwiftBuildArguments: buildArguments,
         individualRegistrants: individualRegistrants,
         plugins: spmPlugins,
         flutterXcframework: flutterXcframework,
@@ -345,10 +349,7 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         productName: pluginsProductName,
         configuration: configuration,
         staticLinkPlanProduct: '${pluginsProductName}LinkPlan',
-        extraSwiftBuildArguments: flutterPluginBuildArguments(
-          configuration,
-          runtime.hostPolicy,
-        ),
+        extraSwiftBuildArguments: buildArguments,
         // Real `Flutter.framework` (not our FlutterFramework binary-target
         // wrapper). Our own aggregate target resolves `import Flutter` via
         // that wrapper's declared package dependency, but individual

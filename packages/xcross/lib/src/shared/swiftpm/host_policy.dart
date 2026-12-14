@@ -15,6 +15,9 @@ abstract interface class SwiftPmHostPolicy {
   String get buildTool;
   List<String> get manifestArguments;
   List<String> get buildArguments;
+
+  /// Extra SwiftPM arguments for optimized builds that explicitly request -g.
+  List<String> get optimizedDebugInfoArguments;
   List<String> get linkerArguments;
   List<String> get fingerprintArguments;
   List<String> get gitConfiguration;
@@ -53,11 +56,4 @@ abstract interface class SwiftPmHostPolicy {
     required String executable,
     required String configuration,
   });
-}
-
-/// Optional host overrides specific to release builds of Flutter plugins.
-@internal
-abstract interface class FlutterPluginReleasePolicy
-    implements SwiftPmHostPolicy {
-  List<String> get flutterPluginReleaseArguments;
 }
