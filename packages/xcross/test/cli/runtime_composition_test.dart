@@ -152,6 +152,7 @@ void main() {
       var httpCalls = 0;
       final checks = DoctorEnvironmentChecks(
         hostPlatform: runtime.host,
+        hostPolicy: runtime.operations.doctor,
         runner: runtime.runner,
         repository: runtime.sdkRepository,
         toolchain: runtime.darwinToolchain,

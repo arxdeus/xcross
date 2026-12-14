@@ -184,6 +184,7 @@ abstract final class XcrossCli {
     final environmentChecks = DoctorEnvironmentChecks(
       createAppleHttpClient: runtime.createAppleHttpClient,
       hostPlatform: runtime.host,
+      hostPolicy: runtime.operations.doctor,
       runner: runtime.runner,
       repository: runtime.sdkRepository,
       toolchain: runtime.darwinToolchain,
@@ -196,11 +197,6 @@ abstract final class XcrossCli {
       swiftInstallGuidance: runtime.operations.swiftInstallGuidance,
       swiftEnvironmentChecks: runtime.operations.swiftEnvironment.doctorChecks,
       configuredPath: runtime.config.configuredPath,
-      llvmPathHint: runtime.host.name == 'macos'
-          ? 'Run `xcross setup` or put Homebrew LLVM before version-manager '
-                'shims on PATH: '
-                r'`export PATH="$(brew --prefix llvm)/bin:$PATH"`.'
-          : null,
     );
     final doctor = DoctorSections(runtime, environment: environmentChecks);
     final ideLauncher = XcrossIdeLauncher(

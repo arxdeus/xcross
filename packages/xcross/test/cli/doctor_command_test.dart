@@ -43,6 +43,7 @@ void main() {
         final diagnostics = DoctorNamespaceDiagnostics();
         final checks = DoctorEnvironmentChecks(
           hostPlatform: runtime.host,
+          hostPolicy: runtime.operations.doctor,
           buildPlatform: const IPhoneBuildPlatform(),
           appleHostServices: fixture.services,
           runner: runtime.runner,
@@ -306,6 +307,7 @@ void main() {
         projectRoot: '/project',
         environment: DoctorEnvironmentChecks(
           hostPlatform: runtime.host,
+          hostPolicy: runtime.operations.doctor,
           buildPlatform: const IPhoneBuildPlatform(),
           appleHostServices: runtime.appleHostServices,
           runner: runtime.runner,
@@ -816,6 +818,7 @@ DoctorSections<T> doctorSections<T extends PlatformHostInterface>(
   projectRoot: projectRoot,
   environment: DoctorEnvironmentChecks(
     hostPlatform: runtime.host,
+    hostPolicy: runtime.operations.doctor,
     buildPlatform: const IPhoneBuildPlatform(),
     appleHostServices: runtime.appleHostServices,
     runner: runtime.runner,

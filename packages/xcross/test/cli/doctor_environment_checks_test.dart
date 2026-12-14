@@ -25,7 +25,10 @@ import 'package:darwin_sdk_kit/target/iphone/iphone_build_platform.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:xcross/src/host/macos/cli/macos_doctor_host.dart';
+import 'package:xcross/src/host/shared/cli/default_doctor_host.dart';
 import 'package:xcross/src/shared/cli/basic/doctor_environment_checks.dart';
+import 'package:xcross/src/shared/cli/basic/doctor_host.dart';
 import 'package:xcross/src/shared/cli/basic/doctor_models.dart';
 
 import '../log_fixture.dart';
@@ -382,6 +385,22 @@ void main() {
     );
   });
 
+  test('LLVM remediation follows the injected doctor host policy', () async {
+    for (final (policy, hint) in <(DoctorHost, Matcher)>[
+      (const MacOSDoctorHost(), contains(r'$(brew --prefix llvm)')),
+      (const DefaultDoctorHost(), isNot(contains('brew'))),
+    ]) {
+      final fixture = DoctorServiceFixture(
+        baseHost: LinuxHost(currentDirectory: '/fixture'),
+        hostPolicy: policy,
+      );
+      addTearDown(fixture.dispose);
+      final lipo = await fixture.checks.llvmLipo(() async => null);
+      expect(lipo.status, DoctorStatus.failure);
+      expect(lipo.message, hint);
+    }
+  });
+
   test('doctor ignores unidentifiable SDK without probing Swift', () async {
     final fixture = DoctorServiceFixture(
       baseHost: LinuxHost(
@@ -530,6 +549,7 @@ void main() {
 final class DoctorServiceFixture {
   DoctorServiceFixture({
     required PlatformHostInterface baseHost,
+    DoctorHost hostPolicy = const DefaultDoctorHost(),
     Map<String, String>? tools,
     bool usePathLookup = false,
     bool sdkInstalled = true,
@@ -588,6 +608,7 @@ final class DoctorServiceFixture {
     devices = DoctorServiceDevices();
     checks = DoctorEnvironmentChecks(
       hostPlatform: host,
+      hostPolicy: hostPolicy,
       runner: runner,
       repository: repository,
       toolchain: toolchain,

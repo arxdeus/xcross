@@ -76,8 +76,7 @@ final class DoctorSections<T extends PlatformHostInterface> {
   ];
 
   List<DoctorSection> get _hostChecks => [
-    if (runtime.host is WindowsHostInterface ||
-        runtime.host is LinuxHostInterface)
+    if (environment.hostPolicy.showOptionalCocoaPodsTools)
       DoctorSection('Optional CocoaPods tools', environment.cocoaPods),
     DoctorSection('Deployment', environment.deployment),
   ];
