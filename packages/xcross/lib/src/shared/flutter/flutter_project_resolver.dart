@@ -43,9 +43,10 @@ final class FlutterProjectResolver<T extends PlatformHostInterface>
       );
     }
     final located = flutter ?? await runtime.runner.locateTool('flutter');
-    final executable = fileSystem.file(located);
+    // The host policy can inspect symlinks for real SDKs, but must execute
+    // shims via their original name (mise dispatches using argv[0]).
     final sdkRoot = await runtime.sdkHostPolicy.rootFromExecutable(
-      executable.existsSync() ? executable.resolveSymbolicLinksSync() : located,
+      located,
       runtime.runner,
     );
     return sdkRoot;

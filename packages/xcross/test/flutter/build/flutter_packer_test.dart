@@ -354,6 +354,33 @@ void main() {
 
   test(
     testOn: '!windows',
+    'SDK probing executes a version manager via the Flutter symlink',
+    () async {
+      final root = Directory.systemTemp.createTempSync('xcross_mise_shim_');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final sdk = p.join(root.path, 'sdk');
+      Directory(p.join(sdk, 'bin')).createSync(recursive: true);
+      final manager = File(p.join(root.path, 'mise'))
+        ..writeAsStringSync(
+          '#!/bin/sh\n'
+          'case "\$0" in */flutter) ;; *) exit 1 ;; esac\n'
+          'printf "%s\\n" \'{"flutterRoot": "$sdk"}\'\n',
+        );
+      final link = Link(p.join(root.path, 'flutter'))..createSync(manager.path);
+      final runtime = testIPhoneRuntime(
+        resolution: FlutterResolutionConfiguration(
+          executable: '/xcross',
+          tool: link.path,
+        ),
+      );
+      runtime.host.fileSystem.makeExecutable(manager.path);
+
+      expect(await runtime.resolveFlutterRoot(projectRoot: root.path), sdk);
+    },
+  );
+
+  test(
+    testOn: '!windows',
     'copies every SwiftPM dylib into Frameworks',
     () async {
       final tmp = await Directory.systemTemp.createTemp('flutter_packer_test-');

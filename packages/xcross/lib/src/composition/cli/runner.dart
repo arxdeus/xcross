@@ -196,6 +196,11 @@ abstract final class XcrossCli {
       swiftInstallGuidance: runtime.operations.swiftInstallGuidance,
       swiftEnvironmentChecks: runtime.operations.swiftEnvironment.doctorChecks,
       configuredPath: runtime.config.configuredPath,
+      llvmPathHint: runtime.host.name == 'macos'
+          ? 'Run `xcross setup` or put Homebrew LLVM before version-manager '
+                'shims on PATH: '
+                r'`export PATH="$(brew --prefix llvm)/bin:$PATH"`.'
+          : null,
     );
     final doctor = DoctorSections(runtime, environment: environmentChecks);
     final ideLauncher = XcrossIdeLauncher(

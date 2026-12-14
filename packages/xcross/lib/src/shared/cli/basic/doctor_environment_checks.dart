@@ -38,6 +38,7 @@ final class DoctorEnvironmentChecks<T extends PlatformHostInterface> {
     this.swiftInstallGuidance,
     this.swiftEnvironmentChecks,
     this.configuredPath = const [],
+    this.llvmPathHint,
   });
   final http.Client Function() createAppleHttpClient;
   final T hostPlatform;
@@ -53,16 +54,18 @@ final class DoctorEnvironmentChecks<T extends PlatformHostInterface> {
   final (int, int)? minimumSwift;
   final String? swiftInstallGuidance;
   final List<String> configuredPath;
+  final String? llvmPathHint;
 
-  static const _requiredTools = ['swift', 'clang++', 'llvm-ar'];
+  static const _requiredTools = ['swift', 'clang++'];
+  static const _llvmProbeTimeout = Duration(seconds: 5);
 
   DoctorCheck hostSupport() =>
       DoctorCheck.success('Host', '${hostPlatform.name} is supported.');
 
-  /// Everything a Flutter build runs on the host: the Swift toolchain that
+  /// The shared Swift and iOS environment: the Swift toolchain that
   /// drives SwiftPM, its host environment, and the iOS compiler, linker and
   /// SDK it builds against.
-  Future<List<DoctorCheck>> flutterToolchain() async {
+  Future<List<DoctorCheck>> iosToolchain() async {
     final checks = <DoctorCheck>[hostSupport()];
     for (final tool in _requiredTools) {
       checks.add(await _tool(tool));
@@ -121,6 +124,68 @@ final class DoctorEnvironmentChecks<T extends PlatformHostInterface> {
             'Not found. Run `xcross setup` after installing Swift.',
           )
         : DoctorCheck.success(name, 'Found', path: path);
+  }
+
+  /// Use the canonical executable SwiftPM will put in its toolset, not the
+  /// PATH entry, which could be a symlink to a version-manager dispatcher.
+  Future<DoctorCheck> swiftPmLibrarian(Future<String> Function() resolve) =>
+      _llvmTool('SwiftPM archiver', resolve);
+
+  Future<DoctorCheck> llvmLipo(Future<String?> Function() resolve) =>
+      _llvmTool('llvm-lipo', resolve);
+
+  Future<DoctorCheck> llvmStrip() => _llvmTool(
+    'llvm-strip',
+    () => toolchain.locateLlvmTool('llvm-strip'),
+    missingWarning:
+        'App.framework keeps its local symbols in profile and '
+        'release builds.',
+  );
+
+  String get _llvmHint =>
+      llvmPathHint ??
+      'Run `xcross setup` or put the LLVM bin directory before '
+          'version-manager shims on PATH.';
+
+  Future<DoctorCheck> _llvmTool(
+    String name,
+    Future<String?> Function() resolve, {
+    String? missingWarning,
+  }) async {
+    String? path;
+    DoctorCheck problem(String message) =>
+        DoctorCheck.failure(name, '$message $_llvmHint', path: path);
+
+    try {
+      path = await resolve();
+      if (path == null) {
+        return missingWarning == null
+            ? problem('Not found.')
+            : DoctorCheck.warning(
+                name,
+                'Not found. $missingWarning $_llvmHint',
+              );
+      }
+      final result = await runner.run(path, const [
+        '--version',
+      ], timeout: _llvmProbeTimeout);
+      final version = RegExp(
+        r'\bLLVM version[^\r\n]*',
+        caseSensitive: false,
+      ).firstMatch('${result.stdout}\n${result.stderr}')?.group(0);
+      if (result.exitCode != 0 || version == null) {
+        final basename = hostPlatform.paths.context.basenameWithoutExtension(
+          path,
+        );
+        if (basename == 'swiftly') {
+          return problem('Resolved to the swiftly dispatcher instead of LLVM.');
+        }
+        return problem('`--version` did not identify a working LLVM tool.');
+      }
+      return DoctorCheck.success(name, version, path: path);
+    } on Object catch (error) {
+      return problem('Could not check the LLVM tool: $error');
+    }
   }
 
   Future<DoctorCheck> _iosClang() async {

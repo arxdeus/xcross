@@ -623,12 +623,12 @@ let package = Package(
       'clang': r'C:\Program Files\LLVM\bin\clang.exe',
       'ld64.lld': r'C:\Program Files\LLVM\bin\ld64.lld.exe',
     });
-    final checks = await fixture.checks.flutterToolchain();
+    final checks = await fixture.checks.iosToolchain();
     final requested = fixture.lookup.requests
-        .take(3)
+        .take(2)
         .map((request) => request.$1);
 
-    expect(requested, ['swift', 'clang++', 'llvm-ar']);
+    expect(requested, ['swift', 'clang++']);
     expect(checks.first.status, DoctorStatus.success);
     expect(
       checks.firstWhere((check) => check.name == 'iOS clang').path,
@@ -638,7 +638,7 @@ let package = Package(
       checks.firstWhere((check) => check.name == 'iOS linker').path,
       r'C:\Program Files\LLVM\bin\ld64.lld.exe',
     );
-    expect(checks.where((check) => check.path != null), hasLength(6));
+    expect(checks.where((check) => check.path != null), hasLength(5));
   });
 
   test('host checks report an unusable iOS compiler clearly', () async {
@@ -650,7 +650,7 @@ let package = Package(
     );
     addTearDown(fixture.dispose);
     fixture.processes.clangFailure = 'No clang that can target iOS.';
-    final checks = await fixture.checks.flutterToolchain();
+    final checks = await fixture.checks.iosToolchain();
 
     expect(
       checks.firstWhere((check) => check.name == 'iOS clang'),
@@ -676,7 +676,7 @@ let package = Package(
       addTearDown(fixture.dispose);
       fixture.lookup.tools['ld64.lld'] = '/fixture/ld64.lld';
       fixture.processes.linkerVersion = 'LLD 18.1';
-      final checks = await fixture.checks.flutterToolchain();
+      final checks = await fixture.checks.iosToolchain();
 
       expect(
         checks.firstWhere((check) => check.name == 'iOS linker'),
@@ -696,7 +696,7 @@ let package = Package(
       ),
     );
     addTearDown(fixture.dispose);
-    final checks = await fixture.checks.flutterToolchain();
+    final checks = await fixture.checks.iosToolchain();
 
     expect(
       checks.firstWhere((check) => check.name == 'iOS linker'),
@@ -727,6 +727,37 @@ let package = Package(
     expect(flutterSdkChecks.single.status, DoctorStatus.failure);
     expect(flutterSdkChecks.single.message, contains('not configured'));
   });
+
+  test(
+    'Flutter doctor rejects a bogus SDK root and skips AOT checks',
+    () async {
+      final files = logicalProjectFiles();
+      files.file('/project/pubspec.yaml')
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync('name: demo');
+      final checks = await doctorSections(
+        testRuntime(
+          configuration: XcrossConfig(
+            roots: const XcrossConfigRoots(flutterSdk: '/shim-root'),
+          ),
+          fileSystem: files,
+        ),
+        '/project',
+      ).flutterProject();
+
+      final sdk = checks.singleWhere((check) => check.name == 'Flutter SDK');
+      expect(sdk.status, DoctorStatus.failure);
+      expect(sdk.path, '/shim-root');
+      expect(
+        sdk.message,
+        allOf(contains('bin/flutter'), contains('FLUTTER_ROOT')),
+      );
+      expect(
+        checks.where((check) => check.name.startsWith('AOT compiler')),
+        isEmpty,
+      );
+    },
+  );
 
   test(
     'Flutter package diagnostics use the selected filesystem resolver',
