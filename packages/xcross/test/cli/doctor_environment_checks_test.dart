@@ -25,7 +25,10 @@ import 'package:darwin_sdk_kit/target/iphone/iphone_build_platform.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:xcross/src/host/macos/cli/macos_doctor_host.dart';
+import 'package:xcross/src/host/shared/cli/default_doctor_host.dart';
 import 'package:xcross/src/shared/cli/basic/doctor_environment_checks.dart';
+import 'package:xcross/src/shared/cli/basic/doctor_host.dart';
 import 'package:xcross/src/shared/cli/basic/doctor_models.dart';
 
 import '../log_fixture.dart';
@@ -91,15 +94,14 @@ void main() {
       );
       addTearDown(fixture.dispose);
       fixture.processes.linkerVersion = 'LLD 18.1.3';
-      final checks = await fixture.checks.flutterToolchain();
-      expect(fixture.lookup.requests.take(3).map((request) => request.$1), [
+      final checks = await fixture.checks.iosToolchain();
+      expect(fixture.lookup.requests.take(2).map((request) => request.$1), [
         'swift',
         'clang++',
-        'llvm-ar',
       ]);
       expect(
         fixture.lookup.requests
-            .take(3)
+            .take(2)
             .every((request) => request.$2.single == '/fixture/llvm'),
         isTrue,
       );
@@ -107,7 +109,6 @@ void main() {
         'Host',
         'swift',
         'clang++',
-        'llvm-ar',
         'iOS clang',
         'iOS linker',
         'Darwin SDK',
@@ -135,7 +136,7 @@ void main() {
       fixture.processes.iosProbeFailures[linker] =
           'ld64.lld: error: unknown platform: ios';
 
-      final check = (await fixture.checks.flutterToolchain()).singleWhere(
+      final check = (await fixture.checks.iosToolchain()).singleWhere(
         (check) => check.name == 'Configured PATH',
       );
 
@@ -163,7 +164,7 @@ void main() {
       final linker = fixture.addLinker('/fixture/llvm-18/bin');
       fixture.processes.linkerVersions[linker] = 'LLD 18.1.3';
 
-      final check = (await fixture.checks.flutterToolchain()).singleWhere(
+      final check = (await fixture.checks.iosToolchain()).singleWhere(
         (check) => check.name == 'Configured PATH',
       );
 
@@ -197,7 +198,7 @@ void main() {
       fixture.processes.linkerVersions[linker] = 'LLD 19.1.0';
       fixture.fileSystem.directory('/fixture/no-linker').createSync();
 
-      final checks = await fixture.checks.flutterToolchain();
+      final checks = await fixture.checks.iosToolchain();
       expect(checks.where((check) => check.name == 'Configured PATH'), isEmpty);
     },
   );
@@ -227,7 +228,7 @@ void main() {
       final oldLinker = fixture.addLinker('/fixture/llvm-18/bin');
       fixture.processes.linkerVersions[oldLinker] = 'LLD 18.1.3';
 
-      final warnings = (await fixture.checks.flutterToolchain())
+      final warnings = (await fixture.checks.iosToolchain())
           .where((check) => check.name == 'Configured PATH')
           .toList();
 
@@ -260,7 +261,7 @@ void main() {
       fixture.processes.iosProbeFailures[linker] =
           'ld64.lld: error: unknown platform: ios';
 
-      final warnings = (await fixture.checks.flutterToolchain())
+      final warnings = (await fixture.checks.iosToolchain())
           .where((check) => check.name == 'Configured PATH')
           .toList();
 
@@ -286,12 +287,11 @@ void main() {
       ],
     );
     addTearDown(fixture.dispose);
-    final checks = await fixture.checks.flutterToolchain();
+    final checks = await fixture.checks.iosToolchain();
     expect(checks.map((check) => check.name), [
       'Host',
       'swift',
       'clang++',
-      'llvm-ar',
       'SDKROOT',
       'iOS clang',
       'iOS linker',
@@ -311,7 +311,7 @@ void main() {
       swiftEnvironmentChecks: () async => throw StateError('probe broke'),
     );
     addTearDown(fixture.dispose);
-    final check = (await fixture.checks.flutterToolchain()).firstWhere(
+    final check = (await fixture.checks.iosToolchain()).firstWhere(
       (check) => check.name == 'Swift environment',
     );
     expect(check.status, DoctorStatus.failure);
@@ -328,17 +328,77 @@ void main() {
       tools: const {},
     );
     addTearDown(fixture.dispose);
-    final checks = await fixture.checks.flutterToolchain();
+    final checks = await fixture.checks.iosToolchain();
     expect(
       checks.where((check) => check.status == DoctorStatus.failure),
-      hasLength(6),
+      hasLength(5),
     );
     expect(
       checks[1].message,
       'Not found. Run `xcross setup` after installing Swift.',
     );
-    expect(checks[4].message, contains('Darwin SDK is not installed.'));
+    expect(checks[3].message, contains('Darwin SDK is not installed.'));
     expect(fixture.processes.calls, isEmpty);
+  });
+
+  test('LLVM checks probe the resolved binaries and reject swiftly', () async {
+    final fixture = DoctorServiceFixture(
+      baseHost: LinuxHost(currentDirectory: '/fixture'),
+    );
+    addTearDown(fixture.dispose);
+    const lipo = '/fixture/llvm/llvm-lipo';
+    const strip = '/fixture/llvm/llvm-strip';
+    const swiftly = '/fixture/.swiftly/bin/swiftly';
+    fixture.lookup.tools['llvm-strip'] = strip;
+    fixture.processes.toolVersions.addAll({
+      lipo: DoctorServiceProcess('Homebrew LLVM version 23.1.7', '', 0),
+      strip: DoctorServiceProcess('', 'LLVM version 23.1.7', 0),
+      swiftly: DoctorServiceProcess('1.1.3', '', 0),
+    });
+
+    final archiver = await fixture.checks.swiftPmLibrarian(() async => swiftly);
+    expect(archiver.status, DoctorStatus.failure);
+    expect(archiver.message, contains('swiftly dispatcher'));
+    expect(archiver.path, swiftly);
+    expect(
+      (await fixture.checks.llvmLipo(() async => lipo)).status,
+      DoctorStatus.success,
+    );
+    expect((await fixture.checks.llvmStrip()).message, 'LLVM version 23.1.7');
+    expect(fixture.processes.calls.map((call) => call.$1), [
+      swiftly,
+      lipo,
+      strip,
+    ]);
+    expect(
+      fixture.processes.calls.map((call) => call.$2),
+      everyElement(['--version']),
+    );
+
+    fixture.processes.toolVersions[strip] = DoctorServiceProcess('', 'error');
+    expect((await fixture.checks.llvmStrip()).status, DoctorStatus.failure);
+    fixture.lookup.tools.remove('llvm-strip');
+    expect((await fixture.checks.llvmStrip()).status, DoctorStatus.warning);
+    expect(
+      (await fixture.checks.llvmLipo(() async => null)).status,
+      DoctorStatus.failure,
+    );
+  });
+
+  test('LLVM remediation follows the injected doctor host policy', () async {
+    for (final (policy, hint) in <(DoctorHost, Matcher)>[
+      (const MacOSDoctorHost(), contains(r'$(brew --prefix llvm)')),
+      (const DefaultDoctorHost(), isNot(contains('brew'))),
+    ]) {
+      final fixture = DoctorServiceFixture(
+        baseHost: LinuxHost(currentDirectory: '/fixture'),
+        hostPolicy: policy,
+      );
+      addTearDown(fixture.dispose);
+      final lipo = await fixture.checks.llvmLipo(() async => null);
+      expect(lipo.status, DoctorStatus.failure);
+      expect(lipo.message, hint);
+    }
   });
 
   test('doctor ignores unidentifiable SDK without probing Swift', () async {
@@ -489,6 +549,7 @@ void main() {
 final class DoctorServiceFixture {
   DoctorServiceFixture({
     required PlatformHostInterface baseHost,
+    DoctorHost hostPolicy = const DefaultDoctorHost(),
     Map<String, String>? tools,
     bool usePathLookup = false,
     bool sdkInstalled = true,
@@ -547,6 +608,7 @@ final class DoctorServiceFixture {
     devices = DoctorServiceDevices();
     checks = DoctorEnvironmentChecks(
       hostPlatform: host,
+      hostPolicy: hostPolicy,
       runner: runner,
       repository: repository,
       toolchain: toolchain,
@@ -900,6 +962,7 @@ final class DoctorServiceProcesses implements HostProcessInterface {
   String linkerVersion = 'LLD 19.1';
   final Map<String, String> linkerVersions = {};
   final Map<String, String> iosProbeFailures = {};
+  final Map<String, DoctorServiceProcess> toolVersions = {};
   String? clangFailure;
   final List<(String, List<String>)> calls = [];
   @override
@@ -913,6 +976,9 @@ final class DoctorServiceProcesses implements HostProcessInterface {
     ProcessStartMode mode = ProcessStartMode.normal,
   }) async {
     calls.add((executable, List.of(arguments)));
+    if (arguments.contains('--version')) {
+      if (toolVersions[executable] case final tool?) return tool;
+    }
     if (arguments.contains('-###')) {
       if (clangFailure case final error?) throw StateError(error);
     }
@@ -945,9 +1011,10 @@ final class DoctorServiceProcesses implements HostProcessInterface {
 
 @internal
 final class DoctorServiceProcess implements Process {
-  DoctorServiceProcess(this.output, this.errors);
+  DoctorServiceProcess(this.output, this.errors, [this.code = 1]);
   final String output;
   final String errors;
+  final int code;
   @override
   Stream<List<int>> get stdout => Stream.value(utf8.encode(output));
   @override
@@ -955,7 +1022,7 @@ final class DoctorServiceProcess implements Process {
   @override
   IOSink get stdin => testByteSink();
   @override
-  Future<int> get exitCode async => 1;
+  Future<int> get exitCode async => code;
   @override
   int get pid => 42;
   @override

@@ -402,7 +402,7 @@ void main() {
   });
 
   test(
-    'HostOperations wires WindowsCommandLineSpiller on Windows and Passthrough elsewhere',
+    'HostOperations wires command-line spillers and doctor policies per host',
     () async {
       final log = fixtureLog();
       final privileges = FixturePrivileges();
@@ -422,6 +422,8 @@ void main() {
         privileges,
       );
       expect(winOps.commandLineSpiller, isA<WindowsCommandLineSpiller>());
+      expect(winOps.doctor.showOptionalCocoaPodsTools, isTrue);
+      expect(winOps.doctor.llvmPathHint, isNot(contains('brew')));
 
       final linuxHost = LinuxHost();
       final linuxOps = linuxHostOperations(
@@ -430,6 +432,8 @@ void main() {
         privileges,
       );
       expect(linuxOps.commandLineSpiller, isA<PassthroughCommandLineSpiller>());
+      expect(linuxOps.doctor.showOptionalCocoaPodsTools, isTrue);
+      expect(linuxOps.doctor.llvmPathHint, isNot(contains('brew')));
 
       final macHost = MacOSHost();
       final macOps = macOSHostOperations(
@@ -438,6 +442,8 @@ void main() {
         privileges,
       );
       expect(macOps.commandLineSpiller, isA<PassthroughCommandLineSpiller>());
+      expect(macOps.doctor.showOptionalCocoaPodsTools, isFalse);
+      expect(macOps.doctor.llvmPathHint, contains(r'$(brew --prefix llvm)'));
 
       final longArgs = ['-D', 'X' * 30000];
       expect(

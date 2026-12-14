@@ -280,6 +280,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          bash .github/scripts/prepare_ubuntu_apt.sh
           case "$RUNNER_ARCH" in
             ARM64) arch=aarch64; platform=ubuntu2404-aarch64; suffix=-aarch64 ;;
             X64) arch=x86_64; platform=ubuntu2404; suffix= ;;
@@ -1707,6 +1708,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          bash .github/scripts/prepare_ubuntu_apt.sh
           case "$RUNNER_ARCH" in
             ARM64) arch=aarch64; platform=ubuntu2404-aarch64; suffix=-aarch64 ;;
             X64) arch=x86_64; platform=ubuntu2404; suffix= ;;

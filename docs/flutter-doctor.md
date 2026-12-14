@@ -34,13 +34,18 @@ smartphone | Deployment | device tools, auth, devices
     ✓ Host                     linux is supported.
     ✓ swift                    /usr/bin/swift
     ✓ clang++                  /usr/bin/clang++
-    ✓ llvm-ar                  /usr/bin/llvm-ar
     ✓ iOS clang                Ready
                                /usr/bin/clang
     ✓ iOS linker               Ready (LLD 20.1)
                                /usr/bin/ld64.lld
     ✓ Darwin SDK               Installed
                                /home/me/.cache/xcross/...
+    ✓ SwiftPM archiver         LLVM version 20.1.0
+                               /usr/bin/llvm-ar
+    ✓ llvm-lipo                LLVM version 20.1.0
+                               /usr/bin/llvm-lipo
+    ✓ llvm-strip               LLVM version 20.1.0
+                               /usr/bin/llvm-strip
 
 [!] Deployment
     ✓ Device tools             /home/me/.local/bin/pymobiledevice3
@@ -73,7 +78,7 @@ Sections run independently. A section that throws reports its error as one failu
 | --------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | Project                           | `pubspec.yaml` exists and parses. Shows the package name.                                                        | Warning `No pubspec.yaml in the current directory.` (only the SDK is checked then) or failure with the parse error. |
 | Entrypoint                        | `lib/main.dart` exists.                                                                                          | Failure `lib/main.dart does not exist.`                                                                             |
-| Flutter SDK                       | An SDK resolves from `roots.flutterSdk`, `FLUTTER_ROOT`, or `flutter` on `PATH`. Checked even outside a project. | Failure with the reason, for example `Flutter SDK not configured. Set roots.flutterSdk ...`                         |
+| Flutter SDK                       | The resolved SDK contains the Flutter launcher and `flutter_tools`. Checked even outside a project.              | Failure with the missing files and the SDK root. Set `roots.flutterSdk` or `FLUTTER_ROOT` to the real SDK directory if a shim cannot resolve it. |
 | Packages                          | `.dart_tool/package_config.json` is found (workspace roots included). Shows `Resolved` and the path.             | Warning ``No package_config.json; `flutter pub get` will be required.``                                             |
 | AOT compiler (profile), (release) | An iOS `gen_snapshot` for this Flutter version is available. Only shown when the Flutter SDK resolves.           | Warning with the reason, usually ending `Debug builds are unaffected.`                                              |
 
@@ -93,7 +98,7 @@ warning | Unavailable for this host or Flutter version, or the network check fai
 | Check                         | Passes when                                                                                        | If not                                                                                                                                                                               |
 | ----------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Host                          | The host OS and architecture are supported.                                                        |                                                                                                                                                                                      |
-| `swift`, `clang++`, `llvm-ar` | Found on `PATH` or in xcross's LLVM tool directories.                                              | ``Not found. Run `xcross setup` after installing Swift.``                                                                                                                            |
+| `swift`, `clang++`             | Found on `PATH` or in xcross's LLVM tool directories.                                              | ``Not found. Run `xcross setup` after installing Swift.``                                                                                                                            |
 | Swift version                 | No row: it appears only when Swift is below the host minimum. See [Requirements](requirements.md). | Failure naming the version.                                                                                                                                                          |
 | Swift environment             | Host-specific Swift checks pass (rows vary by host).                                               | Failure with the error.                                                                                                                                                              |
 | iOS clang                     | A clang for the installed iPhoneOS SDK resolves.                                                   | Failure, for example `Darwin SDK is not installed.`                                                                                                                                  |
@@ -101,6 +106,12 @@ warning | Unavailable for this host or Flutter version, or the network check fai
 | Darwin SDK                    | The SDK bundle is valid and matches the current Swift toolchain.                                   | ``Missing or incomplete. Run `xcross sdk install <Xcode.xip>`.``, a toolchain mismatch ending ``Reinstall it with `xcross sdk install <Xcode.xip>`.``, or Swift too old for the SDK. |
 
 The Darwin SDK check also repairs SDKs installed before xcross rewrote text stubs, and says so: `Installed (rewrote N text stubs for this linker)`. Doctor reports the SDK the build will actually get.
+
+Doctor runs `--version` on the LLVM tools the build resolves, rather than only checking whether their names appear on `PATH`:
+
+- **SwiftPM archiver**: a missing or invalid archiver is a failure. This also catches an `llvm-ar` symlink that resolves to the `swiftly` dispatcher instead of LLVM. Swift and Compose doctor run this check too.
+- **`llvm-lipo`**: missing or invalid is a failure because Flutter uses it to thin universal native frameworks.
+- **`llvm-strip`**: missing is a warning because profile and release builds can keep local symbols. An executable that is present but unusable is a failure.
 
 ### Deployment
 

@@ -59,7 +59,7 @@ final class DoctorSections<T extends PlatformHostInterface> {
 
   List<DoctorSection> get flutter => [
     DoctorSection('Flutter project', flutterProject),
-    DoctorSection('iOS toolchain', environment.flutterToolchain),
+    DoctorSection('iOS toolchain', _flutterToolchain),
     ..._hostChecks,
   ];
 
@@ -71,13 +71,12 @@ final class DoctorSections<T extends PlatformHostInterface> {
 
   List<DoctorSection> get swift => [
     DoctorSection('Swift project', swiftProject),
-    DoctorSection('Swift toolchain', environment.flutterToolchain),
+    DoctorSection('Swift toolchain', _swiftToolchain),
     ..._hostChecks,
   ];
 
   List<DoctorSection> get _hostChecks => [
-    if (runtime.host is WindowsHostInterface ||
-        runtime.host is LinuxHostInterface)
+    if (environment.hostPolicy.showOptionalCocoaPodsTools)
       DoctorSection('Optional CocoaPods tools', environment.cocoaPods),
     DoctorSection('Deployment', environment.deployment),
   ];
@@ -85,6 +84,23 @@ final class DoctorSections<T extends PlatformHostInterface> {
   bool _exists(String name) => runtime.host.fileSystem
       .file(runtime.host.paths.context.join(projectRoot, name))
       .existsSync();
+
+  Future<DoctorCheck> _swiftPmLibrarian() => environment.swiftPmLibrarian(
+    features.swiftPmBuilder.engine.librarianResolver.resolveLibrarian,
+  );
+
+  Future<List<DoctorCheck>> _swiftToolchain() async => [
+    ...await environment.iosToolchain(),
+    await _swiftPmLibrarian(),
+  ];
+
+  Future<List<DoctorCheck>> _flutterToolchain() async => [
+    ...await _swiftToolchain(),
+    await environment.llvmLipo(
+      () => features.flutterRuntime.nativeTools.findLlvmTool('llvm-lipo'),
+    ),
+    await environment.llvmStrip(),
+  ];
 
   /// The Flutter SDK is checked even outside a project: it is the one
   /// project-level requirement that does not depend on having one.
@@ -102,12 +118,13 @@ final class DoctorSections<T extends PlatformHostInterface> {
     if (project.status == DoctorStatus.failure) {
       return [project, await _flutterSdk()];
     }
+    final sdk = await _flutterSdk();
     return [
       project,
       _flutterEntrypoint(),
-      await _flutterSdk(),
+      sdk,
       await _flutterPackages(),
-      ...await _aotCompilers(),
+      if (sdk.status == DoctorStatus.success) ...await _aotCompilers(sdk.path!),
     ];
   }
 
@@ -115,15 +132,7 @@ final class DoctorSections<T extends PlatformHostInterface> {
   ///
   /// Debug builds never need one, so a missing compiler is a warning, and a
   /// failed network check is reported without failing the doctor.
-  Future<List<DoctorCheck>> _aotCompilers() async {
-    final String flutterRoot;
-    try {
-      flutterRoot = await features.flutterRuntime.resolveFlutterRoot(
-        projectRoot: projectRoot,
-      );
-    } on Object {
-      return const [];
-    }
+  Future<List<DoctorCheck>> _aotCompilers(String flutterRoot) async {
     final resolver = composeIosGenSnapshotResolver(
       runner: runtime.runner,
       downloader: runtime.downloader,
@@ -205,6 +214,28 @@ final class DoctorSections<T extends PlatformHostInterface> {
       final flutterRoot = await features.flutterRuntime.resolveFlutterRoot(
         projectRoot: projectRoot,
       );
+      final paths = runtime.host.paths.context;
+      final files = runtime.host.fileSystem;
+      final flutter = runtime.runner.hostExecutableName(
+        'flutter',
+        extension: '.bat',
+      );
+      final missing =
+          [
+            paths.join('bin', flutter),
+            paths.join('packages', 'flutter_tools', 'pubspec.yaml'),
+          ].where(
+            (file) => !files.file(paths.join(flutterRoot, file)).existsSync(),
+          );
+      if (missing.isNotEmpty) {
+        return DoctorCheck.failure(
+          'Flutter SDK',
+          'Not a Flutter SDK: missing ${missing.join(', ')}. '
+              'Set roots.flutterSdk in xcross_project.yaml or FLUTTER_ROOT to the '
+              'actual SDK directory, not a Flutter shim.',
+          path: flutterRoot,
+        );
+      }
       return DoctorCheck.success('Flutter SDK', 'Found', path: flutterRoot);
     } on Object catch (error) {
       return DoctorCheck.failure('Flutter SDK', '$error');
@@ -378,6 +409,7 @@ final class DoctorSections<T extends PlatformHostInterface> {
       environment.hostSupport(),
       for (final requirement in requirements)
         await _composeRequirement(requirement),
+      await _swiftPmLibrarian(),
     ];
   }
 

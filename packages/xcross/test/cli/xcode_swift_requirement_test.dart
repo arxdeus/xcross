@@ -173,7 +173,7 @@ void main() {
           contains('fixture installer'),
         ),
       );
-      final checks = await fixture.checks.flutterToolchain();
+      final checks = await fixture.checks.iosToolchain();
       expect(
         checks.where((check) => check.name == 'Swift version').single.status,
         DoctorStatus.failure,
@@ -190,7 +190,7 @@ void main() {
         )..swiftVersion = version;
         expect(await fixture.checks.swiftBelowHostMinimum(), isNull);
         expect(
-          (await fixture.checks.flutterToolchain()).map((check) => check.name),
+          (await fixture.checks.iosToolchain()).map((check) => check.name),
           isNot(contains('Swift version')),
         );
       }

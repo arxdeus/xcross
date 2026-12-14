@@ -7,8 +7,10 @@ import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/host/linux/sdk/linux_swift_toolchain_host.dart';
 import 'package:xcross/src/host/linux/update/linux_update_policy.dart';
+import 'package:xcross/src/host/macos/cli/macos_doctor_host.dart';
 import 'package:xcross/src/host/macos/sdk/macos_swift_toolchain_host.dart';
 import 'package:xcross/src/host/macos/update/macos_update_policy.dart';
+import 'package:xcross/src/host/shared/cli/default_doctor_host.dart';
 import 'package:xcross/src/host/shared/sdk/inherited_swift_environment.dart';
 import 'package:xcross/src/host/shared/setup/posix_setup_script.dart';
 import 'package:xcross/src/host/shared/update/posix_dart_launcher.dart';
@@ -32,6 +34,7 @@ HostOperations windowsHostOperations(
     setupScript: WindowsSetupScript(host, runner),
     swiftToolchain: const WindowsSwiftToolchainHost(),
     swiftEnvironment: WindowsSwiftEnvironment(runner),
+    doctor: const DefaultDoctorHost(),
     update: WindowsUpdatePolicy(host, privileges),
     normalizeExecutable: executable.normalize,
     acceptDartLauncher: executable.acceptDartLauncher,
@@ -50,6 +53,7 @@ HostOperations linuxHostOperations(
     setupScript: PosixSetupScript(host),
     swiftToolchain: const LinuxSwiftToolchainHost(),
     swiftEnvironment: const InheritedSwiftEnvironment(),
+    doctor: const DefaultDoctorHost(),
     update: LinuxUpdatePolicy(host, runner, privileges),
     normalizeExecutable: launcher.normalizeExecutable,
     acceptDartLauncher: launcher.accept,
@@ -68,6 +72,7 @@ HostOperations macOSHostOperations(
     setupScript: PosixSetupScript(host),
     swiftToolchain: const MacOSSwiftToolchainHost(),
     swiftEnvironment: const InheritedSwiftEnvironment(),
+    doctor: const MacOSDoctorHost(),
     update: MacOSUpdatePolicy(host, runner, privileges),
     normalizeExecutable: launcher.normalizeExecutable,
     acceptDartLauncher: launcher.accept,
