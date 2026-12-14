@@ -60,7 +60,7 @@ Start the tunnel (once per reconnect) | xcross tunnel | Admin PowerShell on Wind
 Run with the restart loop | xcross swift run --watch
 ```
 
-The first build downloads the engine artifacts for your Flutter version and compiles any [SwiftPM plugins](flutter-plugins.md), so it takes longer than the ones after it. Plugins that only ship a CocoaPods podspec are skipped with a warning.
+The first build downloads the engine artifacts for your Flutter version and compiles any [native plugins](flutter-plugins.md), so it takes longer than the ones after it. With `ios/Podfile`, [set up CocoaPods](requirements.md#cocoapods) first. Otherwise, on Windows and Linux, xcross can translate supported plugin podspecs into Swift packages.
 
 ## While it runs
 

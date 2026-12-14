@@ -25,7 +25,14 @@ final class IosPlugin {
     required this.fileSystem,
     required this.packageRoot,
     this.sharedDarwinSource = false,
+    this.generatedPackage,
+    this.podModule,
   });
+
+  /// An adapter lives in the build workspace, never in the pub cache. Keep
+  /// [packageRoot] pointing at the plugin so registration reads its pubspec.
+  final String? generatedPackage;
+  final String? podModule;
 
   /// Pub package name (also the Dart class prefix / SPM directory name).
   final String name;
@@ -57,11 +64,13 @@ final class IosPlugin {
 
   /// Directory containing [swiftPackageManifest] (the SPM package root).
   String get swiftPackageDir =>
-      p.join(packageRoot, platformDirectoryName, name);
+      generatedPackage ?? p.join(packageRoot, platformDirectoryName, name);
 
   /// `<packageRoot>/<platformDir>/<name>.podspec` — the CocoaPods podspec, if any.
-  String get podspecPath =>
-      p.join(packageRoot, platformDirectoryName, '$name.podspec');
+  String get podspecPath {
+    final path = p.join(packageRoot, platformDirectoryName, '$name.podspec');
+    return fileSystem.file('$path.json').existsSync() ? '$path.json' : path;
+  }
 
   /// Whether this plugin ships a Swift Package Manager manifest.
   bool get usesSwiftPackageManager =>
@@ -119,6 +128,15 @@ final class IosPlugin {
         stagedPackage,
     ];
     final scanner = PluginClassAvailabilityScanner(pluginClass);
+    if (podModule != null && generatedPackage == null) {
+      final root = fileSystem.directory(p.dirname(podspecPath));
+      if (root.existsSync()) {
+        for (final file in _filesWithExtensions(root, const {'.swift', '.h'})) {
+          scanner.scan(file);
+        }
+      }
+      return scanner.requiredVersion;
+    }
     for (final file in _availabilityDeclarationFiles(
       packageDirectories,
       policy,
@@ -256,10 +274,18 @@ final class IosPlugin {
       other is IosPlugin &&
       other.name == name &&
       other.packageRoot == packageRoot &&
-      other.sharedDarwinSource == sharedDarwinSource;
+      other.sharedDarwinSource == sharedDarwinSource &&
+      other.generatedPackage == generatedPackage &&
+      other.podModule == podModule;
 
   @override
-  int get hashCode => Object.hash(name, packageRoot, sharedDarwinSource);
+  int get hashCode => Object.hash(
+    name,
+    packageRoot,
+    sharedDarwinSource,
+    generatedPackage,
+    podModule,
+  );
 
   @override
   String toString() =>

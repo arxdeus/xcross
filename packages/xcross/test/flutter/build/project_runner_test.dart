@@ -20,10 +20,13 @@ import 'package:test/test.dart';
 import 'package:xcross/src/host/windows/apple/windows_command_line_spiller.dart';
 import 'package:xcross/src/shared/apple/lld_linker_version.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
+import 'package:xcross/src/shared/cocoapods/pod_products.dart';
 import 'package:xcross/src/shared/flutter/build/build_warnings.dart';
+import 'package:xcross/src/shared/flutter/build/plugin_registration.dart';
 import 'package:xcross/src/shared/flutter/build/project_runner.dart';
 import 'package:xcross/src/shared/flutter/build/project_runner_sources.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
+import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/target/simulator/flutter/simulator_flutter_target.dart';
@@ -657,7 +660,7 @@ void main() {
       );
       expect(text(), isNot(contains('[build.runner_')));
       final support = ProjectRunnerBuilder.supportSource(
-        hasPlugins: true,
+        registration: PluginRegistration.swiftPm,
         useMainStoryboard: true,
       );
       expect(support, contains('@implementation GeneratedPluginRegistrant'));
@@ -1241,12 +1244,33 @@ void main() {
             '15.0',
             platform: IPhoneBuildPlatform(),
           ),
+          pods: const FlutterPodArtifacts(
+            products: PodProducts(
+              libraries: ['libPod.a'],
+              modulesDir: 'modules',
+            ),
+            registrant: 'libXcrossPodRegistrant.a',
+            registration: PluginRegistration(['XcrossRegisterInstalledPods']),
+            bundles: [],
+            resources: [],
+          ),
           buildMode: FlutterBuildMode.release,
         );
 
         expect(result, p.join(outputDir.path, 'Runner'));
         final linkCall = invocations.singleWhere((c) => c.label == 'ld64.lld');
         expect(linkCall.args, contains('-lc++'));
+        expect(
+          linkCall.args,
+          containsAllInOrder([
+            'libXcrossPodRegistrant.a',
+            'libPod.a',
+            '-L',
+            endsWith('iPhoneOS18.5.sdk/usr/lib/swift'),
+            '-L',
+            endsWith('XcodeDefault.xctoolchain/usr/lib/swift/iphoneos'),
+          ]),
+        );
         expect(
           linkCall.args,
           contains(
@@ -1520,7 +1544,9 @@ void main() {
 
   group('xcross support code', () {
     test('the registrant forwards to the plugins library', () {
-      final withPlugins = ProjectRunnerBuilder.supportSource(hasPlugins: true);
+      final withPlugins = ProjectRunnerBuilder.supportSource(
+        registration: PluginRegistration.swiftPm,
+      );
       expect(
         withPlugins,
         contains(
@@ -1538,7 +1564,9 @@ void main() {
         withPlugins,
         contains('@implementation GeneratedPluginRegistrant'),
       );
-      final without = ProjectRunnerBuilder.supportSource(hasPlugins: false);
+      final without = ProjectRunnerBuilder.supportSource(
+        registration: PluginRegistration.empty,
+      );
       expect(without, isNot(contains('XcrossRegisterGeneratedPlugins')));
       expect(without, contains('@implementation GeneratedPluginRegistrant'));
       expect(
@@ -1550,7 +1578,9 @@ void main() {
     test(
       'XcrossSceneDelegate creates the window, logs first frame, and registers legacy plugins after attaching window',
       () {
-        final source = ProjectRunnerBuilder.supportSource(hasPlugins: true);
+        final source = ProjectRunnerBuilder.supportSource(
+          registration: PluginRegistration.swiftPm,
+        );
         expect(
           source,
           contains('@interface XcrossSceneDelegate : FlutterSceneDelegate'),

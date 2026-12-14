@@ -23,7 +23,7 @@ play | Launch | CoreDevice RSD tunnel
 flutter | Engine artifacts | the exact engine your Flutter SDK pins
 code | Kernel compile | `frontend_server` → `app.dill` (JIT) or AOT kernel
 cpu | AOT snapshot | `gen_snapshot` → `App.framework/App` (profile, release on devices, every host)
-package | SwiftPM plugins | built into one `libFlutterPluginsGenerated.dylib`
+package | Flutter plugins | linked statically into Runner
 zap | Hot reload | DevFS upload + `reloadSources` over the VM Service
 ```
 
@@ -42,7 +42,7 @@ What `xcross flutter run` does on a Linux or Windows host:
 Load config and host | | `createNativeXcrossContext()` detects the OS and builds a host context. Config, toolchains and the Darwin SDK are resolved.
 Fetch engine artifacts | | `IosEngineCache` downloads what `flutter` would cache for your SDK's engine hash, once.
 Compile Dart | | `frontend_server` writes `app.dill`, laid out as `App.framework` the way Flutter does.
-Build native code | | SwiftPM plugins, native-asset hooks and the `Runner` shim compile with `swift`, `clang` and `ld64.lld` against the Darwin SDK.
+Build native code | | Native plugins, native-asset hooks and the `Runner` shim compile with `swift`, `clang` and `ld64.lld` against the Darwin SDK.
 Assemble the bundle | | `Flutter.framework`, `Info.plist`, `Assets.car`, `flutter_assets` and entitlements go into `.app`.
 Provision and sign | | `apple_developer_kit` gets a certificate and profile, then signs every Mach-O in-process.
 Install and launch | xcross tunnel | `pymobiledevice3` installs. `CoreDeviceLauncher` launches suspended and attaches gdb-remote.

@@ -187,6 +187,17 @@ void main() {
       );
       expect(objcCompile.arguments, contains('-fobjc-arc'));
       expect(objcCompile.arguments, contains('-fmodules'));
+      expect(
+        objcCompile.arguments,
+        containsAllInOrder([
+          '-resource-dir',
+          ctx.dirname(toolchain.clangBuiltinsDir!),
+        ]),
+      );
+      expect(
+        objcCompile.arguments,
+        contains(startsWith('-fmodules-cache-path=')),
+      );
       expect(objcCompile.arguments, contains('-O0'));
       expect(
         objcCompile.arguments,

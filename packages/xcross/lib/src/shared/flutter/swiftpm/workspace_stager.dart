@@ -70,6 +70,7 @@ final class SwiftPmWorkspaceStager<T extends PlatformHostInterface> {
     required String flutterXcframework,
     required IosDeploymentTarget deploymentTarget,
     bool verbose = false,
+    bool individualRegistrants = false,
     bool? copyFlutterXcframework,
     String? sharedFrameworkSource,
     Set<String> copyPluginPackages = const {},
@@ -155,6 +156,7 @@ final class SwiftPmWorkspaceStager<T extends PlatformHostInterface> {
       }
     }
     await writePluginsPackage(
+      individualRegistrants: individualRegistrants,
       pluginsDir: pluginsDir,
       frameworkDir: frameworkDir,
       plugins: plugins,
@@ -266,6 +268,7 @@ final class SwiftPmWorkspaceStager<T extends PlatformHostInterface> {
     required Map<String, String> pluginPackageDirs,
     required IosDeploymentTarget deploymentTarget,
     required bool verbose,
+    bool individualRegistrants = false,
   }) async {
     final sourcesDir = p.join(pluginsDir, 'Sources', pluginsProductName);
     await artifactFileSystem.directory(sourcesDir).create(recursive: true);
@@ -305,6 +308,7 @@ final class SwiftPmWorkspaceStager<T extends PlatformHostInterface> {
         plugins,
         verbose: verbose,
         stagedPackageDirs: pluginPackageDirs,
+        individualRegistrants: individualRegistrants,
       ),
     );
   }

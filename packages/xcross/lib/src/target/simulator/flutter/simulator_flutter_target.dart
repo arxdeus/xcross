@@ -8,12 +8,17 @@ import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/platform/xcode_build_metadata.dart';
 import 'package:xcross/src/target/shared/flutter/flutter_target_build_policy.dart';
 import 'package:xcross/src/target/shared/flutter/ios_plist_metadata.dart';
+import 'package:xcross/src/target/simulator/swift_app/simulator_swift_app_target.dart';
 import 'package:xcross/src/target/simulator/swiftpm/simulator_swiftpm_target.dart';
 
 @internal
 final class SimulatorFlutterTarget<T extends PlatformHostInterface>
     implements FlutterTargetBuildPolicy<T> {
   const SimulatorFlutterTarget(this.target);
+
+  @override
+  SimulatorSwiftAppTarget<T> get swiftAppTarget =>
+      SimulatorSwiftAppTarget(target);
 
   /// The SwiftPM half of this policy, the single source of the workspace
   /// suffix (part of the SwiftPM cache key), slices and artifact store.

@@ -18,7 +18,7 @@ smartphone | `.app` | host + KMP framework
 code | Any SDK module | `SwiftUI`, `UIKit`, `CoreMotion`, `AVFoundation`, `MapKit` and the rest of the installed Darwin SDK.
 package | Swift packages | Remote, local, C targets, resources and binary targets from the app target.
 eye | Early failures | A missing import fails with `file:line` before the Kotlin compile.
-alert | No CocoaPods | Pods are not supported. Use Swift packages or build `--framework`.
+package | CocoaPods | Install pods from iosApp/Podfile. | requirements.md#cocoapods
 ```
 
 ## When the host is used
@@ -109,7 +109,7 @@ A remote package can bring in modules beyond its product names. Product `Firebas
 ```text
 Swift sources import modules that neither the Darwin SDK nor the declared Swift packages provide:
   - Lottie (imported at iosApp/iosApp/ContentView.swift:3)
-Neither the Darwin SDK at ... nor the Swift packages of iosApp/iosApp.xcodeproj provide them. Add the package to the app target in Xcode. CocoaPods are not supported. Wrap optional imports in `#if canImport(Module)`, or build just the framework with `xcross compose build --framework`.
+Neither the Darwin SDK at ... nor the Swift packages of iosApp/iosApp.xcodeproj provide them. Add the package to the app target in Xcode. Wrap optional imports in `#if canImport(Module)`, or build just the framework with `xcross compose build --framework`.
 ```
 
 </div>
@@ -176,7 +176,7 @@ A product added from a local folder reference must be declared by exactly one lo
 <details>
 <summary>My app uses CocoaPods</summary>
 
-Pods are not supported. Move the dependency to Swift packages in the app target, or build only the framework and link it from your own host:
+Put the Podfile in the SwiftUI host directory (usually `iosApp/`) and [set up CocoaPods](requirements.md#cocoapods). To skip the host, build only the Kotlin framework and link it yourself:
 
 ```sh
 xcross compose build --framework

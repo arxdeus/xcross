@@ -60,18 +60,25 @@ final class DoctorSections<T extends PlatformHostInterface> {
   List<DoctorSection> get flutter => [
     DoctorSection('Flutter project', flutterProject),
     DoctorSection('iOS toolchain', environment.flutterToolchain),
-    DoctorSection('Deployment', environment.deployment),
+    ..._hostChecks,
   ];
 
   List<DoctorSection> get compose => [
     DoctorSection('Compose project', composeProject),
     DoctorSection('Compose toolchain', composeToolchain),
-    DoctorSection('Deployment', environment.deployment),
+    ..._hostChecks,
   ];
 
   List<DoctorSection> get swift => [
     DoctorSection('Swift project', swiftProject),
     DoctorSection('Swift toolchain', environment.flutterToolchain),
+    ..._hostChecks,
+  ];
+
+  List<DoctorSection> get _hostChecks => [
+    if (runtime.host is WindowsHostInterface ||
+        runtime.host is LinuxHostInterface)
+      DoctorSection('Optional CocoaPods tools', environment.cocoaPods),
     DoctorSection('Deployment', environment.deployment),
   ];
 

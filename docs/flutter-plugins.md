@@ -1,48 +1,36 @@
 ---
 title: Flutter plugins
-description: How xcross compiles Swift Package Manager iOS plugins on Windows and Linux into one dylib, registers them, and what to do about CocoaPods-only plugins.
+description: How Flutter iOS builds on Windows and Linux discover, compile and register SwiftPM and CocoaPods plugins.
 ---
 
-Swift Package Manager iOS plugins build on Windows, Linux and macOS. Their native code is compiled against the extracted Darwin SDK into a single `Frameworks/libFlutterPluginsGenerated.dylib` and registered by a generated registrant, with no Xcode and no CocoaPods.
+**With `ios/Podfile`**, xcross runs [CocoaPods](requirements.md#cocoapods) in `ios/`. Keep Flutter's `podhelper` calls in the Podfile. Plugins installed through CocoaPods are not registered a second time through Swift Package Manager (SwiftPM).
+
+**Without `ios/Podfile`**, xcross builds native Flutter iOS plugins on Windows and Linux through SwiftPM. It uses the plugin's own manifest when available. Otherwise, it can generate a Swift package from a supported CocoaPods podspec. You don't need Ruby or `pod install` for this step.
 
 ```matrix
 Plugin ships | Result
 `ios/<name>/Package.swift` | built and registered
 `darwin/<name>/Package.swift` (`sharedDarwinSource: true`) | built and registered
 Both `Package.swift` and a podspec | built through SwiftPM
-Only `<name>.podspec` | **skipped with a warning**
-Dart-only, FFI-only, or `dartPluginClass` | no native build needed, Dart registrant runs
+`<name>.podspec.json` or `<name>.podspec` in `ios/` or shared `darwin/` | translated to SwiftPM if supported, JSON preferred
+Dart-only plugin | no native registration needed
 ```
 
 ```cards
-layers | One aggregate dylib | Every SwiftPM plugin links into `libFlutterPluginsGenerated.dylib`.
+layers | Static linking | Runner links the plugin aggregate directly.
 check | Generated registrant | A Swift `GeneratedPluginRegistrant` mirroring Flutter's own.
 shield | Availability guards | Plugin classes annotated for a newer iOS are registered behind `#available`.
-alert | CocoaPods | Not supported. Prefer plugin releases with a `Package.swift`. | #cocoapods-only-plugins
+alert | CocoaPods | Supported plugin inputs and limits. | #cocoapods-only-plugins
 ```
 
 ## Usage
 
-Nothing to configure. Add plugins to `pubspec.yaml` as usual and build:
+Add plugins to `pubspec.yaml` as usual. The same build command handles both formats:
 
 ```sh
 flutter pub add shared_preferences url_launcher
-xcross flutter run
+xcross flutter build
 ```
-
-The build shows a dedicated step, and warnings for anything it could not include:
-
-<div class="doc-screen">
-  <div class="doc-screen-bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span> xcross flutter build</div>
-
-```text
-✓ Building native assets
-! Plugin "legacy_plugin" only ships a CocoaPods podspec (no ios/legacy_plugin/Package.swift); its native iOS code will not be included. xcross only supports Swift Package Manager plugins.
-✓ Building Flutter plugins (Swift Package Manager)
-✓ Compiling Runner
-```
-
-</div>
 
 ## How plugins are built
 
@@ -50,16 +38,16 @@ The build shows a dedicated step, and warnings for anything it could not include
 eye | Discover | `.flutter-plugins-dependencies`
 layers | Stage | wrapper packages + host-fixed manifests
 cpu | swift build | Darwin SDK, arm64 iOS
-package | Link | `libFlutterPluginsGenerated.dylib`
+package | Link | static plugin aggregate into Runner
 check | Register | generated registrant, runner calls it
 ```
 
 ```steps
-Discover | | xcross reads `.flutter-plugins-dependencies` and, for each iOS plugin, its own `pubspec.yaml`: `pluginClass`, `sharedDarwinSource`, and whether `ios/` (or `darwin/`) holds `<name>/Package.swift` or `<name>.podspec`.
+Discover | | xcross reads `.flutter-plugins-dependencies` and, for each iOS plugin, its own `pubspec.yaml`: `pluginClass`, `sharedDarwinSource`, and whether `ios/` (or `darwin/`) holds `<name>/Package.swift` or a podspec.
 Stage a workspace | | A per-project SwiftPM workspace in the xcross cache gets two wrapper packages: `FlutterFramework` (links or, on Windows, copies the engine's `Flutter.xcframework`) and `Plugins`, whose product `FlutterPluginsGenerated` depends on every plugin package.
 Fix manifests for the host | | Plugin packages are staged through an overlay. Their `Package.swift` is never edited in place. An xcross manifest compiler applies host fixes (linker flags, Windows CRT imports) to every manifest SwiftPM evaluates. Only differing files are rewritten, so SwiftPM's incremental state stays warm.
-Resolve and build | | SwiftPM resolves the whole plugin graph itself, including URL dependencies and binary targets, then `swift build` compiles against the Darwin SDK for the project's iOS deployment target.
-Embed | | The dylib and any dynamic products and XCFrameworks go to `Frameworks/`. A Mach-O rewriter fixes install names and rpaths so they resolve inside the `.app`. Plugin resource bundles (privacy manifests included) are copied the way Xcode does.
+Resolve and build | | After xcross stages any pods, SwiftPM resolves the package graph, including URL dependencies and binary targets, then `swift build` compiles against the Darwin SDK for the project's iOS deployment target.
+Link and embed | | Runner links `FlutterPluginsGenerated` statically. Dynamic dependencies still go to `Frameworks/`. A Mach-O rewriter fixes install names and rpaths so they resolve inside the `.app`. Plugin resource bundles (privacy manifests included) are copied the way Xcode does.
 Register | | The xcross runner calls the generated registrant after the Flutter engine starts.
 ```
 
@@ -122,20 +110,35 @@ Like Xcode's "Copy Swift Standard Libraries" step, when the app or one of its fr
 
 ### CocoaPods-only plugins
 
-xcross does not run CocoaPods. A plugin that ships only `ios/<name>.podspec` builds without its native code, with this warning:
+The following limits apply only to the Flutter podspec adapter on Windows and Linux **without `ios/Podfile`**.
 
-```text
-Plugin "<name>" only ships a CocoaPods podspec (no ios/<name>/Package.swift); its native iOS code will not be included. xcross only supports Swift Package Manager plugins.
+For example, a plugin named `example_plugin` can supply `ios/example_plugin.podspec` with literal build inputs:
+
+```ruby
+Pod::Spec.new do |s|
+  s.name = 'example_plugin'
+  s.version = '1.0.0'
+  s.source_files = 'Classes/**/*.{h,m,swift}'
+  s.dependency 'Flutter'
+  s.dependency 'ExampleKit', '~> 2.0'
+end
 ```
 
-The build does not fail, matching Flutter's own tool. The Dart side is still compiled, so calls into that plugin's method channel will not get an answer. Upgrade to a release that includes `ios/<package_name>/Package.swift`. Most first-party and popular plugins already do.
+`ExampleKit` is a placeholder for a native dependency. xcross supplies Flutter and reuses discovered plugin packages. For other pods, including transitive dependencies:
+
+- **Local:** xcross looks for sources in `ios/Pods/ExampleKit` and metadata in `ios/Pods/Local Podspecs/ExampleKit.podspec.json` or `ExampleKit.podspec.json` / `ExampleKit.podspec` inside the source directory. Without local metadata, installed sources need a version in `ios/Podfile.lock` so xcross can fetch the matching spec.
+- **Remote:** xcross uses the public CocoaPods CDN for specs and caches downloaded sources. Supported sources are HTTPS ZIP or tar.gz archives and tagged HTTPS GitHub repositories without submodules.
+- **Versions:** numeric pins from the `PODS` section of `ios/Podfile.lock` must agree with the dependency constraints and installed specs. A conflict can fail the build.
+
+Supported inputs include source and header patterns, iOS deployment targets, system frameworks and libraries, resources, resource bundles and vendored XCFrameworks. Standalone vendored libraries and plain `.framework` directories are not supported. Mixed Objective-C and Swift targets that depend on each other can fail to compile.
+
+xcross parses a subset of Ruby syntax rather than executing Ruby. For computed build inputs, provide a resolved `<name>.podspec.json` alongside the podspec. Script phases and `prepare_command` are not supported, even in JSON. If the plugin requires these steps, look for a release with a native SwiftPM manifest.
 
 ### AppDelegate and SceneDelegate
 
-The runner is xcross's own Objective-C `FlutterAppDelegate` shim. Your `ios/Runner/AppDelegate.swift` and `SceneDelegate.swift` are **not compiled**.
+By default xcross compiles the project's Runner target, including `AppDelegate.swift` and `SceneDelegate.swift` when present. Keep the Flutter plugin registration call in the project. xcross supplies a registrant for both SwiftPM and CocoaPods plugins in place of `GeneratedPluginRegistrant.m`.
 
-> [!TIP]
-> Move native SDK setup into a SwiftPM plugin, or initialize from Dart. For example `firebase_core` initializes from Dart, and `GoogleService-Info.plist` is still copied as a resource.
+If you set `XCROSS_RUNNER=shim`, the generic Objective-C runner replaces those sources. In that mode, initialize native SDKs in a plugin or from Dart.
 
 ### Other limits
 
@@ -148,10 +151,7 @@ The runner is xcross's own Objective-C `FlutterAppDelegate` shim. Your `ios/Runn
 <details>
 <summary>Black screen, or a plugin call never returns</summary>
 
-A plugin's native code is missing. Look for one of these build warnings:
-
-- `only ships a CocoaPods podspec`: see [CocoaPods-only plugins](#cocoapods-only-plugins).
-- `declares native iOS code but no ios/<name>/Package.swift or ios/<name>.podspec was found under <path>; its plugin channels will not respond at runtime.` The plugin's pubspec has a native `pluginClass`, but its sources are not where Flutter expects them. Check the package version, or `sharedDarwinSource` for plugins that use `darwin/`.
+Check for a warning that a plugin declares native iOS code but has no manifest or podspec. Verify the package version and the platform directory (`darwin/` for `sharedDarwinSource: true`, otherwise `ios/`).
 
 Run with `-v` and read the `[xcross]` plugin registration lines in the device log.
 
@@ -193,5 +193,5 @@ Fixed in xcross 2.1.3, where the registrant became main-actor isolated. Update w
 layers | SwiftPM engine | Resolution, staging, caching, shared with Compose. | swiftpm.md
 cpu | Native toolchain | Swift, clang, ld64.lld on your host. | native-toolchain.md
 archive | Darwin SDK | The SDK plugins compile against. | darwin-sdk.md
-package | flutter build | Where the dylib ends up. | flutter-build.md
+package | flutter build | How Runner is built. | flutter-build.md
 ```

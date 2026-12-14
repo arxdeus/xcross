@@ -8,6 +8,7 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/platform/xcode_build_metadata.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
+import 'package:xcross/src/target/shared/swift_app/swift_app_target.dart';
 import 'package:xcross/src/target/shared/swiftpm/swiftpm_target_policy.dart';
 
 @internal
@@ -17,6 +18,7 @@ abstract interface class FlutterTargetBuildPolicy<
     implements SwiftPmTargetPolicy<T> {
   @override
   IosTarget<T> get target;
+  SwiftAppTarget<T> get swiftAppTarget;
   String outputDirectory(String projectRoot);
   String buildDirectory(String projectRoot, String name);
   String get engineArtifact;

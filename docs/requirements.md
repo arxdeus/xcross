@@ -91,6 +91,26 @@ Compose's Kotlin/Native compiler only ships for x64 hosts on Windows and Linux. 
 - `xcross sdk install` reads a full `Xcode.xip` (many gigabytes) and needs room for the extracted iOS subset next to any existing SDK, because the new one is staged before the old one is removed.
 - The first `xcross setup` fetches its manifest from GitHub. SwiftPM plugin builds fetch package dependencies from their git hosts.
 
+## CocoaPods
+
+Ruby and CocoaPods are optional unless the app has a `Podfile`. xcross checks these locations:
+
+| Build | Podfile location |
+| --- | --- |
+| Swift Xcode project or workspace | `Podfile` at the project root |
+| Compose SwiftUI host | `Podfile` in the iOS app directory, usually `iosApp/Podfile` |
+| Flutter iOS | `ios/Podfile`, including projects using Flutter's `podhelper` |
+
+Install Ruby yourself. `xcross setup` does not download Ruby, and missing CocoaPods tools produce doctor warnings rather than blocking unrelated builds. Tested with Ruby 3.3 and CocoaPods 1.16.2.
+
+- **Standalone:** Run `gem install cocoapods` and make sure `pod` is on `PATH`.
+- **Bundler:** If `BUNDLE_GEMFILE` is set or a `Gemfile` exists beside the Podfile or one directory above it, include `cocoapods` in that bundle. Put `bundle` on `PATH` and run `bundle install` in the Gemfile directory.
+- **Windows:** Ruby's `ffi` needs `libcurl.dll` on `PATH` matching the Ruby process architecture. For RubyInstaller x64, put the directory containing the DLL from the curl.se Windows x64 distribution on `PATH`. Give the build account permission to create symbolic links. xcross sets `COCOAPODS_SKIP_CACHE=1` for the Windows installer because CocoaPods 1.16 tries to delete an open cache lock file. The project still keeps `Pods/` and `Podfile.lock`.
+
+> **Build only trusted projects and dependencies.** In the Podfile directory, xcross runs `pod install` (or `bundle exec pod install` with Bundler). CocoaPods executes Ruby, including installation hooks, with your account's permissions. It can download dependencies, modify project files and create or update `Podfile.lock`.
+
+xcross then compiles native targets from the generated `Pods/Pods.xcodeproj` and links them statically. Installation hooks are distinct from Xcode build phases. A successful install does not mean that custom Xcode build scripts or dynamic framework embedding will work.
+
 ## Check it
 
 ```sh
@@ -104,7 +124,7 @@ Both check Swift (and that it matches the installed SDK), clang, `ld64.lld` and 
 
 ```cards
 download | Installation | Get the `xcross` binary. | installation.md
-wrench | Setup | Install everything above in one confirmed run. | setup.md
+wrench | Setup | Install the core toolchain in one confirmed run. | setup.md
 archive | Darwin SDK | Turn `Xcode.xip` into the iOS SDK. | darwin-sdk.md
 layers | NixOS | All requirements from the flake. | nixos.md
 ```

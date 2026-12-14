@@ -12,10 +12,12 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/compose/compose_host.dart';
 import 'package:xcross/src/shared/compose/compose_ios_constants.dart';
+import 'package:xcross/src/target/shared/swift_app/swift_app_target.dart';
 
 @internal
 abstract interface class ComposeTarget<T extends PlatformHostInterface> {
   IosTarget<T> get target;
+  SwiftAppTarget<T> get swiftAppTarget;
   T get host;
   ComposeHost<T> get toolchainHost;
   IosBuildPlatformInterface get buildPlatform;

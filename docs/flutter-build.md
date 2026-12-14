@@ -137,7 +137,7 @@ xcross does not wrap `flutter build ios`, which refuses to run off macOS. It rei
 settings | Resolve | SDK, `pub get`, bundle id, versions, deployment target
 code | Compile Dart | `frontend_server` kernel, or AOT via `gen_snapshot`
 layers | Assets | `flutter_assets`, fonts, shaders via `impellerc`, licenses
-cpu | Native | native-asset hooks, SwiftPM plugins dylib, Runner via clang and ld64.lld
+cpu | Native | native-asset hooks, statically linked plugins, Runner via clang and ld64.lld
 package | Assemble | Flutter.framework, App.framework, Info.plist, Assets.car, `.app`
 ```
 
@@ -145,8 +145,8 @@ package | Assemble | Flutter.framework, App.framework, Info.plist, Assets.car, `
 Resolving dependencies | | `flutter pub get`, skipped with `--no-pub`.
 Building App.framework | | Kernel, assets and, for AOT, `gen_snapshot`. Intermediates live in `build/.../xcross-flutter-<mode>`.
 Building native assets | | Dart build hooks through Flutter's native-assets target with Apple tool shims. Output is thinned to arm64 and recorded in `NativeAssetsManifest.json`.
-Building Flutter plugins (Swift Package Manager) | | One `libFlutterPluginsGenerated.dylib`, see [Flutter plugins](flutter-plugins.md).
-Compiling Runner | | xcross's Objective-C `FlutterAppDelegate` shim, compiled with `clang` and linked with `ld64.lld`.
+Building Flutter plugins (Swift Package Manager) | | Runner links the plugin aggregate statically. See [Flutter plugins](flutter-plugins.md).
+Compiling Runner | | xcross compiles the project's Runner sources and links the generated plugin library. Set `XCROSS_RUNNER=shim` to use the generic Objective-C runner instead.
 Assemble | | Info.plist, icons, launch screen, entitlements, app extensions, then the `.app`.
 ```
 
@@ -279,7 +279,7 @@ xcross uses the Xcode build configuration `<Mode>-<flavor>` (for example `Releas
 
 ```cards
 play | flutter run | Debug with hot reload on a device. | flutter-run.md
-layers | Flutter plugins | How SwiftPM plugins become one dylib. | flutter-plugins.md
+layers | Flutter plugins | SwiftPM and CocoaPods plugin registration. | flutter-plugins.md
 key | Code signing | Profiles, certificates, entitlements. | code-signing.md
 archive | Caching | Engine cache, AOT compilers, prune. | caching.md
 ```

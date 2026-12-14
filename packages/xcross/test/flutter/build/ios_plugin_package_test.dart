@@ -12,6 +12,7 @@ import 'package:cli_kit/shared/errors/errors.dart';
 import 'package:cli_kit/shared/process/process_models.dart';
 import 'package:crypto/crypto.dart';
 import 'package:darwin_sdk_kit/target/iphone/iphone_build_platform.dart';
+import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:propertylistserialization/propertylistserialization.dart';
@@ -19,6 +20,7 @@ import 'package:test/test.dart';
 import 'package:xcross/src/shared/errors/build_error.dart';
 import 'package:xcross/src/shared/flutter/build/ios_plugin_package.dart';
 import 'package:xcross/src/shared/flutter/build/ios_plugins.dart';
+import 'package:xcross/src/shared/flutter/build/plugin_registration.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/swiftpm/discovery.dart';
 import 'package:xcross/src/shared/flutter/swiftpm/manifest.dart';
@@ -51,6 +53,7 @@ final _windowsRuntime = testWindowsSwiftPmRuntime();
 
 final _plugins = GeneratedPluginsPackage(
   _swiftPmRuntime.flutterPolicy,
+  createHttpClient: http.Client.new,
   runner: _swiftPmRuntime.runner,
   sdkRepository: _swiftPmRuntime.sdkRepository,
   toolchain: _swiftPmRuntime.toolchainResolver,
@@ -2748,6 +2751,98 @@ let package = Package(targets: [
         ),
       );
       expect(source, isNot(contains('[xcross] registering plugin')));
+    });
+
+    test(
+      'mixed registration matches archive thunks and skips FFI-only plugins',
+      () async {
+        final first = makePlugin('first', pluginClass: 'First');
+        final spm = makePlugin(
+          'middle',
+          pluginClass: 'Middle',
+          packageManifest: 'let package = Package()',
+        );
+        final second = makePlugin('last', pluginClass: 'Last');
+        final ffi = makePlugin('ffi');
+        final order = PluginRegistration.discover(
+          [first, ffi, spm, second],
+          installedPods: {'first', 'last', 'ffi'},
+        );
+        expect(order.individual, isTrue);
+        expect(order.symbols, [
+          'XcrossRegisterInstalledPods_0',
+          'XcrossRegisterGeneratedPlugins_0',
+          'XcrossRegisterInstalledPods_1',
+        ]);
+        final manifest = _plugins.staging.manifest;
+        final podSource = manifest.registrantSource(
+          [first, ffi, second],
+          registrantSymbol: 'XcrossRegisterInstalledPods',
+          individualRegistrants: order.individual,
+        );
+        final swiftSource = manifest.registrantSource([
+          spm,
+        ], individualRegistrants: order.individual);
+        for (final (index, symbol) in order.symbols.indexed) {
+          expect(
+            (index == 1 ? swiftSource : podSource),
+            contains('@_cdecl("$symbol")'),
+          );
+        }
+        expect(podSource, isNot(contains('import ffi')));
+        expect(
+          PluginRegistration.discover(
+            [first, ffi],
+            installedPods: {'first'},
+          ).symbols,
+          ['XcrossRegisterInstalledPods'],
+        );
+        final framework = Directory(p.join(tmp.path, 'Flutter.xcframework'))
+          ..createSync();
+        Future<String> digest(
+          List<IosPlugin> plugins, {
+          bool individual = false,
+        }) => _plugins.staging.discovery.incrementalBuildFingerprint(
+          plugins: plugins,
+          individualRegistrants: individual,
+          flutterXcframework: framework.path,
+          deploymentTarget: const IosDeploymentTarget(
+            '15.0',
+            platform: IPhoneBuildPlatform(),
+          ),
+          verbose: false,
+          toolchainIdentity: 'swift',
+          sdkIdentity: 'sdk',
+        );
+        final original = await digest([first, second]);
+        expect(
+          await digest([first, second], individual: true),
+          isNot(original),
+        );
+        expect(await digest([second, first]), isNot(original));
+      },
+    );
+
+    test('installed pod uses its real module, symbol and iOS availability', () {
+      final base = makePlugin('legacy', pluginClass: 'LegacyPlugin');
+      final plugin = IosPlugin(
+        name: base.name,
+        packageRoot: base.packageRoot,
+        fileSystem: base.fileSystem,
+        podModule: 'LegacyModule',
+      );
+      final source = File(
+        p.join(base.packageRoot, 'ios', 'Classes', 'LegacyPlugin.swift'),
+      )..createSync(recursive: true);
+      source.writeAsStringSync(
+        '@available(iOS 17.0, *)\npublic class LegacyPlugin: NSObject, FlutterPlugin {}',
+      );
+      final registrant = _plugins.staging.manifest.registrantSource([
+        plugin,
+      ], registrantSymbol: 'XcrossRegisterInstalledPods');
+      expect(registrant, contains('import LegacyModule'));
+      expect(registrant, contains('@_cdecl("XcrossRegisterInstalledPods")'));
+      expect(registrant, contains('if #available(iOS 17.0, *) {'));
     });
 
     test('guards an explicitly newer Swift plugin class at runtime', () {
@@ -5841,26 +5936,26 @@ module FirebaseFirestore {
       },
     );
 
-    test(
-      'returns null when plugins exist but none use Swift Package Manager',
-      () async {
-        final podspecOnly = p.join(tmp.path, 'plugin_pod');
-        Directory(p.join(podspecOnly, 'ios')).createSync(recursive: true);
-        File(
-          p.join(podspecOnly, 'ios', 'plugin_pod.podspec'),
-        ).writeAsStringSync('');
-        final plugin = IosPlugin(
-          fileSystem: _swiftPmRuntime.host.fileSystem,
-          name: 'plugin_pod',
-          packageRoot: podspecOnly,
-        );
-        final workspace = SwiftPmWorkspace.forProject(
-          tmp.path,
-          environment: {'XCROSS_CACHE_DIR': tmp.path},
-          policy: _swiftPmRuntime.flutterPolicy,
-        );
-
-        final result = await _plugins.build(
+    test('podspec-only plugins reach native build preparation', () async {
+      final plugin = makePlugin('plugin_pod', pluginClass: 'PodPlugin');
+      File(plugin.swiftPackageManifest).deleteSync();
+      File(plugin.podspecPath).writeAsStringSync('''
+Pod::Spec.new do |s|
+  s.name = 'plugin_pod'
+  s.source_files = 'Classes/**/*'
+  s.dependency 'Flutter'
+end
+''');
+      File(p.join(plugin.packageRoot, 'ios', 'Classes', 'Plugin.swift'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('import Flutter');
+      final workspace = SwiftPmWorkspace.forProject(
+        tmp.path,
+        environment: {'XCROSS_CACHE_DIR': tmp.path},
+        policy: _swiftPmRuntime.flutterPolicy,
+      );
+      await expectLater(
+        _plugins.build(
           projectRoot: tmp.path,
           workspace: workspace,
           plugins: [plugin],
@@ -5869,14 +5964,19 @@ module FirebaseFirestore {
             '15.0',
             platform: IPhoneBuildPlatform(),
           ),
-          artifactJunctionCapabilityResolver: () async =>
-              fail('must not resolve capabilities for ObjC-only plugins'),
-        );
-
-        expect(result, isNull);
-        expect(Directory(workspace.packages).existsSync(), isFalse);
-      },
-    );
+          artifactJunctionCapabilityResolver: () =>
+              throw StateError('resolver reached'),
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            'resolver reached',
+          ),
+        ),
+      );
+      expect(File(plugin.swiftPackageManifest).existsSync(), isFalse);
+    });
 
     test('invokes the capability resolver once for SPM plugins', () async {
       final plugin = makePlugin('resolver_plugin');

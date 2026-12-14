@@ -9,9 +9,16 @@ import 'package:meta/meta.dart';
 
 @internal
 final class WindowsFileSystem
-    implements HostFileSystemInterface, ExecutableAliasInterface {
+    implements
+        HostFileSystemInterface,
+        ExecutableAliasInterface,
+        OpenFileDeletionPolicy {
   const WindowsFileSystem(this.paths);
   final HostPathsInterface paths;
+
+  @override
+  bool get canDeleteOpenFiles => false;
+
   @override
   File file(String path) => File(paths.ioPath(path));
   @override

@@ -13,7 +13,7 @@ import 'package:path/path.dart' as p;
 final class PluginClassAvailabilityScanner {
   PluginClassAvailabilityScanner(String pluginClass)
     : _swiftDeclaration = RegExp(
-        '\\bclass\\s+${RegExp.escape(pluginClass)}\\b',
+        '\\b(?:class|typealias)\\s+${RegExp.escape(pluginClass)}\\b',
       ),
       _objcDeclaration = RegExp(
         '@interface\\s+${RegExp.escape(pluginClass)}\\b',
@@ -127,6 +127,9 @@ final class PluginClassAvailabilityScanner {
   static String _nextPendingAttributes(String pending, String line) {
     final continuesAttribute =
         pending.isNotEmpty && !_swiftAttributes.hasMatch(pending);
+    // An attributed import is a complete declaration, not a multiline
+    // annotation on the class or typealias that follows it.
+    if (line.startsWith('@_exported import ')) return '';
     if (!line.startsWith('@') && !continuesAttribute) return '';
     final next = '$pending $line'.trim();
     if (!next.startsWith('@') ||

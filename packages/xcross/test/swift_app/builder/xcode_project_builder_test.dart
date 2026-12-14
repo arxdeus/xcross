@@ -417,6 +417,109 @@ OTHER_SWIFT_FLAGS[sdk=iphonesimulator*] = $(inherited) -D SIM_ONLY
           PropertyListSerialization.propertyListWithString(appPlistXml)
               as Map<Object?, Object?>;
       expect(appPlist['CFBundleDisplayName'], 'Native App');
+
+      // Rebuild with installed aggregates. A singleton app aggregate must
+      // never supply inputs to the extension or its sibling targets.
+      File(ctx.join(root, 'Podfile')).createSync();
+      for (final hosts in [
+        const ['NativeApp'],
+        const ['NativeApp', 'MyExt'],
+        const ['CoreStatic'],
+        const ['NativeApp', 'MyExt', 'CoreStatic', 'MyKit'],
+      ]) {
+        final pods = ctx.join(root, 'Pods');
+        final targets = StringBuffer();
+        for (final host in hosts) {
+          final name = 'Pods-$host';
+          final shared = host == 'MyExt' ? '' : '-lz -framework Security';
+          Directory(
+            ctx.join(pods, '${host}Search'),
+          ).createSync(recursive: true);
+          targets.writeln('''
+    $host = { isa = PBXNativeTarget; name = "$name"; buildConfigurationList = CFG_$host; };
+    CFG_$host = { isa = XCConfigurationList; buildConfigurations = (DBG_$host); };
+    DBG_$host = { isa = XCBuildConfiguration; name = Debug; buildSettings = { OTHER_LDFLAGS = "-l$host $shared"; FRAMEWORK_SEARCH_PATHS = "${host}Search"; }; };
+''');
+          File(ctx.join(pods, '$host.txt')).createSync(recursive: true);
+          File(
+              ctx.join(
+                pods,
+                'Target Support Files',
+                name,
+                '$name-resources-Debug-input-files.xcfilelist',
+              ),
+            )
+            ..parent.createSync(recursive: true)
+            ..writeAsStringSync(
+              r'${PODS_ROOT}/'
+              '$host.txt',
+            );
+        }
+        File(ctx.join(pods, 'Pods.xcodeproj', 'project.pbxproj'))
+          ..parent.createSync(recursive: true)
+          ..writeAsStringSync('''
+{ rootObject = PROJ; objects = {
+    PROJ = { isa = PBXProject; targets = (${hosts.join(', ')}); };
+    $targets
+}; }
+''');
+        harness.processHandler.invocations.clear();
+        final rebuilt = await simBuilder.build(
+          project,
+          options: const SwiftBuildOptions(),
+          installedPodsDirectory: root,
+        );
+        final app = rebuilt.outputPath;
+        final ext = ctx.join(app, 'PlugIns', 'MyExt.appex');
+        expect(
+          File(ctx.join(app, 'NativeApp.txt')).existsSync(),
+          hosts.contains('NativeApp'),
+        );
+        expect(File(ctx.join(ext, 'NativeApp.txt')).existsSync(), isFalse);
+        expect(File(ctx.join(app, 'MyExt.txt')).existsSync(), isFalse);
+        expect(
+          File(ctx.join(ext, 'MyExt.txt')).existsSync(),
+          hosts.contains('MyExt'),
+        );
+        final calls = harness.processHandler.invocations;
+        if (!hosts.contains('NativeApp')) {
+          expect(File(ctx.join(app, 'CoreStatic.txt')).existsSync(), isTrue);
+          final consumers = calls.where(
+            (i) => i.arguments.contains('-lCoreStatic'),
+          );
+          expect(consumers, hasLength(2));
+          for (final link in consumers) {
+            expect(link.arguments, contains('-lz'));
+            expect(link.arguments.join(' '), contains('CoreStaticSearch'));
+          }
+          continue;
+        }
+        final appLink = calls.singleWhere(
+          (i) => i.arguments.contains('-lNativeApp'),
+        );
+        expect(appLink.arguments, isNot(contains('-lMyExt')));
+        expect(
+          calls.where((i) => i.arguments.contains('-lMyExt')),
+          hasLength(hosts.contains('MyExt') ? 1 : 0),
+        );
+        if (hosts.contains('CoreStatic')) {
+          final kit = ctx.join(app, 'Frameworks', 'MyKit.framework');
+          expect(File(ctx.join(app, 'CoreStatic.txt')).existsSync(), isTrue);
+          expect(File(ctx.join(kit, 'CoreStatic.txt')).existsSync(), isTrue);
+          expect(File(ctx.join(kit, 'MyKit.txt')).existsSync(), isTrue);
+          expect(File(ctx.join(app, 'MyKit.txt')).existsSync(), isFalse);
+          final kitLink = calls.singleWhere(
+            (i) => i.arguments.contains('-lMyKit'),
+          );
+          for (final link in [appLink, kitLink]) {
+            for (final flag in ['-lCoreStatic', '-lz', 'Security']) {
+              expect(link.arguments.where((arg) => arg == flag), hasLength(1));
+            }
+            expect(link.arguments.join(' '), contains('CoreStaticSearch'));
+          }
+          expect(appLink.arguments.join(' '), isNot(contains('MyKitSearch')));
+        }
+      }
     },
   );
 
@@ -621,6 +724,69 @@ OTHER_SWIFT_FLAGS[sdk=iphonesimulator*] = $(inherited) -D SIM_ONLY
       expect(wrapperManifest, isNot(contains('.iOS(.v')));
       expect(wrapperManifest, contains('https://example.com/SnapKit.git'));
       expect(wrapperManifest, contains('LocalKit'));
+    },
+  );
+
+  test(
+    'native Pods xcconfig preserves host flags without generated linkage',
+    () async {
+      final root = harness.rootDir.path;
+      final ctx = harness.paths;
+      const path =
+          'Pods/Target Support Files/Pods-Widget/Pods-Widget.debug.xcconfig';
+      File(ctx.join(root, path))
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync(r'''
+GCC_PREPROCESSOR_DEFINITIONS = $(inherited) WIDGET=1 COCOAPODS=1
+OTHER_CFLAGS = $(inherited) -fmodule-map-file="stale path" -fno-common
+OTHER_CPLUSPLUSFLAGS = -std=c++20 -fmodule-map-file=stale
+OTHER_SWIFT_FLAGS = $(inherited) -D COCOAPODS -Xcc -fmodule-map-file="stale path" -Xcc -DWIDGET -DHOST
+OTHER_LDFLAGS = $(inherited) -framework Pods_Widget -lStale
+FRAMEWORK_SEARCH_PATHS = /stale
+''');
+      final project = PbxProject.parse(r'''
+{ rootObject = PROJ; objects = {
+  PROJ = { isa = PBXProject; targets = (EXT); buildConfigurationList = PC; };
+  PC = { isa = XCConfigurationList; buildConfigurations = (P); };
+  P = { isa = XCBuildConfiguration; name = Debug; buildSettings = { OTHER_LDFLAGS = "-lz"; OTHER_CFLAGS = "-DPROJECT"; }; };
+  EXT = { isa = PBXNativeTarget; name = Widget; buildConfigurationList = TC; };
+  TC = { isa = XCConfigurationList; buildConfigurations = (T); };
+  T = { isa = XCBuildConfiguration; name = Debug; baseConfigurationReference = REF; buildSettings = {
+    OTHER_SWIFT_FLAGS = "$(inherited) -DTARGET";
+    OTHER_LDFLAGS = "$(inherited) -lc++";
+  }; };
+  REF = { isa = PBXFileReference; path = "Pods/Target Support Files/Pods-Widget/Pods-Widget.debug.xcconfig"; sourceTree = "<group>"; };
+}; }
+''', projectDirectory: root);
+      final target = harness.simulatorTarget();
+      final settings =
+          await XcodeBuildSettingsEvaluator(
+            fileSystem: harness.host.fileSystem,
+            paths: ctx,
+          ).evaluate(
+            project: project,
+            target: project.targetById('EXT')!,
+            targetPolicy: target,
+            configurationName: 'Debug',
+            builtProductsDir: ctx.join(root, 'built'),
+            derivedDir: ctx.join(root, 'derived'),
+            sdkPath: harness.resolveSyncFixtureToolchain(target).sdkPath,
+            nativePods: true,
+          );
+      expect(settings.list('GCC_PREPROCESSOR_DEFINITIONS'), [
+        'WIDGET=1',
+        'COCOAPODS=1',
+      ]);
+      expect(settings.list('OTHER_CFLAGS'), ['-DPROJECT', '-fno-common']);
+      expect(settings.list('OTHER_CPLUSPLUSFLAGS'), ['-std=c++20']);
+      expect(settings.list('OTHER_SWIFT_FLAGS'), [
+        '-Xcc',
+        '-DWIDGET',
+        '-DHOST',
+        '-DTARGET',
+      ]);
+      expect(settings.list('OTHER_LDFLAGS'), ['-lz', '-lc++']);
+      expect(settings.list('FRAMEWORK_SEARCH_PATHS'), isEmpty);
     },
   );
 

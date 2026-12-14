@@ -84,6 +84,7 @@ final class SwiftPmBuildResult {
     this.moduleMapFiles = const [],
     this.resourceBundlePaths = const [],
     this.resourceBundles = const [],
+    this.podResources = const [],
   });
 
   final String libraryPath;
@@ -104,6 +105,9 @@ final class SwiftPmBuildResult {
   /// [resourceBundlePaths] with the resources SwiftPM's build manifest
   /// copies into each, so they can be copied from their sources as Xcode does.
   final List<SwiftPmResourceBundle> resourceBundles;
+
+  /// Loose CocoaPods resources, destined for the application (not a bundle).
+  final List<SwiftPmBundleResource> podResources;
   final String? modulesDir;
 }
 

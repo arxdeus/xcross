@@ -139,7 +139,7 @@ shield | Security | Credentials, verification and network endpoints. | security.
 > On Linux and Windows, Flutter AOT uses a `gen_snapshot` from [xcross_gen_snapshot](https://github.com/arxdeus/xcross_gen_snapshot) releases, checked against the engine revision and two SHA-256 digests before use. On macOS xcross uses Flutter's own.
 
 > [!WARNING]
-> CocoaPods-only Flutter plugins and CocoaPods dependencies in Compose or Xcode hosts are not supported. Use SwiftPM. Xcode-only compilers (`.metal`, `.xcdatamodeld`, `.mlmodel`) and custom shell script phases are skipped with a warning; see [Limits and workarounds](swift.md#limits-and-workarounds).
+> Flutter iOS builds on Windows and Linux accept [a subset of plugin podspecs](flutter-plugins.md#cocoapods-only-plugins). Flutter, Compose SwiftUI and Xcode hosts can also use a [project Podfile](requirements.md#cocoapods). Xcode-only compilers (`.metal`, `.xcdatamodeld`, `.mlmodel`) and custom shell script phases are skipped with a warning; see [Limits and workarounds](swift.md#limits-and-workarounds).
 
 ## License and credits
 

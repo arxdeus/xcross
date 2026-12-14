@@ -10,9 +10,11 @@ import 'package:cli_kit/shared/process/process.dart';
 import 'package:crypto/crypto.dart';
 import 'package:darwin_sdk_kit/shared/sdk/darwin_sdk_repository.dart';
 import 'package:darwin_sdk_kit/shared/toolchain/darwin_toolchain_resolver.dart';
+import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/flutter/build/ios_plugins.dart';
+import 'package:xcross/src/shared/flutter/cocoapods/prepare_plugins.dart';
 import 'package:xcross/src/shared/flutter/swiftpm/flutter_staging.dart';
 import 'package:xcross/src/shared/flutter/swiftpm/manifest.dart';
 import 'package:xcross/src/shared/swiftpm/apple_tool_shims.dart';
@@ -73,6 +75,7 @@ List<String> flutterPluginBuildArguments(
 final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
   GeneratedPluginsPackage(
     FlutterTargetBuildPolicy<T> policy, {
+    required http.Client Function() createHttpClient,
     required ProcessRunner<T> runner,
     required DarwinSdkRepository<T> sdkRepository,
     required DarwinToolchainResolver<T> toolchain,
@@ -114,17 +117,20 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
              gatePlatform,
            ),
          ),
+         createHttpClient: createHttpClient,
        );
 
   /// Builds Flutter plugins through [builder], whose engine must be
   /// configured for [policy].
   GeneratedPluginsPackage.withBuilder(
     FlutterTargetBuildPolicy<T> policy,
-    this.builder,
-  ) : staging = FlutterSwiftPmStaging<T>(builder.engine, policy);
+    this.builder, {
+    required this.createHttpClient,
+  }) : staging = FlutterSwiftPmStaging<T>(builder.engine, policy);
 
   /// The generic SwiftPM build facade the plugins package builds through.
   final SwiftPmPackageBuilder<T> builder;
+  final http.Client Function() createHttpClient;
   SwiftPmRuntime<T> get runtime => builder.engine;
 
   /// Flutter plugin staging (manifest, registrant, overlays, discovery).
@@ -136,8 +142,8 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         workspace: workspace,
       );
 
-  /// Builds the aggregate archive for the subset of [plugins] that use Swift
-  /// Package Manager. Returns null if there is nothing to build.
+  /// Builds the aggregate archive for native Flutter plugins, adapting
+  /// podspec-only packages before SwiftPM staging and fingerprinting.
   ///
   /// [projectRoot]        — Flutter project containing generated packages.
   /// [flutterXcframework] — Path to the real `Flutter.xcframework` (from
@@ -152,6 +158,7 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
     required IosDeploymentTarget deploymentTarget,
     SwiftPmBuildConfiguration configuration = SwiftPmBuildConfiguration.debug,
     bool verbose = false,
+    bool individualRegistrants = false,
     String? toolchainIdentity,
     String? sdkIdentity,
     bool swiftPmArtifactJunctionCapability = false,
@@ -161,9 +168,14 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
     'Building Flutter plugins (Swift Package Manager)',
     () async {
       final outputDir = workspace.packages;
-      final spmPlugins = plugins
-          .where((plugin) => plugin.usesSwiftPackageManager)
-          .toList();
+      final prepared = await preparePlugins(
+        createHttpClient: createHttpClient,
+        plugins: plugins,
+        projectRoot: projectRoot,
+        workspace: workspace,
+        fileSystem: runtime.host.fileSystem,
+      );
+      final spmPlugins = prepared.plugins;
       if (spmPlugins.isEmpty) return null;
       await runtime.hostPolicy.hostEnvironment();
       final capabilities =
@@ -191,6 +203,7 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
           key.toLowerCase(): value,
       };
       final inputs = await staging.discovery.incrementalBuildFingerprint(
+        individualRegistrants: individualRegistrants,
         plugins: spmPlugins,
         flutterXcframework: flutterXcframework,
         deploymentTarget: deploymentTarget,
@@ -283,7 +296,7 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
           packageIdentities: pluginIdentities,
           promotedProducts: promotedProducts,
         );
-        return reused;
+        return prepared.withResources(reused);
       }
       final targetDirectory = runtime.artifactFileSystem.directory(
         targetOutputDir,
@@ -297,6 +310,7 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
       };
 
       Future<void> stage() => staging.workspaceStager.writeGeneratedPackages(
+        individualRegistrants: individualRegistrants,
         outputDir: outputDir,
         plugins: spmPlugins,
         flutterXcframework: flutterXcframework,
@@ -381,7 +395,7 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         promotedProducts: promotedProducts,
       );
       await runtime.filesystem.writeStable(fingerprintFile.path, fingerprint);
-      return result;
+      return prepared.withResources(result);
     },
   );
 }

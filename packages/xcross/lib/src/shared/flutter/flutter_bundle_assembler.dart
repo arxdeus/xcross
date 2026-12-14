@@ -25,6 +25,7 @@ import 'package:xcross/src/shared/apple/platform/sdk_plist_metadata.dart';
 import 'package:xcross/src/shared/apple/platform/xcode_build_metadata.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/ios_bundle_resources.dart';
 import 'package:xcross/src/shared/artifact/embedded_extension.dart';
+import 'package:xcross/src/shared/cocoapods/pod_resources.dart';
 import 'package:xcross/src/shared/flutter/build/app_extension_builder.dart';
 import 'package:xcross/src/shared/flutter/build/build_warnings.dart';
 import 'package:xcross/src/shared/flutter/build/internal/aot_symbol_table.dart';
@@ -33,6 +34,7 @@ import 'package:xcross/src/shared/flutter/build/internal/runner_binary.dart';
 import 'package:xcross/src/shared/flutter/build/ios_bundle_versions.dart';
 import 'package:xcross/src/shared/flutter/build/xcode_configuration.dart';
 import 'package:xcross/src/shared/flutter/constants.dart';
+import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
@@ -63,10 +65,23 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
         sdkName: linked.runner.sdkName,
         sdkPath: linked.runner.sdkPath,
         runner: linked.runner,
-        pluginLibraries: linked.compiled.plugins?.dylibPaths ?? const [],
+        pluginLibraries: [
+          ...?linked.compiled.plugins?.dylibPaths,
+          ...?linked.compiled.pods?.products.dynamicLibraries,
+        ],
         pluginProducts: linked.compiled.plugins?.dynamicProducts ?? const [],
-        pluginFrameworks: linked.compiled.plugins?.frameworkPaths ?? const [],
-        resourceBundles: linked.compiled.plugins?.resourceBundles ?? const [],
+        pluginFrameworks: [
+          ...?linked.compiled.plugins?.frameworkPaths,
+          ...?linked.compiled.pods?.products.dynamicFrameworks,
+        ],
+        resourceBundles: [
+          ...?linked.compiled.plugins?.resourceBundles,
+          ...?linked.compiled.pods?.bundles,
+        ],
+        podResources: [
+          ...?linked.compiled.plugins?.podResources,
+          ...?linked.compiled.pods?.resources,
+        ],
         nativeAssetFrameworks: linked.compiled.nativeAssets.frameworks,
         deploymentTarget: context.deploymentTarget,
         extensions: linked.extensions,
@@ -83,12 +98,20 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
     required List<SwiftPmDynamicProduct> pluginProducts,
     required List<String> pluginFrameworks,
     required List<SwiftPmResourceBundle> resourceBundles,
+    required List<SwiftPmBundleResource> podResources,
     required List<String> nativeAssetFrameworks,
     required IosDeploymentTarget deploymentTarget,
     required List<BuiltAppExtension> extensions,
   }) async {
     final paths = runtime.host.paths.context;
     final fileSystem = runtime.host.fileSystem;
+    final bundleNames = <String>{};
+    for (final bundle in resourceBundles) {
+      final name = paths.basename(bundle.bundlePath);
+      if (!bundleNames.add(name.toLowerCase())) {
+        throw FlutterBuildError('Duplicate resource bundle: $name');
+      }
+    }
     final dest = paths.join(outputDirectory, '$appName.app');
     final warnings = context.warnings;
     final engineSlice = runtime.policy.selectEngineSlice(xcframework);
@@ -249,7 +272,8 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
             sdkName: sdkName,
             sdkPath: sdkPath,
             runner: runner,
-            resources: staged,
+            resources: withPodCatalogs(staged, podResources),
+            podResources: podResources,
             warnings: warnings,
           );
           if (releaseDevice) {
@@ -387,6 +411,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
     required String? sdkPath,
     required RunnerBinary runner,
     required StagedIosResources resources,
+    required List<SwiftPmBundleResource> podResources,
     required BuildWarnings warnings,
   }) async {
     final fileSystem = runtime.host.fileSystem;
@@ -452,6 +477,17 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
             .writeAsBytes(file.value);
       }
     }
+    await stagePodResources(
+      AppleResourceStager(
+        fileSystem: fileSystem,
+        paths: paths,
+        log: runtime.runner.log,
+      ),
+      bundleDir,
+      podResources,
+      deploymentTarget.version,
+      collisionError: FlutterBuildError.new,
+    );
     await PrivacyTrackingDomains.merge(
       plist,
       fileSystem: fileSystem,

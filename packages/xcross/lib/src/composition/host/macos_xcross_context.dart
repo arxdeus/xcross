@@ -315,6 +315,7 @@ final class MacOSXcrossHostContext
       resolution: resolution.appleTools,
     );
     return HostFlutterFeatureServices<MacOSHostInterface>(
+      createHttpClient: createHttpClient,
       swiftPm: swiftPm,
       repository: repository,
       toolchain: toolchain,

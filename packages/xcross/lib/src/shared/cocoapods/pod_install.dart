@@ -1,0 +1,85 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import 'dart:io';
+
+import 'package:cli_kit/shared/errors/errors.dart';
+import 'package:cli_kit/shared/platform/platform_host.dart';
+import 'package:cli_kit/shared/process/process.dart';
+import 'package:meta/meta.dart';
+
+/// Leaves Podfile evaluation, hooks and lockfile management to CocoaPods.
+@internal
+Future<bool> installPods<T extends PlatformHostInterface>({
+  required ProcessRunner<T> runner,
+  required String directory,
+  Map<String, String> environment = const {},
+}) async {
+  final paths = runner.host.paths;
+  final p = paths.context;
+  final root = p.normalize(p.absolute(directory));
+  bool exists(String path) => runner.host.fileSystem.file(path).existsSync();
+  if (!exists(p.join(root, 'Podfile'))) return false;
+
+  final env = runner.host.environment.overlay(
+    runner.effectiveEnvironment,
+    environment,
+  );
+  // Mobile projects often keep the Gemfile one level above ios/.
+  final bundled =
+      (runner.environmentValue(env, 'BUNDLE_GEMFILE') ?? '').isNotEmpty ||
+      exists(p.join(root, 'Gemfile')) ||
+      exists(p.join(p.dirname(root), 'Gemfile'));
+  final tool = bundled ? 'bundle' : 'pod';
+  final executable = await findRubyCommand(runner, tool, environment: env);
+  final hint = bundled
+      ? 'Install Ruby and Bundler, put bundle on PATH and run bundle install with CocoaPods in the Gemfile.'
+      : 'Install Ruby and CocoaPods (gem install cocoapods) and put pod on PATH.';
+  if (executable == null) throw CliError('$tool not found. $hint');
+
+  try {
+    await runner.runTool(
+      executable,
+      [
+        if (bundled) ...['exec', 'pod'],
+        'install',
+      ],
+      workingDirectory: root,
+      environment: {
+        // CocoaPods 1.16 deletes a locked download-cache file before closing
+        // it, which fails on Windows. Project Pods and lockfiles still work.
+        if (runner.host.fileSystem case OpenFileDeletionPolicy(
+          canDeleteOpenFiles: false,
+        ))
+          'COCOAPODS_SKIP_CACHE': '1',
+        ...environment,
+      },
+      label: 'pod install',
+    );
+  } on ProcessException catch (error) {
+    throw CliError('Could not launch $tool in $root: $error\n$hint');
+  }
+  final project = p.join(root, 'Pods', 'Pods.xcodeproj', 'project.pbxproj');
+  if (!exists(project)) {
+    throw CliError(
+      'pod install succeeded but $project is missing. Check the Podfile project generation settings.',
+    );
+  }
+  return true;
+}
+
+/// RubyGems writes both an extensionless Ruby script and a batch launcher.
+/// Windows cannot execute the script directly, even if it is first on PATH.
+@internal
+Future<String?> findRubyCommand<T extends PlatformHostInterface>(
+  ProcessRunner<T> runner,
+  String tool, {
+  Map<String, String>? environment,
+  bool useConfiguration = true,
+}) => runner.which(
+  tool,
+  environment: environment,
+  useConfiguration: useConfiguration,
+  accept: (path) => runner.host.paths.executableName(path) == path,
+);

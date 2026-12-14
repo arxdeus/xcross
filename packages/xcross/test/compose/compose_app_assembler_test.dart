@@ -9,6 +9,7 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:test/test.dart';
+import 'package:xcross/src/shared/cocoapods/pod_products.dart';
 import 'package:xcross/src/shared/compose/build/compose_app_assembler.dart';
 import 'package:xcross/src/shared/compose/project/kmp_project.dart';
 import 'package:xcross/src/shared/compose/swiftpm/host_package_link.dart';
@@ -250,6 +251,127 @@ void main() {
       // ship hundreds of megabytes of dead weight and break the signing layout.
       expect(Directory(p.join(appPath, 'Frameworks')).existsSync(), isFalse);
     },
+  );
+
+  test(
+    'pod staging reports case-insensitive collisions as XcrossError',
+    () async {
+      final fixture = ComposeFixture.create()..createInputs();
+      addTearDown(fixture.dispose);
+      final resource = File(p.join(fixture.root, 'pod', 'RUNNER'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('pod');
+      final link = HostPackageLink.withPods(
+        swiftPm: null,
+        deploymentTarget: '16.0',
+        pods: const PodProducts(libraries: [], modulesDir: '/pods/modules'),
+        assets: (
+          bundles: [],
+          resources: [
+            SwiftPmBundleResource(source: resource.path, relative: 'RUNNER'),
+          ],
+        ),
+      );
+      await expectLater(
+        ComposeAppAssembler.withSeams(
+          session.fixtureIPhoneTarget,
+          session.fixtureRunner,
+          log: session.fixtureLog,
+        ).assemble(
+          project: fixture.staticProject,
+          runnerPath: fixture.runnerPath,
+          frameworkPath: fixture.frameworkPath,
+          packages: link,
+        ),
+        throwsA(
+          isA<XcrossError>().having(
+            (e) => e.message,
+            'message',
+            'CocoaPods resource collision: RUNNER',
+          ),
+        ),
+      );
+    },
+    testOn: '!windows',
+  );
+
+  test(
+    'pods-only host links native products and stages loose and bundled resources',
+    () async {
+      final fixture = ComposeFixture.create()..createInputs();
+      addTearDown(fixture.dispose);
+      final loose = File(p.join(fixture.root, 'loose.json'))
+        ..writeAsStringSync('loose');
+      final bundle = p.join(fixture.root, 'LocalKit.bundle');
+      File(p.join(bundle, 'data.json'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('bundled');
+      final vendor = p.join(fixture.root, 'Vendor.framework');
+      File(p.join(vendor, 'Vendor'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('binary');
+      final dylib = File(p.join(fixture.root, 'libExtra.dylib'))
+        ..writeAsStringSync('extra');
+      final link = HostPackageLink.withPods(
+        swiftPm: null,
+        deploymentTarget: '16.0',
+        pods: PodProducts(
+          embedFrameworks: [vendor, dylib.path],
+          libraries: ['/pods/libLocalKit.a'],
+          modulesDir: '/pods/modules',
+          modules: {'Local-Kit': 'LocalKit'},
+          moduleMaps: ['/pods/Kit.modulemap'],
+          headerPaths: ['/pods/include'],
+          frameworkPaths: ['/pods/frameworks'],
+        ),
+        assets: (
+          bundles: [SwiftPmResourceBundle(bundlePath: bundle)],
+          resources: [
+            SwiftPmBundleResource(source: loose.path, relative: 'loose.json'),
+          ],
+        ),
+      );
+      expect(link.modules, {'LocalKit'});
+      expect(link.swiftcArguments, [
+        '-Xcc',
+        '-fmodule-map-file=/pods/Kit.modulemap',
+        '-F',
+        '/pods/frameworks',
+        '-I',
+        '/pods/modules',
+        '-Xcc',
+        '-I/pods/include',
+        '-Xlinker',
+        '/pods/libLocalKit.a',
+      ]);
+      final app =
+          await ComposeAppAssembler.withSeams(
+            session.fixtureIPhoneTarget,
+            session.fixtureRunner,
+            log: session.fixtureLog,
+          ).assemble(
+            project: fixture.staticProject,
+            runnerPath: fixture.runnerPath,
+            frameworkPath: fixture.frameworkPath,
+            packages: link,
+          );
+      expect(
+        File(
+          p.join(app, 'Frameworks', 'Vendor.framework', 'Vendor'),
+        ).readAsStringSync(),
+        'binary',
+      );
+      expect(
+        File(p.join(app, 'Frameworks', 'libExtra.dylib')).readAsStringSync(),
+        'extra',
+      );
+      expect(File(p.join(app, 'loose.json')).readAsStringSync(), 'loose');
+      expect(
+        File(p.join(app, 'LocalKit.bundle', 'data.json')).readAsStringSync(),
+        'bundled',
+      );
+    },
+    testOn: '!windows',
   );
 
   test(

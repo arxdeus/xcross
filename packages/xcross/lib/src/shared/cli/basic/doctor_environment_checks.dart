@@ -17,6 +17,7 @@ import 'package:darwin_sdk_kit/target/shared/ios_build_platform.dart';
 import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/cli/basic/doctor_models.dart';
+import 'package:xcross/src/shared/cocoapods/pod_install.dart';
 import 'package:xcross/src/shared/sdk/xcode_swift_requirement.dart';
 import 'package:xcross/src/shared/toolchain/path_linker_guard.dart';
 
@@ -85,6 +86,28 @@ final class DoctorEnvironmentChecks<T extends PlatformHostInterface> {
     } on Object catch (error) {
       return [DoctorCheck.failure('Swift environment', '$error')];
     }
+  }
+
+  Future<List<DoctorCheck>> cocoaPods() async => [
+    await _optionalTool('Ruby', 'ruby'),
+    await _optionalTool('CocoaPods', 'pod'),
+  ];
+
+  Future<DoctorCheck> _optionalTool(String label, String command) async {
+    try {
+      final path = await findRubyCommand(
+        runner,
+        command,
+        useConfiguration: false,
+      );
+      if (path != null) return DoctorCheck.success(label, 'Found', path: path);
+    } on Object catch (error) {
+      return DoctorCheck.warning(label, 'Could not check `$command`: $error');
+    }
+    return DoctorCheck.warning(
+      label,
+      '`$command` not found on PATH. Only needed for projects using CocoaPods.',
+    );
   }
 
   Future<DoctorCheck> _tool(String name) async {

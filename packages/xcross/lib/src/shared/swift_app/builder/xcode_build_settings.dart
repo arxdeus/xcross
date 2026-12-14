@@ -94,6 +94,7 @@ final class XcodeBuildSettingsEvaluator {
     required String builtProductsDir,
     required String derivedDir,
     required String sdkPath,
+    bool nativePods = false,
     Map<String, String> extraOverrides = const {},
   }) async {
     final layers = project.configurationLayers(
@@ -147,6 +148,12 @@ final class XcodeBuildSettingsEvaluator {
 
     for (final layer in layers) {
       if (layer.xcconfig case final xcconfigPath?) {
+        // Native pod products replace Xcode's generated search paths, module
+        // maps and linker inputs. Keep project and target overrides intact.
+        final generatedPods =
+            nativePods &&
+            paths.basename(xcconfigPath).startsWith('Pods-') &&
+            paths.split(xcconfigPath).contains('Target Support Files');
         if (fileSystem.file(xcconfigPath).existsSync()) {
           final defaultsForXcconfig = <String, String>{
             ...scalarMap,
@@ -161,6 +168,30 @@ final class XcodeBuildSettingsEvaluator {
                 defaults: defaultsForXcconfig,
               );
           for (final entry in resolvedXcconfig.entries) {
+            if (generatedPods &&
+                const {
+                  'OTHER_LDFLAGS',
+                  'FRAMEWORK_SEARCH_PATHS',
+                  'LIBRARY_SEARCH_PATHS',
+                  'SWIFT_INCLUDE_PATHS',
+                  'LD_RUNPATH_SEARCH_PATHS',
+                }.contains(entry.key)) {
+              continue;
+            }
+            if (generatedPods &&
+                const {
+                  'OTHER_SWIFT_FLAGS',
+                  'OTHER_CFLAGS',
+                  'OTHER_CPLUSPLUSFLAGS',
+                }.contains(entry.key)) {
+              _assignSetting(
+                entry.key,
+                _podCompileFlags(entry.value),
+                scalarMap: scalarMap,
+                rawListMap: rawListMap,
+              );
+              continue;
+            }
             if (entry.key == 'PRODUCT_MODULE_NAME') {
               hasExplicitModuleName = true;
             }
@@ -224,6 +255,22 @@ final class XcodeBuildSettingsEvaluator {
       values: Map.unmodifiable(scalarMap),
       listValues: Map.unmodifiable(expandedLists),
     );
+  }
+
+  // The target compiler supplies the archive module maps and COCOAPODS
+  // condition. Retain other host flags, including paired -Xcc arguments.
+  List<String> _podCompileFlags(String value) {
+    final flags = <String>[];
+    for (final flag in SwiftBuildHelpers.splitSettingList(value)) {
+      if (flag.startsWith('-fmodule-map-file=')) {
+        if (flags.lastOrNull == '-Xcc') flags.removeLast();
+      } else if (flag == 'COCOAPODS' && flags.lastOrNull == '-D') {
+        flags.removeLast();
+      } else if (flag != '-DCOCOAPODS') {
+        flags.add(flag);
+      }
+    }
+    return flags;
   }
 
   void _expandScalarMap(Map<String, String> scalarMap) {

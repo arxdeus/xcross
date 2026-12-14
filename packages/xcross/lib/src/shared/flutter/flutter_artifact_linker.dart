@@ -70,12 +70,19 @@ final class FlutterArtifactLinker<T extends PlatformHostInterface>
     final runnerResult = await _buildRunnerBinary(
       flutterRoot,
       deploymentTarget: deploymentTarget,
+      pods: compiled.pods,
       pluginsLibrary: compiled.plugins?.libraryPath,
-      pluginLinkArguments: compiled.plugins?.staticLinkArguments ?? const [],
+      pluginLinkArguments: [
+        ...?compiled.plugins?.staticLinkArguments,
+        ...?compiled.pods?.products.linkFlags,
+      ],
       pluginProducts: compiled.plugins?.dynamicProducts ?? const [],
       pluginModulesDir: compiled.plugins?.modulesDir,
       pluginFrameworkPaths: compiled.plugins?.frameworkPaths ?? const [],
-      pluginModuleMapFiles: compiled.plugins?.moduleMapFiles ?? const [],
+      pluginModuleMapFiles: [
+        ...?compiled.plugins?.moduleMapFiles,
+        ...?compiled.pods?.products.moduleMaps,
+      ],
       nativeAssetFrameworks: requiredNativeFrameworks,
       verbose: runtime.runner.log.isVerbose,
     );
@@ -181,6 +188,7 @@ final class FlutterArtifactLinker<T extends PlatformHostInterface>
     String flutterRoot, {
     required IosDeploymentTarget deploymentTarget,
     required bool verbose,
+    FlutterPodArtifacts? pods,
     String? pluginsLibrary,
     List<String> pluginLinkArguments = const [],
     List<SwiftPmDynamicProduct> pluginProducts = const [],
@@ -221,6 +229,7 @@ final class FlutterArtifactLinker<T extends PlatformHostInterface>
           outputDir: _buildDirectory('xcross-flutter-runner-project'),
           deploymentTarget: deploymentTarget,
           buildMode: options.buildMode,
+          pods: pods,
           pluginsLibrary: pluginsLibrary,
           pluginLinkArguments: pluginLinkArguments,
           pluginProducts: pluginProducts,
@@ -246,7 +255,8 @@ final class FlutterArtifactLinker<T extends PlatformHostInterface>
     }
     final runnerBinary =
         projectRunner ??
-        await (_buildRunnerShim ?? RunnerShim(runtime).buildRunnerBinary)(
+        await (_buildRunnerShim ??
+            RunnerShim(runtime, pods: pods).buildRunnerBinary)(
           projectRoot: projectRoot,
           sdk: darwin,
           flutterXcframework: xcframework,

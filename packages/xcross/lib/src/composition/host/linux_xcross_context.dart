@@ -350,6 +350,7 @@ final class LinuxXcrossHostContext
       resolution: resolution.appleTools,
     );
     return HostFlutterFeatureServices<LinuxHostInterface>(
+      createHttpClient: createHttpClient,
       swiftPm: swiftPm,
       repository: repository,
       toolchain: toolchain,

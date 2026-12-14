@@ -1,0 +1,303 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
+@internal
+library;
+
+import 'package:cli_kit/shared/platform/platform_host.dart';
+import 'package:cli_kit/shared/process/process.dart';
+import 'package:meta/meta.dart';
+import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/apple/build/native_target_compiler.dart';
+import 'package:xcross/src/shared/apple/build_settings/xcconfig.dart';
+import 'package:xcross/src/shared/apple/xcodeproj/pbx_project.dart';
+import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
+import 'package:xcross/src/shared/cocoapods/pod_aggregate.dart';
+import 'package:xcross/src/shared/cocoapods/pod_binaries.dart';
+import 'package:xcross/src/shared/cocoapods/pod_products.dart';
+import 'package:xcross/src/shared/errors/errors.dart';
+import 'package:xcross/src/shared/swift_app/builder/swift_build_helpers.dart';
+import 'package:xcross/src/shared/swiftpm/clang_modules.dart';
+import 'package:xcross/src/target/shared/swift_app/swift_app_target.dart';
+
+part 'pod_compile_headers.dart';
+
+/// Archive only the native dependencies of the selected CocoaPods aggregate.
+Future<PodProducts> buildPods<T extends PlatformHostInterface>({
+  required SwiftAppTarget<T> platform,
+  required ProcessRunner<T> runner,
+  required NativeTargetCompiler<T> compiler,
+  required String directory,
+  required String appTarget,
+  required String configuration,
+  required String minimumOs,
+  required String output,
+  List<String> frameworkSearchPaths = const [],
+  List<String> macroArgs = const [],
+}) async {
+  final fs = runner.host.fileSystem;
+  final paths = runner.host.paths.context;
+  final root = paths.absolute(directory, 'Pods');
+  final file = paths.join(root, 'Pods.xcodeproj', 'project.pbxproj');
+  final project = PbxProjectReader(fs, paths).parseFile(file);
+  if (project == null) {
+    throw XcrossError('Cannot read CocoaPods project: $file');
+  }
+  final aggregate = podAggregate(project, appTarget);
+  if (aggregate == null) {
+    throw XcrossError('Cannot select Pods-$appTarget in $file');
+  }
+  final binaries = podBinaries(
+    platform: platform,
+    project: project,
+    root: root,
+    aggregateId: aggregate.id,
+    configuration: configuration,
+  );
+  final out = paths.absolute(output);
+  final modulesDir = paths.join(out, 'modules');
+  final include = paths.join(out, 'include');
+  fs.directory(modulesDir).createSync(recursive: true);
+  final headers = {
+    include,
+    paths.join(root, 'Headers', 'Public'),
+    ...binaries.headerPaths,
+  };
+  final libraries = <String>[];
+  final modules = <String, String>{};
+  final maps = [...binaries.moduleMaps];
+  final frameworks = {...frameworkSearchPaths, ...binaries.frameworkPaths};
+  final sdk = compiler.toolchain.buildPlatform.sdkName;
+  final flags = <String>[];
+  final linkedFrameworks = <String>{};
+  var usesCpp = false;
+  for (final id in project.topologicalBuildOrder(aggregate.id)) {
+    final target = project.targetById(id)!;
+    final name = target.string('name') ?? id;
+    if (name == 'Flutter' ||
+        project.productTypeOf(target) == PbxProductType.bundle) {
+      continue;
+    }
+    final eval = XcconfigEvaluation(
+      configuration: configuration,
+      sdk: sdk,
+      arch: 'arm64',
+      defaults: {
+        'SRCROOT': root,
+        'SOURCE_ROOT': root,
+        'PROJECT_DIR': root,
+        'PODS_ROOT': root,
+        'TARGET_NAME': name,
+        'PRODUCT_NAME': name,
+        'BUILD_DIR': out,
+        'BUILT_PRODUCTS_DIR': out,
+        'CONFIGURATION': configuration,
+        'EFFECTIVE_PLATFORM_NAME': '-$sdk',
+        'SDKROOT': compiler.toolchain.sdkPath,
+      },
+      overrides: {'PODS_ROOT': root, 'PODS_CONFIGURATION_BUILD_DIR': out},
+      bindEagerly: false,
+    );
+    final reader = XcconfigFileReader(eval, fs, paths);
+    for (final layer in project.configurationLayers(
+      target,
+      preferredConfiguration: configuration,
+      paths: paths,
+    )) {
+      if (layer.xcconfig case final path?) {
+        await reader.read(path, optional: false);
+      }
+      for (final entry in layer.settings.entries) {
+        final value = entry.value;
+        // The aggregate archive clears flags intended for the host app.
+        // Keep those inherited from its base xcconfig for the final link.
+        if (id == aggregate.id && entry.key == 'OTHER_LDFLAGS' && value == '') {
+          continue;
+        }
+        eval.apply('${entry.key} = ${value is List ? value.join(' ') : value}');
+      }
+    }
+    final settings = eval.resolved();
+    List<String> list(String key) =>
+        SwiftBuildHelpers.splitSettingList(settings[key]);
+    List<String> search(String key) => SwiftBuildHelpers.expandSearchPaths(
+      list(key),
+      fileSystem: fs,
+      paths: paths,
+      baseDir: root,
+    );
+    frameworks.addAll(search('FRAMEWORK_SEARCH_PATHS'));
+    if (id == aggregate.id) {
+      // The aggregate names local products as frameworks or -lFoo. Their
+      // archives are already passed by path, but retain SDK dependencies.
+      final local = {
+        ...modules.keys,
+        ...modules.values,
+        'Flutter',
+        for (final library in binaries.libraries)
+          paths
+              .basenameWithoutExtension(library)
+              .replaceFirst(RegExp('^lib'), ''),
+      };
+      final libraryPaths = search('LIBRARY_SEARCH_PATHS');
+      final ld = list('OTHER_LDFLAGS');
+      for (var i = 0; i < ld.length; i++) {
+        final flag = ld[i];
+        if ((flag == '-framework' || flag == '-weak_framework') &&
+            i + 1 < ld.length) {
+          final dep = ld[++i];
+          if (!local.contains(dep)) {
+            linkedFrameworks.add(dep);
+            flags.addAll([flag, dep]);
+          }
+        } else if (flag.startsWith('-l') && flag.length > 2) {
+          final name = flag.substring(2);
+          if (local.contains(name)) continue;
+          // Resolve only named archives in aggregate search order. Leave
+          // SDK libraries (e.g. -lz) to the host linker.
+          final archive = libraryPaths
+              .map((dir) => paths.join(dir, 'lib$name.a'))
+              .where((path) => fs.file(path).existsSync())
+              .firstOrNull;
+          if (archive == null) {
+            flags.add(flag);
+          } else {
+            libraries.add(archive);
+            local.add(name);
+          }
+        } else {
+          flags.add(flag);
+        }
+      }
+      continue;
+    }
+    final sources = project.sourcesForTarget(id, paths: paths, fileSystem: fs);
+    List<String> files(Set<String> extensions) =>
+        sources.where((s) => extensions.contains(paths.extension(s))).toList();
+    final swift = files({'.swift'});
+    final objc = files({'.m'});
+    final objcxx = files({'.mm', '.M'});
+    final c = files({'.c'});
+    final cpp = files({'.cc', '.cpp', '.cxx', '.C'});
+    if ([swift, objc, objcxx, c, cpp].every((l) => l.isEmpty)) continue;
+    usesCpp |= cpp.isNotEmpty || objcxx.isNotEmpty;
+    final module =
+        (settings['PRODUCT_MODULE_NAME'] ?? settings['PRODUCT_NAME'] ?? name)
+            .replaceAll(RegExp('[^a-zA-Z0-9_]'), '_');
+    final work = paths.join(out, 'intermediates', module);
+    final podHeaders = project.headersForTarget(id, paths: paths);
+    final map = _prepareHeaders(
+      fs,
+      paths,
+      root,
+      include,
+      module,
+      work,
+      podHeaders,
+      settings['MODULEMAP_FILE'],
+      swift.isNotEmpty,
+    );
+    if (map != null) maps.add(map);
+    final prefix = settings['GCC_PREFIX_HEADER'];
+    final result = await compiler.compileAndLink(
+      NativeTargetRequest(
+        targetName: name,
+        productName: module,
+        moduleName: module,
+        productKind: NativeTargetProductKind.staticLibrary,
+        minimumOsVersion: minimumOs,
+        intermediatesDir: work,
+        // Share SDK modules across all Pods in this configuration.
+        moduleCacheDirOverride: paths.join(out, 'module-cache'),
+        moduleOutputDir: modulesDir,
+        outputBinaryPath: paths.join(out, 'lib$module.a'),
+        workingDirectory: root,
+        configuration: configuration.toLowerCase().startsWith('debug')
+            ? NativeBuildConfiguration.debug
+            : NativeBuildConfiguration.release,
+        swiftFiles: swift,
+        objcFiles: objc,
+        objcxxFiles: objcxx,
+        cFiles: c,
+        cxxFiles: cpp,
+        parseAsLibrary: true,
+        swiftVersion: settings['SWIFT_VERSION'],
+        objcArcEnabled: settings['CLANG_ENABLE_OBJC_ARC'] != 'NO',
+        headerSearchPaths: {
+          ...headers,
+          paths.join(include, module),
+          paths.join(root, 'Headers', 'Private', name),
+          ...search('HEADER_SEARCH_PATHS'),
+          for (final s in sources) paths.dirname(s),
+          for (final h in podHeaders) paths.dirname(h.resolvedPath),
+        }.toList(),
+        frameworkSearchPaths: frameworks.toList(),
+        swiftIncludePaths: [modulesDir, ...search('SWIFT_INCLUDE_PATHS')],
+        moduleMapFiles: [...maps],
+        preprocessorDefinitions: {
+          'COCOAPODS=1',
+          ...list('GCC_PREPROCESSOR_DEFINITIONS'),
+        }.toList(),
+        swiftConditions: {
+          'COCOAPODS',
+          ...list('SWIFT_ACTIVE_COMPILATION_CONDITIONS'),
+        }.toList(),
+        otherSwiftFlags: [
+          if (map != null) '-import-underlying-module',
+          ..._compileFlags(list('OTHER_SWIFT_FLAGS')),
+        ],
+        otherCFlags: [
+          if (prefix != null && prefix.isNotEmpty) ...[
+            '-include',
+            paths.normalize(paths.join(root, prefix)),
+          ],
+          ..._compileFlags(list('OTHER_CFLAGS')),
+        ],
+        otherCxxFlags: _compileFlags(list('OTHER_CPLUSPLUSFLAGS')),
+        cLanguageStandard: settings['GCC_C_LANGUAGE_STANDARD'],
+        cxxLanguageStandard: settings['CLANG_CXX_LANGUAGE_STANDARD'],
+        macroServerArguments: macroArgs,
+      ),
+    );
+    libraries.add(result.binaryPath);
+    modules[name] = module;
+  }
+  // Preserve aggregate weak links and add only missing framework pairs.
+  for (var i = 0; i < binaries.linkFlags.length; i += 2) {
+    final name = binaries.linkFlags[i + 1];
+    modules.putIfAbsent(name, () => name);
+    if (linkedFrameworks.add(name)) flags.addAll(['-framework', name]);
+  }
+  for (final map in binaries.moduleMaps) {
+    for (final name in SwiftPmClangModules.topLevelModuleNames(
+      fs.file(map).readAsStringSync(),
+    )) {
+      modules.putIfAbsent(name, () => name);
+    }
+  }
+  return PodProducts(
+    embedFrameworks: binaries.embedFrameworks,
+    libraries: [...libraries, ...binaries.libraries],
+    modulesDir: modulesDir,
+    moduleMaps: maps,
+    headerPaths: headers.toList(),
+    frameworkPaths: frameworks.toList(),
+    modules: modules,
+    linkFlags: [...flags, if (usesCpp && !flags.contains('-lc++')) '-lc++'],
+  );
+}
+
+// CocoaPods emits references to Xcode's derived module maps. The maps
+// prepared for the static archives replace these for both clang and Swift.
+List<String> _compileFlags(List<String> flags) {
+  final result = <String>[];
+  for (final flag in flags) {
+    if (flag.startsWith('-fmodule-map-file=')) {
+      if (result.lastOrNull == '-Xcc') result.removeLast();
+    } else {
+      result.add(flag);
+    }
+  }
+  return result;
+}

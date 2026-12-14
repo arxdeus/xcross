@@ -18,10 +18,11 @@ import 'package:xcross/src/shared/apple/build/native_target_compiler.dart';
 import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
 import 'package:xcross/src/shared/flutter/build/build_warnings.dart';
 import 'package:xcross/src/shared/flutter/build/internal/native_asset_linkage.dart';
+import 'package:xcross/src/shared/flutter/build/plugin_registration.dart';
 import 'package:xcross/src/shared/flutter/build/project_runner_sources.dart';
-import 'package:xcross/src/shared/flutter/constants.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
+import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/swiftpm/dynamic_product.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
@@ -257,6 +258,7 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
     required IosDeploymentTarget deploymentTarget,
     bool useMainStoryboard = false,
     FlutterBuildMode buildMode = FlutterBuildMode.debug,
+    FlutterPodArtifacts? pods,
     String? pluginsLibrary,
     List<String> pluginLinkArguments = const [],
     List<SwiftPmDynamicProduct> pluginProducts = const [],
@@ -298,7 +300,11 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
         .file(supportSourcePath)
         .writeAsString(
           supportSource(
-            hasPlugins: pluginsLibrary != null,
+            registration:
+                pods?.registration ??
+                (pluginsLibrary == null
+                    ? PluginRegistration.empty
+                    : PluginRegistration.swiftPm),
             useMainStoryboard: useMainStoryboard,
           ),
         );
@@ -326,7 +332,9 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
             runtime.toolchain.resolveDarwinClang(iosSdk));
     final ld64lld =
         await (_resolveLd64Lld?.call() ?? runtime.toolchain.resolveLd64Lld());
-    final resourceDir = hasSwift ? darwinSwiftResourceDir(sdk.bundle) : null;
+    final resourceDir = hasSwift || pods != null
+        ? darwinSwiftResourceDir(sdk.bundle)
+        : null;
     final clangBuiltins = resourceDir == null
         ? null
         : darwinClangBuiltinsDir(resourceDir, files);
@@ -462,17 +470,19 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
         cxxFiles: cxxFiles,
         bridgingHeader: sources.bridgingHeader,
         parseAsLibrary: !sources.hasSwiftMainFile,
-        modulesEnabled: false,
+        modulesEnabled: pods != null,
         headerSearchPaths: [
           p.join(flutterSlice, 'Flutter.framework', 'Headers'),
           ...includeDirectories,
+          ...?pods?.products.headerPaths,
         ],
         frameworkSearchPaths: [
           subframeworks,
           flutterSlice,
           ...pluginFrameworkSearchPaths,
+          ...?pods?.products.frameworkPaths,
         ],
-        swiftIncludePaths: [?pluginModulesDir],
+        swiftIncludePaths: [?pluginModulesDir, ?pods?.products.modulesDir],
         moduleMapFiles: pluginModuleMapFiles,
         preprocessorDefinitions: [if (isDebug) 'DEBUG=1'],
         swiftConditions: [if (isDebug) 'DEBUG'],
@@ -480,10 +490,17 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
             ? const []
             : const ['Flutter', 'Foundation', 'UIKit'],
         linkedLibraries: hasSwift ? const [] : const ['objc', 'c'],
+        // Direct ld64 links lack swiftc's search paths for Swift pod objects.
+        linkSwiftRuntimePaths: !hasSwift && pods != null,
         neededFrameworks: nativeAssetFrameworks,
-        linkerInputPaths: [if (!loadObjects) ?pluginsLibrary],
+        linkerInputPaths: [
+          if (!loadObjects) ?pluginsLibrary,
+          ?pods?.registrant,
+          ...?pods?.products.libraries,
+        ],
         otherLdFlags: flags,
-        linkObjcFlag: sources.linkObjc || (staticPlugins && !loadObjects),
+        linkObjcFlag:
+            pods != null || sources.linkObjc || (staticPlugins && !loadObjects),
         forceLinkCpp: sources.usesCpp,
         deadStrip: strip,
         emitMinimumVersionFlagToClang: true,
@@ -739,12 +756,14 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
     String? compilerRtIos,
     bool linkCpp = false,
     String? pluginsLibrary,
+    String? podSwiftResourceDir,
     List<String> pluginFrameworkSearchPaths = const [],
     List<String> nativeAssetFrameworks = const [],
   }) {
     final toolchain = AppleNativeToolchain(
       buildPlatform: deploymentTarget.platform,
       sdkPath: iosSdk,
+      swiftResourceDir: podSwiftResourceDir,
       sdkVersion: sdkVersion,
       ld64Lld: '',
       compilerRtLibrary: compilerRtIos,
@@ -766,6 +785,7 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
       ],
       linkedFrameworks: const ['Flutter', 'UIKit', 'Foundation'],
       linkedLibraries: const ['objc', 'c'],
+      linkSwiftRuntimePaths: podSwiftResourceDir != null,
       neededFrameworks: nativeAssetFrameworks,
       linkerInputPaths: [?pluginsLibrary],
       linkObjcFlag: false,
@@ -807,9 +827,8 @@ NS_ASSUME_NONNULL_END
 
   /// xcross's half of the Runner:
   ///
-  /// - `GeneratedPluginRegistrant` forwards to the registrant exported by the
-  ///   plugins library (plugins are one Swift package here, not CocoaPods,
-  ///   so Flutter's `GeneratedPluginRegistrant.m` cannot be compiled);
+  /// - `GeneratedPluginRegistrant` calls the exported Swift thunks from
+  ///   the linked plugin archives in Flutter discovery order.
   /// - `XcrossSceneDelegate` creates the Flutter window, which the template
   ///   gets from `Main.storyboard` (storyboards cannot be compiled without
   ///   Xcode). Pre-UIScene app delegates get their plugins registered on the
@@ -817,7 +836,7 @@ NS_ASSUME_NONNULL_END
   ///   `window.rootViewController` never see `nil`.
   @visibleForTesting
   static String supportSource({
-    required bool hasPlugins,
+    required PluginRegistration registration,
     bool useMainStoryboard = false,
   }) {
     final registrant =
@@ -827,10 +846,9 @@ NS_ASSUME_NONNULL_END
 #import <Flutter/Flutter.h>
 #import "GeneratedPluginRegistrant.h"
 
-${hasPlugins ? 'extern void ${GeneratedPluginsConstants.registrantSymbol}(NSObject<FlutterPluginRegistry>* registry);\n' : ''}
-@implementation GeneratedPluginRegistrant
+${registration.declarations}@implementation GeneratedPluginRegistrant
 + (void)registerWithRegistry:(NSObject<FlutterPluginRegistry>*)registry {
-${hasPlugins ? '  ${GeneratedPluginsConstants.registrantSymbol}(registry);\n' : ''}}
+${registration.calls('registry')}}
 @end
 
 ''';

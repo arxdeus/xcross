@@ -9,9 +9,10 @@ import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/build/apple_native_toolchain.dart';
 import 'package:xcross/src/shared/apple/build/native_target_compiler.dart';
 import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
-import 'package:xcross/src/shared/flutter/constants.dart';
+import 'package:xcross/src/shared/flutter/build/plugin_registration.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
+import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 
 /// Embeds the ObjC Runner.m source, compiles it with clang, and links it with
@@ -20,7 +21,8 @@ import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 /// This is the cross-platform equivalent of the Xcode-built Runner.
 @internal
 final class RunnerShim<T extends PlatformHostInterface> {
-  RunnerShim(this.runtime);
+  RunnerShim(this.runtime, {this.pods});
+  final FlutterPodArtifacts? pods;
   final FlutterBuildRuntime<T> runtime;
 
   /// Compile and link the Runner binary.
@@ -67,7 +69,11 @@ final class RunnerShim<T extends PlatformHostInterface> {
         .file(sourcePath)
         .writeAsString(
           runnerObjcSource(
-            hasPlugins: pluginsLibrary != null,
+            registration:
+                pods?.registration ??
+                (pluginsLibrary == null
+                    ? PluginRegistration.empty
+                    : PluginRegistration.swiftPm),
             verbose: verbose,
           ),
         );
@@ -84,6 +90,9 @@ final class RunnerShim<T extends PlatformHostInterface> {
       ld64Lld: ld64lld,
       commandLineSpiller: runtime.commandLineSpiller,
       sdkBundlePath: sdk.swiftSdkPath,
+      swiftResourceDir: pods == null
+          ? null
+          : darwinSwiftResourceDir(sdk.bundle),
       clang: clang,
       subframeworksDir: subframeworks,
     );
@@ -127,16 +136,26 @@ final class RunnerShim<T extends PlatformHostInterface> {
         headerSearchPaths: [
           p.join(flutterSlice, 'Flutter.framework', 'Headers'),
         ],
-        frameworkSearchPaths: [subframeworks, flutterSlice],
+        frameworkSearchPaths: [
+          subframeworks,
+          flutterSlice,
+          ...?pods?.products.frameworkPaths,
+        ],
         linkedFrameworks: const ['Flutter', 'UIKit', 'Foundation'],
         linkedLibraries: const ['objc', 'c'],
+        // Direct ld64 links lack swiftc's search paths for Swift pod objects.
+        linkSwiftRuntimePaths: pods != null,
         neededFrameworks: nativeAssetFrameworks,
-        linkerInputPaths: [?pluginsLibrary],
+        linkerInputPaths: [
+          ?pluginsLibrary,
+          ?pods?.registrant,
+          ...?pods?.products.libraries,
+        ],
         otherLdFlags: [
           for (final flag in pluginLinkArguments)
             if (flag != '-Xlinker') flag,
         ],
-        linkObjcFlag: pluginsLibrary?.endsWith('.a') ?? false,
+        linkObjcFlag: pods != null || (pluginsLibrary?.endsWith('.a') ?? false),
         deadStrip: false,
         emitMinimumVersionFlagToClang: true,
         emitExplicitClangLanguage: false,
@@ -225,11 +244,13 @@ final class RunnerShim<T extends PlatformHostInterface> {
     required String sdkVersion,
     required IosDeploymentTarget deploymentTarget,
     String? pluginsLibrary,
+    String? podSwiftResourceDir,
     List<String> nativeAssetFrameworks = const [],
   }) {
     final toolchain = AppleNativeToolchain(
       buildPlatform: deploymentTarget.platform,
       sdkPath: iosSdk,
+      swiftResourceDir: podSwiftResourceDir,
       sdkVersion: sdkVersion,
       ld64Lld: '',
     );
@@ -249,6 +270,7 @@ final class RunnerShim<T extends PlatformHostInterface> {
       ],
       linkedFrameworks: const ['Flutter', 'UIKit', 'Foundation'],
       linkedLibraries: const ['objc', 'c'],
+      linkSwiftRuntimePaths: podSwiftResourceDir != null,
       neededFrameworks: nativeAssetFrameworks,
       linkerInputPaths: [?pluginsLibrary],
       linkObjcFlag: false,
@@ -270,28 +292,17 @@ final class RunnerShim<T extends PlatformHostInterface> {
 
   /// Minimal ObjC Runner that boots Flutter via FlutterAppDelegate.
   ///
-  /// When [hasPlugins] is false (the common, today's-behaviour case), this is
-  /// byte-identical to the original hardcoded template: a local, empty
-  /// `GeneratedPluginRegistrant` stub, so projects without Swift Package
-  /// Manager plugins are entirely unaffected.
-  ///
-  /// When [hasPlugins] is true, the local stub is replaced by a plain
-  /// `extern` forward declaration of the `@_cdecl`-exported registrant
-  /// symbol from the generated Flutter-plugins dylib (see
-  /// `GeneratedPluginsPackage` in ios_plugin_package.dart) — no
-  /// generated-header or clang-modules setup needed, just a normal C symbol
-  /// resolved at link time by [_linkBinary].
+  /// The C entry points require no generated Swift headers or clang modules.
   @visibleForTesting
   static String runnerObjcSource({
-    required bool hasPlugins,
+    required PluginRegistration registration,
     required bool verbose,
   }) =>
       '''
 #import <UIKit/UIKit.h>
 #import <Flutter/Flutter.h>
 
-${hasPlugins ? _pluginsExternDeclaration : _emptyPluginRegistrantStub}
-@interface SceneDelegate : FlutterSceneDelegate
+${registration.declarations}@interface SceneDelegate : FlutterSceneDelegate
 @end
 
 @interface AppDelegate : FlutterAppDelegate <FlutterImplicitEngineDelegate>
@@ -321,8 +332,7 @@ ${hasPlugins ? _pluginsExternDeclaration : _emptyPluginRegistrantStub}
 }
 - (void)didInitializeImplicitFlutterEngine:(NSObject<FlutterImplicitEngineBridge>*)engineBridge {
   ${verbose ? 'NSLog(@"[xcross] Flutter engine initialized; registering plugins");' : ''}
-  ${hasPlugins ? '${GeneratedPluginsConstants.registrantSymbol}(engineBridge.pluginRegistry);' : '[GeneratedPluginRegistrant registerWithRegistry:engineBridge.pluginRegistry];'}
-  ${verbose && !hasPlugins ? 'NSLog(@"[xcross] plugin registration summary: 0 attempted, 0 registered, 0 failed");' : ''}
+${registration.calls('engineBridge.pluginRegistry')}  ${verbose && registration.symbols.isEmpty ? 'NSLog(@"[xcross] plugin registration summary: 0 attempted, 0 registered, 0 failed");' : ''}
   ${verbose ? 'NSLog(@"[xcross] plugin registration completed");' : ''}
 }
 @end
@@ -347,21 +357,4 @@ int main(int argc, char * argv[]) {
   @autoreleasepool { return UIApplicationMain(argc, argv, nil, @"AppDelegate"); }
 }
 ''';
-
-  /// Empty registrant stub — today's behaviour, used when there are no Swift
-  /// Package Manager plugins to register.
-  static const _emptyPluginRegistrantStub = '''
-@interface GeneratedPluginRegistrant : NSObject
-+ (void)registerWithRegistry:(NSObject<FlutterPluginRegistry>*)registry;
-@end
-@implementation GeneratedPluginRegistrant
-+ (void)registerWithRegistry:(NSObject<FlutterPluginRegistry>*)registry {}
-@end
-''';
-
-  /// Forward declaration of the generated Swift registrant's `@_cdecl`
-  /// symbol — plain C linkage, so no header import or `-fmodules` is needed.
-  static const _pluginsExternDeclaration =
-      'extern void ${GeneratedPluginsConstants.registrantSymbol}'
-      '(NSObject<FlutterPluginRegistry>* registry);\n';
 }

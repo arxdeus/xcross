@@ -9,6 +9,7 @@ import 'package:xcross/src/shared/flutter/build/flutter_aot_snapshotter.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_debug_bundler.dart';
 import 'package:xcross/src/shared/flutter/build/ios_native_assets.dart';
 import 'package:xcross/src/shared/flutter/build/ios_plugins.dart';
+import 'package:xcross/src/shared/flutter/cocoapods/installed_pods.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/flutter_assets_compiler.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
@@ -88,15 +89,24 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
               )
               .path,
         );
+    // The app build fetches the selected engine slice. Flutter's podhelper
+    // needs that slice when the Podfile runs its post_install hook.
+    final plugins = await PluginDiscovery(
+      runtime.host.fileSystem,
+    ).discover(projectRoot);
+    final pods = await buildFlutterPods(context, plugins);
     final pluginsBuild = await _buildPlugins(
       flutterRoot,
+      plugins,
       deploymentTarget: deploymentTarget,
+      pods: pods,
       verbose: runtime.runner.log.isVerbose,
     );
     return FlutterCompiledArtifacts(
       appFramework: appFramework,
       nativeAssets: nativeAssets,
       plugins: pluginsBuild,
+      pods: pods,
     );
   }
 
@@ -176,33 +186,27 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
     );
   }
 
-  /// Discover the project's iOS plugins and build the aggregate Swift
-  /// Package Manager plugins library, if any exist.
-  ///
-  /// Returns the built dylibs, or null when there's nothing to build — no
-  /// plugins at all, or only CocoaPods-only ones xcross doesn't support (a
-  /// warning is logged for those; matching Flutter's own tool, this doesn't
-  /// fail the build).
+  /// Build only plugins not already provided by the installed Pods graph.
   Future<SwiftPmBuildResult?> _buildPlugins(
-    String flutterRoot, {
+    String flutterRoot,
+    List<IosPlugin> plugins, {
     required IosDeploymentTarget deploymentTarget,
+    required FlutterPodArtifacts? pods,
     required bool verbose,
   }) async {
-    final plugins = await PluginDiscovery(
-      runtime.host.fileSystem,
-    ).discover(projectRoot);
-    final spmPlugins = <IosPlugin>[];
+    final nativePlugins = <IosPlugin>[];
     for (final plugin in plugins) {
+      if (pods != null) {
+        if (pods.products.modules.containsKey(plugin.name)) continue;
+        if (!plugin.usesSwiftPackageManager && plugin.usesCocoaPods) {
+          throw FlutterBuildError(
+            'Plugin "${plugin.name}" was not installed by ios/Podfile. Check flutter_install_all_ios_pods in the app target.',
+          );
+        }
+      }
       final dir = plugin.platformDirectoryName;
-      if (plugin.usesSwiftPackageManager) {
-        spmPlugins.add(plugin);
-      } else if (plugin.usesCocoaPods) {
-        runtime.runner.log.logWarn(
-          'Plugin "${plugin.name}" only ships a CocoaPods podspec '
-          '(no $dir/${plugin.name}/Package.swift); its native iOS code will '
-          'not be included. xcross only supports Swift Package Manager '
-          'plugins.',
-        );
+      if (plugin.usesSwiftPackageManager || plugin.usesCocoaPods) {
+        nativePlugins.add(plugin);
       } else if (plugin.declaresNativeIosCode) {
         // The plugin's pubspec claims a native iOS pluginClass, but neither a
         // Package.swift nor a podspec turned up where they were looked for.
@@ -217,7 +221,7 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
         );
       }
     }
-    if (spmPlugins.isEmpty) return null;
+    if (nativePlugins.isEmpty) return null;
 
     final xcframework = runtime
         .engineCache(flutterRoot, mode: options.buildMode)
@@ -239,7 +243,8 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
           : SwiftPmBuildConfiguration.debug,
       projectRoot: projectRoot,
       workspace: workspace,
-      plugins: spmPlugins,
+      plugins: nativePlugins,
+      individualRegistrants: pods?.registration.individual ?? false,
       flutterXcframework: xcframework,
       deploymentTarget: deploymentTarget,
       verbose: verbose,
