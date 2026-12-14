@@ -54,3 +54,10 @@ abstract interface class SwiftPmHostPolicy {
     required String configuration,
   });
 }
+
+/// Optional host overrides specific to release builds of Flutter plugins.
+@internal
+abstract interface class FlutterPluginReleasePolicy
+    implements SwiftPmHostPolicy {
+  List<String> get flutterPluginReleaseArguments;
+}

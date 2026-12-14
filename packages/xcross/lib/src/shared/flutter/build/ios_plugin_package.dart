@@ -48,9 +48,10 @@ const String pluginsProductName = 'FlutterPluginsGenerated';
 @internal
 List<String> flutterPluginBuildArguments(
   SwiftPmBuildConfiguration configuration,
+  SwiftPmHostPolicy hostPolicy,
 ) => switch (configuration) {
   SwiftPmBuildConfiguration.debug => const [],
-  SwiftPmBuildConfiguration.release => const [
+  SwiftPmBuildConfiguration.release => [
     '--disable-local-rpath',
     '-Xcc',
     '-Os',
@@ -64,6 +65,8 @@ List<String> flutterPluginBuildArguments(
     '-Xfrontend',
     '-Xswiftc',
     '-g',
+    if (hostPolicy is FlutterPluginReleasePolicy)
+      ...hostPolicy.flutterPluginReleaseArguments,
     '-Xswiftc',
     '-Xlinker',
     '-Xswiftc',
@@ -342,7 +345,10 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         productName: pluginsProductName,
         configuration: configuration,
         staticLinkPlanProduct: '${pluginsProductName}LinkPlan',
-        extraSwiftBuildArguments: flutterPluginBuildArguments(configuration),
+        extraSwiftBuildArguments: flutterPluginBuildArguments(
+          configuration,
+          runtime.hostPolicy,
+        ),
         // Real `Flutter.framework` (not our FlutterFramework binary-target
         // wrapper). Our own aggregate target resolves `import Flutter` via
         // that wrapper's declared package dependency, but individual

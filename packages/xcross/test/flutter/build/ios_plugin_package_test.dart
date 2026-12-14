@@ -4085,9 +4085,23 @@ let package = Package(
         iosSdk: 'iPhoneOS.sdk',
         frameworkSearchPaths: const [],
         configuration: configuration,
-        extraSwiftBuildArguments: flutterPluginBuildArguments(configuration),
+        extraSwiftBuildArguments: flutterPluginBuildArguments(
+          configuration,
+          _windowsRuntime.hostPolicy,
+        ),
       );
-      expect(arguments.sublist(arguments.length - 17), [
+      const workaround = [
+        '-Xswiftc',
+        '-Xfrontend',
+        '-Xswiftc',
+        '-disable-round-trip-debug-types',
+      ];
+      expect(_windowsRuntime.hostPolicy.fingerprintArguments, workaround);
+      expect(
+        _windowsRuntime.hostPolicy.buildArguments,
+        isNot(contains(workaround.last)),
+      );
+      expect(arguments.sublist(arguments.length - 21), [
         '--disable-local-rpath',
         '-Xcc',
         '-Os',
@@ -4101,6 +4115,7 @@ let package = Package(
         '-Xfrontend',
         '-Xswiftc',
         '-g',
+        ...workaround,
         '-Xswiftc',
         '-Xlinker',
         '-Xswiftc',
@@ -4108,9 +4123,28 @@ let package = Package(
       ]);
     });
 
+    test('Linux Flutter Release keeps debug info without Windows flags', () {
+      final arguments = flutterPluginBuildArguments(
+        SwiftPmBuildConfiguration.release,
+        _swiftPmRuntime.hostPolicy,
+      );
+      expect(arguments, contains('-g'));
+      expect(arguments, isNot(contains('-disable-round-trip-debug-types')));
+    });
+
     test('Flutter Debug adds no compiler overrides', () {
       expect(
-        flutterPluginBuildArguments(SwiftPmBuildConfiguration.debug),
+        flutterPluginBuildArguments(
+          SwiftPmBuildConfiguration.debug,
+          _windowsRuntime.hostPolicy,
+        ),
+        isEmpty,
+      );
+      expect(
+        flutterPluginBuildArguments(
+          SwiftPmBuildConfiguration.debug,
+          _swiftPmRuntime.hostPolicy,
+        ),
         isEmpty,
       );
     });
