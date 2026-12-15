@@ -199,10 +199,7 @@ final class DeviceLog {
     }
   }
 
-  void _listen({
-    required bool verbose,
-    required void Function(String) output,
-  }) {
+  void _listen({required bool verbose, required void Function(String) output}) {
     final process = _process!;
     // Verbose already prints every line, Dart output included.
     if (!verbose) _output = output;

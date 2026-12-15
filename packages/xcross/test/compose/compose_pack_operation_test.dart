@@ -702,6 +702,7 @@ kotlin {
               required frameworkPath,
               required toolchain,
               packages,
+              deploymentTarget,
             }) async {
               events.add('swift-runner');
               return 'Runner';
@@ -787,6 +788,7 @@ kotlin {
                 required frameworkPath,
                 required toolchain,
                 packages,
+                deploymentTarget,
               }) async => 'Runner',
         );
         await packer.pack();
@@ -1020,6 +1022,7 @@ kotlin {
                   required frameworkPath,
                   required toolchain,
                   packages,
+                  deploymentTarget,
                 }) async {
                   events.add('swift-runner');
                   runnerLink = packages;
@@ -1031,6 +1034,7 @@ kotlin {
                   required runnerPath,
                   required frameworkPath,
                   packages,
+                  deploymentTarget,
                 }) async {
                   events.add('assemble');
                   appLink = packages;
@@ -1048,6 +1052,50 @@ kotlin {
           ]);
           expect(runnerLink, same(link));
           expect(appLink, same(link));
+        });
+
+        test('hand the xcodeproj deployment target to the runner and the '
+            'app when it declares no package', () async {
+          String? runnerTarget;
+          String? appTarget;
+          final packer = _packer(
+            session,
+            events: [],
+            project: withImports('/proj', []),
+            readHostPackages: (_) => const HostSwiftPackages(
+              packages: [],
+              products: [],
+              packageResolvedPath: null,
+              xcodeprojPath: '/proj/iosApp/iosApp.xcodeproj',
+              deploymentTarget: '18.2',
+            ),
+            swiftRunner:
+                ({
+                  required project,
+                  required frameworkPath,
+                  required toolchain,
+                  packages,
+                  deploymentTarget,
+                }) async {
+                  expect(packages, isNull);
+                  runnerTarget = deploymentTarget;
+                  return 'Runner';
+                },
+            assembleApp:
+                ({
+                  required project,
+                  required runnerPath,
+                  required frameworkPath,
+                  packages,
+                  deploymentTarget,
+                }) async {
+                  appTarget = deploymentTarget;
+                  return 'Demo.app';
+                },
+          );
+          await packer.pack();
+          expect(runnerTarget, '18.2');
+          expect(appTarget, '18.2');
         });
 
         test('reject an import the built packages do not provide', () async {
@@ -1117,6 +1165,7 @@ kotlin {
                   required frameworkPath,
                   required toolchain,
                   packages,
+                  deploymentTarget,
                 }) async {
                   sawPackages = packages != null;
                   return 'Runner';
@@ -1285,6 +1334,7 @@ ComposePacker _packer(
         required frameworkPath,
         required toolchain,
         packages,
+        deploymentTarget,
       }) async {
         events.add('unexpected-swift-runner');
         return 'Runner';
@@ -1296,6 +1346,7 @@ ComposePacker _packer(
         required runnerPath,
         required frameworkPath,
         packages,
+        deploymentTarget,
       }) async {
         events.add('assemble');
         return p.join(

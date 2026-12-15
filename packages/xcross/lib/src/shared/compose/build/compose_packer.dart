@@ -71,6 +71,7 @@ typedef ComposeBuildSwiftRunner<T extends PlatformHostInterface> =
       required String frameworkPath,
       required ComposeToolchain<T> toolchain,
       HostPackageLink? packages,
+      String? deploymentTarget,
     });
 @internal
 typedef ComposeMacroPlugins<T extends PlatformHostInterface> =
@@ -82,6 +83,7 @@ typedef ComposeAssembleApp =
       required String runnerPath,
       required String frameworkPath,
       HostPackageLink? packages,
+      String? deploymentTarget,
     });
 @internal
 typedef ComposeReadHostPackages =
@@ -195,12 +197,16 @@ final class ComposePacker<T extends PlatformHostInterface> {
     final toolchain = await _resolveToolchain();
     HostPackageLink? packages;
     HostSwiftPackages? podHost;
+    String? deploymentTarget;
     if (project.entryKind == KmpEntryKind.swiftApp) {
       final installed = await installPods(
         runner: runner,
         directory: project.iosAppPath,
       );
       final declared = readHostPackages();
+      // The xcodeproj's IPHONEOS_DEPLOYMENT_TARGET holds without any package:
+      // the SwiftUI host may call APIs newer than the Compose minimum.
+      deploymentTarget = hostPackagesDeploymentTarget(declared);
       // A pod can supply imports unknown until its native target is built.
       if (installed) {
         podHost = declared;
@@ -236,7 +242,12 @@ final class ComposePacker<T extends PlatformHostInterface> {
       checkBuiltSwiftImports(toolchain, podHost, linked);
       packages = linked;
     }
-    final appPath = await _buildApp(toolchain, frameworkPath, packages);
+    final appPath = await _buildApp(
+      toolchain,
+      frameworkPath,
+      packages,
+      deploymentTarget,
+    );
     return PackResult(
       outputPath: appPath,
       bundleId: project.bundleId,
@@ -526,6 +537,7 @@ final class ComposePacker<T extends PlatformHostInterface> {
     ComposeToolchain<T> toolchain,
     String frameworkPath,
     HostPackageLink? packages,
+    String? deploymentTarget,
   ) async {
     Future<String> buildRunner() {
       switch (project.entryKind) {
@@ -554,12 +566,14 @@ final class ComposePacker<T extends PlatformHostInterface> {
                   project: project,
                   frameworkPath: frameworkPath,
                   toolchain: toolchain,
+                  deploymentTarget: deploymentTarget,
                 )
               : build(
                   project: project,
                   frameworkPath: frameworkPath,
                   toolchain: toolchain,
                   packages: packages,
+                  deploymentTarget: deploymentTarget,
                 );
         case KmpEntryKind.frameworkOnly:
           throw StateError('unreachable');
@@ -581,6 +595,7 @@ final class ComposePacker<T extends PlatformHostInterface> {
             runnerPath: runnerPath,
             frameworkPath: frameworkPath,
             packages: packages,
+            deploymentTarget: deploymentTarget,
           ),
     );
     return appPath;
