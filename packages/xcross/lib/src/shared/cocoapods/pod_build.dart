@@ -64,6 +64,10 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
     paths.join(root, 'Headers', 'Public'),
     ...binaries.headerPaths,
   };
+  // Where each module's public headers are flattened. Their real files import
+  // each other by name across folders, which resolves only there. Searched
+  // last, so a pod's own headers win over another pod's of the same name.
+  final flattened = <String>[];
   final libraries = <String>[];
   final modules = <String, String>{};
   final maps = [...binaries.moduleMaps];
@@ -200,9 +204,7 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
     );
     if (map != null) {
       maps.add(map);
-      // The module's public headers are stubs including the real ones, whose
-      // quoted imports of each other resolve only through this directory.
-      headers.add(paths.join(include, module));
+      flattened.add(paths.join(include, module));
     }
     final prefix = settings['GCC_PREFIX_HEADER'];
     final result = await compiler.compileAndLink(
@@ -236,6 +238,7 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
           ...search('HEADER_SEARCH_PATHS'),
           for (final s in sources) paths.dirname(s),
           for (final h in podHeaders) paths.dirname(h.resolvedPath),
+          ...flattened,
         }.toList(),
         frameworkSearchPaths: frameworks.toList(),
         swiftIncludePaths: [modulesDir, ...search('SWIFT_INCLUDE_PATHS')],
@@ -289,7 +292,7 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
     libraries: [...libraries, ...binaries.libraries],
     modulesDir: modulesDir,
     moduleMaps: maps,
-    headerPaths: headers.toList(),
+    headerPaths: [...headers, ...flattened],
     frameworkPaths: frameworks.toList(),
     modules: modules,
     linkFlags: [...flags, if (usesCpp && !flags.contains('-lc++')) '-lc++'],
