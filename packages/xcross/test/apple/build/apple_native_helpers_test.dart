@@ -13,18 +13,18 @@ void main() {
   test(
     'normalizeSwiftVersion maps SWIFT_VERSION to a swiftc language mode',
     () {
-      const cases = <String?, String?>{
+      final cases = <String?, String?>{
         null: null,
         '': null,
+        for (final mode in AppleNativeHelpers.swiftLanguageModes) mode: mode,
         ' 5 ': '5',
         '5.0': '5',
         '5.5': '5',
         '5.9.2': '5',
-        '4': '4',
         '4.0': '4',
-        '4.2': '4.2',
-        '4.2.1': '4.2',
+        '4.20': '4',
         '6.0': '6',
+        '7.0': '7',
         r'$(SWIFT_VERSION)': r'$(SWIFT_VERSION)',
       };
       for (final MapEntry(:key, :value) in cases.entries) {
