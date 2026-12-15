@@ -273,6 +273,18 @@ void main() {
         );
 
         catalog.deleteSync();
+        final rootCatalog = File(p.join(project.path, 'libs.versions.toml'))
+          ..writeAsStringSync('kotlin = "2.4.20"\n');
+        expect(
+          ComposeSetupOptions.resolve(
+            env: {'HOME': home.path},
+            projectRoot: project.path,
+            host: session.hosts.linuxX64,
+          ).version,
+          '2.4.20',
+        );
+
+        rootCatalog.deleteSync();
         File(
           p.join(project.path, 'gradle.properties'),
         ).writeAsStringSync('kotlin.version=2.1.21\n');

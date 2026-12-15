@@ -86,10 +86,14 @@ final class ComposeSetupOptions<T extends PlatformHostInterface> {
     final explicit = env['KN_VERSION'];
     if (explicit != null && explicit.trim().isNotEmpty) return explicit.trim();
 
-    final catalog = files.file(
+    // Gradle's default catalog lives in gradle/; projects that declare it with
+    // `from(files("libs.versions.toml"))` keep it at the root instead.
+    for (final catalogPath in [
       p.join(projectRoot, 'gradle', 'libs.versions.toml'),
-    );
-    if (catalog.existsSync()) {
+      p.join(projectRoot, 'libs.versions.toml'),
+    ]) {
+      final catalog = files.file(catalogPath);
+      if (!catalog.existsSync()) continue;
       final match = RegExp(
         r'''(?:^|\n)\s*(?:kotlin|kotlinNative|kotlin-native)\s*=\s*["']([^"']+)["']''',
       ).firstMatch(catalog.readAsStringSync());
