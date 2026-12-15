@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/apple/build/apple_native_helpers.dart';
 import 'package:xcross/src/shared/flutter/cocoapods/pod_files.dart';
 import 'package:xcross/src/shared/flutter/cocoapods/pod_spec.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
@@ -265,14 +266,14 @@ Future<void> writePodPackage({
         '.package(name: ${_quote(name)}, path: ${_quote('../$name')})',
     ];
     // A pod can specify a compiler release (e.g. 5.9), but swiftc expects a
-    // language mode (5). Swift 4.2 is a separate language mode.
+    // language mode (5).
     final version = spec.swiftVersion ?? spec.xcconfig['SWIFT_VERSION'];
     var language = '';
     if (swift.isNotEmpty && version != null) {
-      if (!RegExp(r'^[456](?:\.\d+)*$').hasMatch(version)) {
+      final mode = AppleNativeHelpers.normalizeSwiftVersion(version);
+      if (!AppleNativeHelpers.swiftLanguageModes.contains(mode)) {
         fail('unsupported Swift version "$version".');
       }
-      final mode = version.startsWith('4.2') ? '4.2' : version[0];
       language = ',\n    swiftLanguageVersions: [.version("$mode")]';
     }
     await write('Package.swift', '''

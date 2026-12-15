@@ -22,16 +22,20 @@ abstract final class AppleNativeHelpers {
     multiLine: true,
   );
 
-  /// Normalizes `SWIFT_VERSION` values (`5.0` -> `5`, `6.0` -> `6`) for `swiftc`.
+  /// The language modes `swiftc -swift-version` accepts.
+  static const swiftLanguageModes = {'4', '4.2', '5', '6'};
+
+  static final RegExp _swiftRelease = RegExp(r'^(\d+)(?:\.\d+)+$');
+
+  /// Maps a `SWIFT_VERSION` to the language mode `swiftc` builds it in, as
+  /// Xcode does: a mode stays, any other release (`5.0`, a podspec's `5.9`)
+  /// is its major.
   static String? normalizeSwiftVersion(String? raw) {
     if (raw == null) return null;
     final trimmed = raw.trim();
     if (trimmed.isEmpty) return null;
-    if (trimmed.endsWith('.0')) {
-      final stem = trimmed.substring(0, trimmed.length - 2);
-      if (int.tryParse(stem) != null) return stem;
-    }
-    return trimmed;
+    if (swiftLanguageModes.contains(trimmed)) return trimmed;
+    return _swiftRelease.firstMatch(trimmed)?[1] ?? trimmed;
   }
 
   /// Returns whether source files define their own entry point (`main.swift`,

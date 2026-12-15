@@ -64,6 +64,10 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
     paths.join(root, 'Headers', 'Public'),
     ...binaries.headerPaths,
   };
+  // Where each module's public headers are flattened. Their real files import
+  // each other by name across folders, which resolves only there. Searched
+  // last, so a pod's own headers win over another pod's of the same name.
+  final flattened = <String>[];
   final libraries = <String>[];
   final modules = <String, String>{};
   final maps = [...binaries.moduleMaps];
@@ -198,7 +202,10 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
       settings['MODULEMAP_FILE'],
       swift.isNotEmpty,
     );
-    if (map != null) maps.add(map);
+    if (map != null) {
+      maps.add(map);
+      flattened.add(paths.join(include, module));
+    }
     final prefix = settings['GCC_PREFIX_HEADER'];
     final result = await compiler.compileAndLink(
       NativeTargetRequest(
@@ -231,6 +238,7 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
           ...search('HEADER_SEARCH_PATHS'),
           for (final s in sources) paths.dirname(s),
           for (final h in podHeaders) paths.dirname(h.resolvedPath),
+          ...flattened,
         }.toList(),
         frameworkSearchPaths: frameworks.toList(),
         swiftIncludePaths: [modulesDir, ...search('SWIFT_INCLUDE_PATHS')],
@@ -248,6 +256,9 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
           ..._compileFlags(list('OTHER_SWIFT_FLAGS')),
         ],
         otherCFlags: [
+          // As Xcode does for a target with a module: its own headers stay
+          // textual instead of loading as the module being built.
+          if (map != null) '-fmodule-name=$module',
           if (prefix != null && prefix.isNotEmpty) ...[
             '-include',
             paths.normalize(paths.join(root, prefix)),
@@ -281,7 +292,7 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
     libraries: [...libraries, ...binaries.libraries],
     modulesDir: modulesDir,
     moduleMaps: maps,
-    headerPaths: headers.toList(),
+    headerPaths: [...headers, ...flattened],
     frameworkPaths: frameworks.toList(),
     modules: modules,
     linkFlags: [...flags, if (usesCpp && !flags.contains('-lc++')) '-lc++'],
