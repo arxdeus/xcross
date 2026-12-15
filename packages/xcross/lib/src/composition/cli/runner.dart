@@ -184,6 +184,7 @@ abstract final class XcrossCli {
     final environmentChecks = DoctorEnvironmentChecks(
       createAppleHttpClient: runtime.createAppleHttpClient,
       hostPlatform: runtime.host,
+      hostPolicy: runtime.operations.doctor,
       runner: runtime.runner,
       repository: runtime.sdkRepository,
       toolchain: runtime.darwinToolchain,

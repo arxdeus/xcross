@@ -1090,6 +1090,7 @@ let package = Package(
         projectRoot: '/project',
         environment: DoctorEnvironmentChecks(
           hostPlatform: runtime.host,
+          hostPolicy: runtime.operations.doctor,
           buildPlatform: const IPhoneBuildPlatform(),
           appleHostServices: runtime.appleHostServices,
           runner: runtime.runner,
