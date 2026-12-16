@@ -124,6 +124,7 @@ abstract base class DartIosAppBundle<T extends PlatformHostInterface> {
       return result;
     }
 
+    final runnerSymbols = fileSystem.directory('${runner.runnerBinary}.dSYM');
     final assembler = AppleAppBundleAssembler(
       fileSystem: fileSystem,
       paths: paths,
@@ -133,6 +134,14 @@ abstract base class DartIosAppBundle<T extends PlatformHostInterface> {
     await assembler.assemble(
       AppleBundleSpec(
         destinationAppPath: dest,
+        companion: (
+          source:
+              options.buildMode == FlutterBuildMode.release &&
+                  runnerSymbols.existsSync()
+              ? runnerSymbols.path
+              : null,
+          destination: '$dest.dSYM',
+        ),
         executableSourcePath: runner.runnerBinary,
         executableName: 'Runner',
         sdkName: sdkName,
@@ -301,15 +310,6 @@ abstract base class DartIosAppBundle<T extends PlatformHostInterface> {
         },
       ),
     );
-    final runnerSymbols = fileSystem.directory('${runner.runnerBinary}.dSYM');
-    final publishedSymbols = fileSystem.directory('$dest.dSYM');
-    if (publishedSymbols.existsSync()) {
-      await publishedSymbols.delete(recursive: true);
-    }
-    if (options.buildMode == FlutterBuildMode.release &&
-        runnerSymbols.existsSync()) {
-      await runnerSymbols.rename(publishedSymbols.path);
-    }
     await _publishDebugSymbols(
       appFramework: appFramework,
       engineSlice: engineSlice,

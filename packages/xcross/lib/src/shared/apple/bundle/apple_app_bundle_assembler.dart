@@ -42,6 +42,7 @@ final class AppleBundleSpec {
     this.stageResourcesAndInfoPlist,
     this.validateStagedBundle,
     this.postAssemble,
+    this.companion,
     this.makeExecutable,
     this.onWarning,
     this.onEmbeddedEntitlement,
@@ -81,6 +82,7 @@ final class AppleBundleSpec {
 
   final void Function(String stagingAppDir)? validateStagedBundle;
   final Future<void> Function(String stagingAppDir)? postAssemble;
+  final DirectoryCompanion? companion;
   final void Function(String path)? makeExecutable;
   final void Function(String message)? onWarning;
   final void Function(String binaryPath)? onEmbeddedEntitlement;
@@ -256,7 +258,11 @@ final class AppleAppBundleAssembler {
         await postAssemble(stagingPath);
       }
 
-      await swap.swap(stagingDir, spec.destinationAppPath);
+      await swap.swap(
+        stagingDir,
+        spec.destinationAppPath,
+        companion: spec.companion,
+      );
       return spec.destinationAppPath;
     } catch (_) {
       await swap.discard(stagingDir);

@@ -51,6 +51,75 @@ void main() {
     p.dirname(dest),
   ).listSync().map((e) => p.basename(e.path)).toList()..sort();
 
+  for (final replace in [true, false]) {
+    group(replace ? 'replace symbols' : 'remove stale symbols', () {
+      late String symbols;
+      late DirectoryCompanion companion;
+      File marker(String path) => File(p.join(path, 'Info.plist'));
+
+      setUp(() async {
+        symbols = '$dest.dSYM';
+        companion = (
+          source: replace ? p.join(root.path, 'new.dSYM') : null,
+          destination: symbols,
+        );
+        for (final path in [dest, symbols]) {
+          await Directory(path).create(recursive: true);
+          await marker(path).writeAsString('old');
+        }
+        if (companion.source case final source?) {
+          await Directory(source).create();
+          await marker(source).writeAsString('new');
+        }
+      });
+
+      for (final failApp in [false, true]) {
+        test(
+          '${failApp ? "app" : "symbol"} failure retains previous pair',
+          () async {
+            final swap = swapper(
+              retryDelays: const [],
+              rename: (source, target) {
+                if (failApp
+                    ? source.path.contains('.staging-')
+                    : source.path == (companion.source ?? symbols)) {
+                  throw const FileSystemException('locked');
+                }
+                return source.rename(target);
+              },
+            );
+            await expectLater(
+              swap.swap(
+                await stageWith(swap, 'new'),
+                dest,
+                companion: companion,
+              ),
+              throwsA(isA<FileSystemException>()),
+            );
+            expect(marker(dest).readAsStringSync(), 'old');
+            expect(marker(symbols).readAsStringSync(), 'old');
+            if (companion.source case final source?) {
+              expect(marker(source).readAsStringSync(), 'new');
+            }
+            expect(siblings(), ['Runner.app', 'Runner.app.dSYM']);
+          },
+        );
+      }
+
+      test('success cleans staging and backups', () async {
+        final swap = swapper();
+        await swap.swap(
+          await stageWith(swap, 'new'),
+          dest,
+          companion: companion,
+        );
+        expect(marker(dest).readAsStringSync(), 'new');
+        if (replace) expect(marker(symbols).readAsStringSync(), 'new');
+        expect(siblings(), ['Runner.app', if (replace) 'Runner.app.dSYM']);
+      });
+    });
+  }
+
   test('destination missing: staging is renamed into place', () async {
     final swap = swapper();
     await swap.swap(await stageWith(swap, 'new'), dest);
