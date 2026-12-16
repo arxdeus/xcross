@@ -23,6 +23,7 @@ import 'package:darwin_sdk_kit/shared/errors/errors.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/composition/cli/cache_command.dart';
 import 'package:xcross/src/composition/cli/compose_command.dart';
+import 'package:xcross/src/composition/cli/dartnative_command.dart';
 import 'package:xcross/src/composition/cli/doctor_sections.dart';
 import 'package:xcross/src/composition/cli/flutter_command.dart';
 import 'package:xcross/src/composition/cli/install_command.dart';
@@ -240,6 +241,7 @@ abstract final class XcrossCli {
           log: runtime.log,
         ),
       ),
+      DartNativeCommand(runtime, pymd),
       ComposeCommand(
         runtime,
         pymd,

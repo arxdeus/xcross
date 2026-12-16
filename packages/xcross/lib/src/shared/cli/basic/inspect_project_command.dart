@@ -14,6 +14,7 @@ import 'package:xcross/src/shared/cli/internal/parsed_command.dart';
 import 'package:xcross/src/shared/flutter/project/project_inspection.dart';
 import 'package:xcross/src/shared/inspect/report_json.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_project_inspection.dart';
+import 'package:yaml/yaml.dart';
 
 part 'inspect_project_command.g.dart';
 
@@ -102,11 +103,30 @@ final class InspectProjectCommand
             logVerbose: traceLog,
           ).inspect();
 
+    final dartNative = hasPubspec && _isDartNative(root);
     if (args.json) {
-      _write(encodeReportJson(report.toJson()));
+      _write(
+        encodeReportJson({
+          ...report.toJson(),
+          if (dartNative) 'framework': 'dartnative',
+        }),
+      );
       return;
     }
+    if (dartNative) _write('Framework: dartnative\n');
     _write(formatTextReport(report));
+  }
+
+  bool _isDartNative(String root) {
+    try {
+      final pubspec = _fileSystem.file(_paths.join(root, 'pubspec.yaml'));
+      final Object? doc = loadYaml(pubspec.readAsStringSync());
+      final dependencies = doc is YamlMap ? doc['dependencies'] : null;
+      return dependencies is YamlMap && dependencies.containsKey('dartnative');
+    } on Object {
+      // ProjectInspector already handles unreadable or malformed pubspecs.
+      return false;
+    }
   }
 
   /// Renders [report] as human-readable text with secrets redacted.

@@ -192,7 +192,7 @@ final class FlutterBuildArgs extends CommonFlutterArgs {
 @internal
 final class FlutterBuildCommand<T extends PlatformHostInterface>
     extends ParsedCommand<FlutterBuildArgs, void> {
-  FlutterBuildCommand(this.runtime, this.pymd)
+  FlutterBuildCommand(this.runtime, this.pymd, {this.dartNative = false})
     : _packOverride = null,
       _signOverride = null,
       _distributionSignOverride = null,
@@ -207,6 +207,7 @@ final class FlutterBuildCommand<T extends PlatformHostInterface>
     required FlutterBuildPack pack,
     required FlutterBuildSign sign,
     required FlutterBuildIpa packageIpa,
+    this.dartNative = false,
     FlutterBuildDistributionSign? signDistribution,
   }) : _packOverride = pack,
        _signOverride = sign,
@@ -221,6 +222,7 @@ final class FlutterBuildCommand<T extends PlatformHostInterface>
 
   final XcrossRuntime<T> runtime;
   final Pymd pymd;
+  final bool dartNative;
   final FlutterBuildPack? _packOverride;
   final FlutterBuildSign? _signOverride;
   final FlutterBuildDistributionSign? _distributionSignOverride;
@@ -229,7 +231,9 @@ final class FlutterBuildCommand<T extends PlatformHostInterface>
   String get name => 'build';
 
   @override
-  String get description => 'Build a Flutter iOS .app without Xcode.';
+  String get description => dartNative
+      ? 'Build a DartNative iOS .app without Xcode.'
+      : 'Build a Flutter iOS .app without Xcode.';
 
   @override
   Future<void> run() async {
@@ -287,6 +291,7 @@ final class FlutterBuildCommand<T extends PlatformHostInterface>
           projectRoot: projectRoot,
           runtime: buildRuntime,
           options: buildOptions,
+          dartNative: dartNative,
         );
 
     final signed = switch (distribution) {
@@ -310,8 +315,10 @@ final class FlutterBuildCommand<T extends PlatformHostInterface>
         : result.appPath;
     runtime.log.logDone(
       signed == null
-          ? 'Wrote unsigned $finalPath (use --sign, xcross flutter run, or '
-                'an external re-signer)'
+          ? dartNative
+                ? 'Wrote unsigned $finalPath (use --sign or an external re-signer)'
+                : 'Wrote unsigned $finalPath (use --sign, xcross flutter run, or '
+                      'an external re-signer)'
           : 'Wrote $finalPath (signed as $signed)',
     );
     runtime.log.events?.event('artifact', {

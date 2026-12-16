@@ -19,7 +19,9 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/composition/cli/runner.dart';
 import 'package:xcross/src/composition/host/linux_xcross_context.dart';
+import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
 import 'package:xcross/src/shared/cli/basic/inspect_command.dart';
+import 'package:xcross/src/shared/cli/basic/inspect_project_command.dart';
 import 'package:xcross/src/shared/cli/internal/xcross_runner.dart';
 import 'package:xcross/src/shared/config/runtime_config.dart';
 import 'package:xcross/src/shared/flutter/hot_reload/vm_service_output.dart';
@@ -131,6 +133,45 @@ void main() {
       isFalse,
     );
   });
+
+  test(
+    'inspect project recognizes only direct DartNative dependencies',
+    () async {
+      final temp = Directory.systemTemp.createTempSync('inspect-dn-');
+      addTearDown(() => temp.deleteSync(recursive: true));
+      final files = DoctorServiceFileSystem(p.posix, '/project', temp.path);
+      Future<String> inspect(String section, {bool json = false}) async {
+        files
+            .file('/project/pubspec.yaml')
+            .writeAsStringSync(
+              'name: layout_basics\n$section:\n  dartnative: ^1.0.0\n',
+            );
+        final output = StringBuffer();
+        final cli = CommandRunner<void>('inspect', 'test')
+          ..addCommand(
+            InspectProjectCommand(
+              fileSystem: files,
+              paths: p.posix,
+              pbxReader: PbxProjectReader(files, p.posix),
+              projectRoot: () => '/project',
+              write: output.write,
+            ),
+          );
+        await cli.run(['project', if (json) '--json']);
+        return output.toString();
+      }
+
+      final report =
+          jsonDecode(await inspect('dependencies', json: true))
+              as Map<String, Object?>;
+      expect(report['framework'], 'dartnative');
+      expect(await inspect('dependencies'), contains('Framework: dartnative'));
+      expect(
+        await inspect('dev_dependencies'),
+        isNot(contains('Framework: dartnative')),
+      );
+    },
+  );
 
   test('inspect project --json owns stdout', () {
     expect(
