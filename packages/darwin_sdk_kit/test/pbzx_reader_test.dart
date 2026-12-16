@@ -12,13 +12,7 @@ import 'package:test/test.dart';
 
 import 'test_fixtures.dart';
 
-/// Resolves a repo-relative path regardless of whether `dart test` was
-/// invoked from the repo root (Directory.current == repo root, so
-/// "packages/darwin_sdk_kit/..." resolves) or from inside this package
-/// (Directory.current == this package's root, so "test/..." resolves).
-/// CI always uses the former (`dart test packages/darwin_sdk_kit`, run from
-/// the repo root), but running `dart test` directly from this package
-/// directory is a normal local workflow that a single hardcoded form breaks.
+/// Accept fixture paths relative to the workspace root or the package.
 File _fixture(String repoRelativePath, String packageRelativePath) {
   final fromRepoRoot = File(repoRelativePath);
   if (fromRepoRoot.existsSync()) return fromRepoRoot;

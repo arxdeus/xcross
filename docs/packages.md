@@ -152,6 +152,18 @@ smartphone | `lib/src/target/{iphone,simulator,shared}/` | device and simulator 
 - **Everything is `@internal`**: `xcross` exposes no public library API. Its public surface is the CLI.
 - Notable third-party dependencies: `dds` and `vm_service` (DAP, hot reload), `image` and `image_codec` (pure-Dart `actool`), `yaml_edit` (config editing), `ffi`, `completion`.
 
+## Running tests
+
+CI runs [hottest](https://github.com/passsy/hottest) with a fresh worker per test file so packages don't share mutable state between files. From the workspace root, install the same version as `.github/actions/setup-hottest` and run a package's suite:
+
+```sh
+dart pub get
+dart pub global activate hottest 0.2.0
+(cd packages/xcross && dart pub global run hottest --isolate-files)
+```
+
+Replace `xcross` with the package you are working on. For a faster local loop, run `dart pub global run hottest --watch` in that package directory.
+
 ## Tool: repo analyzer
 
 `tool/repo_analyzer` is an analyzer plugin enabled for every workspace package through the root `analysis_options.yaml`:
@@ -186,8 +198,8 @@ It replaced an older `tool/architecture` guard that needed every composition fil
 </details>
 
 ```sh
-cd tool/repo_analyzer && dart test     # rule tests
-dart analyze --fatal-warnings          # what CI runs
+(cd tool/repo_analyzer && dart pub global run hottest --isolate-files)
+dart analyze --fatal-warnings
 ```
 
 > [!TIP]

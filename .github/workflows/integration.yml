@@ -530,13 +530,17 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "xcross setup failed: $LASTEXITCODE" }
           Remove-Item Env:XCROSS_CONFIG
 
+      - name: Set up hottest
+        uses: ./.github/actions/setup-hottest
+
       - name: Test doctor on Windows
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           Push-Location packages/xcross
-          dart test test/cli/doctor_command_test.dart
+          dart pub global run hottest --isolate-files test/cli/doctor_command_test.dart
+          if ($LASTEXITCODE -ne 0) { throw 'Doctor tests failed' }
           Pop-Location
           & "$env:RUNNER_TEMP\xcross-bundle\bin\xcross.exe" flutter doctor --help
           if ($LASTEXITCODE -ne 0) { throw 'flutter doctor help failed' }
@@ -652,7 +656,7 @@ jobs:
           XCROSS_SIGN_APP: ${{ github.workspace }}/examples/flutter_example/build/xcross-ios
         run: |
           set -euo pipefail
-          dart test test/signing/built_app_signing_test.dart --reporter expanded
+          dart pub global run hottest --isolate-files test/signing/built_app_signing_test.dart
 
       - name: Sign Flutter example artifact on Windows
         if: runner.os == 'Windows' && steps.darwin.outputs.available == 'true'
@@ -662,7 +666,7 @@ jobs:
           XCROSS_SIGN_APP: ${{ github.workspace }}\examples\flutter_example\build\xcross-ios
         run: |
           $ErrorActionPreference = 'Stop'
-          dart test test/signing/built_app_signing_test.dart --reporter expanded
+          dart pub global run hottest --isolate-files test/signing/built_app_signing_test.dart
           if ($LASTEXITCODE -ne 0) { throw 'Signing the flutter_example artifact failed' }
 
       - name: Verify bundle icons launch screen entitlements and IPA on Linux
@@ -2067,23 +2071,24 @@ jobs:
       - name: Resolve dependencies
         run: dart pub get
 
+      - name: Set up hottest
+        uses: ./.github/actions/setup-hottest
+
       - name: Test xcross host workflows
         working-directory: packages/xcross
-        run: dart test
+        run: dart pub global run hottest --isolate-files
 
       - name: Test Apple developer kit
         working-directory: packages/apple_developer_kit
-        run: dart test
+        run: dart pub global run hottest --isolate-files
 
       - name: Test shared packages
         shell: bash
         run: |
           set -euo pipefail
-          dart test packages/cli_kit
-          dart test packages/darwin_sdk_kit
-          dart test packages/dart_mobile_device
-          dart test packages/frontend_server_kit
-          dart test packages/image_codec
+          for package in cli_kit darwin_sdk_kit dart_mobile_device frontend_server_kit image_codec; do
+            (cd "packages/$package" && dart pub global run hottest --isolate-files)
+          done
 
       - name: Build native CLI bundle
         working-directory: packages/xcross

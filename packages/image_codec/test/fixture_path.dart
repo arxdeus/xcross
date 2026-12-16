@@ -8,9 +8,8 @@ import 'package:meta/meta.dart';
 
 /// Absolute path of `test/fixtures/<sub>` in this package.
 ///
-/// Independent of the working directory, so the tests pass both from the
-/// package (`dart test`) and from the workspace root
-/// (`dart test packages/image_codec`, as the integration workflow runs them).
+/// Independent of the working directory, whether the runner starts in the
+/// package or at the workspace root.
 @internal
 String fixturePath([String sub = '']) {
   final lib = Isolate.resolvePackageUriSync(Uri.parse('package:image_codec/'));

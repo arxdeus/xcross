@@ -86,12 +86,15 @@ jobs:
       - name: Analyze
         run: dart analyze
 
+      - name: Set up hottest
+        uses: ./.github/actions/setup-hottest
+
       - name: Test
         run: |
           set -euo pipefail
           for package in xcross cli_kit apple_developer_kit darwin_sdk_kit \
             dart_mobile_device frontend_server_kit image_codec; do
-            (cd "packages/$package" && dart test)
+            (cd "packages/$package" && dart pub global run hottest --isolate-files)
           done
 
       - name: Validate pub.dev package
@@ -236,8 +239,11 @@ jobs:
           }
           Write-Host "MSVC ${env:MSVC_ARCHITECTURE} tools: $installation"
 
+      - name: Set up hottest
+        uses: ./.github/actions/setup-hottest
+
       # bash, not the pwsh default: GitHub only propagates $LASTEXITCODE from
-      # the final line of a pwsh `run` block, so a failing `dart test` on any
+      # the final line of a pwsh `run` block, so a failing test command on any
       # earlier line is silently swallowed and the job reports success. bash
       # with `set -e` fails the step on the first non-zero command.
       - name: Verify Dart code
@@ -248,7 +254,7 @@ jobs:
           dart analyze
           for package in xcross cli_kit apple_developer_kit darwin_sdk_kit \
             dart_mobile_device frontend_server_kit image_codec; do
-            (cd "packages/$package" && dart test)
+            (cd "packages/$package" && dart pub global run hottest --isolate-files)
           done
 
       - name: Set up Swift

@@ -123,7 +123,7 @@ cancel. Keep credentials and returned login data out of logs.
 
 The connection policy has an opt-in live transport check. From this package
 directory, set `XCROSS_LIVE_GSA_TRANSPORT=1` and run
-`dart test test/grandslam/anisette/grandslam_transport_live_test.dart`.
+`dart pub global run hottest --allow-network test/grandslam/anisette/grandslam_transport_live_test.dart`.
 It sends two endpoint-lookup GETs to Apple using the production client and
 checks that they open two connections. It does not load credentials, anisette, or
 saved state, and does not prove that a particular account can sign in.
