@@ -5,6 +5,9 @@ description: What your Windows or Linux host, your iPhone and your project need 
 
 ## Host
 
+> [!WARNING]
+> [Apple’s SDK license](https://www.apple.com/legal/sla/docs/xcode.pdf) prohibits installing or using the iOS SDK on non-Apple-branded hardware.
+
 ```matrix
 Tool | Flutter | Compose | Get it
 Swift **6.4+** | yes | yes | [swift.org](https://www.swift.org/install/)

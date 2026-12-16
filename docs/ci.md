@@ -5,6 +5,9 @@ description: Build and sign iOS apps on Linux and Windows CI runners with the of
 
 xcross ships three official CI integrations. Each one installs a verified xcross release and the toolchain, extracts the Darwin SDK once and caches it, signs in, and runs `xcross flutter build`, `xcross compose build`, or `xcross swift build`. The output is a `.ipa` or `.app`, unsigned, development-signed or distribution-signed. An App Store IPA can also be uploaded to TestFlight.
 
+> [!WARNING]
+> [Apple’s SDK license](https://www.apple.com/legal/sla/docs/xcode.pdf) prohibits installing or using the iOS SDK on non-Apple-branded hardware. Check the hardware behind your CI runner before configuring the pipeline.
+
 ```cards
 code | GitHub Action | `uses: arxdeus/xcross@v2`, Linux and Windows runners. | #github-actions
 layers | GitLab component | `include: component:` or `include: remote:`, Linux runners. | #gitlab-ci

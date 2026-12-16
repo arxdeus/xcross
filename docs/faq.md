@@ -24,7 +24,7 @@ settings | Operations | CI, caches, updates, config. | #operations
 <details>
 <summary>Do I need a Mac or Xcode?</summary>
 
-No. You need an `Xcode.xip` file once, only as the source of the iOS SDK. Xcode is never installed or run.
+xcross can extract the iOS SDK from `Xcode.xip` without installing or running Xcode. However, [Apple’s SDK license](https://www.apple.com/legal/sla/docs/xcode.pdf) prohibits using the iOS SDK on non-Apple-branded hardware.
 
 </details>
 

@@ -15,6 +15,9 @@ curl -fsSL https://raw.githubusercontent.com/arxdeus/xcross/main/install.sh | sh
 
 ## Then
 
+> [!WARNING]
+> [Apple’s SDK license](https://www.apple.com/legal/sla/docs/xcode.pdf) prohibits installing or using the iOS SDK on non-Apple-branded hardware.
+
 ```steps
 Install prerequisites | xcross setup | On Linux, Swift 6.4+ first. On Windows it can install Swift for you. See [Requirements](requirements.md).
 Extract the iOS SDK | xcross sdk install ~/Downloads/Xcode.xip | Once per Xcode archive. Open a new terminal first so the new `PATH` applies.

@@ -7,6 +7,9 @@ Assumes xcross is [installed](installation.md). Pick your framework once, and ev
 
 ## 1. One-time setup
 
+> [!WARNING]
+> [Apple’s SDK license](https://www.apple.com/legal/sla/docs/xcode.pdf) prohibits installing or using the iOS SDK on non-Apple-branded hardware.
+
 ```steps tab="Flutter"
 Install host tools | xcross setup
 Extract the iOS SDK | xcross sdk install ~/Downloads/Xcode.xip | Takes a while. See [Darwin SDK](darwin-sdk.md).
