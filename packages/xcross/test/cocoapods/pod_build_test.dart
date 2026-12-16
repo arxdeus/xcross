@@ -107,6 +107,11 @@ void main() {
             .readAsStringSync()
             .replaceFirst('name = Flutter;', 'name = DartNativeCore;')
             .replaceFirst('name = Base;', 'name = FlexLayout;')
+            .replaceFirst('path = Base.c;', 'path = Yoga.cpp;')
+            .replaceFirst(
+              'fileRef = MF;',
+              'fileRef = MF; settings = {COMPILER_FLAGS = "-Wall -std=c++20 -fPIC";};',
+            )
             .replaceFirst('name = Mixed;', 'name = dartnative_ios;')
             .replaceFirst('buildPhases = (BS,BH);', 'buildPhases = ();'),
       );
@@ -145,6 +150,10 @@ void main() {
         ..createSync(recursive: true)
         ..writeAsBytesSync(object.buffer.asUint8List());
       final products = await build('App', enginePod: 'DartNativeCore');
+      expect(
+        h.processHandler.invocations.first.arguments,
+        contains('-std=c++20'),
+      );
       expect(products.libraries.single, endsWith('libFlexLayout.a'));
       expect(products.linkFlags, ['-framework', 'dartnative_ios', '-lc++']);
       expect(products.frameworkPaths, contains(endsWith('ios-arm64')));

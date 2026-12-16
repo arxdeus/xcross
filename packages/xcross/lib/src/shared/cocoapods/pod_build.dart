@@ -269,6 +269,7 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
           ..._compileFlags(list('OTHER_CFLAGS')),
         ],
         otherCxxFlags: _compileFlags(list('OTHER_CPLUSPLUSFLAGS')),
+        cxxStandardBySource: _cxxStandards(project, target, paths),
         cLanguageStandard: settings['GCC_C_LANGUAGE_STANDARD'],
         cxxLanguageStandard: settings['CLANG_CXX_LANGUAGE_STANDARD'],
         macroServerArguments: macroArgs,
@@ -300,6 +301,38 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
     modules: modules,
     linkFlags: [...flags, if (usesCpp && !flags.contains('-lc++')) '-lc++'],
   );
+}
+
+// CocoaPods writes a podspec's compiler_flags on individual PBXBuildFiles.
+// For example, FlexLayout's Yoga sources require C++20 even when the Pods
+// project defaults to gnu++14. Apply these only to C++ and Objective-C++.
+Map<String, String> _cxxStandards(
+  PbxProject project,
+  PbxObject target,
+  p.Context paths,
+) {
+  final result = <String, String>{};
+  for (final phaseId in target.stringList('buildPhases')) {
+    final phase = project.object(phaseId);
+    if (phase == null || phase.isa != 'PBXSourcesBuildPhase') continue;
+    for (final id in phase.stringList('files')) {
+      final file = project.object(id);
+      if (file == null) continue;
+      final flags = file.map('settings')['COMPILER_FLAGS'];
+      if (flags is! String || !flags.contains('-std=')) continue;
+      final path = project.resolveFileReference(
+        file.string('fileRef'),
+        paths: paths,
+      );
+      if (path == null) continue;
+      for (final flag in SwiftBuildHelpers.splitSettingList(flags)) {
+        if (flag.startsWith('-std=c++') || flag.startsWith('-std=gnu++')) {
+          result[path] = flag.substring(5);
+        }
+      }
+    }
+  }
+  return result;
 }
 
 // CocoaPods emits references to Xcode's derived module maps. The maps
