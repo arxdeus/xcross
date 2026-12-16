@@ -33,6 +33,47 @@ void main() {
       contains('UIViewController-controller'),
     );
   });
+
+  test('compiles modern Flutter Main.storyboard', () {
+    final legacy = MainStoryboardCompiler.compile(
+      flutterMainStoryboard
+          .replaceFirst('width="600"', 'width="393"')
+          .replaceFirst('height="600"', 'height="852"'),
+    );
+
+    final modern = MainStoryboardCompiler.compile(modernFlutterMainStoryboard);
+
+    expect(legacy, isNotNull);
+    expect(modern, isNotNull);
+
+    expect(
+      modern!.files.map(
+        (key, value) => MapEntry(key, sha256.convert(value).toString()),
+      ),
+      legacy!.files.map(
+        (key, value) => MapEntry(key, sha256.convert(value).toString()),
+      ),
+    );
+  });
+
+  test('rejects unsupported changes in modern storyboards', () {
+    for (final xml in [
+      modernFlutterMainStoryboard.replaceFirst(
+        'FlutterViewController',
+        'UIViewController',
+      ),
+      modernFlutterMainStoryboard.replaceFirst('red="1"', 'red="0"'),
+      modernFlutterMainStoryboard.replaceFirst(
+        'contentMode=',
+        'hidden="YES" contentMode=',
+      ),
+      modernFlutterMainStoryboard.replaceFirst('</view>', '<subviews/></view>'),
+      modernFlutterMainStoryboard.replaceFirst('8bC-Xf-vdC', '../file'),
+    ]) {
+      expect(MainStoryboardCompiler.compile(xml), isNull, reason: xml);
+    }
+  });
+
   test('rejects malformed or unsupported storyboards', () {
     for (final xml in [
       '<',

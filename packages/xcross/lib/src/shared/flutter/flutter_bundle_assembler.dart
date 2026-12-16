@@ -11,6 +11,7 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
 import 'package:xcross/src/shared/apple/build_settings/build_setting_expander.dart';
+import 'package:xcross/src/shared/apple/build_settings/xcconfig.dart';
 import 'package:xcross/src/shared/apple/bundle/apple_app_bundle_assembler.dart';
 import 'package:xcross/src/shared/apple/bundle/apple_bundle_embedder.dart';
 import 'package:xcross/src/shared/apple/bundle/apple_resource_stager.dart';
@@ -568,9 +569,10 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
   ///
   /// Precedence (lowest → highest):
   ///   1. Hard-coded defaults (`1.0.0` / `1`).
-  ///   2. The selected configuration's xcconfig files (`baseConfigurationPaths`,
-  ///      falling back to `$baseConfiguration.xcconfig` / `Generated.xcconfig`).
-  ///   3. Resolved bundle versions (CLI flags > `pubspec.yaml` > xcconfig >
+  ///   2. The selected project configuration's xcconfig and inline settings.
+  ///   3. The selected target configuration's xcconfig and inline settings.
+  ///      Without a referenced xcconfig, fall back to Flutter's configuration.
+  ///   4. Resolved bundle versions (CLI flags > `pubspec.yaml` > xcconfig >
   ///      `project.pbxproj` > defaults), passed as xcconfig overrides so
   ///      derived xcconfig variables expand consistently.
   @visibleForTesting
@@ -613,28 +615,75 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
         baseConfiguration;
     final target = project?.applicationTarget;
 
-    final baseConfigurationPaths = project == null || target == null
-        ? const <String>[]
-        : project.baseConfigurationPaths(
+    final layers = project == null || target == null
+        ? const <
+            ({String? name, String? xcconfig, Map<String, Object?> settings})
+          >[]
+        : project.configurationLayers(
             target,
             preferredConfiguration: configuration,
+            paths: runtime.host.paths.context,
           );
 
-    final xcconfigPaths = baseConfigurationPaths.isNotEmpty
-        ? baseConfigurationPaths
-        : _fallbackXcconfigPaths(baseConfiguration);
+    final effectiveConfiguration = layers.isEmpty
+        ? configuration
+        : layers.last.name ?? layers.first.name ?? configuration;
 
-    final configured = xcconfigPaths.isEmpty
-        ? const <String, String>{}
-        : await runtime.xcconfigs.readFiles(
-            xcconfigPaths,
-            configuration: configuration,
-            sdk: selectedSdk,
-            defaults: subs,
-            overrides: overrides,
-          );
+    if (project != null && target != null) {
+      subs.addAll({
+        'CONFIGURATION': effectiveConfiguration,
+        'SRCROOT': project.projectDirectory,
+        'PROJECT_DIR': project.projectDirectory,
+        'PLATFORM_NAME': selectedSdk,
+        'TARGET_NAME': ?target.string('name'),
+      });
+    }
 
-    subs.addAll(configured);
+    Future<void> readConfigurationFiles(Iterable<String> files) async {
+      subs.addAll(
+        await runtime.xcconfigs.readFiles(
+          files,
+          configuration: effectiveConfiguration,
+          sdk: selectedSdk,
+          defaults: subs,
+          overrides: overrides,
+        ),
+      );
+    }
+
+    if (!layers.any((layer) => layer.xcconfig != null)) {
+      await readConfigurationFiles(_fallbackXcconfigPaths(baseConfiguration));
+    }
+
+    for (final layer in layers) {
+      if (layer.xcconfig case final path?) {
+        await readConfigurationFiles([path]);
+      }
+
+      final inline = XcconfigEvaluation(
+        configuration: effectiveConfiguration,
+        sdk: selectedSdk,
+        arch: 'arm64',
+        defaults: subs,
+        overrides: overrides,
+        bindEagerly: false,
+        strict: false,
+      );
+
+      for (final MapEntry(:key, :value) in layer.settings.entries) {
+        if (value is! String) continue;
+        try {
+          inline.apply('$key = $value');
+        } on FormatException {
+          // Ignore unsupported inline assignments, as the Runner
+          // build-setting evaluator does.
+          continue;
+        }
+      }
+
+      subs.addAll(inline.assigned());
+    }
+
     subs.addAll(overrides);
 
     return subs;

@@ -22,6 +22,9 @@ lock | Stays private | Apple-licensed. It lives in your config directory, never 
 
 ## Install
 
+> [!WARNING]
+> **You are solely responsible for complying with Apple’s SDK license.** Sections 2.5 and 2.7 of the [Xcode and Apple SDKs Agreement](https://www.apple.com/legal/sla/docs/xcode.pdf) prohibit installing or using the iOS SDK on non-Apple-branded hardware. Review the terms that apply to your Xcode version before running `xcross sdk install`.
+
 ```powershell tab="Windows"
 xcross sdk install C:\Downloads\Xcode.xip
 ```

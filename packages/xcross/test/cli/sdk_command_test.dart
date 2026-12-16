@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:args/command_runner.dart';
 import 'package:cli_kit/host/macos/macos_host.dart';
 import 'package:cli_kit/host/windows/windows_host.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
@@ -33,6 +34,30 @@ void main() {
   tearDownAll(sdkContext.close);
   final installer = sdkContext.installer();
   final publication = SdkInstallCommand(installer);
+
+  test(
+    'sdk install warns about the Apple SDK license before validation',
+    () async {
+      final context = SdkTestContext();
+      addTearDown(context.close);
+      final runner = CommandRunner<void>('xcross', 'test')
+        ..addCommand(SdkCommand(context.installer()));
+      await expectLater(
+        runner.run(['sdk', 'install', 'missing.xip']),
+        throwsA(isA<XcrossError>()),
+      );
+      expect(
+        context.output.messages,
+        contains(
+          allOf(
+            contains('You are solely responsible for complying'),
+            contains('non-Apple-branded hardware'),
+            contains('https://www.apple.com/legal/sla/docs/xcode.pdf'),
+          ),
+        ),
+      );
+    },
+  );
 
   group('SDK dependency coherence', () {
     test('rejects a runner and repository from different host instances', () {

@@ -15,9 +15,11 @@ curl -fsSL https://raw.githubusercontent.com/arxdeus/xcross/main/install.sh | sh
 
 ## Then
 
+Open a new terminal first so the new `PATH` applies.
+
 ```steps
 Install prerequisites | xcross setup | On Linux, Swift 6.4+ first. On Windows it can install Swift for you. See [Requirements](requirements.md).
-Extract the iOS SDK | xcross sdk install ~/Downloads/Xcode.xip | Once per Xcode archive. Open a new terminal first so the new `PATH` applies.
+Extract the iOS SDK once per Xcode archive | xcross sdk install ~/Downloads/Xcode.xip | You are solely responsible for complying with [Apple’s SDK license](darwin-sdk.md#install), which prohibits SDK use on non-Apple-branded hardware.
 Verify | xcross flutter doctor | Or `xcross compose doctor` in a Gradle project.
 ```
 

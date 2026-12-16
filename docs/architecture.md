@@ -136,7 +136,7 @@ Every rule is a warning, and CI runs `dart analyze --fatal-warnings`. Suppressin
 ```matrix
 Workflow | Runs on | Checks
 `architecture.yml` | every push and PR | `dart test` for `repo_analyzer`, `dart analyze --fatal-warnings`, all `.github/scripts/test_*.py`
-`unit-tests.yml` | Linux x64/arm64, macOS arm64, Windows x64/arm64 | package tests and a bundle smoke test of the shipped `xcrun`
+`unit-tests.yml` | Linux x64/arm64, Windows x64/arm64 | package tests and a bundle smoke test of the shipped `xcrun`
 `integration.yml` | Linux, Windows, macOS | real Flutter and Compose example builds, signing, Flutter simulator builds, AOT parity across hosts
 `nix.yml` | Nix systems | flake checks and a Flutter example build in the Nix shell
 `warm-darwin-sdk.yml` | manual | installs `Xcode.xip` with xcross and saves a per-host SDK cache

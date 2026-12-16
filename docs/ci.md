@@ -26,6 +26,9 @@ GitHub and GitLab share one driver, [`ci/xcross-ci.sh`](../ci/xcross-ci.sh), so 
 
 ## What every pipeline needs
 
+> [!WARNING]
+> Check the hardware behind your CI runner before configuring the pipeline. **You are solely responsible for complying with [Apple’s SDK license](https://www.apple.com/legal/sla/docs/xcode.pdf).** It prohibits installing or using the iOS SDK on non-Apple-branded hardware.
+
 | Secret                    | Why                                                                                                                                                                                                                                                                             |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Xcode `.xip` URL          | The Darwin SDK is extracted from it on the first run, then restored from the cache. Download links come from [xcodereleases.com](https://xcodereleases.com). Keep the URL secret. Check who can read the cached SDK before enabling caching.                                  |
