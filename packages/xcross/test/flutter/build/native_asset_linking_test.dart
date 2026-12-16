@@ -11,6 +11,7 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:darwin_sdk_kit/target/iphone/iphone_build_platform.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:xcross/src/shared/dartnative/dartnative_compiler.dart';
 import 'package:xcross/src/shared/errors/build_error.dart';
 import 'package:xcross/src/shared/flutter/build/runner_shim.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
@@ -22,6 +23,77 @@ void main() {
   final fixtureHost = LinuxHost();
   final frameworkService = nativeFrameworkService(
     fixtureRunner(fixtureHost, log: fixtureLog()),
+  );
+
+  Uint8List image(int type, int uuid) =>
+      (ByteData(56)
+            ..setUint32(0, 0xfeedfacf, Endian.little)
+            ..setUint32(4, 0x0100000c, Endian.little)
+            ..setUint32(12, type, Endian.little)
+            ..setUint32(16, 1, Endian.little)
+            ..setUint32(20, 24, Endian.little)
+            ..setUint32(32, 0x1b, Endian.little)
+            ..setUint32(36, 24, Endian.little)
+            ..setUint8(55, uuid))
+          .buffer
+          .asUint8List();
+
+  test('dn defaults only for valid settings and never reports credentials', () {
+    String root(String settings) =>
+        dartNativeAssetsRoot(fixtureHost, settings, '/project');
+    expect(root('{}'), '/project/build/native_assets/ios');
+    for (final settings in [
+      '{"license-key":"secret"',
+      '[]',
+      '{"build-dir":"/secret"}',
+      '{"build-dir":42}',
+    ]) {
+      expect(
+        () => root(settings),
+        throwsA(
+          isA<XcrossBuildError>().having(
+            (e) => e.toString(),
+            'message',
+            isNot(contains('secret')),
+          ),
+        ),
+      );
+    }
+  });
+
+  test(
+    'dn stages only the configured hook UUID, never stale output',
+    testOn: '!windows',
+    () async {
+      final project = Directory.systemTemp.createTempSync('dn-hooks-');
+      addTearDown(() => project.deleteSync(recursive: true));
+      final output = '${project.path}/assemble';
+      final root = dartNativeAssetsRoot(
+        fixtureHost,
+        '{"build-dir":"custom"}',
+        project.path,
+      );
+      File binary(String directory) =>
+          File('$directory/foo.framework/foo')..createSync(recursive: true);
+      final fresh = binary(root)..writeAsBytesSync(image(6, 2));
+      List<String> collect() => frameworkService.collect(
+        '{"native-assets":{"ios_arm64":{"foo":["absolute","@rpath/foo.framework/foo"]}}}',
+        output,
+        projectRoot: project.path,
+        nativeAssetsRoot: root,
+      );
+      expect(collect(), [fresh.parent.path]);
+      binary(
+        '${project.path}/build/native_assets/ios',
+      ).writeAsBytesSync(image(6, 1));
+      binary('$output/native_assets').writeAsBytesSync(image(6, 1));
+      final staged = (await frameworkService.stage(collect(), output)).single;
+      expect(File('$staged/foo').readAsBytesSync(), image(6, 2));
+      fresh.deleteSync();
+      expect(collect, throwsA(isA<XcrossBuildError>()));
+      fresh.parent.deleteSync();
+      expect(collect, throwsA(isA<XcrossBuildError>()));
+    },
   );
 
   test(
@@ -39,18 +111,6 @@ void main() {
       final dwarf = File('$source$suffix');
       Future<bool> reuse() =>
           frameworkService.stageMatchingDsym(source, staged, root.path);
-      Uint8List image(int type, int uuid) =>
-          (ByteData(56)
-                ..setUint32(0, 0xfeedfacf, Endian.little)
-                ..setUint32(4, 0x0100000c, Endian.little)
-                ..setUint32(12, type, Endian.little)
-                ..setUint32(16, 1, Endian.little)
-                ..setUint32(20, 24, Endian.little)
-                ..setUint32(32, 0x1b, Endian.little)
-                ..setUint32(36, 24, Endian.little)
-                ..setUint8(55, uuid))
-              .buffer
-              .asUint8List();
       binary.writeAsBytesSync(image(6, 0));
       expect(await reuse(), isFalse);
       dwarf.parent.createSync(recursive: true);

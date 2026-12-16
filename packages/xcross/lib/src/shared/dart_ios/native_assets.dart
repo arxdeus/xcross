@@ -124,6 +124,7 @@ base class DartIosNativeAssets<T extends PlatformHostInterface> {
       String? path,
     })
     assemble,
+    Future<String> Function()? nativeAssetsRoot,
   }) async {
     final output = engineCache.targetPolicy.buildDirectory(
       projectRoot,
@@ -196,6 +197,7 @@ base class DartIosNativeAssets<T extends PlatformHostInterface> {
       normalized,
       output,
       projectRoot: projectRoot,
+      nativeAssetsRoot: await nativeAssetsRoot?.call(),
     );
     final frameworks = await nativeAssetFrameworks.stage(sources, output);
     await nativeAssetFrameworks.thin(frameworks, lipo: config.lipo);
