@@ -26,6 +26,7 @@ class UnitWorkflowTests(unittest.TestCase):
 
     def test_one_setup_per_native_host(self):
         self.assertEqual(re.findall(r'^  ([\w-]+):', JOBS, re.M), ['test'])
+        self.assertIn('name: hottest (${{ matrix.name }})', JOBS)
         self.assertIn('fail-fast: false', JOBS)
         self.assertIn('runs-on: ${{ matrix.runner }}', JOBS)
         self.assertCountEqual(re.findall(
@@ -34,16 +35,17 @@ class UnitWorkflowTests(unittest.TestCase):
             ('linux-arm64', 'ubuntu-24.04-arm', 'arm64'),
             ('windows-x64', 'windows-2022', 'x64'),
             ('windows-arm64', 'windows-11-arm', 'arm64'),
-            ('macos-arm64', 'macos-15', 'arm64'),
         ])
-        for command in ('actions/checkout@', 'dart-lang/setup-dart@', 'run: dart pub get'):
+        self.assertNotIn('macos', JOBS.lower())
+        for command in ('actions/checkout@', 'dart-lang/setup-dart@', 'run: dart pub get', '- name: Set up hottest'):
             self.assertEqual(JOBS.count(command), 1)
         self.assertIn('architecture: ${{ matrix.architecture }}', STEPS['Set up Dart'])
+        self.assertIn('uses: ./.github/actions/setup-hottest', STEPS['Set up hottest'])
         self.assertIn('submodules: true', STEPS['Checkout'])
 
     def test_independent_checks_keep_failures_red(self):
         self.assertEqual(list(STEPS), [
-            'Checkout', 'Set up Dart', 'Resolve dependencies', 'Test Windows setup linker selection',
+            'Checkout', 'Set up Dart', 'Set up hottest', 'Resolve dependencies', 'Test Windows setup linker selection',
             'Test packages', 'Test repo analyzer plugin', 'Build xcross bundle', 'Smoke-test bundled xcrun',
         ])
         self.assertNotIn('continue-on-error', WORKFLOW)
@@ -53,7 +55,7 @@ class UnitWorkflowTests(unittest.TestCase):
         self.assertIn('shell: powershell\n        run: .\\setup\\tests\\ios_linker_test.ps1\n', linker)
         for step in ('Test packages', 'Test repo analyzer plugin', 'Build xcross bundle'):
             self.assertIn("if: ${{ !cancelled() && steps.deps.outcome == 'success' }}\n", STEPS[step])
-        self.assertIn('working-directory: tool/repo_analyzer\n        run: dart test\n', STEPS['Test repo analyzer plugin'])
+        self.assertIn('working-directory: tool/repo_analyzer\n        run: dart pub global run hottest --isolate-files\n', STEPS['Test repo analyzer plugin'])
         build = STEPS['Build xcross bundle']
         self.assertIn('id: bundle\n', build)
         self.assertIn('working-directory: packages/xcross\n        run: dart run tool/build_xcross.dart\n', build)
@@ -72,7 +74,9 @@ class UnitWorkflowTests(unittest.TestCase):
                     dart() { echo "${PWD##*/} $*" >&2; [[ ${PWD##*/} != "$failure" ]]; }
                     failure=$1
                 ''' + script, 'test', failure], cwd=root, capture_output=True, text=True)
-                self.assertEqual(result.stderr.splitlines(), [f'{p} test' for p in packages])
+                self.assertEqual(result.stderr.splitlines(), [
+                    f'{p} pub global run hottest --isolate-files' for p in packages
+                ])
                 self.assertEqual(result.returncode, int(failure != 'none'))
 
 
