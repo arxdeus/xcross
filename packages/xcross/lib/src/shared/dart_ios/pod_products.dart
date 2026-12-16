@@ -10,6 +10,8 @@ import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/build/apple_native_toolchain.dart';
 import 'package:xcross/src/shared/apple/build/native_target_compiler.dart';
 import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
+import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
+import 'package:xcross/src/shared/cocoapods/pod_aggregate.dart';
 import 'package:xcross/src/shared/cocoapods/pod_assets.dart';
 import 'package:xcross/src/shared/cocoapods/pod_build.dart';
 import 'package:xcross/src/shared/cocoapods/pod_products.dart';
@@ -22,6 +24,7 @@ import 'package:xcross/src/shared/swiftpm/resource_manifest.dart';
 Future<
   ({
     PodProducts products,
+    ExtensionPodBuilder buildExtensionPods,
     NativeTargetCompiler<T> compiler,
     String output,
     List<SwiftPmResourceBundle> bundles,
@@ -72,20 +75,34 @@ buildInstalledPodProducts<T extends PlatformHostInterface>(
   if (build.existsSync()) await build.delete(recursive: true);
   final target =
       runtime.extensions.applicationTargetName(context.projectRoot) ?? 'Runner';
+  final paths = runtime.host.paths.context;
+  final file = paths.absolute(
+    directory,
+    'Pods',
+    'Pods.xcodeproj',
+    'project.pbxproj',
+  );
+  final project = PbxProjectReader(fs, paths).parseFile(file);
+  if (project == null) {
+    throw FlutterBuildError('Cannot read CocoaPods project: $file');
+  }
+  Future<PodProducts> compile(String name, String minimumOs, String out) =>
+      buildPods(
+        platform: runtime.policy.swiftAppTarget,
+        runner: runtime.runner,
+        compiler: compiler,
+        directory: directory,
+        installedProject: project,
+        appTarget: name,
+        enginePod: enginePod,
+        configuration: context.xcodeConfiguration,
+        minimumOs: minimumOs,
+        output: out,
+        frameworkSearchPaths: [runtime.policy.selectEngineSlice(xcframework)],
+      );
   final products = await runtime.runner.log.logStep(
     'Compiling Pods.xcodeproj',
-    () => buildPods(
-      platform: runtime.policy.swiftAppTarget,
-      runner: runtime.runner,
-      compiler: compiler,
-      directory: directory,
-      appTarget: target,
-      enginePod: enginePod,
-      configuration: context.xcodeConfiguration,
-      minimumOs: deployment.version,
-      output: output,
-      frameworkSearchPaths: [runtime.policy.selectEngineSlice(xcframework)],
-    ),
+    () => compile(target, deployment.version, output),
   );
   final assets = podAssets(
     fileSystem: fs,
@@ -95,8 +112,20 @@ buildInstalledPodProducts<T extends PlatformHostInterface>(
     configuration: context.xcodeConfiguration,
     minimumOs: deployment.version,
   );
+  var extensionIndex = 0;
   return (
     products: products,
+    buildExtensionPods: (String name, String minimumOs) async {
+      // A single aggregate may be Runner. Never use that fallback for widgets.
+      if (podAggregate(project, name, allowSingleFallback: false) == null) {
+        return null;
+      }
+      return await compile(
+        name,
+        minimumOs,
+        paths.join(output, 'extension-${extensionIndex++}'),
+      );
+    },
     compiler: compiler,
     output: output,
     bundles: assets.bundles,

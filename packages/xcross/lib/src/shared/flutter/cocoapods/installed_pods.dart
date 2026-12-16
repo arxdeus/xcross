@@ -72,6 +72,7 @@ Future<FlutterPodArtifacts?> buildFlutterPods<T extends PlatformHostInterface>(
   );
   final (
     :products,
+    buildExtensionPods: _,
     :compiler,
     :output,
     :bundles,

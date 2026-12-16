@@ -33,6 +33,7 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
   required String configuration,
   required String minimumOs,
   required String output,
+  PbxProject? installedProject,
   String enginePod = 'Flutter',
   List<String> frameworkSearchPaths = const [],
   List<String> macroArgs = const [],
@@ -41,7 +42,8 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
   final paths = runner.host.paths.context;
   final root = paths.absolute(directory, 'Pods');
   final file = paths.join(root, 'Pods.xcodeproj', 'project.pbxproj');
-  final project = PbxProjectReader(fs, paths).parseFile(file);
+  final project =
+      installedProject ?? PbxProjectReader(fs, paths).parseFile(file);
   if (project == null) {
     throw XcrossError('Cannot read CocoaPods project: $file');
   }
