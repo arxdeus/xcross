@@ -4,7 +4,6 @@
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
-import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/dartnative/dartnative_project_resolver.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_packer.dart';
 import 'package:xcross/src/shared/flutter/build/xcode_configuration.dart';
@@ -44,10 +43,8 @@ abstract final class FlutterPackOperation {
           .resolveArtifactJunctionCapabilities(workspace: workspace),
     );
     runtime.runner.log.logInfo('Version', packer.request.versions.describe());
-    final bundleDir = runtime.host.fileSystem.directory(
-      p.join(packer.outputDirectory, '${packer.appName}.app'),
-    );
-    if (bundleDir.existsSync()) await bundleDir.delete(recursive: true);
+    // AppleAppBundleAssembler swaps the staged app into place on success.
+    // Keep the previous app intact if resolution or compilation fails.
     final built = await packer.pack();
     return PackResult(
       outputPath: built.appPath,

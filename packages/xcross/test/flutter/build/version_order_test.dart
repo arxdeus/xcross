@@ -679,6 +679,44 @@ void main() {
     },
   );
 
+  test('DartNative validation preserves a previous Flutter app', () async {
+    final project = await Directory.systemTemp.createTemp('xcross-pack-dn-');
+    addTearDown(() => project.delete(recursive: true));
+    File(
+      p.join(project.path, 'pubspec.yaml'),
+    ).writeAsStringSync('name: demo\n');
+    File(p.join(project.path, 'ios', 'Runner', 'Info.plist'))
+      ..createSync(recursive: true)
+      ..writeAsStringSync(
+        '<plist version="1.0"><dict><key>CFBundleIdentifier</key>'
+        '<string>org.example.demo</string></dict></plist>',
+      );
+    final runtime = testIPhoneRuntime();
+    final previous = File(
+      p.join(
+        runtime.policy.outputDirectory(project.path),
+        'demo.app',
+        'Runner',
+      ),
+    )..createSync(recursive: true);
+    await expectLater(
+      FlutterPackOperation.pack(
+        runtime: runtime,
+        options: const FlutterBuildOptions(pub: false),
+        projectRoot: project.path,
+        dartNative: true,
+      ),
+      throwsA(
+        isA<FlutterBuildError>().having(
+          (error) => error.message,
+          'message',
+          contains('dartnative dependency'),
+        ),
+      ),
+    );
+    expect(previous.existsSync(), isTrue);
+  });
+
   test(
     'unreadable xcconfig (FileSystemException) falls back to project.pbxproj',
     () async {
