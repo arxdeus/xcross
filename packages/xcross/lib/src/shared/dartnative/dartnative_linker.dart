@@ -55,7 +55,6 @@ final class DartNativeLinker<T extends PlatformHostInterface> {
       binary = await native.compile(
         sources,
         generateRunnerSupport: false,
-        linkPodRegistrant: false,
         exportSymbols: true,
         swiftIncludePaths: [
           for (final map

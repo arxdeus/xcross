@@ -259,7 +259,6 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
     bool useMainStoryboard = false,
     FlutterBuildMode buildMode = FlutterBuildMode.debug,
     bool generateRunnerSupport = true,
-    bool linkPodRegistrant = true,
     bool exportSymbols = false,
     List<String> swiftIncludePaths = const [],
     FlutterPodArtifacts? pods,
@@ -513,7 +512,7 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
         neededFrameworks: nativeAssetFrameworks,
         linkerInputPaths: [
           if (!loadObjects) ?pluginsLibrary,
-          if (linkPodRegistrant) ?pods?.registrant,
+          ?pods?.registrant,
           ...?pods?.products.libraries,
         ],
         otherLdFlags: flags,

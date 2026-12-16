@@ -185,7 +185,7 @@ void main() {
               frameworkPaths: ['/pods/frameworks'],
               linkFlags: ['-framework', 'dartnative_ios'],
             ),
-            registrant: '/pods/registrant.a',
+            registrant: null,
             registration: PluginRegistration.empty,
             bundles: [],
             resources: [],
@@ -201,7 +201,7 @@ void main() {
         }
         expect(args.join(' '), isNot(contains('XcrossRunnerSupport')));
         expect(args, isNot(contains('-dead_strip')));
-        expect(args, isNot(contains('/pods/registrant.a')));
+        expect(args, isNot(contains(endsWith('libXcrossPodRegistrant.a'))));
         expect(args, isNot(contains('-fvisibility=hidden')));
         expect(args.contains('-S'), mode == FlutterBuildMode.release);
         final swift = calls.firstWhere(
