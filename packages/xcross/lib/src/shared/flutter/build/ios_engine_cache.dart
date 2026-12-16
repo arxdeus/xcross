@@ -87,6 +87,14 @@ final class IosEngineCache<T extends PlatformHostInterface> {
     'engine',
   );
 
+  /// DN also ships bin/flutter, but its artifacts are not interchangeable
+  /// with stock Flutter, even when both SDKs pin the same engine hash.
+  late final bool isDartNative = ['dn', 'dn.bat'].any(
+    (name) => host.fileSystem
+        .file(host.paths.context.join(flutterRoot, 'bin', name))
+        .existsSync(),
+  );
+
   String get engineHash => _readEngineHash();
 
   String get _userEngineRoot =>
@@ -97,7 +105,7 @@ final class IosEngineCache<T extends PlatformHostInterface> {
   /// xcross cache. On macOS it also holds the `gen_snapshot_arm64` that
   /// compiles for that engine.
   String get engineDirectory {
-    if (_sdkIosEngineUsable) return _flutterSdkIosEngineDir;
+    if (isDartNative || _sdkIosEngineUsable) return _flutterSdkIosEngineDir;
 
     return host.paths.context.join(_userEngineRoot, engineArtifact);
   }
@@ -115,7 +123,9 @@ final class IosEngineCache<T extends PlatformHostInterface> {
     final revision = sdkIosEngineRevision;
     // When Flutter does not keep this directory current, only positive
     // evidence that it matches the engine is good enough.
-    if (!_flutterManagesIosArtifacts) return _matchesEngine(revision);
+    if (isDartNative || !_flutterManagesIosArtifacts) {
+      return _matchesEngine(revision);
+    }
     return !_isStale(revision);
   }
 
@@ -125,16 +135,22 @@ final class IosEngineCache<T extends PlatformHostInterface> {
   /// Engine revision of the iOS artifacts inside the Flutter SDK, or `null`
   /// when nothing records one.
   ///
-  /// The framework's own `Info.plist` (`FlutterEngine`) is authoritative,
+  /// DN embeds a different upstream revision in both device and simulator
+  /// plists. Its precache stamp tracks the actual SDK artifact set instead.
+  /// For stock Flutter the framework's own `Info.plist` (`FlutterEngine`) is authoritative,
   /// since it travels with the binary. Where flutter_tools keeps the
   /// directory current, `bin/cache/ios-sdk.stamp` is the fallback.
   @visibleForTesting
-  String? get sdkIosEngineRevision =>
-      _frameworkInfoString(
-        host.paths.context.join(_flutterSdkIosEngineDir, 'Flutter.xcframework'),
-        'FlutterEngine',
-      ) ??
-      (_flutterManagesIosArtifacts ? _readStamp('ios-sdk') : null);
+  String? get sdkIosEngineRevision => isDartNative
+      ? _readStamp('ios-sdk')
+      : _frameworkInfoString(
+              host.paths.context.join(
+                _flutterSdkIosEngineDir,
+                'Flutter.xcframework',
+              ),
+              'FlutterEngine',
+            ) ??
+            (_flutterManagesIosArtifacts ? _readStamp('ios-sdk') : null);
 
   /// Engine revision of the host snapshots and patched SDK inside the
   /// Flutter SDK, from `bin/cache/flutter_sdk.stamp`.
@@ -237,7 +253,7 @@ final class IosEngineCache<T extends PlatformHostInterface> {
       final framework = _entryNames(context.join(slice, 'Flutter.framework'));
       return framework.contains('Flutter') && framework.contains('Info.plist');
     }
-    return true;
+    return !isDartNative;
   }
 
   Set<String> _entryNames(String path) {
@@ -335,6 +351,7 @@ final class IosEngineCache<T extends PlatformHostInterface> {
       _flutterSdkEngineRoot,
       hostEngineCacheDirectory,
     );
+    if (isDartNative) return flutterSdkDirectory;
     final hasHostArtifacts =
         !_isStale(sdkCommonEngineRevision) &&
         [
@@ -377,6 +394,7 @@ final class IosEngineCache<T extends PlatformHostInterface> {
       _flutterSdkEngineRoot,
       hostEngineCacheDirectory,
     );
+    if (isDartNative) return flutterSdkDirectory;
     final hasFontSubset =
         _matchesEngine(_readStamp('font-subset')) &&
         _hasFontSubsetArtifacts(flutterSdkDirectory);
@@ -417,6 +435,7 @@ final class IosEngineCache<T extends PlatformHostInterface> {
       'common',
       mode.patchedSdk,
     );
+    if (isDartNative) return flutterSdkDirectory;
     final sdkCommonIsCurrent = !_isStale(sdkCommonEngineRevision);
     if (sdkCommonIsCurrent &&
         host.fileSystem.directory(flutterSdkDirectory).existsSync()) {
@@ -440,6 +459,7 @@ final class IosEngineCache<T extends PlatformHostInterface> {
         if (text.isNotEmpty) return text;
       }
     }
+    if (isDartNative) _missingDnArtifact('engine revision');
     throw FlutterBuildError(
       'IosEngineCache: Could not determine engine hash. Neither\n'
       'bin/internal/engine.version nor bin/cache/engine.stamp present under\n'
@@ -448,9 +468,28 @@ final class IosEngineCache<T extends PlatformHostInterface> {
     );
   }
 
-  /// Verify required iOS engine artifacts are present, downloading each set
-  /// from `storage.googleapis.com` if missing. Safe to call repeatedly.
+  /// Verify required iOS engine artifacts are present.
+  /// Only stock Flutter may download missing sets from Google storage.
   Future<void> ensureArtifactsAvailable() async {
+    if (isDartNative) {
+      if (!_sdkIosEngineUsable) {
+        _missingDnArtifact(
+          '$engineArtifact ${target.buildPlatform.platformName} framework',
+        );
+      }
+      // DN ships the host snapshots without Impeller's shader tools.
+      if (!_matchesEngine(sdkCommonEngineRevision) ||
+          !host.fileSystem.file(vmSnapshotData).existsSync() ||
+          !host.fileSystem.file(isolateSnapshotData).existsSync() ||
+          !host.fileSystem
+              .file(
+                host.paths.context.join(patchedSdkRoot, 'platform_strong.dill'),
+              )
+              .existsSync()) {
+        _missingDnArtifact('host snapshots or ${mode.patchedSdk}');
+      }
+      return;
+    }
     _warnAboutStaleSdkArtifacts();
     if (!host.fileSystem.directory(flutterXcframework).existsSync()) {
       await _downloadIosArtifacts();
@@ -469,6 +508,11 @@ final class IosEngineCache<T extends PlatformHostInterface> {
     }
     _markUsed();
   }
+
+  Never _missingDnArtifact(String artifact) => throw FlutterBuildError(
+    'Missing or stale DartNative $artifact under $flutterRoot. '
+    'Run `dn precache --ios --force` with this SDK.',
+  );
 
   /// Name of the stamp `xcross cache prune` reads to tell a cache entry
   /// still in use from one left behind by an old Flutter version.
@@ -491,6 +535,13 @@ final class IosEngineCache<T extends PlatformHostInterface> {
   /// Make sure the required icon tree-shaking tools are present, downloading
   /// the host `font-subset.zip` if needed.
   Future<void> ensureFontSubsetAvailable() async {
+    if (isDartNative) {
+      if (!_matchesEngine(_readStamp('font-subset')) ||
+          !_hasFontSubsetArtifacts(_fontSubsetDir)) {
+        _missingDnArtifact('font-subset');
+      }
+      return;
+    }
     if (_hasFontSubsetArtifacts(_fontSubsetDir)) return;
     final url =
         '$flutterArtifactBaseUrl/$engineHash/$hostArtifactPlatform/font-subset.zip';

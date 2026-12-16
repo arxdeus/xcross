@@ -572,6 +572,104 @@ void main() {
       sdk = p.join(flutterRoot, 'bin', 'cache', 'artifacts', 'engine');
     });
 
+    group('DartNative', testOn: '!windows', () {
+      final needsPrecache = throwsA(
+        isA<XcrossBuildError>().having(
+          (error) => error.toString(),
+          'message',
+          contains('dn precache --ios --force'),
+        ),
+      );
+
+      setUp(() {
+        File(p.join(flutterRoot, 'bin', 'flutter')).createSync();
+        File(p.join(flutterRoot, 'bin', 'dn')).createSync();
+        for (final stamp in ['ios-sdk', 'flutter_sdk', 'font-subset']) {
+          writeStamp(stamp, 'engine-hash');
+        }
+        _writeEngineFramework(
+          p.join(sdk, 'ios', 'Flutter.xcframework', 'ios-arm64'),
+          folded: false,
+          engineRevision: 'upstream-hash',
+        );
+        for (final name in [
+          'vm_isolate_snapshot.bin',
+          'isolate_snapshot.bin',
+          'font-subset',
+          'const_finder.dart.snapshot',
+        ]) {
+          File(p.join(sdk, 'linux-arm64', name)).createSync(recursive: true);
+        }
+        File(
+          p.join(sdk, 'common', 'flutter_patched_sdk', 'platform_strong.dill'),
+        ).createSync(recursive: true);
+      });
+
+      test(
+        'trusts DN stamps over plist without requiring Impeller or touching shared cache',
+        () async {
+          Directory(userEngine('ios')).createSync(recursive: true);
+          final engine = cache();
+          await engine.ensureArtifactsAvailable();
+          await engine.ensureFontSubsetAvailable();
+          expect(engine.engineDirectory, p.join(sdk, 'ios'));
+          expect(
+            engine.vmSnapshotData,
+            p.join(sdk, 'linux-arm64', 'vm_isolate_snapshot.bin'),
+          );
+          expect(engine.fontSubset, p.join(sdk, 'linux-arm64', 'font-subset'));
+          expect(
+            File(
+              p.join(cacheRoot, 'engine-hash', IosEngineCache.lastUsedStamp),
+            ).existsSync(),
+            isFalse,
+          );
+        },
+      );
+
+      test('dn.bat requires the selected simulator slice', () async {
+        File(
+          p.join(flutterRoot, 'bin', 'dn'),
+        ).renameSync(p.join(flutterRoot, 'bin', 'dn.bat'));
+        final simulator = IosEngineCache(
+          targetPolicy: SimulatorFlutterTarget(SimulatorTarget(host)),
+          hostTools: hostTools,
+          flutterRoot: flutterRoot,
+          cacheRoot: cacheRoot,
+          log: _log(),
+          downloader: _downloader(),
+        );
+        await expectLater(simulator.ensureArtifactsAvailable(), needsPrecache);
+        _writeEngineFramework(
+          p.join(
+            sdk,
+            'ios',
+            'Flutter.xcframework',
+            'ios-arm64_x86_64-simulator',
+          ),
+          folded: false,
+        );
+        await simulator.ensureArtifactsAvailable();
+      });
+
+      test(
+        'never substitutes shared artifacts for stale or incomplete DN sets',
+        () async {
+          _writeHostArtifacts(userEngine('linux-arm64'), (name) => name);
+          final engine = cache();
+          for (final stamp in ['ios-sdk', 'flutter_sdk']) {
+            writeStamp(stamp, 'stale');
+            await expectLater(engine.ensureArtifactsAvailable(), needsPrecache);
+            writeStamp(stamp, 'engine-hash');
+          }
+          File(engine.isolateSnapshotData).deleteSync();
+          await expectLater(engine.ensureArtifactsAvailable(), needsPrecache);
+          File(engine.fontSubset).deleteSync();
+          await expectLater(engine.ensureFontSubsetAvailable(), needsPrecache);
+        },
+      );
+    });
+
     test(
       testOn: '!windows',
       'reuses SDK iOS engine built for the current engine',
