@@ -50,6 +50,7 @@ void main() {
     );
     // Deliberately non-executable: --no-pub must not invoke dn.
     write('$sdk/bin/dn');
+    Directory('$sdk/bin/internal').createSync();
     write('$root/flutter/bin/flutter');
   });
   Future<FlutterBuildContext<LinuxHost>> resolve({
@@ -171,6 +172,31 @@ dartnative:
     },
   );
   group('DartNativeProjectResolver', () {
+    test('resolves a PATH symlink to the SDK', () async {
+      Link('$root/flutter/bin/dn').createSync('$sdk/bin/dn');
+      final context = await resolve(configured: false);
+      expect(context.flutterRoot, Directory(sdk).resolveSymbolicLinksSync());
+    }, testOn: '!windows');
+    test('rejects a PATH wrapper without SDK directories', () async {
+      final wrapper = write('$root/flutter/bin/dn', '#!/bin/sh\nexit 1\n');
+      expect((await Process.run('chmod', ['+x', wrapper.path])).exitCode, 0);
+      await expectLater(
+        resolve(configured: false),
+        failsWith('Invalid DartNative SDK'),
+      );
+    }, testOn: '!windows');
+    test('accepts a direct dependency missing from the lockfile', () async {
+      write('$root/pubspec.lock', 'packages: {}');
+      expect((await resolve()).flutterRoot, sdk);
+    });
+    test('rejects a transitive dependency in the lockfile', () async {
+      write('$root/pubspec.yaml', 'name: example\n');
+      write(
+        '$root/pubspec.lock',
+        'packages:\n  dartnative: {dependency: transitive}\n',
+      );
+      await expectLater(resolve(), failsWith('dartnative dependency'));
+    });
     test(
       '--no-pub uses DN_ROOT instead of FLUTTER_ROOT without launching dn',
       () async {

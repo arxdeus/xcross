@@ -15,6 +15,7 @@ final class PubspecInfo {
     this.assetEntries = const [],
     this.fonts = const [],
     this.shaders = const [],
+    this.directDependencies = const {},
     this.dependencies = const [],
     this.version,
   });
@@ -76,5 +77,9 @@ final class PubspecInfo {
   final List<PubspecShader> shaders;
 
   /// Package names under `dependencies:` (excluding `dev_dependencies`).
+  final Set<String> directDependencies;
+
+  /// Locked package names excluding direct dev dependencies, or the direct
+  /// dependencies when no lock data is available.
   final List<String> dependencies;
 }

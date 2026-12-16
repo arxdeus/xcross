@@ -33,7 +33,7 @@ final class DartNativeProjectResolver<T extends PlatformHostInterface> {
     final paths = runtime.host.paths.context;
     final fs = runtime.host.fileSystem;
     final project = request.projectRoot;
-    if (!isDartNativeProject(fs, paths, project)) {
+    if (!request.pubspec.directDependencies.contains('dartnative')) {
       throw FlutterBuildError(
         'Expected a DartNative app with a dartnative dependency in pubspec.yaml.',
       );
@@ -67,6 +67,12 @@ final class DartNativeProjectResolver<T extends PlatformHostInterface> {
     if (!fs.file(dn).existsSync()) {
       throw FlutterBuildError(
         'DartNative launcher missing at $dn. Set DN_ROOT to the DartNative SDK directory.',
+      );
+    }
+    if (!fs.directory(paths.join(root, 'bin', 'internal')).existsSync() &&
+        !fs.directory(paths.join(root, 'bin', 'cache')).existsSync()) {
+      throw FlutterBuildError(
+        'Invalid DartNative SDK at $root. Set DN_ROOT to the SDK directory.',
       );
     }
     runner.log.logTrace('DartNative SDK: $root');

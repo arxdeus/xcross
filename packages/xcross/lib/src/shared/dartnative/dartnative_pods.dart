@@ -23,11 +23,6 @@ Future<DartIosPodArtifacts> buildDartNativePods<
   final fs = runtime.host.fileSystem;
   final directory = p.join(context.projectRoot, 'ios');
   requireDartNativeBinding(fs, context.projectRoot);
-  if (!fs.file(p.join(directory, 'Podfile')).existsSync()) {
-    throw FlutterBuildError(
-      'Missing ios/Podfile. Restore the DartNative Podfile to install dartnative_ios.',
-    );
-  }
   await runtime.runner.log.logStep('Installing CocoaPods', () async {
     await ensureDartNativeRoot(fs, directory, context.flutterRoot);
     await installPods(runner: runtime.runner, directory: directory);

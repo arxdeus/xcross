@@ -30,13 +30,21 @@ final class PubspecInfoReader {
       ...?_valueOf<YamlMap>(doc['flutter']),
       if (assetSection != null) ...?_valueOf<YamlMap>(doc[assetSection]),
     };
+    final Object? node = doc['dependencies'];
+    final direct = node is YamlMap
+        ? {
+            for (final key in node.keys)
+              if (key is String) key,
+          }
+        : <String>{};
     return PubspecInfo(
       name: name,
       usesMaterialDesign: flutter['uses-material-design'] == true,
       assetEntries: _parseAssets(flutter['assets']),
       fonts: _parseFonts(flutter['fonts']),
       shaders: _parseShaders(flutter['shaders']),
-      dependencies: _parseDependencies(projectRoot, doc['dependencies']),
+      directDependencies: direct,
+      dependencies: _parseDependencies(projectRoot, direct),
       version: doc['version']?.toString().trim(),
     );
   }
@@ -79,13 +87,7 @@ final class PubspecInfoReader {
     ];
   }
 
-  List<String> _parseDependencies(String projectRoot, Object? node) {
-    final direct = node is YamlMap
-        ? {
-            for (final key in node.keys)
-              if (key is String) key,
-          }
-        : <String>{};
+  List<String> _parseDependencies(String projectRoot, Set<String> direct) {
     final lockFile = fileSystem.file(paths.join(projectRoot, 'pubspec.lock'));
     if (!lockFile.existsSync()) return direct.toList();
 
