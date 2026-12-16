@@ -247,8 +247,8 @@ final class HostSwiftPackages {
   /// merged), or null when there is none.
   final String? xcodeprojPath;
 
-  /// The highest `IPHONEOS_DEPLOYMENT_TARGET` the app targets declare (Xcode
-  /// builds their packages for it), or null when none does.
+  /// The active `IPHONEOS_DEPLOYMENT_TARGET`, or the highest declared by app
+  /// targets when no configuration is available. Null when unset.
   final String? deploymentTarget;
 
   bool get isEmpty => products.isEmpty;

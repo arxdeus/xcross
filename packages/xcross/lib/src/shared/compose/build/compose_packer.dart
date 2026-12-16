@@ -313,13 +313,28 @@ final class ComposePacker<T extends PlatformHostInterface> {
   }
 
   /// The Swift packages the app targets of the iOS app's `*.xcodeproj` link.
-  HostSwiftPackages readHostPackages() =>
-      (_readHostPackages ??
-      (project) => readHostSwiftPackages(
-        files: runner.host.fileSystem,
-        paths: p.context,
-        iosAppDir: project.iosAppPath,
-      ))(project);
+  HostSwiftPackages readHostPackages() {
+    final declared =
+        _readHostPackages?.call(project) ??
+        readHostSwiftPackages(
+          files: runner.host.fileSystem,
+          paths: p.context,
+          iosAppDir: project.iosAppPath,
+        );
+    // The reader takes the maximum across configurations. Once Xcode settings
+    // are resolved, use only the active configuration, even when it leaves
+    // the target unset. SwiftPM, pods and the host must agree on this value.
+    final config = project.iosConfig;
+    if (config == null) return declared;
+    return HostSwiftPackages(
+      packages: declared.packages,
+      products: declared.products,
+      packageResolvedPath: declared.packageResolvedPath,
+      xcodeprojPath: declared.xcodeprojPath,
+      deploymentTarget: config.buildSettings['IPHONEOS_DEPLOYMENT_TARGET']
+          ?.trim(),
+    );
+  }
 
   /// Fails fast, before the network and the slow Kotlin compile, when the
   /// Swift sources import a module that neither the Darwin SDK nor the
@@ -559,22 +574,13 @@ final class ComposePacker<T extends PlatformHostInterface> {
                 commandLineSpiller: context.commandLineSpiller,
                 macroPlugins: macroPlugins,
               ).build;
-          // Without packages, the call (and so the swiftc arguments) is
-          // exactly what it was before Swift packages were supported.
-          return packages == null
-              ? build(
-                  project: project,
-                  frameworkPath: frameworkPath,
-                  toolchain: toolchain,
-                  deploymentTarget: deploymentTarget,
-                )
-              : build(
-                  project: project,
-                  frameworkPath: frameworkPath,
-                  toolchain: toolchain,
-                  packages: packages,
-                  deploymentTarget: deploymentTarget,
-                );
+          return build(
+            project: project,
+            frameworkPath: frameworkPath,
+            toolchain: toolchain,
+            packages: packages,
+            deploymentTarget: deploymentTarget,
+          );
         case KmpEntryKind.frameworkOnly:
           throw StateError('unreachable');
       }

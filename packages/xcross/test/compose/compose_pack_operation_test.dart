@@ -14,6 +14,7 @@ import 'package:xcross/src/shared/compose/build/compose_pack_operation.dart';
 import 'package:xcross/src/shared/compose/build/compose_packer.dart';
 import 'package:xcross/src/shared/compose/build/gradle_klib_builder.dart';
 import 'package:xcross/src/shared/compose/models/compose_build_options.dart';
+import 'package:xcross/src/shared/compose/project/ios_app_config.dart';
 import 'package:xcross/src/shared/compose/project/kmp_project.dart';
 import 'package:xcross/src/shared/compose/swift/swift_import.dart';
 import 'package:xcross/src/shared/compose/swiftpm/host_package_link.dart';
@@ -721,7 +722,11 @@ kotlin {
     });
 
     group('Swift import preflight', () {
-      KmpProject withImports(String root, List<SwiftImport> imports) {
+      KmpProject withImports(
+        String root,
+        List<SwiftImport> imports, {
+        IosAppConfig? iosConfig,
+      }) {
         final base = _project(root, KmpEntryKind.swiftApp);
         return KmpProject(
           root: base.root,
@@ -733,6 +738,7 @@ kotlin {
           appName: base.appName,
           swiftSources: base.swiftSources,
           swiftImports: imports,
+          iosConfig: iosConfig,
         );
       }
 
@@ -1054,49 +1060,72 @@ kotlin {
           expect(appLink, same(link));
         });
 
-        test('hand the xcodeproj deployment target to the runner and the '
-            'app when it declares no package', () async {
-          String? runnerTarget;
-          String? appTarget;
+        final release = IosAppConfig.fromSettings({
+          'IPHONEOS_DEPLOYMENT_TARGET': '15.0',
+        }, configuration: 'Release');
+        test('SwiftPM receives the active Release deployment target', () {
           final packer = _packer(
             session,
             events: [],
-            project: withImports('/proj', []),
-            readHostPackages: (_) => const HostSwiftPackages(
-              packages: [],
-              products: [],
-              packageResolvedPath: null,
-              xcodeprojPath: '/proj/iosApp/iosApp.xcodeproj',
+            project: withImports('/proj', [], iosConfig: release),
+            readHostPackages: (_) => HostSwiftPackages(
+              packages: declared.packages,
+              products: declared.products,
+              packageResolvedPath: declared.packageResolvedPath,
+              xcodeprojPath: declared.xcodeprojPath,
               deploymentTarget: '18.2',
             ),
-            swiftRunner:
-                ({
-                  required project,
-                  required frameworkPath,
-                  required toolchain,
-                  packages,
-                  deploymentTarget,
-                }) async {
-                  expect(packages, isNull);
-                  runnerTarget = deploymentTarget;
-                  return 'Runner';
-                },
-            assembleApp:
-                ({
-                  required project,
-                  required runnerPath,
-                  required frameworkPath,
-                  packages,
-                  deploymentTarget,
-                }) async {
-                  appTarget = deploymentTarget;
-                  return 'Demo.app';
-                },
           );
-          await packer.pack();
-          expect(runnerTarget, '18.2');
-          expect(appTarget, '18.2');
+          final packages = packer.readHostPackages();
+          expect(packages.products, declared.products);
+          expect(hostPackagesDeploymentTarget(packages), '15.0');
         });
+
+        for (final (config, expected) in [(null, '18.2'), (release, '15.0')]) {
+          test('runner and app without packages use $expected for '
+              '${config?.configuration ?? "unconfigured host"}', () async {
+            String? runnerTarget;
+            String? appTarget;
+            final packer = _packer(
+              session,
+              events: [],
+              project: withImports('/proj', [], iosConfig: config),
+              readHostPackages: (_) => const HostSwiftPackages(
+                packages: [],
+                products: [],
+                packageResolvedPath: null,
+                xcodeprojPath: '/proj/iosApp/iosApp.xcodeproj',
+                deploymentTarget: '18.2',
+              ),
+              swiftRunner:
+                  ({
+                    required project,
+                    required frameworkPath,
+                    required toolchain,
+                    packages,
+                    deploymentTarget,
+                  }) async {
+                    expect(packages, isNull);
+                    runnerTarget = deploymentTarget;
+                    return 'Runner';
+                  },
+              assembleApp:
+                  ({
+                    required project,
+                    required runnerPath,
+                    required frameworkPath,
+                    packages,
+                    deploymentTarget,
+                  }) async {
+                    appTarget = deploymentTarget;
+                    return 'Demo.app';
+                  },
+            );
+            await packer.pack();
+            expect(runnerTarget, expected);
+            expect(appTarget, expected);
+          });
+        }
 
         test('reject an import the built packages do not provide', () async {
           final events = <String>[];
