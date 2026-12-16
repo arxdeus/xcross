@@ -20,38 +20,6 @@ void main() {
 
   tearDown(() => tmp.delete(recursive: true));
 
-  test('DartNative prefers native bindings in the DN manifest', () async {
-    final discovery = PluginDiscovery(LinuxHost().fileSystem);
-    File(p.join(tmp.path, '.flutter-plugins-dependencies')).writeAsStringSync(
-      '{"plugins":{"ios":[{"name":"legacy","path":"legacy"}]}}',
-    );
-    expect(
-      discovery.discoverSync(tmp.path, dartNative: true).single.name,
-      'legacy',
-    );
-    File(p.join(tmp.path, '.dn-plugins-dependencies')).writeAsStringSync('''
-      {"plugins":{"ios":[
-        {"name":"dartnative_ios","path":"bindings","native_build":true},
-        {"name":"facade","path":"other","native_build":false}
-      ]}}
-    ''');
-    final root = p.join(tmp.path, 'bindings');
-    await File(
-      p.join(root, 'ios', 'dartnative_ios.podspec'),
-    ).create(recursive: true);
-    await File(
-      p.join(root, 'pubspec.yaml'),
-    ).writeAsString('flutter: {plugin: {platforms: {ios: {ffiPlugin: true}}}}');
-    final binding = (await discovery.discover(
-      tmp.path,
-      dartNative: true,
-    )).single;
-    expect(binding.name, 'dartnative_ios');
-    expect(binding.usesCocoaPods, isTrue);
-    expect(binding.pluginClassIos, isNull);
-    expect((await discovery.discover(tmp.path)).single.name, 'legacy');
-  });
-
   void writeDependenciesFile(Map<String, Object?> json) {
     File(
       p.join(tmp.path, '.flutter-plugins-dependencies'),

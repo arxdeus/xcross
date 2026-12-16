@@ -15,11 +15,13 @@ import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
 import 'package:xcross/src/shared/cocoapods/pod_assets.dart';
 import 'package:xcross/src/shared/cocoapods/pod_build.dart';
 import 'package:xcross/src/shared/cocoapods/pod_install.dart';
+import 'package:xcross/src/shared/cocoapods/pod_products.dart';
 import 'package:xcross/src/shared/flutter/build/ios_plugins.dart';
 import 'package:xcross/src/shared/flutter/build/plugin_registration.dart';
 import 'package:xcross/src/shared/flutter/constants.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
+import 'package:xcross/src/shared/swiftpm/resource_manifest.dart';
 
 /// Install with the project's Podfile, including its own Flutter helper and
 /// post_install hooks. Keep the compatibility layer scoped to this process.
@@ -54,25 +56,6 @@ Future<void> installFlutterPods<T extends PlatformHostInterface>({
   }
 }
 
-/// The upstream Podfile loads bin/podhelper.rb from this setting. Keep the
-/// rest of the settings written by `dn pub get` intact when moving SDKs.
-Future<void> ensureDartNativeRoot(
-  HostFileSystemInterface fs,
-  String directory,
-  String root,
-) async {
-  final file = fs.file(p.join(directory, 'DartNative', 'Generated.xcconfig'));
-  final text = file.existsSync() ? await file.readAsString() : '';
-  final setting = 'DN_ROOT=$root';
-  final pattern = RegExp(r'^DN_ROOT=[^\r\n]*', multiLine: true);
-  final updated = pattern.hasMatch(text)
-      ? text.replaceAll(pattern, setting)
-      : '$setting\n$text';
-  if (updated == text) return;
-  await file.parent.create(recursive: true);
-  await file.writeAsString(updated);
-}
-
 Future<FlutterPodArtifacts?> buildFlutterPods<T extends PlatformHostInterface>(
   FlutterBuildContext<T> context,
   List<IosPlugin> discovered,
@@ -85,89 +68,34 @@ Future<FlutterPodArtifacts?> buildFlutterPods<T extends PlatformHostInterface>(
   final xcframework = runtime
       .engineCache(context.flutterRoot, mode: mode)
       .flutterXcframework;
-  await runtime.runner.log.logStep('Installing CocoaPods', () async {
-    if (context.dartNative) {
-      await ensureDartNativeRoot(fs, directory, context.flutterRoot);
-      await installPods(runner: runtime.runner, directory: directory);
-    } else {
-      await installFlutterPods(
-        runner: runtime.runner,
-        directory: directory,
-        xcframework: xcframework,
-      );
-    }
-  });
-  final deployment = context.deploymentTarget;
-  final sdk =
-      runtime.sdkRepository.current() ??
-      (throw FlutterBuildError('No Darwin Swift SDK installed.'));
-  final iosSdk = runtime.sdkRepository.iosSdk(sdk, target: deployment.platform);
-  final resources = darwinSwiftResourceDir(sdk.bundle);
-  final compiler = NativeTargetCompiler<T>(
-    runner: runtime.runner,
-    createError: FlutterBuildError.new,
-    toolchain: AppleNativeToolchain(
-      buildPlatform: deployment.platform,
-      sdkPath: iosSdk,
-      sdkVersion: darwinSdkVersion(iosSdk) ?? defaultDarwinSdkVersion,
-      ld64Lld: await runtime.toolchain.resolveLd64Lld(),
-      commandLineSpiller: runtime.commandLineSpiller,
-      sdkBundlePath: sdk.swiftSdkPath,
-      swiftc: await runtime.runner.locateTool('swiftc'),
-      clang: await runtime.toolchain.resolveDarwinClang(iosSdk),
-      clangxx: await runtime.toolchain.resolveDarwinClang(
-        iosSdk,
-        name: 'clang++',
-      ),
-      llvmAr:
-          await runtime.toolchain.locateLlvmTool('llvm-ar') ??
-          await runtime.runner.which('ar'),
-      swiftResourceDir: resources,
-      clangBuiltinsDir: darwinClangBuiltinsDir(resources, fs),
-      subframeworksDir: darwinSubframeworksDir(iosSdk),
-    ),
-  );
-  final output = runtime.policy.buildDirectory(
-    context.projectRoot,
-    'xcross-flutter-pods',
-  );
-  final build = fs.directory(output);
-  if (build.existsSync()) await build.delete(recursive: true);
-  final target =
-      runtime.extensions.applicationTargetName(context.projectRoot) ?? 'Runner';
-  // Both helpers declare a placeholder pod. The app links the engine itself.
-  final enginePod = context.dartNative ? 'DartNativeCore' : 'Flutter';
-  final products = await runtime.runner.log.logStep(
-    'Compiling Pods.xcodeproj',
-    () => buildPods(
-      platform: runtime.policy.swiftAppTarget,
+  await runtime.runner.log.logStep(
+    'Installing CocoaPods',
+    () => installFlutterPods(
       runner: runtime.runner,
-      compiler: compiler,
       directory: directory,
-      appTarget: target,
-      enginePod: enginePod,
-      configuration: context.xcodeConfiguration,
-      minimumOs: deployment.version,
-      output: output,
-      frameworkSearchPaths: [runtime.policy.selectEngineSlice(xcframework)],
+      xcframework: xcframework,
     ),
   );
-  final assets = podAssets(
-    fileSystem: fs,
+  final (
+    :products,
+    :compiler,
+    :output,
+    :bundles,
+    :resources,
+  ) = await buildInstalledPodProducts(
+    context,
     directory: directory,
-    appTarget: target,
-    enginePod: enginePod,
-    configuration: context.xcodeConfiguration,
-    minimumOs: deployment.version,
+    xcframework: xcframework,
+    enginePod: 'Flutter',
+    outputName: 'xcross-flutter-pods',
   );
-  // DartNative bindings expose FFI symbols, not Flutter plugin registrants.
-  final candidates = context.dartNative ? const <IosPlugin>[] : discovered;
+  final deployment = context.deploymentTarget;
   final registration = PluginRegistration.discover(
-    candidates,
+    discovered,
     installedPods: products.modules.keys.toSet(),
   );
   final plugins = [
-    for (final plugin in candidates)
+    for (final plugin in discovered)
       if (products.modules.containsKey(plugin.name) &&
           plugin.pluginClassIos != null)
         IosPlugin(
@@ -213,6 +141,93 @@ Future<FlutterPodArtifacts?> buildFlutterPods<T extends PlatformHostInterface>(
     products: products,
     registrant: registrant,
     registration: registration,
+    bundles: bundles,
+    resources: resources,
+  );
+}
+
+/// Compile an already installed Pods project without invoking SDK helpers
+/// or generating plugin registration code.
+Future<
+  ({
+    PodProducts products,
+    NativeTargetCompiler<T> compiler,
+    String output,
+    List<SwiftPmResourceBundle> bundles,
+    List<SwiftPmBundleResource> resources,
+  })
+>
+buildInstalledPodProducts<T extends PlatformHostInterface>(
+  FlutterBuildContext<T> context, {
+  required String directory,
+  required String xcframework,
+  required String enginePod,
+  required String outputName,
+}) async {
+  final runtime = context.runtime;
+  final fs = runtime.host.fileSystem;
+  final deployment = context.deploymentTarget;
+  final sdk =
+      runtime.sdkRepository.current() ??
+      (throw FlutterBuildError('No Darwin Swift SDK installed.'));
+  final iosSdk = runtime.sdkRepository.iosSdk(sdk, target: deployment.platform);
+  final resources = darwinSwiftResourceDir(sdk.bundle);
+  final compiler = NativeTargetCompiler<T>(
+    runner: runtime.runner,
+    createError: FlutterBuildError.new,
+    toolchain: AppleNativeToolchain(
+      buildPlatform: deployment.platform,
+      sdkPath: iosSdk,
+      sdkVersion: darwinSdkVersion(iosSdk) ?? defaultDarwinSdkVersion,
+      ld64Lld: await runtime.toolchain.resolveLd64Lld(),
+      commandLineSpiller: runtime.commandLineSpiller,
+      sdkBundlePath: sdk.swiftSdkPath,
+      swiftc: await runtime.runner.locateTool('swiftc'),
+      clang: await runtime.toolchain.resolveDarwinClang(iosSdk),
+      clangxx: await runtime.toolchain.resolveDarwinClang(
+        iosSdk,
+        name: 'clang++',
+      ),
+      llvmAr:
+          await runtime.toolchain.locateLlvmTool('llvm-ar') ??
+          await runtime.runner.which('ar'),
+      swiftResourceDir: resources,
+      clangBuiltinsDir: darwinClangBuiltinsDir(resources, fs),
+      subframeworksDir: darwinSubframeworksDir(iosSdk),
+    ),
+  );
+  final output = runtime.policy.buildDirectory(context.projectRoot, outputName);
+  final build = fs.directory(output);
+  if (build.existsSync()) await build.delete(recursive: true);
+  final target =
+      runtime.extensions.applicationTargetName(context.projectRoot) ?? 'Runner';
+  final products = await runtime.runner.log.logStep(
+    'Compiling Pods.xcodeproj',
+    () => buildPods(
+      platform: runtime.policy.swiftAppTarget,
+      runner: runtime.runner,
+      compiler: compiler,
+      directory: directory,
+      appTarget: target,
+      enginePod: enginePod,
+      configuration: context.xcodeConfiguration,
+      minimumOs: deployment.version,
+      output: output,
+      frameworkSearchPaths: [runtime.policy.selectEngineSlice(xcframework)],
+    ),
+  );
+  final assets = podAssets(
+    fileSystem: fs,
+    directory: directory,
+    appTarget: target,
+    enginePod: enginePod,
+    configuration: context.xcodeConfiguration,
+    minimumOs: deployment.version,
+  );
+  return (
+    products: products,
+    compiler: compiler,
+    output: output,
     bundles: assets.bundles,
     resources: assets.resources,
   );

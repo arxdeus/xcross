@@ -300,8 +300,7 @@ final class PluginDiscovery {
   PluginDiscovery(this.fileSystem);
   final HostFileSystemInterface fileSystem;
 
-  /// Read `.dn-plugins-dependencies` for DartNative, falling back to the
-  /// legacy manifest just like the SDK podhelper.
+  /// Every iOS plugin listed in `<projectRoot>/.flutter-plugins-dependencies`.
   ///
   /// Returns an empty list (never throws) if the file is missing or has no
   /// `plugins.ios` entries — absence of the file just means no plugins were
@@ -309,16 +308,13 @@ final class PluginDiscovery {
   /// callers decide whether that's fatal.
   ///
   /// Throws [FlutterBuildError] only if the file exists but holds bad JSON.
-  Future<List<IosPlugin>> discover(
-    String projectRoot, {
-    bool dartNative = false,
-  }) async => discoverSync(projectRoot, dartNative: dartNative);
+  Future<List<IosPlugin>> discover(String projectRoot) async =>
+      discoverSync(projectRoot);
 
-  List<IosPlugin> discoverSync(String projectRoot, {bool dartNative = false}) {
-    final dn = fileSystem.file(p.join(projectRoot, '.dn-plugins-dependencies'));
-    final file = dartNative && dn.existsSync()
-        ? dn
-        : fileSystem.file(p.join(projectRoot, '.flutter-plugins-dependencies'));
+  List<IosPlugin> discoverSync(String projectRoot) {
+    final file = fileSystem.file(
+      p.join(projectRoot, '.flutter-plugins-dependencies'),
+    );
     if (!file.existsSync()) return const [];
 
     final Object? manifest;
@@ -332,15 +328,14 @@ final class PluginDiscovery {
       return [
         for (final entry in entries)
           if (entry case {'name': final String name, 'path': final String path})
-            if (!dartNative || entry['native_build'] != false)
-              IosPlugin(
-                fileSystem: fileSystem,
-                name: name,
-                packageRoot: _resolve(path, projectRoot),
-                // Absent for the overwhelming majority of plugins; only the
-                // shared-source Apple ones set it.
-                sharedDarwinSource: entry['shared_darwin_source'] == true,
-              ),
+            IosPlugin(
+              fileSystem: fileSystem,
+              name: name,
+              packageRoot: _resolve(path, projectRoot),
+              // Absent for the overwhelming majority of plugins; only the
+              // shared-source Apple ones set it.
+              sharedDarwinSource: entry['shared_darwin_source'] == true,
+            ),
       ];
     }
     return const [];
