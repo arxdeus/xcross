@@ -5,9 +5,6 @@ description: Turn an Xcode.xip into a private iOS SDK, once, without installing 
 
 iOS headers, frameworks and Swift module interfaces only ship inside Xcode. xcross reads them straight out of the archive, once, and turns them into a Swift SDK bundle your Linux or Windows Swift toolchain can build against.
 
-> [!WARNING]
-> **You are solely responsible for complying with Apple’s SDK license.** Sections 2.5 and 2.7 of the [Xcode and Apple SDKs Agreement](https://www.apple.com/legal/sla/docs/xcode.pdf) prohibit installing or using the iOS SDK on non-Apple-branded hardware. Review the terms that apply to your Xcode version before running `xcross sdk install`.
-
 ```flow
 archive | Xcode.xip | from xcodereleases.com
 package | xar → pbzx → cpio | pure-Dart readers
@@ -24,6 +21,9 @@ lock | Stays private | Apple-licensed. It lives in your config directory, never 
 ```
 
 ## Install
+
+> [!WARNING]
+> **You are solely responsible for complying with Apple’s SDK license.** Sections 2.5 and 2.7 of the [Xcode and Apple SDKs Agreement](https://www.apple.com/legal/sla/docs/xcode.pdf) prohibit installing or using the iOS SDK on non-Apple-branded hardware. Review the terms that apply to your Xcode version before running `xcross sdk install`.
 
 ```powershell tab="Windows"
 xcross sdk install C:\Downloads\Xcode.xip

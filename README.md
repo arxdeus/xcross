@@ -18,9 +18,6 @@
 
 xcross builds your iOS app with the official Swift and LLVM toolchains, signs it with your Apple ID or an App Store Connect API key, installs it on a real iPhone, launches it, and gives you hot reload, all from a Windows or Linux machine (macOS works too). It supports **Flutter**, **Compose Multiplatform**, and **Swift / Xcode** projects (`.xcodeproj`, `.xcworkspace`, and `Package.swift`), and is not a wrapper around `flutter build ios` or `xcodebuild`. See [How it works](docs/how-it-works.md).
 
-> [!WARNING]
-> **You are solely responsible for complying with Apple’s SDK license.** Sections 2.5 and 2.7 of the [Xcode and Apple SDKs Agreement](https://www.apple.com/legal/sla/docs/xcode.pdf) prohibit installing or using the iOS SDK on non-Apple-branded hardware. xcross’s support for Windows and Linux does not change these terms.
-
 | Feature | Details |
 |---|---|
 | **Native Windows & Linux** | Runs on the host with official Swift and LLVM toolchains. No VM, no WSL, no macOS |
@@ -109,14 +106,22 @@ swift --version
 
 On Windows, `xcross setup` can install Swift for you, after asking. On macOS, use the Swift from Xcode or the Command Line Tools.
 
-Then install the remaining tools and extract the iOS SDK:
+Then install the remaining tools:
 
 ```sh
 xcross setup                                 # LLVM, Python, pymobiledevice3 (asks before each step)
-xcross sdk install ~/Downloads/Xcode.xip     # once, takes a while
 ```
 
-`xcross setup` picks the script for your package manager (winget, Scoop, Chocolatey, apt, dnf, pacman, Homebrew), shows its source and SHA-256, and asks before running it. Use `--manager <name>` to choose one and `--yes` to skip prompts. See [Host setup](docs/setup.md) and [Darwin SDK](docs/darwin-sdk.md).
+`xcross setup` picks the script for your package manager (winget, Scoop, Chocolatey, apt, dnf, pacman, Homebrew), shows its source and SHA-256, and asks before running it. Use `--manager <name>` to choose one and `--yes` to skip prompts. See [Host setup](docs/setup.md).
+
+Next, extract the iOS SDK from `Xcode.xip`. See [Darwin SDK](docs/darwin-sdk.md).
+
+> [!WARNING]
+> **You are solely responsible for complying with Apple’s SDK license.** Sections 2.5 and 2.7 of the [Xcode and Apple SDKs Agreement](https://www.apple.com/legal/sla/docs/xcode.pdf) prohibit installing or using the iOS SDK on non-Apple-branded hardware.
+
+```sh
+xcross sdk install ~/Downloads/Xcode.xip     # once, takes a while
+```
 
 For Compose Multiplatform, also run `xcross compose setup` (needs JDK 21+).
 

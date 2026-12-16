@@ -5,9 +5,6 @@ description: What your Windows or Linux host, your iPhone and your project need 
 
 ## Host
 
-> [!WARNING]
-> **You are solely responsible for complying with [Apple’s SDK license](https://www.apple.com/legal/sla/docs/xcode.pdf).** It prohibits installing or using the iOS SDK on non-Apple-branded hardware.
-
 ```matrix
 Tool | Flutter | Compose | Get it
 Swift **6.4+** | yes | yes | [swift.org](https://www.swift.org/install/)
@@ -19,6 +16,8 @@ Flutter SDK | yes | no | [flutter.dev](https://flutter.dev)
 JDK 21+ | no | yes | any vendor
 Kotlin/Native | no | yes | via `compose setup`
 ```
+
+**iOS SDK:** You are solely responsible for complying with [Apple’s SDK license](https://www.apple.com/legal/sla/docs/xcode.pdf), which prohibits installing or using the iOS SDK on non-Apple-branded hardware.
 
 > [!IMPORTANT]
 > Install **Swift 6.4 or newer** first (on macOS, the Swift paired with your Xcode). `setup`, `sdk install` and the doctors reject older swift.org toolchains. `xcross sdk install` patches the SDK for the active Swift toolchain, so switching Swift later means re-running it.
