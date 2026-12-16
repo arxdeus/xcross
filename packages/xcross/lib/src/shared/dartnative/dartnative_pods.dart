@@ -9,6 +9,7 @@ import 'dart:convert';
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
+import 'package:package_config/package_config.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/cocoapods/pod_install.dart';
 import 'package:xcross/src/shared/dart_ios/build_model.dart';
@@ -22,7 +23,7 @@ Future<DartIosPodArtifacts> buildDartNativePods<
   final runtime = context.runtime;
   final fs = runtime.host.fileSystem;
   final directory = p.join(context.projectRoot, 'ios');
-  requireDartNativeBinding(fs, context.projectRoot);
+  await requireDartNativeBinding(fs, context.projectRoot);
   await runtime.runner.log.logStep('Installing CocoaPods', () async {
     await ensureDartNativeRoot(fs, directory, context.flutterRoot);
     await installPods(runner: runtime.runner, directory: directory);
@@ -44,7 +45,10 @@ Future<DartIosPodArtifacts> buildDartNativePods<
 }
 
 /// The upstream podhelper resolves the paths and installs the FFI bindings.
-void requireDartNativeBinding(HostFileSystemInterface fs, String projectRoot) {
+Future<void> requireDartNativeBinding(
+  HostFileSystemInterface fs,
+  String projectRoot,
+) async {
   final dn = fs.file(p.join(projectRoot, '.dn-plugins-dependencies'));
   final file = dn.existsSync()
       ? dn
@@ -60,9 +64,24 @@ void requireDartNativeBinding(HostFileSystemInterface fs, String projectRoot) {
       for (final entry in entries) {
         if (entry case {
           'name': 'dartnative_ios',
-          'path': String(),
+          'path': final String path,
         } when entry['native_build'] != false) {
-          return;
+          // An empty plugin graph can remove the DN manifest while leaving
+          // legacy metadata behind. Check the package the podhelper would use.
+          final resolved = await findPackageConfigAndUri(
+            Uri.directory(p.absolute(projectRoot)),
+            loader: (uri) async {
+              final config = fs.file(p.fromUri(uri));
+              return config.existsSync() ? await config.readAsBytes() : null;
+            },
+          );
+          final root = resolved?.config['dartnative_ios']?.root;
+          if (root != null &&
+              path.isNotEmpty &&
+              p.equals(p.fromUri(root), p.absolute(projectRoot, path))) {
+            return;
+          }
+          break;
         }
       }
     }

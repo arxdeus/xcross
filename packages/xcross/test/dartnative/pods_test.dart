@@ -17,7 +17,7 @@ void main() {
       final dir = await Directory.systemTemp.createTemp('xcross_dn_manifest-');
       addTearDown(() => dir.delete(recursive: true));
       final fs = LinuxHost().fileSystem;
-      void check() => requireDartNativeBinding(fs, dir.path);
+      Future<void> check() => requireDartNativeBinding(fs, dir.path);
       final missing = throwsA(
         isA<FlutterBuildError>().having(
           (e) => e.toString(),
@@ -25,23 +25,37 @@ void main() {
           contains('dn pub get'),
         ),
       );
-      expect(check, missing);
+      await expectLater(check(), missing);
       const binding =
           '{"plugins":{"ios":[{"name":"dartnative_ios","path":"bindings"}]}}';
       await File(
         p.join(dir.path, '.flutter-plugins-dependencies'),
       ).writeAsString(binding);
-      check();
+      final config = File(
+        p.join(dir.path, '.dart_tool', 'package_config.json'),
+      );
+      await config.parent.create();
+      const empty = '{"configVersion":2,"packages":[]}';
+      const active =
+          '{"configVersion":2,"packages":[{"name":"dartnative_ios","rootUri":"../bindings/"}]}';
+      await config.writeAsString(empty);
+      await expectLater(check(), missing);
+      await config.writeAsString(active.replaceFirst('bindings', 'other'));
+      await expectLater(check(), missing);
+      await config.writeAsString(active);
+      await check();
       final dn = File(p.join(dir.path, '.dn-plugins-dependencies'));
       await dn.writeAsString(
         '{"plugins":{"ios":[{"name":"dartnative_ios","path":"bindings","native_build":false}]}}',
       );
-      expect(check, missing);
+      await expectLater(check(), missing);
       await dn.writeAsString(binding);
-      check();
+      await check();
+      await config.writeAsString(empty);
+      await expectLater(check(), missing);
       await dn.writeAsString('{');
-      expect(
-        check,
+      await expectLater(
+        check(),
         throwsA(
           isA<FlutterBuildError>().having(
             (e) => e.toString(),
