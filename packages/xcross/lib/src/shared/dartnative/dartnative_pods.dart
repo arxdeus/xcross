@@ -41,6 +41,7 @@ Future<DartIosPodArtifacts> buildDartNativePods<
     registration: PluginRegistration.empty,
     bundles: pods.bundles,
     resources: pods.resources,
+    buildExtensionPods: pods.buildExtensionPods,
   );
 }
 
