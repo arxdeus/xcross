@@ -45,8 +45,9 @@ class UnitWorkflowTests(unittest.TestCase):
 
     def test_independent_checks_keep_failures_red(self):
         self.assertEqual(list(STEPS), [
-            'Checkout', 'Set up Dart', 'Set up hottest', 'Resolve dependencies', 'Test Windows setup linker selection',
-            'Test packages', 'Test repo analyzer plugin', 'Build xcross bundle', 'Smoke-test bundled xcrun',
+            'Checkout', 'Set up Dart', 'Set up hottest', 'Resolve dependencies', 'Restore hottest cache',
+            'Test Windows setup linker selection', 'Test packages', 'Test repo analyzer plugin',
+            'Save hottest cache', 'Build xcross bundle', 'Smoke-test bundled xcrun',
         ])
         self.assertNotIn('continue-on-error', WORKFLOW)
         self.assertIn('id: deps\n        run: dart pub get', STEPS['Resolve dependencies'])
@@ -63,6 +64,21 @@ class UnitWorkflowTests(unittest.TestCase):
         self.assertIn("if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}\n", smoke)
         self.assertIn('run: bash .github/scripts/smoke_xcrun.sh packages/xcross/build/cli/*/bundle\n', smoke)
 
+    def test_hottest_cache_is_host_specific_and_only_main_can_save(self):
+        restore = STEPS['Restore hottest cache']
+        save = STEPS['Save hottest cache']
+        self.assertIn('uses: actions/cache/restore@', restore)
+        self.assertNotIn('if:', restore)
+        self.assertIn('hottest-${{ runner.os }}-${{ runner.arch }}-${{ steps.dart.outputs.dart-version }}-', restore)
+        self.assertIn("${{ hashFiles('pubspec.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}", restore)
+        self.assertIn("restore-keys: |\n            ${{ env.PREFIX }}${{ hashFiles('pubspec.lock') }}-\n            ${{ env.PREFIX }}\n", restore)
+        self.assertIn('path: &hottest-paths |\n            ${{ runner.temp }}/suite-1/hottest\n            ${{ runner.temp }}/suite-2/hottest\n', restore)
+        self.assertIn('XDG_CACHE_HOME: ${{ runner.temp }}/suite-2', STEPS['Test repo analyzer plugin'])
+        self.assertIn('uses: actions/cache/save@', save)
+        self.assertIn("if: always() && github.ref == 'refs/heads/main' && steps.hottest-cache.outcome == 'success'\n", save)
+        self.assertIn('path: *hottest-paths', save)
+        self.assertIn('key: ${{ steps.hottest-cache.outputs.cache-primary-key }}', save)
+
     def test_package_loop_runs_every_test_and_propagates_failure(self):
         packages = 'xcross cli_kit apple_developer_kit darwin_sdk_kit dart_mobile_device frontend_server_kit image_codec'.split()
         script = textwrap.dedent(STEPS['Test packages'].split('run: |\n')[1])
@@ -71,11 +87,12 @@ class UnitWorkflowTests(unittest.TestCase):
                 (Path(root) / 'packages' / package).mkdir(parents=True)
             for failure in ('none', 'xcross', 'image_codec'):
                 result = subprocess.run(['bash', '-eo', 'pipefail', '-c', '''
-                    dart() { echo "${PWD##*/} $*" >&2; [[ ${PWD##*/} != "$failure" ]]; }
+                    RUNNER_TEMP=$PWD
+                    dart() { echo "${XDG_CACHE_HOME##*/} ${PWD##*/} $*" >&2; [[ ${PWD##*/} != "$failure" ]]; }
                     failure=$1
                 ''' + script, 'test', failure], cwd=root, capture_output=True, text=True)
                 self.assertEqual(result.stderr.splitlines(), [
-                    f'{p} pub global run hottest --isolate-files' for p in packages
+                    f'suite-{1 + i // 4} {p} pub global run hottest --isolate-files' for i, p in enumerate(packages)
                 ])
                 self.assertEqual(result.returncode, int(failure != 'none'))
 

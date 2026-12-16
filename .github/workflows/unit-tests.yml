@@ -47,6 +47,7 @@ jobs:
           submodules: true
 
       - name: Set up Dart
+        id: dart
         # v1
         uses: dart-lang/setup-dart@65eb853c7ba17dde3be364c3d2858773e7144260
         with:
@@ -60,6 +61,20 @@ jobs:
         id: deps
         run: dart pub get
 
+      - name: Restore hottest cache
+        id: hottest-cache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        env:
+          PREFIX: hottest-${{ runner.os }}-${{ runner.arch }}-${{ steps.dart.outputs.dart-version }}-${{ hashFiles('.github/actions/setup-hottest/action.yml') }}-
+        with:
+          path: &hottest-paths |
+            ${{ runner.temp }}/suite-1/hottest
+            ${{ runner.temp }}/suite-2/hottest
+          key: ${{ env.PREFIX }}${{ hashFiles('pubspec.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ${{ env.PREFIX }}${{ hashFiles('pubspec.lock') }}-
+            ${{ env.PREFIX }}
+
       # Keep failures red, but run independent checks after successful setup.
       - name: Test Windows setup linker selection
         if: runner.os == 'Windows'
@@ -72,12 +87,19 @@ jobs:
         run: |
           set -uo pipefail
           failed=()
-          for package in xcross cli_kit apple_developer_kit darwin_sdk_kit \
-            dart_mobile_device frontend_server_kit image_codec; do
-            echo "::group::hottest packages/$package"
-            (cd "packages/$package" && dart pub global run hottest --isolate-files) || failed+=("$package")
-            echo "::endgroup::"
-          done
+          run_suite() {
+            export XDG_CACHE_HOME="$RUNNER_TEMP/$1"
+            shift
+            for package in "$@"; do
+              echo "::group::hottest packages/$package"
+              (cd "packages/$package" && dart pub global run hottest --isolate-files) || failed+=("$package")
+              echo "::endgroup::"
+            done
+          }
+          # hottest keeps four project kernels per cache. The analyzer is
+          # the fourth project in suite-2.
+          run_suite suite-1 xcross cli_kit apple_developer_kit darwin_sdk_kit
+          run_suite suite-2 dart_mobile_device frontend_server_kit image_codec
           if [ "${#failed[@]}" -gt 0 ]; then
             echo "::error::hottest failed in: ${failed[*]}"
             exit 1
@@ -85,8 +107,17 @@ jobs:
 
       - name: Test repo analyzer plugin
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        env:
+          XDG_CACHE_HOME: ${{ runner.temp }}/suite-2
         working-directory: tool/repo_analyzer
         run: dart pub global run hottest --isolate-files
+
+      - name: Save hottest cache
+        if: always() && github.ref == 'refs/heads/main' && steps.hottest-cache.outcome == 'success'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: *hottest-paths
+          key: ${{ steps.hottest-cache.outputs.cache-primary-key }}
 
       # Builds the release bundle layout (without the macro server, which
       # needs Swift) and runs the shipped xcrun, catching a launcher that
