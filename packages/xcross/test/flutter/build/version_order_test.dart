@@ -688,7 +688,7 @@ void main() {
     File(p.join(project.path, 'ios', 'Runner', 'Info.plist'))
       ..createSync(recursive: true)
       ..writeAsStringSync(
-        '<plist version="1.0"><dict><key>CFBundleIdentifier</key>'
+        '<plist version="1.0"><dict><key>CFBundleIdentifier</key> '
         '<string>org.example.demo</string></dict></plist>',
       );
     final runtime = testIPhoneRuntime();
