@@ -60,7 +60,6 @@ final class FlutterArtifactLinker<T extends PlatformHostInterface>
       warnings: context.warnings,
       compile: native.compile,
     ).build(usesMainStoryboard: () => native.mainStoryboard != null);
-    await native.updateSymbols(projectRunner);
     final binary =
         projectRunner ??
         await (_buildRunnerShim ??
@@ -78,6 +77,7 @@ final class FlutterArtifactLinker<T extends PlatformHostInterface>
           nativeAssetFrameworks: await native.requiredNativeFrameworks(),
           verbose: runtime.runner.log.isVerbose,
         );
+    await native.updateSymbols(binary, shim: projectRunner == null);
     final linked = await native.finish(
       binary,
       sceneDelegateClass: projectRunner == null || native.mainStoryboard != null

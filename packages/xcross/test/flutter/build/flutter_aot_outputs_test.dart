@@ -572,6 +572,30 @@ done
 
     String outputDir() => p.join(project, 'build', 'xcross-ios');
 
+    test('Runner symbols follow only successful app publications', () async {
+      final staged = File(p.join('$runner.dSYM', 'id'));
+      staged
+        ..createSync(recursive: true)
+        ..writeAsStringSync('old');
+      final dest = await assemble(FlutterBuildMode.release);
+      final published = File(p.join('$dest.dSYM', 'id'));
+      expect(published.readAsStringSync(), 'old');
+
+      staged
+        ..createSync(recursive: true)
+        ..writeAsStringSync('new');
+      Directory(app).renameSync('$app.hidden');
+      await expectLater(assemble(FlutterBuildMode.release), throwsA(anything));
+      expect(published.readAsStringSync(), 'old');
+      expect(staged.readAsStringSync(), 'new');
+
+      Directory('$app.hidden').renameSync(app);
+      await assemble(FlutterBuildMode.release);
+      expect(published.readAsStringSync(), 'new');
+      await assemble(FlutterBuildMode.debug);
+      expect(published.parent.existsSync(), isFalse);
+    });
+
     test('release places dSYMs beside the app; debug removes them', () async {
       dsym('$app.dSYM', 'App');
       dsym(

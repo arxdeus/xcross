@@ -98,17 +98,12 @@ final class NativeRunnerLink<T extends PlatformHostInterface> {
     return binary;
   }
 
-  Future<void> updateSymbols(String? projectRunner) async {
-    final dsym = runtime.host.fileSystem.directory(
-      runtime.host.paths.context.join(
-        runtime.policy.outputDirectory(projectRoot),
-        '${context.appName}.app.dSYM',
-      ),
-    );
+  Future<void> updateSymbols(String binary, {bool shim = false}) async {
+    // Keep symbols beside the intermediate Runner until its app is published.
+    final dsym = runtime.host.fileSystem.directory('$binary.dSYM');
     if (dsym.existsSync()) await dsym.delete(recursive: true);
-    if (projectRunner != null &&
-        options.buildMode == FlutterBuildMode.release) {
-      await projectRunnerBuilder.extractAndStrip(projectRunner, dsym.path);
+    if (!shim && options.buildMode == FlutterBuildMode.release) {
+      await projectRunnerBuilder.extractAndStrip(binary, dsym.path);
     }
   }
 

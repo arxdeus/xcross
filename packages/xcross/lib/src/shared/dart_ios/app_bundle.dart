@@ -301,6 +301,15 @@ abstract base class DartIosAppBundle<T extends PlatformHostInterface> {
         },
       ),
     );
+    final runnerSymbols = fileSystem.directory('${runner.runnerBinary}.dSYM');
+    final publishedSymbols = fileSystem.directory('$dest.dSYM');
+    if (publishedSymbols.existsSync()) {
+      await publishedSymbols.delete(recursive: true);
+    }
+    if (options.buildMode == FlutterBuildMode.release &&
+        runnerSymbols.existsSync()) {
+      await runnerSymbols.rename(publishedSymbols.path);
+    }
     await _publishDebugSymbols(
       appFramework: appFramework,
       engineSlice: engineSlice,

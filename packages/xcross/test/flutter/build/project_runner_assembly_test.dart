@@ -295,10 +295,7 @@ void main() {
         );
         expect(File(linked.runner.runnerBinary).existsSync(), isTrue);
         final binary = linked.runner.runnerBinary;
-        final dsym = p.join(
-          runtime.policy.outputDirectory(project.path),
-          'fixture.app.dSYM',
-        );
+        final dsym = '$binary.dSYM';
         expect(invocations[invocations.length - 2].args, [binary, dsym]);
         expect(invocations.last.label, 'llvm-strip');
         expect(invocations.last.args, ['-S', binary, '-o', binary]);
@@ -647,7 +644,7 @@ void main() {
 
         final linked = await linker.link(compiledArtifacts());
         expect(projectBuilderCalled, isFalse);
-        expect(stale.existsSync(), isFalse);
+        expect(stale.existsSync(), isTrue);
         expect(shimCalled, isTrue);
         expect(linked.runner.sceneDelegateClass, isNull);
         expect(
