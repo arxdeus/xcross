@@ -369,7 +369,7 @@ final class FlutterAssetsCompiler {
     }
     for (final family in info.fonts) {
       for (final font in family.fonts) {
-        final asset = await _resolveEntry(font.asset, root, package);
+        final asset = await _resolveFont(font.asset, root, package);
         if (!fileSystem.file(asset.source).existsSync()) {
           throw FlutterBuildError(
             '$owner: font asset not found: ${font.asset}',
@@ -453,14 +453,48 @@ final class FlutterAssetsCompiler {
     }
   }
 
+  // Font declarations are URI paths, unlike literal filenames found when
+  // listing asset directories. Decode once before resolving package prefixes.
+  Future<ResolvedFlutterAsset> _resolveFont(
+    String entry,
+    String root,
+    String? package,
+  ) {
+    final invalid = FlutterBuildError('Invalid font asset path: $entry');
+    try {
+      // Preserve literal filename delimiters instead of dropping a fragment or query.
+      final uri = Uri.parse(
+        entry.replaceAll('#', '%23').replaceAll('?', '%3F'),
+      );
+      final segments = uri.pathSegments;
+      if (uri.hasScheme ||
+          uri.hasAuthority ||
+          uri.hasAbsolutePath ||
+          segments.isEmpty ||
+          segments.any(
+            (part) =>
+                part.isEmpty ||
+                part == '.' ||
+                part == '..' ||
+                part.contains(RegExp(r'[/\\:\x00]')),
+          )) {
+        throw invalid;
+      }
+      return _resolveEntry(segments.join('/'), root, package);
+    } on FormatException {
+      throw invalid;
+    }
+  }
+
   Future<void> _copyPubspecFonts(
     String assetsDir,
     PubspecInfo pubspec,
     List<Map<String, Object?>> fonts,
   ) async {
     for (final family in pubspec.fonts) {
+      final descriptors = <Map<String, Object>>[];
       for (final font in family.fonts) {
-        final asset = await _resolveEntry(font.asset, projectRoot, null);
+        final asset = await _resolveFont(font.asset, projectRoot, null);
         final srcExists = fileSystem.file(asset.source).existsSync();
         if (!srcExists) {
           throw FlutterBuildError(
@@ -468,15 +502,12 @@ final class FlutterAssetsCompiler {
           );
         }
         await _copyFont(asset, assetsDir);
+        descriptors.add({
+          ...font.descriptor,
+          'asset': encodedAssetPath(asset.key),
+        });
       }
-      // FontManifest.json points directly at physical files, unlike AssetManifest.bin.
-      fonts.add({
-        'family': family.family,
-        'fonts': [
-          for (final font in family.fonts)
-            {...font.descriptor, 'asset': encodedAssetPath(font.asset)},
-        ],
-      });
+      fonts.add({'family': family.family, 'fonts': descriptors});
     }
   }
 
@@ -571,7 +602,7 @@ final class FlutterAssetsCompiler {
     for (final family in package.info.fonts) {
       final descriptors = <Map<String, Object>>[];
       for (final font in family.fonts) {
-        final asset = await _resolveEntry(
+        final asset = await _resolveFont(
           font.asset,
           package.root,
           package.name,

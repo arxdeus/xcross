@@ -11,6 +11,7 @@ import 'package:cli_kit/shared/process/process_models.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_asset_transformer.dart';
+import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/flutter_assets_compiler.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/flutter/project/pubspec_info_reader.dart';
@@ -230,7 +231,7 @@ $appAssets''');
   fonts:
     - family: Test
       fonts:
-        - asset: 'assets/My #字.ttf'
+        - asset: 'assets/My%20#字.ttf'
 ''',
       );
       final staged = p.join(tmp.path, 'sdk');
@@ -247,6 +248,79 @@ $appAssets''');
     },
   );
 
+  test(
+    'decodes package font URIs once and preserves literal percent',
+    () async {
+      writeProject(
+        appAssets: '''
+  fonts:
+    - family: Test
+      fonts:
+        - asset: packages/dep/My%20Font.ttf
+        - asset: assets/100%.ttf
+        - asset: assets/My%2520Font.ttf
+''',
+      );
+      write(p.join(tmp.path, 'dep', 'lib', 'My Font.ttf'), 'package');
+      write(p.join(app, 'assets', '100%.ttf'), 'percent');
+      write(p.join(app, 'assets', 'My%20Font.ttf'), 'literal');
+      final manifest = await bundle();
+      expect(
+        manifest.keys,
+        containsAll([
+          'packages/dep/My Font.ttf',
+          'assets/100%.ttf',
+          'assets/My%20Font.ttf',
+        ]),
+      );
+      expect(
+        File(p.join(out, 'packages/dep/My%20Font.ttf')).readAsStringSync(),
+        'package',
+      );
+      expect(
+        File(p.join(out, 'assets/100%25.ttf')).readAsStringSync(),
+        'percent',
+      );
+      expect(
+        File(p.join(out, 'assets/My%2520Font.ttf')).readAsStringSync(),
+        'literal',
+      );
+    },
+  );
+
+  for (final path in [
+    '%2e%2e/outside.ttf',
+    'assets/..%2F..%2Foutside.ttf',
+    '%5Coutside.ttf',
+    '/outside.ttf',
+    'assets/%FF.ttf',
+  ]) {
+    test('rejects unsafe font path $path', () async {
+      writeProject(
+        appAssets:
+            '''
+  fonts:
+    - family: Test
+      fonts:
+        - asset: '$path'
+''',
+      );
+      final outside = p.join(tmp.path, 'outside.ttf');
+      write(outside, 'unchanged');
+      await expectLater(
+        bundle(),
+        throwsA(
+          isA<FlutterBuildError>().having(
+            (e) => e.toString(),
+            'message',
+            contains('Invalid font asset path'),
+          ),
+        ),
+      );
+      expect(File(outside).readAsStringSync(), 'unchanged');
+    });
+  }
+
   test('writes package font descriptors in flutter_tools order', () async {
     writeProject(
       depAssets: '''
@@ -254,16 +328,16 @@ $appAssets''');
   fonts:
     - family: Test
       fonts:
-        - asset: font.ttf
+        - asset: My%20font.ttf
           style: italic
           weight: 600''',
     );
-    write(p.join(tmp.path, 'dep', 'font.ttf'), 'font');
+    write(p.join(tmp.path, 'dep', 'My font.ttf'), 'font');
     await bundle();
     expect(
       File(p.join(out, 'FontManifest.json')).readAsStringSync(),
       '[{"family":"packages/dep/Test","fonts":[{"weight":600,'
-      '"style":"italic","asset":"packages/dep/font.ttf"}]}]',
+      '"style":"italic","asset":"packages/dep/My%20font.ttf"}]}]',
     );
   });
 
