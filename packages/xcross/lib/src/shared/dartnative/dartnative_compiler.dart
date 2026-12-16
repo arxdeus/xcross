@@ -109,10 +109,23 @@ String dartNativeAssetsRoot(
     throw FlutterBuildError('Invalid DartNative config response');
   }
   final Object buildDir = decoded['build-dir'] ?? 'build';
-  if (buildDir is! String || paths.isAbsolute(buildDir)) {
+  if (buildDir is! String || buildDir.isEmpty || paths.isAbsolute(buildDir)) {
     throw FlutterBuildError('DartNative build-dir must be a relative path');
   }
-  return paths.normalize(
-    paths.join(projectRoot, buildDir, 'native_assets', 'ios'),
-  );
+  // dn's nativeAssetsBuildUri resolves this as a URI, not a literal path.
+  // For example, custom%20out and custom out refer to the same directory.
+  try {
+    final relative = Uri.parse('$buildDir/native_assets/ios/');
+    if (!relative.hasScheme &&
+        !relative.hasAuthority &&
+        !relative.hasQuery &&
+        !relative.hasFragment &&
+        relative.pathSegments.every((segment) => !segment.contains('/'))) {
+      final directory = paths.toUri('$projectRoot${paths.separator}');
+      return paths.normalize(paths.fromUri(directory.resolveUri(relative)));
+    }
+  } on FormatException {
+    // Never echo SDK config contents in a diagnostic.
+  }
+  throw FlutterBuildError('Invalid DartNative build-dir');
 }

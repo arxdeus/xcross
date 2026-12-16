@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/dart_ios/build_model.dart';
 import 'package:xcross/src/shared/dartnative/dartnative_bundle.dart';
+import 'package:xcross/src/shared/dartnative/dartnative_compiler.dart';
 import 'package:xcross/src/shared/dartnative/dartnative_pack_operation.dart';
 import 'package:xcross/src/shared/dartnative/dartnative_project_resolver.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
@@ -225,6 +226,36 @@ dartnative:
       });
     }
   });
+  test('dn defaults only for valid settings and never reports credentials', () {
+    String root(String settings) =>
+        dartNativeAssetsRoot(LinuxHost(), settings, '/project');
+    expect(root('{}'), '/project/build/native_assets/ios');
+    expect(
+      root('{"build-dir":"custom%20output"}'),
+      '/project/custom output/native_assets/ios',
+    );
+    expect(root('{"build-dir":"custom"}'), '/project/custom/native_assets/ios');
+    for (final settings in [
+      '{"license-key":"secret"',
+      '[]',
+      '{"build-dir":"/secret"}',
+      '{"build-dir":"https://secret"}',
+      '{"build-dir":"secret#fragment"}',
+      '{"build-dir":42}',
+    ]) {
+      expect(
+        () => root(settings),
+        throwsA(
+          isA<FlutterBuildError>().having(
+            (e) => e.toString(),
+            'message',
+            isNot(contains('secret')),
+          ),
+        ),
+      );
+    }
+  });
+
   group('DartNativeBundle', () {
     Future<DartIosBuildContext<LinuxHost>> project({
       String? flavor,
@@ -244,7 +275,7 @@ dartnative:
 ''');
       write(
         '$root/ios/Runner/Info.plist',
-        '<plist version="1.0"><dict><key>CFBundleIdentifier</key>'
+        '<plist version="1.0"><dict><key>CFBundleIdentifier</key> '
             '<string>org.example.demo</string></dict></plist>',
       );
       final request = DartNativePackOperation.resolveRequest(
@@ -306,6 +337,19 @@ dartnative:
         }
       },
     );
+    test('similarly named user keys survive the SDK flavor rewrite', () async {
+      final context = await project(defines: ['FLUTTER_APP_FLAVOR_LABEL=foo']);
+      final args = DartNativeBundle(context).arguments(assets);
+      expect(args.first, 'assemble');
+      expect(args.any((a) => a.startsWith('-dFlavor=')), isFalse);
+      expect(
+        context.dartDefines,
+        containsAll([
+          'FLUTTER_APP_FLAVOR=staging',
+          'FLUTTER_APP_FLAVOR_LABEL=foo',
+        ]),
+      );
+    });
     test('an explicit Dart flavor override survives SDK assembly', () async {
       final context = await project(
         flavor: 'prod',

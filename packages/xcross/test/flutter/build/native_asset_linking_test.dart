@@ -11,7 +11,6 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:darwin_sdk_kit/target/iphone/iphone_build_platform.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
-import 'package:xcross/src/shared/dartnative/dartnative_compiler.dart';
 import 'package:xcross/src/shared/errors/build_error.dart';
 import 'package:xcross/src/shared/flutter/build/runner_shim.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
@@ -38,41 +37,14 @@ void main() {
           .buffer
           .asUint8List();
 
-  test('dn defaults only for valid settings and never reports credentials', () {
-    String root(String settings) =>
-        dartNativeAssetsRoot(fixtureHost, settings, '/project');
-    expect(root('{}'), '/project/build/native_assets/ios');
-    for (final settings in [
-      '{"license-key":"secret"',
-      '[]',
-      '{"build-dir":"/secret"}',
-      '{"build-dir":42}',
-    ]) {
-      expect(
-        () => root(settings),
-        throwsA(
-          isA<XcrossBuildError>().having(
-            (e) => e.toString(),
-            'message',
-            isNot(contains('secret')),
-          ),
-        ),
-      );
-    }
-  });
-
   test(
-    'dn stages only the configured hook UUID, never stale output',
+    'an explicit hook root stages only its UUID, never stale output',
     testOn: '!windows',
     () async {
       final project = Directory.systemTemp.createTempSync('dn-hooks-');
       addTearDown(() => project.deleteSync(recursive: true));
       final output = '${project.path}/assemble';
-      final root = dartNativeAssetsRoot(
-        fixtureHost,
-        '{"build-dir":"custom"}',
-        project.path,
-      );
+      final root = '${project.path}/custom/native_assets/ios';
       File binary(String directory) =>
           File('$directory/foo.framework/foo')..createSync(recursive: true);
       final fresh = binary(root)..writeAsBytesSync(image(6, 2));

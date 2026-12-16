@@ -51,15 +51,17 @@ final class DartNativeBundle<T extends PlatformHostInterface> {
     // build bundle handles the configured license and demo token. Its
     // release target is assets-only. It accepts neither an iOS hook SDK
     // nor flavor overrides (even as an explicit FLUTTER_APP_FLAVOR).
-    final explicitFlavor = options.dartDefines.any(
-      (d) => d.startsWith('${DartDefines.appFlavor}='),
+    // dn reserves the whole prefix in build bundle and strips matching
+    // keys during assemble when -dFlavor is present.
+    final hasFlavorPrefix = options.dartDefines.any(
+      (d) => d.startsWith(DartDefines.appFlavor),
     );
     // dn build bundle reads the manifest default itself. Keep that path for
     // default-flavor apps so they still receive the SDK's debug license.
     final defaultFlavor = context.request.pubspec.defaultFlavor;
     if (mode.isJit &&
         iosSdk == null &&
-        !explicitFlavor &&
+        !hasFlavorPrefix &&
         options.flavor == defaultFlavor) {
       final paths = context.runtime.host.paths.context;
       final output = paths.dirname(paths.dirname(assets));
@@ -91,7 +93,7 @@ final class DartNativeBundle<T extends PlatformHostInterface> {
       ),
       // -dFlavor instructs the SDK to replace even an explicit Dart define.
       // The native configuration and iOS assets still use options.flavor.
-      if (options.flavor case final flavor? when !explicitFlavor)
+      if (options.flavor case final flavor? when !hasFlavorPrefix)
         '-dFlavor=$flavor',
       '-dDnAppId=${context.bundleId}',
       '-dTreeShakeIcons=${options.shakesIcons}',
