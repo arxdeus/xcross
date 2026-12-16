@@ -288,6 +288,49 @@ $appAssets''');
     },
   );
 
+  test('preserves reserved escapes from the SDK font URI', () async {
+    writeProject(
+      appAssets: '''
+  fonts:
+    - family: Test
+      fonts:
+        - asset: assets/A%40B.ttf
+''',
+    );
+    final staged = p.join(tmp.path, 'sdk');
+    write(p.join(app, 'assets', 'A@B.ttf'), 'original');
+    write(p.join(staged, 'assets', 'A%40B.ttf'), 'subset');
+    final manifest = await bundle(assembledFonts: staged);
+    expect(manifest['assets/A@B.ttf'], ['assets/A@B.ttf']);
+    expect(
+      File(p.join(out, 'assets', 'A%40B.ttf')).readAsStringSync(),
+      'subset',
+    );
+    expect(File(p.join(out, 'assets', 'A@B.ttf')).existsSync(), isFalse);
+    expect(
+      File(p.join(out, 'FontManifest.json')).readAsStringSync(),
+      contains('assets/A%40B.ttf'),
+    );
+  });
+
+  test('allows colons in nested POSIX font filenames', () async {
+    writeProject(
+      appAssets: '''
+  fonts:
+    - family: Test
+      fonts:
+        - asset: assets/A:B.ttf
+''',
+    );
+    write(p.join(app, 'assets', 'A:B.ttf'), 'original');
+    final manifest = await bundle();
+    expect(manifest['assets/A:B.ttf'], ['assets/A:B.ttf']);
+    expect(
+      File(p.join(out, 'assets', 'A:B.ttf')).readAsStringSync(),
+      'original',
+    );
+  }, testOn: '!windows');
+
   for (final path in [
     '%2e%2e/outside.ttf',
     'assets/..%2F..%2Foutside.ttf',
