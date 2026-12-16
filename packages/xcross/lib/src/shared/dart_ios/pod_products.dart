@@ -115,12 +115,12 @@ buildInstalledPodProducts<T extends PlatformHostInterface>(
   var extensionIndex = 0;
   return (
     products: products,
-    buildExtensionPods: (String name, String minimumOs) async {
+    buildExtensionPods: (String name, String minimumOs) {
       // A single aggregate may be Runner. Never use that fallback for widgets.
       if (podAggregate(project, name, allowSingleFallback: false) == null) {
-        return null;
+        return Future<PodProducts?>.value();
       }
-      return await compile(
+      return compile(
         name,
         minimumOs,
         paths.join(output, 'extension-${extensionIndex++}'),
