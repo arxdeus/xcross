@@ -213,35 +213,40 @@ final class FlutterArtifactLinker<T extends PlatformHostInterface>
     String? moduleName;
     final projectRunnerBuilder =
         _projectRunnerBuilder ?? ProjectRunnerBuilder(runtime);
-    final projectRunner = await ProjectRunner.forRuntime(
-      runtime,
-      projectRoot: projectRoot,
-      baseConfiguration: xcodeBaseConfiguration(options.buildMode),
-      flavor: options.flavor,
-      warnings: context.warnings,
-      compile: (sources) async {
-        mainStoryboard = await _mainStoryboard();
-        final binary = await projectRunnerBuilder.build(
-          sources: sources,
-          useMainStoryboard: mainStoryboard != null,
-          sdk: darwin,
-          flutterXcframework: xcframework,
-          outputDir: _buildDirectory('xcross-flutter-runner-project'),
-          deploymentTarget: deploymentTarget,
-          buildMode: options.buildMode,
-          pods: pods,
-          pluginsLibrary: pluginsLibrary,
-          pluginLinkArguments: pluginLinkArguments,
-          pluginProducts: pluginProducts,
-          pluginModulesDir: pluginModulesDir,
-          pluginFrameworkPaths: pluginFrameworkPaths,
-          pluginModuleMapFiles: pluginModuleMapFiles,
-          nativeAssetFrameworks: nativeAssetFrameworks,
+    final projectRunner =
+        await ProjectRunner.forRuntime(
+          runtime,
+          projectRoot: projectRoot,
+          baseConfiguration: xcodeBaseConfiguration(options.buildMode),
+          flavor: options.flavor,
+          warnings: context.warnings,
+          compile: (sources) async {
+            mainStoryboard = await _mainStoryboard();
+            final binary = await projectRunnerBuilder.build(
+              sources: sources,
+              dartNative: context.dartNative,
+              useMainStoryboard: mainStoryboard != null,
+              sdk: darwin,
+              flutterXcframework: xcframework,
+              outputDir: _buildDirectory('xcross-flutter-runner-project'),
+              deploymentTarget: deploymentTarget,
+              buildMode: options.buildMode,
+              pods: pods,
+              pluginsLibrary: pluginsLibrary,
+              pluginLinkArguments: pluginLinkArguments,
+              pluginProducts: pluginProducts,
+              pluginModulesDir: pluginModulesDir,
+              pluginFrameworkPaths: pluginFrameworkPaths,
+              pluginModuleMapFiles: pluginModuleMapFiles,
+              nativeAssetFrameworks: nativeAssetFrameworks,
+            );
+            moduleName = sources.moduleName;
+            return binary;
+          },
+        ).build(
+          dartNative: context.dartNative,
+          usesMainStoryboard: () => mainStoryboard != null,
         );
-        moduleName = sources.moduleName;
-        return binary;
-      },
-    ).build(usesMainStoryboard: () => mainStoryboard != null);
     final dsym = runtime.host.fileSystem.directory(
       runtime.host.paths.context.join(
         runtime.policy.outputDirectory(projectRoot),
@@ -279,7 +284,8 @@ final class FlutterArtifactLinker<T extends PlatformHostInterface>
       sdkPath: iosSdk,
       mainStoryboard: mainStoryboard,
       moduleName: moduleName,
-      sceneDelegateClass: projectRunner == null || mainStoryboard != null
+      sceneDelegateClass:
+          context.dartNative || projectRunner == null || mainStoryboard != null
           ? null
           : ProjectRunnerBuilder.sceneDelegateClass,
     );

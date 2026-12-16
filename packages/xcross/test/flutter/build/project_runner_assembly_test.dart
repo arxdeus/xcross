@@ -11,9 +11,11 @@ import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:darwin_sdk_kit/shared/tbd/tbd_bundle_patch.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:xcross/src/shared/cocoapods/pod_products.dart';
 import 'package:xcross/src/shared/flutter/build/bundle_entitlements.dart';
 import 'package:xcross/src/shared/flutter/build/internal/runner_binary.dart';
 import 'package:xcross/src/shared/flutter/build/ios_native_assets.dart';
+import 'package:xcross/src/shared/flutter/build/plugin_registration.dart';
 import 'package:xcross/src/shared/flutter/build/project_runner.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/flutter_artifact_linker.dart';
@@ -206,6 +208,133 @@ void main() {
           ),
           plugins: plugins,
         );
+
+    for (final mode in [FlutterBuildMode.debug, FlutterBuildMode.release]) {
+      test(
+        'DartNative $mode keeps project lifecycle and pod FFI symbols',
+        () async {
+          final runtime = testIPhoneRuntime(
+            environment: {
+              'XDG_CONFIG_HOME': configRoot.path,
+              'XDG_CACHE_HOME': cacheRoot.path,
+              'XCROSS_RUNNER': 'shim',
+            },
+          );
+          final runner = p.join(project.path, 'ios', 'Runner');
+          for (final name in ['AppDelegate', 'SceneDelegate']) {
+            File(p.join(runner, '$name.swift')).writeAsStringSync(
+              'import UIKit\nimport dartnative_ios\n'
+              '${name == 'AppDelegate' ? '@main' : ''}\n'
+              '@objc class $name: DartNative$name {}\n',
+            );
+          }
+          File(p.join(runner, 'Info.plist')).writeAsStringSync(r'''
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleShortVersionString</key><string>$(DN_BUILD_NAME)</string>
+<key>CFBundleVersion</key><string>$(DN_BUILD_NUMBER)</string>
+<key>CustomVersion</key><string>$(DN_BUILD_NAME)+$(DN_BUILD_NUMBER)</string>
+<key>UIApplicationSceneManifest</key><dict>
+<key>UISceneConfigurations</key><dict>
+<key>UIWindowSceneSessionRoleApplication</key><array><dict>
+<key>UISceneConfigurationName</key><string>Default Configuration</string>
+<key>UISceneDelegateClassName</key><string>$(PRODUCT_MODULE_NAME).SceneDelegate</string>
+</dict></array></dict></dict></dict></plist>''');
+          final context = FlutterBuildContext(
+            dartNative: true,
+            request: FlutterBuildRequest(
+              runtime: runtime,
+              projectRoot: project.path,
+              bundleId: 'com.example.fixture',
+              options: FlutterBuildOptions(
+                pub: false,
+                buildMode: mode,
+                buildName: '2.3.4',
+                buildNumber: '17',
+              ),
+            ),
+            flutterRoot: flutterRoot.path,
+          );
+          final calls = <List<String>>[];
+          final linker = FlutterArtifactLinker(
+            context,
+            projectRunnerBuilder: ProjectRunnerBuilder.withSeams(
+              runtime,
+              resolveClang: (_) async => '/bin/clang',
+              resolveLd64Lld: () async => '/bin/ld64.lld',
+              locateSwiftc: () async => '/bin/swiftc',
+              extractSymbols: (_, _) async => true,
+              locateStrip: () async => '/bin/llvm-strip',
+              runChecked: (_, args, {required label}) async {
+                calls.add(args);
+                final output = args.indexOf('-o');
+                if (output >= 0) {
+                  File(args[output + 1])
+                    ..parent.createSync(recursive: true)
+                    ..writeAsStringSync('runner-bin');
+                }
+              },
+            ),
+          );
+          final compiled = FlutterCompiledArtifacts(
+            appFramework: appFramework.path,
+            nativeAssets: compiledArtifacts().nativeAssets,
+            pods: const FlutterPodArtifacts(
+              products: PodProducts(
+                libraries: ['/pods/libExtras.a'],
+                modulesDir: '/pods/modules',
+                frameworkPaths: ['/pods/frameworks'],
+                linkFlags: ['-framework', 'dartnative_ios'],
+              ),
+              registrant: null,
+              registration: PluginRegistration.empty,
+              bundles: [],
+              resources: [],
+            ),
+          );
+          final linked = await linker.link(compiled);
+          expect(linked.runner.sceneDelegateClass, isNull);
+          final args = calls.expand((call) => call).toList();
+          for (final name in ['AppDelegate.swift', 'SceneDelegate.swift']) {
+            expect(args, contains(p.join(runner, name)));
+          }
+          expect(args.join(' '), isNot(contains('XcrossRunnerSupport')));
+          expect(args, isNot(contains('-dead_strip')));
+          final swift = calls.firstWhere(
+            (call) => call.contains(p.join(runner, 'AppDelegate.swift')),
+          );
+          expect(swift, containsAll(['/pods/frameworks', '/pods/modules']));
+          final link = calls.singleWhere(
+            (call) => call.contains('/pods/libExtras.a'),
+          );
+          expect(link, containsAll(['/pods/frameworks', 'dartnative_ios']));
+          if (mode == FlutterBuildMode.debug) {
+            final bundle = await FlutterBundleAssembler(
+              context,
+            ).assemble(linked);
+            final plist = File(p.join(bundle, 'Info.plist')).readAsStringSync();
+            expect(plist, contains('<string>Runner.SceneDelegate</string>'));
+            expect(plist, contains('<string>Default Configuration</string>'));
+            expect(plist, contains('<string>2.3.4+17</string>'));
+            expect(plist, isNot(contains('XcrossSceneDelegate')));
+          }
+          for (final name in ['AppDelegate.swift', 'SceneDelegate.swift']) {
+            File(p.join(runner, name)).deleteSync();
+          }
+          await expectLater(
+            linker.link(compiled),
+            throwsA(
+              isA<FlutterBuildError>().having(
+                (e) => e.toString(),
+                'message',
+                contains('DartNative requires Runner'),
+              ),
+            ),
+          );
+        },
+      );
+    }
 
     test(
       'XCROSS_RUNNER=project uses ProjectRunnerBuilder and forwards plugin flags and buildMode',

@@ -436,8 +436,9 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
             ? null
             : XcodeBuildMetadata.load(fileSystem, paths, sdkPath),
       ).keys(runtime.target.buildPlatform),
-      normalizeObjCClassNames: runner.mainStoryboard == null,
-      scene: runner.mainStoryboard != null
+      normalizeObjCClassNames:
+          !this.context.dartNative && runner.mainStoryboard == null,
+      scene: this.context.dartNative || runner.mainStoryboard != null
           ? null
           : ScenePolicy.insertRole(
               delegateClass: runner.sceneDelegateClass ?? 'SceneDelegate',
@@ -584,13 +585,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
       'PRODUCT_MODULE_NAME': PlistDefaults.executable,
       'PRODUCT_BUNDLE_IDENTIFIER': bundleId,
       'DEVELOPMENT_LANGUAGE': 'en',
-      'FLUTTER_BUILD_NAME': _versions.shortVersion,
-      'FLUTTER_BUILD_NUMBER': _versions.bundleVersion,
-      // Xcode expands these from the application target's build settings.
-      // Without them, `ios/Runner/Info.plist` (which references them by
-      // default) ships a literal "$(MARKETING_VERSION)" as the app version.
-      'MARKETING_VERSION': _versions.shortVersion,
-      'CURRENT_PROJECT_VERSION': _versions.bundleVersion,
+      ..._buildVersionOverrides(),
     };
 
     // `receive_sharing_intent` and friends point the app's `AppGroupId` key
@@ -691,7 +686,11 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
 
   List<String> _fallbackXcconfigPaths(String baseConfiguration) {
     final paths = runtime.host.paths.context;
-    final directory = paths.join(projectRoot, 'ios', 'Flutter');
+    final directory = paths.join(
+      projectRoot,
+      'ios',
+      context.dartNative ? 'DartNative' : 'Flutter',
+    );
     final candidates = [
       paths.join(directory, '$baseConfiguration.xcconfig'),
       if (baseConfiguration == 'Profile')
@@ -712,6 +711,10 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
   Map<String, String> _buildVersionOverrides() => {
     'FLUTTER_BUILD_NAME': _versions.shortVersion,
     'FLUTTER_BUILD_NUMBER': _versions.bundleVersion,
+    if (context.dartNative) ...{
+      'DN_BUILD_NAME': _versions.shortVersion,
+      'DN_BUILD_NUMBER': _versions.bundleVersion,
+    },
     'MARKETING_VERSION': _versions.shortVersion,
     'CURRENT_PROJECT_VERSION': _versions.bundleVersion,
   };
