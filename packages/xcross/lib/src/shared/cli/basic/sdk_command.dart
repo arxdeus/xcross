@@ -108,6 +108,11 @@ final class SdkInstallCommand<T extends PlatformHostInterface>
   Future<void> run() async {
     final sourcePath = argResults!.rest.firstOrNull;
     if (sourcePath == null) throw XcrossError('Usage: $invocation');
+    log.logWarn(
+      'The Xcode and Apple SDKs Agreement prohibits installing or using the '
+      'iOS SDK on non-Apple-branded hardware. See sections 2.5 and 2.7: '
+      'https://www.apple.com/legal/sla/docs/xcode.pdf',
+    );
     final isXcodeApp = _requireInstallSource(sourcePath);
 
     // Checked before the archive is touched: extraction takes a long while
