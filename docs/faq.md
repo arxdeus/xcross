@@ -24,7 +24,7 @@ settings | Operations | CI, caches, updates, config. | #operations
 <details>
 <summary>Do I need a Mac or Xcode?</summary>
 
-xcross can extract the iOS SDK from `Xcode.xip` without installing or running Xcode. However, [Apple’s SDK license](https://www.apple.com/legal/sla/docs/xcode.pdf) prohibits using the iOS SDK on non-Apple-branded hardware.
+xcross can extract the iOS SDK from `Xcode.xip` without installing or running Xcode. You are solely responsible for complying with [Apple’s SDK license](https://www.apple.com/legal/sla/docs/xcode.pdf), which prohibits using the iOS SDK on non-Apple-branded hardware.
 
 </details>
 

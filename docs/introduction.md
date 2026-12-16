@@ -6,7 +6,7 @@ description: xcross builds, signs, runs and debugs Flutter, Compose Multiplatfor
 xcross builds, signs, installs, launches and debugs **Flutter**, **Compose Multiplatform**, and **Swift / Xcode** iOS apps on a real iPhone, straight from Windows or Linux (and macOS, if you have one). No Xcode, no VM, no WSL.
 
 > [!WARNING]
-> **Apple SDK license:** The [Xcode and Apple SDKs Agreement](https://www.apple.com/legal/sla/docs/xcode.pdf) (sections 2.5 and 2.7) prohibits installing or using the iOS SDK on non-Apple-branded hardware. xcross supports Windows and Linux, but that support does not change Apple’s terms.
+> **You are solely responsible for complying with Apple’s SDK license.** Sections 2.5 and 2.7 of the [Xcode and Apple SDKs Agreement](https://www.apple.com/legal/sla/docs/xcode.pdf) prohibit installing or using the iOS SDK on non-Apple-branded hardware. xcross’s support for Windows and Linux does not change these terms.
 
 ```flow
 cpu | Windows / Linux | your machine

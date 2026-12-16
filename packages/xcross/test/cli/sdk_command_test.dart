@@ -50,6 +50,7 @@ void main() {
         context.output.messages,
         contains(
           allOf(
+            contains('You are solely responsible for complying'),
             contains('non-Apple-branded hardware'),
             contains('https://www.apple.com/legal/sla/docs/xcode.pdf'),
           ),

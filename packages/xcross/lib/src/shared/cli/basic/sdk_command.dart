@@ -109,8 +109,9 @@ final class SdkInstallCommand<T extends PlatformHostInterface>
     final sourcePath = argResults!.rest.firstOrNull;
     if (sourcePath == null) throw XcrossError('Usage: $invocation');
     log.logWarn(
-      'The Xcode and Apple SDKs Agreement prohibits installing or using the '
-      'iOS SDK on non-Apple-branded hardware. See sections 2.5 and 2.7: '
+      "You are solely responsible for complying with Apple's SDK license. "
+      'It prohibits installing or using the iOS SDK on non-Apple-branded '
+      'hardware. See sections 2.5 and 2.7 of the Xcode and Apple SDKs Agreement: '
       'https://www.apple.com/legal/sla/docs/xcode.pdf',
     );
     final isXcodeApp = _requireInstallSource(sourcePath);

@@ -19,7 +19,7 @@
 xcross builds your iOS app with the official Swift and LLVM toolchains, signs it with your Apple ID or an App Store Connect API key, installs it on a real iPhone, launches it, and gives you hot reload, all from a Windows or Linux machine (macOS works too). It supports **Flutter**, **Compose Multiplatform**, and **Swift / Xcode** projects (`.xcodeproj`, `.xcworkspace`, and `Package.swift`), and is not a wrapper around `flutter build ios` or `xcodebuild`. See [How it works](docs/how-it-works.md).
 
 > [!WARNING]
-> **Apple SDK license:** The [Xcode and Apple SDKs Agreement](https://www.apple.com/legal/sla/docs/xcode.pdf) (sections 2.5 and 2.7) prohibits installing or using the iOS SDK on non-Apple-branded hardware. xcross supports Windows and Linux, but that support does not change Apple’s terms.
+> **You are solely responsible for complying with Apple’s SDK license.** Sections 2.5 and 2.7 of the [Xcode and Apple SDKs Agreement](https://www.apple.com/legal/sla/docs/xcode.pdf) prohibit installing or using the iOS SDK on non-Apple-branded hardware. xcross’s support for Windows and Linux does not change these terms.
 
 | Feature | Details |
 |---|---|
@@ -290,7 +290,7 @@ The same docs are published at [xcross.sh/docs](https://xcross.sh/docs).
 <details>
 <summary><b>Do I need a Mac or a paid Apple account?</b></summary>
 
-xcross runs on Windows and Linux, but [Apple’s SDK license](https://www.apple.com/legal/sla/docs/xcode.pdf) prohibits using the iOS SDK on non-Apple-branded hardware.
+xcross runs on Windows and Linux. You are solely responsible for complying with [Apple’s SDK license](https://www.apple.com/legal/sla/docs/xcode.pdf), which prohibits using the iOS SDK on non-Apple-branded hardware.
 
 A free Apple ID is enough to build, sign, and run on your own devices. TestFlight, the App Store, and API-key sign-in need the paid Apple Developer Program.
 </details>

@@ -8,7 +8,7 @@ Assumes xcross is [installed](installation.md). Pick your framework once, and ev
 ## 1. One-time setup
 
 > [!WARNING]
-> [Apple’s SDK license](https://www.apple.com/legal/sla/docs/xcode.pdf) prohibits installing or using the iOS SDK on non-Apple-branded hardware.
+> **You are solely responsible for complying with [Apple’s SDK license](https://www.apple.com/legal/sla/docs/xcode.pdf).** It prohibits installing or using the iOS SDK on non-Apple-branded hardware.
 
 ```steps tab="Flutter"
 Install host tools | xcross setup
