@@ -13,6 +13,7 @@ import 'package:test/test.dart';
 import 'package:xcross/src/composition/cli/flutter_build_command.dart';
 import 'package:xcross/src/composition/cli/flutter_install_command.dart';
 import 'package:xcross/src/composition/cli/flutter_run_command.dart';
+import 'package:xcross/src/composition/cli/ios_app_build_command.dart';
 import 'package:xcross/src/composition/cli/runner.dart';
 import 'package:xcross/src/shared/cli/basic/auth_command.dart';
 import 'package:xcross/src/shared/errors/build_error.dart';

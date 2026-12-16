@@ -7,7 +7,7 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:dart_mobile_device/target/iphone/device/pymd/pymd.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
-import 'package:xcross/src/composition/cli/flutter_build_command.dart';
+import 'package:xcross/src/composition/cli/ios_app_build_command.dart';
 import 'package:xcross/src/shared/dartnative/dartnative_pack_operation.dart';
 import 'package:xcross/src/shared/dartnative/dartnative_project_resolver.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';

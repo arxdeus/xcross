@@ -10,7 +10,7 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:dart_mobile_device/shared/device/models/device.dart';
 import 'package:dart_mobile_device/target/iphone/device/pymd/pymd.dart';
 import 'package:meta/meta.dart';
-import 'package:xcross/src/composition/cli/flutter_build_command.dart';
+import 'package:xcross/src/composition/cli/ios_app_build_command.dart';
 import 'package:xcross/src/composition/ios_target.dart';
 import 'package:xcross/src/shared/artifact/plist_mutations.dart';
 import 'package:xcross/src/shared/cli/device_selection.dart';
