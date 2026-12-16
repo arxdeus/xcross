@@ -94,10 +94,20 @@ final class ComposeSetupOptions<T extends PlatformHostInterface> {
     ]) {
       final catalog = files.file(catalogPath);
       if (!catalog.existsSync()) continue;
-      final match = RegExp(
-        r'''(?:^|\n)\s*(?:kotlin|kotlinNative|kotlin-native)\s*=\s*["']([^"']+)["']''',
-      ).firstMatch(catalog.readAsStringSync());
-      if (match != null) return match.group(1)!;
+      var inVersions = false;
+      for (final line in catalog.readAsLinesSync()) {
+        if (line.trimLeft().startsWith('[')) {
+          inVersions = RegExp(
+            r'^\s*\[\s*versions\s*\]\s*(?:#.*)?$',
+          ).hasMatch(line);
+          continue;
+        }
+        if (!inVersions) continue;
+        final match = RegExp(
+          r'''^\s*(?:kotlin|kotlinNative|kotlin-native)\s*=\s*["']([^"']+)["']''',
+        ).firstMatch(line);
+        if (match != null) return match.group(1)!;
+      }
     }
 
     final properties = files.file(p.join(projectRoot, 'gradle.properties'));
