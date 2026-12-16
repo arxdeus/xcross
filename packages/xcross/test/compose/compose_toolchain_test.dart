@@ -283,6 +283,14 @@ void main() {
         catalog.writeAsStringSync(libraryOnly);
         expect(resolveVersion(), '2.4.20');
 
+        for (final header in ['["versions"]', "['versions']"]) {
+          rootCatalog.writeAsStringSync(
+            '[libraries]\nkotlin = "org.example:library:1.0"\n'
+            '$header\nkotlin = "2.4.20"\n',
+          );
+          expect(resolveVersion(), '2.4.20', reason: header);
+        }
+
         rootCatalog.writeAsStringSync(libraryOnly);
         expect(resolveVersion(), '2.1.21');
 

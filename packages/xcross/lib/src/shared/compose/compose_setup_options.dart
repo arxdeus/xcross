@@ -86,6 +86,12 @@ final class ComposeSetupOptions<T extends PlatformHostInterface> {
     final explicit = env['KN_VERSION'];
     if (explicit != null && explicit.trim().isNotEmpty) return explicit.trim();
 
+    final versionsHeader = RegExp(
+      r'''^\s*\[\s*(?:versions|"versions"|'versions')\s*\]\s*(?:#.*)?$''',
+    );
+    final kotlinVersion = RegExp(
+      r'''^\s*(?:kotlin|kotlinNative|kotlin-native)\s*=\s*["']([^"']+)["']''',
+    );
     // Gradle's default catalog lives in gradle/; projects that declare it with
     // `from(files("libs.versions.toml"))` keep it at the root instead.
     for (final catalogPath in [
@@ -97,15 +103,11 @@ final class ComposeSetupOptions<T extends PlatformHostInterface> {
       var inVersions = false;
       for (final line in catalog.readAsLinesSync()) {
         if (line.trimLeft().startsWith('[')) {
-          inVersions = RegExp(
-            r'^\s*\[\s*versions\s*\]\s*(?:#.*)?$',
-          ).hasMatch(line);
+          inVersions = versionsHeader.hasMatch(line);
           continue;
         }
         if (!inVersions) continue;
-        final match = RegExp(
-          r'''^\s*(?:kotlin|kotlinNative|kotlin-native)\s*=\s*["']([^"']+)["']''',
-        ).firstMatch(line);
+        final match = kotlinVersion.firstMatch(line);
         if (match != null) return match.group(1)!;
       }
     }
