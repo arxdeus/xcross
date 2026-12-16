@@ -499,7 +499,13 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
           ...pluginFrameworkSearchPaths,
           ...?pods?.products.frameworkPaths,
         ],
-        swiftIncludePaths: [?pluginModulesDir, ?pods?.products.modulesDir],
+        swiftIncludePaths: [
+          ?pluginModulesDir,
+          ?pods?.products.modulesDir,
+          if (dartNative)
+            for (final map in pods?.products.moduleMaps ?? const <String>[])
+              if (!map.contains('.framework${p.separator}')) p.dirname(map),
+        ],
         moduleMapFiles: pluginModuleMapFiles,
         preprocessorDefinitions: [if (isDebug) 'DEBUG=1'],
         swiftConditions: [if (isDebug) 'DEBUG'],

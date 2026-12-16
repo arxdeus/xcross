@@ -256,6 +256,8 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
         }.toList(),
         otherSwiftFlags: [
           if (map != null) '-import-underlying-module',
+          if (settings['BUILD_LIBRARY_FOR_DISTRIBUTION'] == 'YES')
+            '-enable-library-evolution',
           ..._compileFlags(list('OTHER_SWIFT_FLAGS')),
         ],
         otherCFlags: [

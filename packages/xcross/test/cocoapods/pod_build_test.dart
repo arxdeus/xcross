@@ -59,7 +59,7 @@ void main() {
  ''');
     write(
       'Pod.xcconfig',
-      'PRODUCT_MODULE_NAME = Plugin\nGCC_PREPROCESSOR_DEFINITIONS = CUSTOM=1\nMODULEMAP_FILE = Plugin.modulemap\nSWIFT_VERSION = 5.5\n',
+      'PRODUCT_MODULE_NAME = Plugin\nGCC_PREPROCESSOR_DEFINITIONS = CUSTOM=1\nMODULEMAP_FILE = Plugin.modulemap\nSWIFT_VERSION = 5.5\nBUILD_LIBRARY_FOR_DISTRIBUTION = YES\n',
     );
     write(
       'Plugin.modulemap',
@@ -222,6 +222,7 @@ void main() {
         calls[2].arguments,
         containsAll([
           '-import-underlying-module',
+          '-enable-library-evolution',
           'COCOAPODS',
           'FlutterSDK',
           h.paths.join(products.modulesDir, 'Plugin.swiftmodule'),
@@ -238,6 +239,7 @@ void main() {
           h.paths.join(h.rootDir.path, 'Pods', 'Support Files', 'prefix.pch'),
         ]),
       );
+      expect(products.moduleMaps.single, endsWith('module.modulemap'));
       expect(
         File(products.moduleMaps.single).readAsStringSync(),
         startsWith('module Plugin'),
