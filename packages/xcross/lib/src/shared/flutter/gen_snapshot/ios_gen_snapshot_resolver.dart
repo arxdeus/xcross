@@ -17,6 +17,7 @@ import 'package:meta/meta.dart';
 import 'package:xcross/src/host/shared/flutter/engine_archive_writer.dart';
 import 'package:xcross/src/host/shared/flutter/ios_gen_snapshot_host.dart';
 import 'package:xcross/src/shared/config/config.dart';
+import 'package:xcross/src/shared/dartnative/dartnative_sdk.dart';
 import 'package:xcross/src/shared/errors/build_error.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/gen_snapshot/flutter_sdk_release.dart';
@@ -89,6 +90,9 @@ final class IosGenSnapshotResolver<T extends PlatformHostInterface> {
   }
 
   static const repositoryUrl = 'https://github.com/arxdeus/xcross_gen_snapshot';
+  static const _dnCompilerHint =
+      'DartNative requires a matching iOS gen_snapshot. Use a host with a '
+      'bundled compiler or pin a vendor-matched binary in ios_gen_snapshot.';
   static const defaultReleaseBaseUrl = '$repositoryUrl/releases/download';
 
   final IosGenSnapshotHost hostPolicy;
@@ -128,7 +132,8 @@ final class IosGenSnapshotResolver<T extends PlatformHostInterface> {
       return result(shipped, IosGenSnapshotSource.flutterSdk);
     }
     final platform = hostPolicy.prebuiltPlatform;
-    final cached = await cachedExecutable(release, mode, platform);
+    final dn = isDartNativeSdk(host, flutterRoot);
+    final cached = dn ? null : await cachedExecutable(release, mode, platform);
     if (cached != null) {
       final current = await _revalidate(cached, release, mode, platform);
       if (current != null) {
@@ -138,6 +143,7 @@ final class IosGenSnapshotResolver<T extends PlatformHostInterface> {
     }
     final pinned = await _pinned(release, mode);
     if (pinned != null) return result(pinned, IosGenSnapshotSource.pinned);
+    if (dn) throw FlutterBuildError(_dnCompilerHint);
     final downloaded = await _download(release, mode, platform);
     return result(downloaded, IosGenSnapshotSource.download);
   }
@@ -166,7 +172,8 @@ final class IosGenSnapshotResolver<T extends PlatformHostInterface> {
       return IosGenSnapshotAvailability(detail: error.message);
     }
     final platform = hostPolicy.prebuiltPlatform;
-    final cached = await cachedExecutable(release, mode, platform);
+    final dn = isDartNativeSdk(host, flutterRoot);
+    final cached = dn ? null : await cachedExecutable(release, mode, platform);
     if (cached != null) {
       return IosGenSnapshotAvailability(
         source: IosGenSnapshotSource.cache,
@@ -183,6 +190,12 @@ final class IosGenSnapshotResolver<T extends PlatformHostInterface> {
         source: IosGenSnapshotSource.pinned,
         path: pin,
         release: release,
+      );
+    }
+    if (dn) {
+      return IosGenSnapshotAvailability(
+        release: release,
+        detail: _dnCompilerHint,
       );
     }
     try {

@@ -335,6 +335,31 @@ void main() {
       expect(server.requests, isEmpty);
     });
 
+    test(
+      'DartNative never selects a cached or remote Flutter compiler',
+      () async {
+        const mode = IosGenSnapshotMode.release;
+        server.publish('3.47.0', mode, 'linux-x64');
+        final subject = resolver();
+        Future<IosGenSnapshot> resolve() => subject.resolve(
+          flutterRoot: flutterRoot,
+          engineDirectory: engineDirectory,
+          mode: mode,
+        );
+        expect((await resolve()).source, IosGenSnapshotSource.download);
+        server.requests.clear();
+        File(p.join(flutterRoot, 'bin', 'dn')).createSync();
+        await expectLater(resolve(), throwsA(isA<XcrossBuildError>()));
+        final available = await subject.availability(
+          flutterRoot: flutterRoot,
+          engineDirectory: engineDirectory,
+          mode: mode,
+        );
+        expect(available.detail, contains('DartNative'));
+        expect(server.requests, isEmpty);
+      },
+    );
+
     test('downloads again when the cached executable was altered', () async {
       server.publish('3.47.0', IosGenSnapshotMode.release, 'linux-x64');
       final first = await resolver().resolve(

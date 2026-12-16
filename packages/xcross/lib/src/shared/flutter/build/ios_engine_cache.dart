@@ -14,6 +14,7 @@ import 'package:meta/meta.dart';
 import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:xcross/src/host/shared/flutter/engine_archive_writer.dart';
 import 'package:xcross/src/host/shared/flutter/native_host_tools.dart';
+import 'package:xcross/src/shared/dartnative/dartnative_sdk.dart';
 import 'package:xcross/src/shared/errors/build_error.dart';
 import 'package:xcross/src/shared/flutter/constants.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
@@ -87,13 +88,7 @@ final class IosEngineCache<T extends PlatformHostInterface> {
     'engine',
   );
 
-  /// DN also ships bin/flutter, but its artifacts are not interchangeable
-  /// with stock Flutter, even when both SDKs pin the same engine hash.
-  late final bool isDartNative = ['dn', 'dn.bat'].any(
-    (name) => host.fileSystem
-        .file(host.paths.context.join(flutterRoot, 'bin', name))
-        .existsSync(),
-  );
+  late final bool isDartNative = isDartNativeSdk(host, flutterRoot);
 
   String get engineHash => _readEngineHash();
 
