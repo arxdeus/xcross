@@ -74,6 +74,7 @@ void main() {
             project: fixture.project,
             runnerPath: fixture.runnerPath,
             frameworkPath: fixture.frameworkPath,
+            deploymentTarget: '18.2',
           );
       expect(
         app,
@@ -102,6 +103,7 @@ void main() {
               )
               as Map;
       expect(plist['CFBundleSupportedPlatforms'], ['iPhoneSimulator']);
+      expect(plist['MinimumOSVersion'], '18.2');
       expect(plist['DTPlatformName'], 'iphonesimulator');
       expect(plist['DTSDKName'], startsWith('iphonesimulator'));
       expect(
