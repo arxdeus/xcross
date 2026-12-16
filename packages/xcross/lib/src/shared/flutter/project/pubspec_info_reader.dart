@@ -33,6 +33,7 @@ final class PubspecInfoReader {
     final direct = _directDependencies(doc);
     return PubspecInfo(
       name: name,
+      defaultFlavor: _valueOf<String>(flutter['default-flavor']),
       usesMaterialDesign: flutter['uses-material-design'] == true,
       assetEntries: _parseAssets(flutter['assets']),
       fonts: _parseFonts(flutter['fonts']),

@@ -82,6 +82,10 @@ final class DartNativeProjectResolver<T extends PlatformHostInterface> {
         'Missing package_config.json. Run `dn pub get` in $project.',
       );
     }
-    return DartIosBuildContext(request: request, flutterRoot: root);
+    return DartIosBuildContext(
+      request: request,
+      flutterRoot: root,
+      defineVersions: request.versions,
+    );
   }
 }

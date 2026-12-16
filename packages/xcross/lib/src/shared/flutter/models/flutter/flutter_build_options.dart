@@ -82,4 +82,17 @@ final class FlutterBuildOptions {
   /// `--flavor` — sets the `FLUTTER_APP_FLAVOR` dart-define, readable at
   /// runtime via `appFlavor` from `package:flutter/services`.
   final String? flavor;
+
+  FlutterBuildOptions withFlavor(String flavor) => FlutterBuildOptions(
+    target: target,
+    dartDefines: dartDefines,
+    pub: pub,
+    buildName: buildName,
+    buildNumber: buildNumber,
+    flavor: flavor,
+    buildMode: buildMode,
+    treeShakeIcons: treeShakeIcons,
+    splitDebugInfo: splitDebugInfo,
+    obfuscate: obfuscate,
+  );
 }

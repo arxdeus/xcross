@@ -226,6 +226,100 @@ dartnative:
     }
   });
   group('DartNativeBundle', () {
+    Future<DartIosBuildContext<LinuxHost>> project({
+      String? flavor,
+      List<String> defines = const [],
+      FlutterBuildMode mode = FlutterBuildMode.debug,
+    }) {
+      write('$root/pubspec.yaml', '''
+name: example
+version: 2.3.4+5
+dependencies: {dartnative: any}
+flutter: {default-flavor: old}
+dartnative:
+  default-flavor: staging
+  assets:
+    - path: staging.txt
+      flavors: [staging]
+''');
+      write(
+        '$root/ios/Runner/Info.plist',
+        '<plist version="1.0"><dict><key>CFBundleIdentifier</key>'
+            '<string>org.example.demo</string></dict></plist>',
+      );
+      final request = DartNativePackOperation.resolveRequest(
+        runtime: testIPhoneRuntime(environment: {'DN_ROOT': sdk}),
+        projectRoot: root,
+        options: FlutterBuildOptions(
+          flavor: flavor,
+          pub: false,
+          target: 'lib/other.dart',
+          buildNumber: '17',
+          dartDefines: defines,
+          buildMode: mode,
+        ),
+      );
+      return DartNativeProjectResolver<LinuxHost>().resolve(request);
+    }
+
+    test(
+      'manifest flavor filters assets without losing the JIT license path',
+      () async {
+        final context = await project();
+        expect(context.options.flavor, 'staging');
+        expect(
+          context.request.pubspec.assetEntries.single.appliesTo(
+            platform: 'ios',
+            flavor: context.options.flavor,
+          ),
+          isTrue,
+        );
+        expect(context.dartDefines, contains('FLUTTER_APP_FLAVOR=staging'));
+        final args = DartNativeBundle(context).arguments(assets);
+        expect(args.take(2), ['build', 'bundle']);
+        expect(
+          args,
+          containsAll([
+            '--target=lib/other.dart',
+            '--dart-define=FLUTTER_BUILD_NAME=2.3.4',
+            '--dart-define=FLUTTER_BUILD_NUMBER=17',
+          ]),
+        );
+        expect(args.any((s) => s.contains('FLUTTER_APP_FLAVOR')), isFalse);
+      },
+    );
+    test(
+      'assemble receives the default flavor unless overridden on the CLI',
+      () async {
+        for (final flavor in [null, 'prod']) {
+          final context = await project(
+            flavor: flavor,
+            mode: FlutterBuildMode.release,
+          );
+          final selected = flavor ?? 'staging';
+          expect(context.options.flavor, selected);
+          expect(context.dartDefines, contains('FLUTTER_APP_FLAVOR=$selected'));
+          expect(
+            DartNativeBundle(context).arguments(assets),
+            contains('-dFlavor=$selected'),
+          );
+        }
+      },
+    );
+    test('an explicit Dart flavor override survives SDK assembly', () async {
+      final context = await project(
+        flavor: 'prod',
+        defines: ['FLUTTER_APP_FLAVOR=manual'],
+      );
+      final args = DartNativeBundle(context).arguments(assets);
+      expect(context.options.flavor, 'prod');
+      expect(args.first, 'assemble');
+      expect(args.any((a) => a.startsWith('-dFlavor=')), isFalse);
+      expect(
+        context.dartDefines.where((d) => d.startsWith('FLUTTER_APP_FLAVOR=')),
+        ['FLUTTER_APP_FLAVOR=manual'],
+      );
+    });
     test('JIT uses build bundle with raw user defines', () async {
       final args = DartNativeBundle(await resolve()).arguments(assets);
       expect(args.take(2), ['build', 'bundle']);
@@ -237,6 +331,8 @@ dartnative:
           '--no-pub',
           '--target=lib/custom.dart',
           '--build-number=42',
+          '--dart-define=FLUTTER_BUILD_NAME=1.0.0',
+          '--dart-define=FLUTTER_BUILD_NUMBER=42',
           '--dart-define=LABEL=café,a',
           '--dart-define=FLAG=true',
         ]),

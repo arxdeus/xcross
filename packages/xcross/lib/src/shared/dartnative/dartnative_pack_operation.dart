@@ -18,24 +18,46 @@ import 'package:xcross/src/shared/models/pack_result.dart';
 /// linking and publishing the finished iOS bundle.
 @internal
 abstract final class DartNativePackOperation {
+  static DartIosBuildRequest<T>
+  resolveRequest<T extends PlatformHostInterface>({
+    required FlutterBuildRuntime<T> runtime,
+    required FlutterBuildOptions options,
+    required String projectRoot,
+  }) {
+    options.validate(
+      supportsPrecompiledModes: runtime.policy.supportsPrecompiledModes,
+    );
+    final manifest = runtime.pubspecs.loadSync(
+      projectRoot,
+      assetSection: 'dartnative',
+    );
+    final fallback = manifest.defaultFlavor;
+    final effective = options.flavor == null && fallback != null
+        ? options.withFlavor(fallback)
+        : options;
+    final bundleId = runtime.bundleIds.resolve(
+      projectRoot,
+      baseConfiguration: xcodeBaseConfiguration(options.buildMode),
+      flavor: effective.flavor,
+    );
+    return DartIosBuildRequest(
+      runtime: runtime,
+      projectRoot: projectRoot,
+      bundleId: bundleId,
+      options: effective,
+      projectManifest: manifest,
+    );
+  }
+
   static Future<PackResult> pack<T extends PlatformHostInterface>({
     required FlutterBuildRuntime<T> runtime,
     required FlutterBuildOptions options,
     required String projectRoot,
   }) async {
-    options.validate(
-      supportsPrecompiledModes: runtime.policy.supportsPrecompiledModes,
-    );
-    final bundleId = runtime.bundleIds.resolve(
-      projectRoot,
-      baseConfiguration: xcodeBaseConfiguration(options.buildMode),
-      flavor: options.flavor,
-    );
-    final request = DartIosBuildRequest(
+    final request = resolveRequest(
       runtime: runtime,
-      projectRoot: projectRoot,
-      bundleId: bundleId,
       options: options,
+      projectRoot: projectRoot,
     );
     runtime.runner.log.logInfo('Version', request.versions.describe());
     final context = await DartNativeProjectResolver<T>().resolve(request);
@@ -54,7 +76,7 @@ abstract final class DartNativePackOperation {
     final appPath = await DartNativeBundleAssembler(context).assemble(linked);
     return PackResult(
       outputPath: appPath,
-      bundleId: bundleId,
+      bundleId: request.bundleId,
       projectRoot: projectRoot,
       dartDefines: context.dartDefines,
     );

@@ -7,6 +7,7 @@ import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/dart_ios/build_model.dart';
 import 'package:xcross/src/shared/dart_ios/native_assets.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
+import 'package:xcross/src/shared/flutter/models/flutter/dart_defines.dart';
 
 /// Only dn knows how to layer the SDK's precompiled framework and plugins
 /// into the kernel. Compiling the pub packages as Dart sources would compile
@@ -50,10 +51,16 @@ final class DartNativeBundle<T extends PlatformHostInterface> {
     // build bundle handles the configured license and demo token. Its
     // release target is assets-only. It accepts neither an iOS hook SDK
     // nor flavor overrides (even as an explicit FLUTTER_APP_FLAVOR).
-    final flavored =
-        options.flavor != null ||
-        options.dartDefines.any((d) => d.startsWith('FLUTTER_APP_FLAVOR='));
-    if (mode.isJit && iosSdk == null && !flavored) {
+    final explicitFlavor = options.dartDefines.any(
+      (d) => d.startsWith('${DartDefines.appFlavor}='),
+    );
+    // dn build bundle reads the manifest default itself. Keep that path for
+    // default-flavor apps so they still receive the SDK's debug license.
+    final defaultFlavor = context.request.pubspec.defaultFlavor;
+    if (mode.isJit &&
+        iosSdk == null &&
+        !explicitFlavor &&
+        options.flavor == defaultFlavor) {
       final paths = context.runtime.host.paths.context;
       final output = paths.dirname(paths.dirname(assets));
       return [
@@ -67,6 +74,8 @@ final class DartNativeBundle<T extends PlatformHostInterface> {
         '--depfile=${paths.join(output, 'bundle.d')}',
         '--build-number=${context.versions.bundleVersion}',
         for (final define in options.dartDefines) '--dart-define=$define',
+        '--dart-define=${DartDefines.buildName}=${context.versions.shortVersion}',
+        '--dart-define=${DartDefines.buildNumber}=${context.versions.bundleVersion}',
       ];
     }
     // Request the SDK's kernel + asset target, not its Xcode-dependent iOS
@@ -80,7 +89,10 @@ final class DartNativeBundle<T extends PlatformHostInterface> {
         dartDefines: context.dartDefines,
         iosSdk: iosSdk,
       ),
-      if (options.flavor case final flavor?) '-dFlavor=$flavor',
+      // -dFlavor instructs the SDK to replace even an explicit Dart define.
+      // The native configuration and iOS assets still use options.flavor.
+      if (options.flavor case final flavor? when !explicitFlavor)
+        '-dFlavor=$flavor',
       '-dDnAppId=${context.bundleId}',
       '-dTreeShakeIcons=${options.shakesIcons}',
       'copy_flutter_bundle',

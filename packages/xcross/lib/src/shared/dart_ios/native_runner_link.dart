@@ -172,6 +172,7 @@ final class NativeRunnerLink<T extends PlatformHostInterface> {
         ).buildAll(
           projectRoot: projectRoot,
           extensions: buildable,
+          buildExtensionPods: compiled.pods?.buildExtensionPods,
           deploymentTarget: deploymentTarget,
           outputDir: _buildDirectory('$outputPrefix-extensions'),
           versions: _versions,

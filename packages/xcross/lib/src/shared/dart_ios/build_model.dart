@@ -30,11 +30,12 @@ final class DartIosBuildRequest<T extends PlatformHostInterface> {
     required String projectRoot,
     required String bundleId,
     required FlutterBuildOptions options,
+    PubspecInfo? projectManifest,
     bool swiftPmArtifactJunctionCapability = false,
     bool packageLocalArtifactJunctionCapability = false,
     ArtifactJunctionCapabilityResolver? artifactJunctionCapabilityResolver,
   }) {
-    final pubspec = runtime.pubspecs.loadSync(projectRoot);
+    final pubspec = projectManifest ?? runtime.pubspecs.loadSync(projectRoot);
     return DartIosBuildRequest._(
       runtime: runtime,
       projectRoot: projectRoot,
@@ -84,16 +85,19 @@ final class DartIosBuildRequest<T extends PlatformHostInterface> {
 
 @internal
 final class DartIosBuildContext<T extends PlatformHostInterface> {
-  DartIosBuildContext({required this.request, required this.flutterRoot})
-    : deploymentTarget = request.runtime.deployments.resolve(
-        request.projectRoot,
-        platform: request.runtime.target.buildPlatform,
-        baseConfiguration: xcodeBaseConfiguration(request.options.buildMode),
-        flavor: request.options.flavor,
-      ),
-      appName = request.appName,
-      versions = request.versions,
-      dartDefines = _resolveDartDefines(request, flutterRoot);
+  DartIosBuildContext({
+    required this.request,
+    required this.flutterRoot,
+    IosBundleVersions? defineVersions,
+  }) : deploymentTarget = request.runtime.deployments.resolve(
+         request.projectRoot,
+         platform: request.runtime.target.buildPlatform,
+         baseConfiguration: xcodeBaseConfiguration(request.options.buildMode),
+         flavor: request.options.flavor,
+       ),
+       appName = request.appName,
+       versions = request.versions,
+       dartDefines = _resolveDartDefines(request, flutterRoot, defineVersions);
   final DartIosBuildRequest<T> request;
   final String flutterRoot;
   final IosDeploymentTarget deploymentTarget;
@@ -147,6 +151,7 @@ final class DartIosBuildContext<T extends PlatformHostInterface> {
   static List<String> _resolveDartDefines<T extends PlatformHostInterface>(
     DartIosBuildRequest<T> request,
     String flutterRoot,
+    IosBundleVersions? defineVersions,
   ) {
     final runtime = request.runtime;
     final options = request.options;
@@ -159,8 +164,14 @@ final class DartIosBuildContext<T extends PlatformHostInterface> {
     return DartDefines.resolve(
       options.dartDefines,
       flavor: options.flavor,
-      buildName: options.buildName ?? pubspec.buildName,
-      buildNumber: options.buildNumber ?? pubspec.buildNumber,
+      buildName:
+          defineVersions?.shortVersion ??
+          options.buildName ??
+          pubspec.buildName,
+      buildNumber:
+          defineVersions?.bundleVersion ??
+          options.buildNumber ??
+          pubspec.buildNumber,
       versionDefines: FlutterVersionDefines.read(runtime.host, flutterRoot),
       environment: (name) => runtime.runner.environmentValue(
         runtime.runner.effectiveEnvironment,
@@ -183,8 +194,10 @@ final class DartIosPodArtifacts {
     required this.registration,
     required this.bundles,
     required this.resources,
+    this.buildExtensionPods,
   });
   final PodProducts products;
+  final ExtensionPodBuilder? buildExtensionPods;
   final String? registrant;
   final PluginRegistration registration;
   final List<SwiftPmResourceBundle> bundles;
