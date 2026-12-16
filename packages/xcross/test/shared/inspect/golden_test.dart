@@ -15,7 +15,7 @@ import '../../support/inspect_helpers.dart';
 /// Golden reports. The reports are deterministic except for the source IPA
 /// hash: the ZIP encoder emits different fixture bytes on different hosts.
 /// Every other output byte must match byte for byte (LF line endings).
-/// Regenerate with `UPDATE_GOLDENS=1 dart pub global run hottest <this file>`.
+/// Regenerate with `UPDATE_GOLDENS=1 dart test <this file>`.
 void main() {
   final update = Platform.environment['UPDATE_GOLDENS'] == '1';
   final packageLib = Isolate.resolvePackageUriSync(

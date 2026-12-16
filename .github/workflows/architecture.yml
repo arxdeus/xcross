@@ -28,11 +28,9 @@ jobs:
           sdk: 3.13.0
       - name: Resolve locked dependencies
         run: dart pub get --enforce-lockfile
-      - name: Set up hottest
-        uses: ./.github/actions/setup-hottest
       - name: Test repo analyzer plugin
         working-directory: tool/repo_analyzer
-        run: dart pub global run hottest --isolate-files
+        run: dart test
       - name: Enforce architecture with the repo analyzer plugin
         run: dart analyze --fatal-warnings --format=machine > architecture-report.txt
       - name: Test CI security and headless smoke helpers

@@ -45,9 +45,7 @@ write `// ignore: repo_analyzer/<rule>` with a justification.
 ## Development
 
 ```sh
-dart pub get
-dart pub global activate hottest 0.2.0
-(cd tool/repo_analyzer && dart pub global run hottest --isolate-files)
+cd tool/repo_analyzer && dart test
 ```
 
 After changing rules, restart the analysis server (or rerun `dart analyze`)

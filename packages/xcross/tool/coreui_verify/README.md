@@ -45,7 +45,7 @@ actool itself differs from the source PNG by 1 on translucent pixels.
 ```sh
 cd packages/xcross
 XCROSS_COREUI_VERIFY=1 XCROSS_COREUI_KEEP=/tmp/coreui-rt \
-  dart pub global run hottest test/apple/asset_catalog/car/coreui_roundtrip_test.dart
+  dart test test/apple/asset_catalog/car/coreui_roundtrip_test.dart
 ```
 
 Builds a catalog with gradient icon artwork at every legacy Flutter AppIcon

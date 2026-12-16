@@ -6,7 +6,7 @@
 // non-trivial artwork, compiles it with xcross (and actool as a control),
 // then renders every image/icon/color with tool/coreui_verify.
 //
-// Run: XCROSS_COREUI_VERIFY=1 dart pub global run hottest test/apple/asset_catalog/car/coreui_roundtrip_test.dart
+// Run: XCROSS_COREUI_VERIFY=1 dart test test/apple/asset_catalog/car/coreui_roundtrip_test.dart
 // Set XCROSS_COREUI_KEEP=<dir> to keep the catalog, cars, PNG dumps and
 // JSON reports for inspection.
 @TestOn('mac-os')
