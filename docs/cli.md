@@ -34,6 +34,7 @@ code | Swift & Xcode | `swift new` · `build` · `run` · `install` · `doctor` 
 | `inspect crash list` / `inspect crash pull`  | List or save iPhone crash reports                                                 |
 | `flutter run`                                | Build, sign, install, launch, hot reload                    |
 | `flutter build`                              | Build a `.app` or `.ipa` (debug, profile, release)          |
+| `dartnative build` | Build a DartNative `.app` or `.ipa` with the `dn` SDK. See [DartNative](dartnative.md). |
 | `flutter install`                            | Build (release by default), sign and install, no debugger   |
 | `flutter precache`                           | Fetch iOS engine artifacts and AOT compilers ahead of time  |
 | `flutter doctor` / `compose doctor` / `swift doctor` | Read-only readiness check for that framework        |
@@ -341,6 +342,14 @@ xcross:
 ```
 
 Precedence: `XCROSS_BUNDLE_ID=original|prefixed` for one run, then the saved `bundle_id`, then an App ID the team already has, then the question. CI and IDE sessions can't be asked: they use the saved value, else fall back to prefixed. See [Bundle identity](bundle-identity.md).
+
+## dartnative
+
+```text
+xcross dartnative build [--target-platform simulator|iphone] [--release|--profile|--debug] [--ipa] [--sign] [--no-pub]
+```
+
+Accepts the same build flags as `xcross flutter build`. See [DartNative setup and licensing](dartnative.md). No `run` or hot reload.
 
 ## compose
 

@@ -279,6 +279,7 @@ Every flag of every command: [CLI reference](docs/cli.md), or `xcross <command> 
 | Topic | Pages |
 |---|---|
 | Getting started | [Introduction](docs/introduction.md) • [Requirements](docs/requirements.md) • [Installation](docs/installation.md) • [Host setup](docs/setup.md) • [Darwin SDK](docs/darwin-sdk.md) • [Quick start](docs/quick-start.md) • [NixOS](docs/nixos.md) |
+| DartNative | [Build an iOS app or IPA](docs/dartnative.md) with `xcross dartnative build` (build only) |
 | Flutter | [flutter run](docs/flutter-run.md) • [Hot reload](docs/hot-reload.md) • [flutter build](docs/flutter-build.md) • [Plugins](docs/flutter-plugins.md) • [flutter doctor](docs/flutter-doctor.md) |
 | Compose Multiplatform | [Overview](docs/compose.md) • [Project detection](docs/compose-project.md) • [Build and run](docs/compose-run.md) • [SwiftUI hosts](docs/compose-swiftui.md) • [Kotlin/Native](docs/kotlin-native.md) |
 | Swift & Xcode | [Swift and Xcode apps](docs/swift.md) • [Native Xcode projects](docs/swift.md#native-xcode-projects) • [SwiftPM apps](docs/swift.md#swiftpm-apps) • [Simulator builds](docs/swift.md#simulator-builds) |

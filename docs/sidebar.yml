@@ -50,6 +50,11 @@
       label: Plugins
     - slug: flutter-doctor
       label: flutter doctor
+- title: DartNative
+  items:
+    - slug: dartnative
+      label: dartnative build
+
 - title: Compose Multiplatform
   items:
     - slug: compose
