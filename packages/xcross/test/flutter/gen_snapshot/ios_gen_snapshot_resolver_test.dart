@@ -995,6 +995,24 @@ void main() {
         },
       );
 
+      test('SDK-only engine pin outranks a conflicting version pin', () async {
+        final exact = fakeCompiler('3.13.0');
+        final resolved =
+            await resolver(
+              pins: {
+                '3.47.0': const XcrossIosGenSnapshotPin(release: 'other-sdk'),
+                _engine: XcrossIosGenSnapshotPin(release: exact),
+              },
+            ).resolve(
+              flutterRoot: flutterRoot,
+              engineDirectory: engineDirectory,
+              mode: IosGenSnapshotMode.release,
+              sdkOnly: true,
+            );
+        expect(resolved.executable, exact);
+        expect(server.requests, isEmpty);
+      });
+
       test('a verified cache wins over a pin', () async {
         server.publish('3.47.0', IosGenSnapshotMode.release, 'linux-x64');
         await resolver().resolve(

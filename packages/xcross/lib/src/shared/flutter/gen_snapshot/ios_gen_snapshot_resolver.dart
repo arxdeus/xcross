@@ -136,7 +136,7 @@ final class IosGenSnapshotResolver<T extends PlatformHostInterface> {
       return result(shipped, IosGenSnapshotSource.flutterSdk);
     }
     if (sdkOnly) {
-      final pinned = await _pinned(release, mode);
+      final pinned = await _pinned(release, mode, preferEngine: true);
       if (pinned != null) return result(pinned, IosGenSnapshotSource.pinned);
       throw FlutterBuildError(
         'No bundled iOS ${mode.name} gen_snapshot in $engineDirectory. '
@@ -296,10 +296,15 @@ final class IosGenSnapshotResolver<T extends PlatformHostInterface> {
 
   Future<String?> _pinned(
     FlutterSdkRelease release,
-    IosGenSnapshotMode mode,
-  ) async {
+    IosGenSnapshotMode mode, {
+    bool preferEngine = false,
+  }) async {
+    // A vendor fork can share a version string with a stock SDK.
+    final keys = preferEngine
+        ? [release.engine, release.version]
+        : [release.version, release.engine];
     final pinned = [
-      for (final key in [release.version, release.engine])
+      for (final key in keys)
         if (pins[key]?.forMode(mode.name) case final path?) (key, path),
     ].firstOrNull;
     if (pinned == null) return null;
