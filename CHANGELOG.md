@@ -1,3 +1,8 @@
+## Unreleased
+
+- Fix Flutter iOS Info.plist variable expansion to include inline Xcode project and target build settings, preserving flavor-specific settings and configuration precedence.
+- Support modern Flutter Main.storyboard documents containing Interface Builder device metadata, capability declarations, canvas positions and opaque white sRGB backgrounds.
+
 ## 2.3.1
 
 - Fix a Swift 6.4 compiler crash on Windows when building Flutter iOS release apps with SwiftPM plugins such as Sentry. ([#287](https://github.com/arxdeus/xcross/pull/287))

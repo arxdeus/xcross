@@ -27,7 +27,7 @@ abstract final class MainStoryboardCompiler {
       }
 
       final controller = root.getAttribute('initialViewController');
-      final [dependencies, scenes] = _check(root, 'document', {
+      final documentChildren = _check(root, 'document', {
         'type': 'com.apple.InterfaceBuilder3.CocoaTouch.Storyboard.XIB',
         'version': '3.0',
         'targetRuntime': 'iOS.CocoaTouch',
@@ -37,17 +37,69 @@ abstract final class MainStoryboardCompiler {
         'initialViewController': controller,
         'toolsVersion': null,
         'systemVersion': null,
-      }, 2);
-      final [deployment, plugin] = _check(dependencies, 'dependencies', {}, 2);
+        'colorMatched': null,
+      }, root.childElements.length);
+
+      if (root.getAttribute('colorMatched') case final matched?
+          when matched != 'YES') {
+        return null;
+      }
+
+      // Modern Interface Builder documents include design-time device
+      // metadata, which does not affect the compiled view hierarchy.
+      if (documentChildren.length == 3) {
+        _check(documentChildren.removeAt(0), 'device', {
+          'id': null,
+          'orientation': null,
+          'appearance': null,
+        });
+      }
+      if (documentChildren.length != 2) return null;
+
+      final [dependencies, scenes] = documentChildren;
+      final dependencyChildren = _check(
+        dependencies,
+        'dependencies',
+        {},
+        dependencies.childElements.length,
+      );
+
+      // Xcode records the document format as a capability declaration.
+      if (dependencyChildren.length == 3) {
+        _check(dependencyChildren.removeLast(), 'capability', {
+          'name': 'documents saved in the Xcode 8 format',
+          'minToolsVersion': '8.0',
+        });
+      }
+      if (dependencyChildren.length != 2) return null;
+
+      final [deployment, plugin] = dependencyChildren;
       _check(deployment, 'deployment', {'identifier': 'iOS'});
       _check(plugin, 'plugIn', {
         'identifier': 'com.apple.InterfaceBuilder.IBCocoaTouchPlugin',
         'version': null,
       });
       final [scene] = _check(scenes, 'scenes', {}, 1);
-      final [objects] = _check(scene, 'scene', {
+      final sceneChildren = _check(scene, 'scene', {
         'sceneID': id(scene, 'sceneID'),
-      }, 1);
+      }, scene.childElements.length);
+
+      // The canvas position is used by Interface Builder, not UIKit.
+      if (sceneChildren.length == 2) {
+        final point = sceneChildren.removeLast();
+        _check(point, 'point', {'key': 'canvasLocation', 'x': null, 'y': null});
+        final hasValidCoordinates = const ['x', 'y'].every((attribute) {
+          final value = point.getAttribute(attribute);
+          return value != null && double.tryParse(value)?.isFinite == true;
+        });
+
+        if (!hasValidCoordinates) {
+          return null;
+        }
+      }
+      if (sceneChildren.length != 1) return null;
+
+      final [objects] = sceneChildren;
       final [vc, responder] = _check(objects, 'objects', {}, 2);
       if (id(vc) != controller) return null;
       final [guides, view] = _check(vc, 'viewController', {
@@ -97,10 +149,17 @@ abstract final class MainStoryboardCompiler {
       });
       _check(color, 'color', {
         'key': 'backgroundColor',
-        'white': '1',
         'alpha': '1',
         'colorSpace': 'custom',
-        'customColorSpace': 'calibratedWhite',
+        ...switch (color.getAttribute('customColorSpace')) {
+          'sRGB' => {
+            'red': '1',
+            'green': '1',
+            'blue': '1',
+            'customColorSpace': 'sRGB',
+          },
+          _ => {'white': '1', 'customColorSpace': 'calibratedWhite'},
+        },
       });
       final name = 'UIViewController-$controller';
       final viewName = '$controller-view-$viewId';
