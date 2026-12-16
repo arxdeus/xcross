@@ -1,0 +1,77 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import 'dart:io';
+import 'dart:isolate';
+
+import 'package:analyzer/dart/analysis/utilities.dart';
+import 'package:analyzer/dart/ast/ast.dart';
+import 'package:test/test.dart';
+
+const _pipeline = {
+  'shared/flutter/build/flutter_packer.dart',
+  'shared/flutter/build/flutter_pack_operation.dart',
+  'shared/flutter/build/flutter_debug_bundler.dart',
+  'shared/flutter/flutter_artifact_compiler.dart',
+  'shared/flutter/flutter_artifact_linker.dart',
+  'shared/flutter/flutter_bundle_assembler.dart',
+};
+
+bool _inModule(String path) =>
+    path.startsWith('shared/dartnative/') ||
+    path == 'composition/cli/dartnative_command.dart';
+
+Iterable<String> _dependencies(File file) sync* {
+  final unit = parseString(
+    content: file.readAsStringSync(),
+    throwIfDiagnostics: false,
+  ).unit;
+  for (final directive in unit.directives) {
+    final literals = [
+      if (directive is UriBasedDirective) directive.uri,
+      if (directive is NamespaceDirective)
+        for (final arm in directive.configurations) arm.uri,
+      if (directive is PartOfDirective) ?directive.uri,
+    ];
+    for (final literal in literals) {
+      final value = literal.stringValue;
+      if (value == null) continue;
+      final uri = file.uri.resolve(value);
+      final target = uri.scheme == 'package'
+          ? Isolate.resolvePackageUriSync(uri)
+          : uri;
+      if (target != null) yield target.toString();
+    }
+  }
+}
+
+void main() {
+  test(
+    'only the runner wires in DartNative and DartNative avoids the Flutter pipeline',
+    () {
+      final root = Isolate.resolvePackageUriSync(
+        Uri.parse('package:xcross/src/'),
+      )!;
+      final prefix = root.toString();
+      final violations = <String>[];
+      for (final file in Directory.fromUri(
+        root,
+      ).listSync(recursive: true).whereType<File>()) {
+        if (!file.path.endsWith('.dart')) continue;
+        final source = file.uri.toString().substring(prefix.length);
+        if (source == 'composition/cli/runner.dart') continue;
+        for (final uri in _dependencies(file)) {
+          if (!uri.startsWith(prefix)) continue;
+          final target = uri.substring(prefix.length);
+          if (_inModule(source)
+              ? _pipeline.contains(target)
+              : _inModule(target)) {
+            violations.add('$source -> $target');
+          }
+        }
+      }
+      expect(violations, isEmpty);
+    },
+  );
+}
