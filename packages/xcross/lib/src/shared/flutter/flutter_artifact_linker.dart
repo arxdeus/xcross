@@ -86,12 +86,13 @@ final class FlutterArtifactLinker<T extends PlatformHostInterface>
           nativeAssetFrameworks: await native.requiredNativeFrameworks(),
           verbose: runtime.runner.log.isVerbose,
         );
-    return await native.finish(
+    final linked = await native.finish(
       binary,
       sceneDelegateClass: projectRunner == null || native.mainStoryboard != null
           ? null
           : ProjectRunnerBuilder.sceneDelegateClass,
     );
+    return linked;
   }
 }
 
@@ -143,7 +144,7 @@ final class NativeRunnerLink<T extends PlatformHostInterface> {
   }) async {
     mainStoryboard = await _mainStoryboard();
     _moduleName = sources.moduleName;
-    return await projectRunnerBuilder.build(
+    final binary = await projectRunnerBuilder.build(
       sources: sources,
       generateRunnerSupport: generateRunnerSupport,
       linkPodRegistrant: linkPodRegistrant,
@@ -167,6 +168,7 @@ final class NativeRunnerLink<T extends PlatformHostInterface> {
       ],
       nativeAssetFrameworks: await requiredNativeFrameworks(),
     );
+    return binary;
   }
 
   Future<void> updateSymbols(String? projectRunner) async {

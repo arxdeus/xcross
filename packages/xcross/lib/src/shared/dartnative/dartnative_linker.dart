@@ -72,6 +72,7 @@ final class DartNativeLinker<T extends PlatformHostInterface> {
       );
     }
     await native.updateSymbols(binary);
-    return await native.finish(binary);
+    final linked = await native.finish(binary);
+    return linked;
   }
 }
