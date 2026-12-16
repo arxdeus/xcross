@@ -35,7 +35,7 @@ Windows / Linux ARM64 hosts | yes | no | yes
 Check your host | | [Requirements](requirements.md) lists Flutter, Swift 6.4+, LLVM, Python and `Xcode.xip`.
 Install xcross | | One line for [Windows, Linux or macOS](installation.md), or the [Nix flake](nixos.md).
 Install toolchains | xcross setup | Shows the setup script's source and SHA-256, then asks before running it.
-Build the Darwin SDK once | xcross sdk install ~/Downloads/Xcode.xip | Pure-Dart extraction. See [Darwin SDK](darwin-sdk.md).
+Build the Darwin SDK once | xcross sdk install ~/Downloads/Xcode.xip | You are solely responsible for complying with [Apple’s SDK license](darwin-sdk.md#install), which prohibits SDK use on non-Apple-branded hardware.
 Sign in | xcross auth --apple-id you@example.com | Free accounts work. See [Authentication](authentication.md).
 Run | xcross flutter run | Or `xcross compose run`, or `xcross swift run`. See [Quick start](quick-start.md).
 ```

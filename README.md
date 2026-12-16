@@ -106,14 +106,22 @@ swift --version
 
 On Windows, `xcross setup` can install Swift for you, after asking. On macOS, use the Swift from Xcode or the Command Line Tools.
 
-Then install the remaining tools and extract the iOS SDK:
+Then install the remaining tools:
 
 ```sh
 xcross setup                                 # LLVM, Python, pymobiledevice3 (asks before each step)
-xcross sdk install ~/Downloads/Xcode.xip     # once, takes a while
 ```
 
-`xcross setup` picks the script for your package manager (winget, Scoop, Chocolatey, apt, dnf, pacman, Homebrew), shows its source and SHA-256, and asks before running it. Use `--manager <name>` to choose one and `--yes` to skip prompts. See [Host setup](docs/setup.md) and [Darwin SDK](docs/darwin-sdk.md).
+`xcross setup` picks the script for your package manager (winget, Scoop, Chocolatey, apt, dnf, pacman, Homebrew), shows its source and SHA-256, and asks before running it. Use `--manager <name>` to choose one and `--yes` to skip prompts. See [Host setup](docs/setup.md).
+
+Next, extract the iOS SDK from `Xcode.xip`. See [Darwin SDK](docs/darwin-sdk.md).
+
+> [!WARNING]
+> **You are solely responsible for complying with Apple’s SDK license.** Sections 2.5 and 2.7 of the [Xcode and Apple SDKs Agreement](https://www.apple.com/legal/sla/docs/xcode.pdf) prohibit installing or using the iOS SDK on non-Apple-branded hardware.
+
+```sh
+xcross sdk install ~/Downloads/Xcode.xip     # once, takes a while
+```
 
 For Compose Multiplatform, also run `xcross compose setup` (needs JDK 21+).
 
@@ -287,7 +295,9 @@ The same docs are published at [xcross.sh/docs](https://xcross.sh/docs).
 <details>
 <summary><b>Do I need a Mac or a paid Apple account?</b></summary>
 
-No Mac. A free Apple ID is enough to build, sign, and run on your own devices. TestFlight, the App Store, and API-key sign-in need the paid Apple Developer Program.
+xcross runs on Windows and Linux. You are solely responsible for complying with [Apple’s SDK license](https://www.apple.com/legal/sla/docs/xcode.pdf), which prohibits using the iOS SDK on non-Apple-branded hardware.
+
+A free Apple ID is enough to build, sign, and run on your own devices. TestFlight, the App Store, and API-key sign-in need the paid Apple Developer Program.
 </details>
 
 <details>

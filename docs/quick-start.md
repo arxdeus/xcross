@@ -9,20 +9,20 @@ Assumes xcross is [installed](installation.md). Pick your framework once, and ev
 
 ```steps tab="Flutter"
 Install host tools | xcross setup
-Extract the iOS SDK | xcross sdk install ~/Downloads/Xcode.xip | Takes a while. See [Darwin SDK](darwin-sdk.md).
+Extract the iOS SDK | xcross sdk install ~/Downloads/Xcode.xip | You are solely responsible for complying with [Apple’s SDK license](darwin-sdk.md#install), which prohibits SDK use on non-Apple-branded hardware.
 Sign in | xcross auth --apple-id you@example.com | A free Apple ID works. See [Authentication](authentication.md).
 ```
 
 ```steps tab="Compose"
 Install host tools | xcross setup
 Install Kotlin/Native helpers | xcross compose setup | Needs JDK 21+.
-Extract the iOS SDK | xcross sdk install ~/Downloads/Xcode.xip | Takes a while. See [Darwin SDK](darwin-sdk.md).
+Extract the iOS SDK | xcross sdk install ~/Downloads/Xcode.xip | You are solely responsible for complying with [Apple’s SDK license](darwin-sdk.md#install), which prohibits SDK use on non-Apple-branded hardware.
 Sign in | xcross auth --apple-id you@example.com | A free Apple ID works. See [Authentication](authentication.md).
 ```
 
 ```steps tab="Swift"
 Install host tools | xcross setup
-Extract the iOS SDK | xcross sdk install ~/Downloads/Xcode.xip | Takes a while. See [Darwin SDK](darwin-sdk.md).
+Extract the iOS SDK | xcross sdk install ~/Downloads/Xcode.xip | You are solely responsible for complying with [Apple’s SDK license](darwin-sdk.md#install), which prohibits SDK use on non-Apple-branded hardware.
 Sign in | xcross auth --apple-id you@example.com | A free Apple ID works. See [Authentication](authentication.md).
 Create an app (optional) | xcross swift new MyApp | Or run inside an existing `.xcodeproj`, `.xcworkspace` or `Package.swift` folder.
 ```
