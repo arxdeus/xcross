@@ -187,6 +187,19 @@ void main() {
     expect(siblings(), isEmpty);
   });
 
+  test('an absent optional companion preserves copy fallback', () async {
+    final swap = swapper(
+      rename: (_, _) async => throw const FileSystemException('locked'),
+    );
+    await swap.swap(
+      await stageWith(swap, 'new'),
+      dest,
+      companion: (source: null, destination: '$dest.dSYM'),
+    );
+    expect(File(p.join(dest, 'Info.plist')).readAsStringSync(), 'new');
+    expect(siblings(), ['Runner.app']);
+  });
+
   test(
     'restoreBackup policy restores previous destination on install rename failure',
     () async {

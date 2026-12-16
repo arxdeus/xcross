@@ -118,7 +118,11 @@ final class StagedDirectorySwap {
     DirectoryCompanion? companion,
   }) {
     // Destructive copy fallback cannot roll back a paired publication.
-    if (companion != null || failurePolicy == SwapFailurePolicy.restoreBackup) {
+    final paired =
+        companion != null &&
+        (companion.source != null ||
+            fileSystem.directory(companion.destination).existsSync());
+    if (paired || failurePolicy == SwapFailurePolicy.restoreBackup) {
       return _swapRestoreBackup(staging, destination, companion: companion);
     }
     return _swapCopyFallback(staging, destination);
