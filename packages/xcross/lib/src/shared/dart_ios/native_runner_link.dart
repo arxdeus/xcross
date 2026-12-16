@@ -44,7 +44,7 @@ final class NativeRunnerLink<T extends PlatformHostInterface> {
   late final DarwinSdk sdk =
       runtime.sdkRepository.current() ??
       (throw FlutterBuildError(
-        'FlutterPacker: Darwin SDK not found. '
+        'Darwin SDK not found. '
         'Install with `xcross sdk install <Xcode.xip|Xcode.app>`.',
       ));
   FlutterBuildRuntime<T> get runtime => context.runtime;

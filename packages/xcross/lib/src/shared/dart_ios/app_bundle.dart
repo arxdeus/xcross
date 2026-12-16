@@ -28,7 +28,6 @@ import 'package:xcross/src/shared/apple/xcodeproj/ios_bundle_resources.dart';
 import 'package:xcross/src/shared/artifact/embedded_extension.dart';
 import 'package:xcross/src/shared/cocoapods/pod_resources.dart';
 import 'package:xcross/src/shared/dart_ios/build_model.dart';
-import 'package:xcross/src/shared/flutter/build/app_extension_builder.dart';
 import 'package:xcross/src/shared/flutter/build/build_warnings.dart';
 import 'package:xcross/src/shared/flutter/build/internal/aot_symbol_table.dart';
 import 'package:xcross/src/shared/flutter/build/internal/native_asset_linkage.dart';
@@ -67,52 +66,29 @@ abstract base class DartIosAppBundle<T extends PlatformHostInterface> {
   FlutterBuildOptions get options => context.options;
   IosBundleVersions get _versions => context.versions;
   String get outputDirectory => runtime.policy.outputDirectory(projectRoot);
-  Future<String> assemble(DartIosLinkedArtifacts linked) =>
-      _assembleAndPersistBundle(
-        appFramework: linked.compiled.appFramework,
-        xcframework: linked.runner.xcframework,
-        runnerBinary: linked.runner.runnerBinary,
-        sdkName: linked.runner.sdkName,
-        sdkPath: linked.runner.sdkPath,
-        runner: linked.runner,
-        pluginLibraries: [
-          ...?linked.compiled.plugins?.dylibPaths,
-          ...?linked.compiled.pods?.products.dynamicLibraries,
-        ],
-        pluginProducts: linked.compiled.plugins?.dynamicProducts ?? const [],
-        pluginFrameworks: [
-          ...?linked.compiled.plugins?.frameworkPaths,
-          ...?linked.compiled.pods?.products.dynamicFrameworks,
-        ],
-        resourceBundles: [
-          ...?linked.compiled.plugins?.resourceBundles,
-          ...?linked.compiled.pods?.bundles,
-        ],
-        podResources: [
-          ...?linked.compiled.plugins?.podResources,
-          ...?linked.compiled.pods?.resources,
-        ],
-        nativeAssetFrameworks: linked.compiled.nativeAssets.frameworks,
-        deploymentTarget: context.deploymentTarget,
-        extensions: linked.extensions,
-      );
 
-  Future<String> _assembleAndPersistBundle({
-    required String appFramework,
-    required String xcframework,
-    required String runnerBinary,
-    required String sdkName,
-    required String? sdkPath,
-    required RunnerBinary runner,
-    required List<String> pluginLibraries,
-    required List<SwiftPmDynamicProduct> pluginProducts,
-    required List<String> pluginFrameworks,
-    required List<SwiftPmResourceBundle> resourceBundles,
-    required List<SwiftPmBundleResource> podResources,
-    required List<String> nativeAssetFrameworks,
-    required IosDeploymentTarget deploymentTarget,
-    required List<BuiltAppExtension> extensions,
-  }) async {
+  Future<String> assemble(DartIosLinkedArtifacts linked) async {
+    final runner = linked.runner;
+    final sdkName = runner.sdkName;
+    final sdkPath = runner.sdkPath;
+    final deploymentTarget = context.deploymentTarget;
+    final compiled = linked.compiled;
+    final appFramework = compiled.appFramework;
+    final nativeAssetFrameworks = compiled.nativeAssets.frameworks;
+    final plugins = compiled.plugins;
+    final pods = compiled.pods;
+    final pluginProducts = plugins?.dynamicProducts ?? const [];
+    final pluginLibraries = [
+      ...?plugins?.dylibPaths,
+      ...?pods?.products.dynamicLibraries,
+    ];
+    final pluginFrameworks = [
+      ...?plugins?.frameworkPaths,
+      ...?pods?.products.dynamicFrameworks,
+    ];
+    final resourceBundles = [...?plugins?.resourceBundles, ...?pods?.bundles];
+    final podResources = [...?plugins?.podResources, ...?pods?.resources];
+
     final paths = runtime.host.paths.context;
     final fileSystem = runtime.host.fileSystem;
     final bundleNames = <String>{};
@@ -124,7 +100,7 @@ abstract base class DartIosAppBundle<T extends PlatformHostInterface> {
     }
     final dest = paths.join(outputDirectory, '$appName.app');
     final warnings = context.warnings;
-    final engineSlice = runtime.policy.selectEngineSlice(xcframework);
+    final engineSlice = runtime.policy.selectEngineSlice(runner.xcframework);
     final flutterFramework = paths.join(engineSlice, 'Flutter.framework');
     final build = sdkPath == null
         ? null
@@ -157,7 +133,7 @@ abstract base class DartIosAppBundle<T extends PlatformHostInterface> {
     await assembler.assemble(
       AppleBundleSpec(
         destinationAppPath: dest,
-        executableSourcePath: runnerBinary,
+        executableSourcePath: runner.runnerBinary,
         executableName: 'Runner',
         sdkName: sdkName,
         sdkPath: sdkPath,
@@ -210,7 +186,7 @@ abstract base class DartIosAppBundle<T extends PlatformHostInterface> {
               ),
         ),
         extensions: [
-          for (final extension in extensions)
+          for (final extension in linked.extensions)
             AppleEmbeddedBundle(
               sourcePath: extension.bundlePath,
               bundleName: extension.extension.bundleName,
