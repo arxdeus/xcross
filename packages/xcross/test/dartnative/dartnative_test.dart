@@ -51,6 +51,7 @@ void main() {
   });
   Future<FlutterBuildContext<LinuxHost>> resolve({
     bool configured = true,
+    String? flavor,
     FlutterBuildMode mode = FlutterBuildMode.debug,
   }) {
     final runtime = testIPhoneRuntime(
@@ -67,6 +68,7 @@ void main() {
         bundleId: 'org.example.app',
         options: FlutterBuildOptions(
           pub: false,
+          flavor: flavor,
           buildMode: mode,
           target: 'lib/custom.dart',
           buildNumber: '42',
@@ -157,6 +159,13 @@ void main() {
         },
       );
     }
+    test('flavored debug builds pass flavor to assemble', () async {
+      final args = DartNativeBundle(
+        await resolve(flavor: 'demo'),
+      ).arguments(assets);
+      expect(args.first, 'assemble');
+      expect(args, contains('-dFlavor=demo'));
+    });
     test('AOT without hooks still assembles the kernel', () async {
       final args = DartNativeBundle(
         await resolve(mode: FlutterBuildMode.release),

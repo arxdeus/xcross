@@ -20,19 +20,28 @@ final class PubspecInfoReader {
   final HostFileSystemInterface fileSystem;
   final p.Context paths;
 
-  PubspecInfo loadSync(String projectRoot) {
+  /// DN resolves its own SDK packages separately from pubspec.lock.
+  bool isDartNative(String projectRoot) {
+    final dependencies = _loadYamlMap(projectRoot)['dependencies'];
+    return dependencies is YamlMap && dependencies.containsKey('dartnative');
+  }
+
+  PubspecInfo loadSync(String projectRoot, {bool dartNative = false}) {
     final doc = _loadYamlMap(projectRoot);
     final name = _valueOf<String>(doc['name']);
     if (name == null) {
       throw FlutterBuildError('pubspec.yaml: missing "name"');
     }
-    final flutter = _valueOf<YamlMap>(doc['flutter']);
+    final flutter = <Object?, Object?>{
+      ...?_valueOf<YamlMap>(doc['flutter']),
+      if (dartNative) ...?_valueOf<YamlMap>(doc['dartnative']),
+    };
     return PubspecInfo(
       name: name,
-      usesMaterialDesign: flutter?['uses-material-design'] == true,
-      assetEntries: _parseAssets(flutter?['assets']),
-      fonts: _parseFonts(flutter?['fonts']),
-      shaders: _parseShaders(flutter?['shaders']),
+      usesMaterialDesign: flutter['uses-material-design'] == true,
+      assetEntries: _parseAssets(flutter['assets']),
+      fonts: _parseFonts(flutter['fonts']),
+      shaders: _parseShaders(flutter['shaders']),
       dependencies: _parseDependencies(projectRoot, doc['dependencies']),
       version: doc['version']?.toString().trim(),
     );

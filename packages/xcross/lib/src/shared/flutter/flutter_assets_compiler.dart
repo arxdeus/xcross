@@ -29,6 +29,7 @@ final class FlutterAssetsCompiler {
     required this.projectRoot,
     required this.flutterRoot,
     this.flavor,
+    this.dartNativeAssets,
   }) : packageConfigs = PackageConfigResolver(
          fileSystem: fileSystem,
          paths: paths,
@@ -41,6 +42,9 @@ final class FlutterAssetsCompiler {
 
   /// `--flavor`, which selects flavored asset and shader entries.
   final String? flavor;
+
+  /// DartNative subsets fonts in the SDK, using its own icon definitions.
+  final Future<String> Function()? dartNativeAssets;
 
   /// Fragment programs Flutter bundles for every app, as asset key to the
   /// framework source, mirroring flutter_tools' `_getFrameworkShaders`.
@@ -458,7 +462,7 @@ final class FlutterAssetsCompiler {
             'pubspec.yaml: font asset not found: ${font.asset}',
           );
         }
-        await _copyAssetFile(asset.source, assetsDir, asset.key);
+        await _copyFont(asset, assetsDir);
       }
       fonts.add(family.descriptor);
     }
@@ -497,7 +501,10 @@ final class FlutterAssetsCompiler {
               FlutterAssetPackage(
                 name: packageName,
                 root: packageRoot,
-                info: reader.loadSync(packageRoot),
+                info: reader.loadSync(
+                  packageRoot,
+                  dartNative: dartNativeAssets != null,
+                ),
               ),
     ];
   }
@@ -566,7 +573,7 @@ final class FlutterAssetsCompiler {
             '${package.name}/pubspec.yaml: font asset not found: ${font.asset}',
           );
         }
-        await _copyAssetFile(asset.source, assetsDir, asset.key);
+        await _copyFont(asset, assetsDir);
         descriptors.add({...font.descriptor, 'asset': asset.key});
       }
       fonts.add({
@@ -574,6 +581,14 @@ final class FlutterAssetsCompiler {
         'fonts': descriptors,
       });
     }
+  }
+
+  Future<void> _copyFont(ResolvedFlutterAsset asset, String assetsDir) async {
+    final assembled = await dartNativeAssets?.call();
+    final source = assembled == null
+        ? asset.source
+        : paths.joinAll([assembled, ...p.url.split(asset.key)]);
+    await _copyAssetFile(source, assetsDir, asset.key);
   }
 
   /// Copy [src] to `assetsDir/key`, creating parent directories as needed.

@@ -12,9 +12,9 @@ import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
 import 'package:xcross/src/shared/cli/internal/parsed_command.dart';
 import 'package:xcross/src/shared/flutter/project/project_inspection.dart';
+import 'package:xcross/src/shared/flutter/project/pubspec_info_reader.dart';
 import 'package:xcross/src/shared/inspect/report_json.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_project_inspection.dart';
-import 'package:yaml/yaml.dart';
 
 part 'inspect_project_command.g.dart';
 
@@ -119,10 +119,7 @@ final class InspectProjectCommand
 
   bool _isDartNative(String root) {
     try {
-      final pubspec = _fileSystem.file(_paths.join(root, 'pubspec.yaml'));
-      final Object? doc = loadYaml(pubspec.readAsStringSync());
-      final dependencies = doc is YamlMap ? doc['dependencies'] : null;
-      return dependencies is YamlMap && dependencies.containsKey('dartnative');
+      return PubspecInfoReader(_fileSystem, _paths).isDartNative(root);
     } on Object {
       // ProjectInspector already handles unreadable or malformed pubspecs.
       return false;

@@ -4,6 +4,7 @@
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/dartnative/dartnative_bundle.dart';
 import 'package:xcross/src/shared/flutter/build/dart_plugin_registrant.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_aot_snapshotter.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_debug_bundler.dart';
@@ -40,11 +41,14 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
   Future<FlutterCompiledArtifacts> compile() async {
     final flutterRoot = context.flutterRoot;
     final deploymentTarget = context.deploymentTarget;
+    final dn = context.dartNative ? DartNativeBundle(context) : null;
     // Both Flutter assemble targets also run asset transformers. Let the
     // first transformed asset request that same build, without changing
     // when it runs for projects with no transformers.
     late final nativeBuild = runtime.runner.log.logStep(
-      'Building native assets',
+      dn == null
+          ? 'Building native assets'
+          : 'Compiling DartNative code and assets',
       () => IosNativeAssetsBuilder(
         nativeAssetFrameworks: runtime.nativeAssetFrameworks,
         hooks: runtime.nativeAssetHooks,
@@ -58,11 +62,12 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
         entrypoint: options.target,
         dartDefines: context.dartDefines,
         debugSymbols: runtime.debugSymbols,
-      ).build(),
+      ).build(assemble: dn?.assemble),
     );
     final appFramework = await _buildAppFramework(
       flutterRoot,
       deploymentTarget: deploymentTarget,
+      dn: dn,
       assembleAssets: () async =>
           runtime.host.paths.context.dirname((await nativeBuild).manifestPath),
     );
@@ -93,7 +98,13 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
     // needs that slice when the Podfile runs its post_install hook.
     final plugins = await PluginDiscovery(
       runtime.host.fileSystem,
-    ).discover(projectRoot);
+    ).discover(projectRoot, dartNative: context.dartNative);
+    if (dn != null &&
+        !plugins.any((plugin) => plugin.name == 'dartnative_ios')) {
+      throw FlutterBuildError(
+        'Missing dartnative_ios binding. Add dartnative_ios to pubspec.yaml and run `dn pub get`.',
+      );
+    }
     final pods = await buildFlutterPods(context, plugins);
     final pluginsBuild = await _buildPlugins(
       flutterRoot,
@@ -114,6 +125,7 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
     String flutterRoot, {
     required IosDeploymentTarget deploymentTarget,
     required Future<String> Function() assembleAssets,
+    required DartNativeBundle<T>? dn,
   }) async {
     final assembleOut = _buildDirectory(
       options.buildMode.intermediatesDirectory,
@@ -124,7 +136,7 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
 
     final mode = options.buildMode;
     final snapshotter = aotSnapshotter();
-    final debugBundle = await FlutterDebugBundler(
+    final bundler = FlutterDebugBundler(
       runtime: runtime,
       assembleAssets: assembleAssets,
       assets: FlutterAssetsCompiler(
@@ -133,6 +145,9 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
         projectRoot: projectRoot,
         flutterRoot: flutterRoot,
         flavor: options.flavor,
+        // dn's generic bundle filters assets for Android. Rebuild the iOS
+        // manifest normally, but retain fonts subset by its own shaker.
+        dartNativeAssets: dn == null ? null : assembleAssets,
       ),
       kernel: FlutterKernelCompiler(
         runtime: runtime,
@@ -152,12 +167,17 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
       outputDir: assembleOut,
       deploymentTarget: deploymentTarget,
       entrypoint: options.target,
-      treeShakeIcons: options.shakesIcons,
+      treeShakeIcons: dn == null && options.shakesIcons,
       snapshotter: snapshotter,
       splitDebugInfo: options.splitDebugInfo,
       obfuscate: options.obfuscate,
-    ).build();
-    return debugBundle;
+    );
+    final framework = await bundler.build(
+      dartNativeKernel: dn == null
+          ? null
+          : () => assembleAssets().then(dn.kernel),
+    );
+    return framework;
   }
 
   /// Creates the AOT snapshotter from the engine the build uses, or `null`

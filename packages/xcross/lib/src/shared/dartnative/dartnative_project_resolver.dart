@@ -1,0 +1,82 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import 'package:cli_kit/shared/platform/platform_host.dart';
+import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/flutter/errors.dart';
+import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
+
+/// The two SDKs can be installed together. In particular, never infer the
+/// DartNative SDK from `flutter` on PATH, FLUTTER_ROOT or a Flutter pin.
+@internal
+final class DartNativeProjectResolver<T extends PlatformHostInterface>
+    implements FlutterResolveStep<T> {
+  @override
+  Future<FlutterBuildContext<T>> resolve(FlutterBuildRequest<T> request) async {
+    final runtime = request.runtime;
+    final runner = runtime.runner;
+    final paths = runtime.host.paths.context;
+    final fs = runtime.host.fileSystem;
+    final project = request.projectRoot;
+    if (!runtime.pubspecs.isDartNative(project)) {
+      throw FlutterBuildError(
+        'Expected a DartNative app with a dartnative dependency in pubspec.yaml.',
+      );
+    }
+    if (!fs.file(paths.join(project, 'ios', 'Podfile')).existsSync()) {
+      throw FlutterBuildError(
+        'DartNative needs the ios/Podfile from `dn create` to link the iOS bindings.',
+      );
+    }
+    final configured = runner.environmentValue(
+      runner.effectiveEnvironment,
+      'DN_ROOT',
+    );
+    final String root;
+    if (configured != null && configured.isNotEmpty) {
+      root = paths.normalize(paths.absolute(configured));
+    } else {
+      final executable = await runner.which('dn');
+      if (executable == null) {
+        throw FlutterBuildError(
+          'DartNative SDK not found. Put dn on PATH or set DN_ROOT to the SDK directory.',
+        );
+      }
+      root = await runtime.sdkHostPolicy.rootFromExecutable(executable, runner);
+    }
+    final dn = paths.join(
+      root,
+      'bin',
+      runner.hostExecutableName('dn', extension: '.bat'),
+    );
+    if (!fs.file(dn).existsSync()) {
+      throw FlutterBuildError(
+        'DartNative launcher missing at $dn. Set DN_ROOT to the DartNative SDK directory.',
+      );
+    }
+    runner.log.logTrace('DartNative SDK: $root');
+    if (request.options.pub) {
+      await runner.log.logStep(
+        'Resolving DartNative dependencies',
+        () => runner.runChecked(
+          dn,
+          const ['pub', 'get'],
+          workingDirectory: project,
+          inheritStdio: runner.log.isVerbose,
+          label: 'dn pub get',
+        ),
+      );
+    }
+    if (await runtime.packageConfigs.find(project) == null) {
+      throw FlutterBuildError(
+        'Missing package_config.json. Run `dn pub get` in $project.',
+      );
+    }
+    return FlutterBuildContext(
+      request: request,
+      flutterRoot: root,
+      dartNative: true,
+    );
+  }
+}

@@ -74,13 +74,16 @@ final class FlutterDebugBundler<T extends PlatformHostInterface> {
   final bool obfuscate;
 
   bool get _precompiled => snapshotter != null;
-  Future<String> build() async {
+
+  Future<String> build({Future<String> Function()? dartNativeKernel}) async {
     final engineCache = runtime.engineCache(
       flutterRoot,
       mode: kernel.buildMode,
     );
     await runtime.runner.log.logStep(
-      'Fetching Flutter engine artifacts',
+      dartNativeKernel == null
+          ? 'Fetching Flutter engine artifacts'
+          : 'Checking DartNative engine artifacts',
       engineCache.ensureArtifactsAvailable,
     );
 
@@ -98,8 +101,12 @@ final class FlutterDebugBundler<T extends PlatformHostInterface> {
     if (appDir.existsSync()) await appDir.delete(recursive: true);
     await runtime.host.fileSystem.directory(assetsDir).create(recursive: true);
 
-    final appDill = await kernel.compile(engineCache);
-    final pubspec = runtime.pubspecs.loadSync(projectRoot);
+    final appDill =
+        await (dartNativeKernel?.call() ?? kernel.compile(engineCache));
+    final pubspec = runtime.pubspecs.loadSync(
+      projectRoot,
+      dartNative: dartNativeKernel != null,
+    );
     if (treeShakeIcons) await engineCache.ensureFontSubsetAvailable();
 
     await runtime.runner.log.logStep(

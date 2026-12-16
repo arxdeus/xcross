@@ -84,17 +84,21 @@ final class FlutterBuildRequest<T extends PlatformHostInterface> {
 
 @internal
 final class FlutterBuildContext<T extends PlatformHostInterface> {
-  FlutterBuildContext({required this.request, required this.flutterRoot})
-    : deploymentTarget = request.runtime.deployments.resolve(
-        request.projectRoot,
-        platform: request.runtime.target.buildPlatform,
-        baseConfiguration: xcodeBaseConfiguration(request.options.buildMode),
-        flavor: request.options.flavor,
-      ),
-      appName = request.appName,
-      versions = request.versions,
-      dartDefines = _resolveDartDefines(request, flutterRoot);
+  FlutterBuildContext({
+    required this.request,
+    required this.flutterRoot,
+    this.dartNative = false,
+  }) : deploymentTarget = request.runtime.deployments.resolve(
+         request.projectRoot,
+         platform: request.runtime.target.buildPlatform,
+         baseConfiguration: xcodeBaseConfiguration(request.options.buildMode),
+         flavor: request.options.flavor,
+       ),
+       appName = request.appName,
+       versions = request.versions,
+       dartDefines = _resolveDartDefines(request, flutterRoot);
   final FlutterBuildRequest<T> request;
+  final bool dartNative;
   final String flutterRoot;
   final IosDeploymentTarget deploymentTarget;
   final String appName;

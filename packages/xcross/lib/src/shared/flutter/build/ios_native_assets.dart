@@ -91,7 +91,10 @@ final class IosNativeAssetsBuilder<T extends PlatformHostInterface> {
   /// profile and release builds.
   final AppleDebugSymbols<T> debugSymbols;
 
-  Future<IosNativeAssetsBuildResult> build() async {
+  Future<IosNativeAssetsBuildResult> build({
+    Future<void> Function(String assets, {String? iosSdk, String? path})?
+    assemble,
+  }) async {
     final output = engineCache.targetPolicy.buildDirectory(
       projectRoot,
       'xcross-native-assets',
@@ -101,10 +104,26 @@ final class IosNativeAssetsBuilder<T extends PlatformHostInterface> {
     // this directory as its output set, so deleting it forced every target,
     // including every native build hook, to re-run on each build.
     await outputDirectory.create(recursive: true);
+    final assets = host.paths.context.join(
+      output,
+      'App.framework',
+      'flutter_assets',
+    );
+    final manifest = host.paths.context.join(
+      assets,
+      'NativeAssetsManifest.json',
+    );
 
     if (!await hooks.hasBuildHooks(projectRoot)) {
-      final withoutHooks = await _buildBundleWithoutHooks(output);
-      return withoutHooks;
+      if (assemble == null) {
+        final withoutHooks = await _buildBundleWithoutHooks(output);
+        return withoutHooks;
+      }
+      await assemble(assets);
+      return IosNativeAssetsBuildResult(
+        manifestPath: manifest,
+        frameworks: const [],
+      );
     }
 
     final config = await tools.resolve(deploymentTarget.version);
@@ -112,10 +131,12 @@ final class IosNativeAssetsBuilder<T extends PlatformHostInterface> {
       tools.executable,
     );
     await engineCache.ensureArtifactsAvailable();
-    final workspace = await FlutterToolWorkspace.create(
-      flutterRoot: flutterRoot,
-      engineCache: engineCache,
-    );
+    final workspace = assemble != null
+        ? null
+        : await FlutterToolWorkspace.create(
+            flutterRoot: flutterRoot,
+            engineCache: engineCache,
+          );
     final shims = await host.fileSystem
         .directory(host.paths.temporaryRoot)
         .createTemp('xcross-apple-tools-');
@@ -126,21 +147,31 @@ final class IosNativeAssetsBuilder<T extends PlatformHostInterface> {
         renderer: renderer,
         toolForwarderExecutable: forwarder,
       );
-      await _runFlutterAssemble(output, shims.path, config.iosSdk, workspace);
+      if (assemble == null) {
+        await _runFlutterAssemble(
+          output,
+          shims.path,
+          config.iosSdk,
+          workspace!,
+        );
+      } else {
+        await assemble(
+          assets,
+          iosSdk: config.iosSdk,
+          path: _prependPath(
+            shims.path,
+            runner.environmentValue(runner.effectiveEnvironment, 'PATH'),
+          ),
+        );
+      }
     } finally {
       try {
         await shims.delete(recursive: true);
       } finally {
-        await workspace.dispose();
+        await workspace?.dispose();
       }
     }
 
-    final manifest = host.paths.context.join(
-      output,
-      'App.framework',
-      'flutter_assets',
-      'NativeAssetsManifest.json',
-    );
     if (!host.fileSystem.file(manifest).existsSync()) {
       throw FlutterBuildError(
         'Flutter native-assets build did not produce $manifest',
