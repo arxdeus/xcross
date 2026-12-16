@@ -23,7 +23,6 @@ import 'package:xcross/src/shared/flutter/build/flutter_asset_transformer.dart';
 import 'package:xcross/src/shared/flutter/build/impeller_shader_compiler.dart';
 import 'package:xcross/src/shared/flutter/build/internal/runner_binary.dart';
 import 'package:xcross/src/shared/flutter/build/ios_native_assets.dart';
-import 'package:xcross/src/shared/flutter/flutter_artifact_compiler.dart';
 import 'package:xcross/src/shared/flutter/flutter_assets_compiler.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
@@ -266,14 +265,9 @@ done
   });
 
   group('AOT compiler selection', () {
-    late String project;
     late String flutterRoot;
 
     setUp(() {
-      project = p.join(tmp.path, 'project');
-      File(p.join(project, 'pubspec.yaml'))
-        ..createSync(recursive: true)
-        ..writeAsStringSync('name: fixture\n');
       flutterRoot = p.join(tmp.path, 'flutter');
       File(p.join(flutterRoot, 'bin', 'internal', 'engine.version'))
         ..createSync(recursive: true)
@@ -306,32 +300,25 @@ done
       );
     }
 
-    FlutterArtifactCompiler<LinuxHost> compiler(
-      FlutterBuildMode mode, {
-      IosAotCompilerLocator? aotCompilers,
-    }) {
-      final build = runtime(aotCompilers: aotCompilers);
-      return FlutterArtifactCompiler(
-        FlutterBuildContext(
-          request: FlutterBuildRequest(
-            runtime: build,
-            projectRoot: project,
-            bundleId: 'com.example.fixture',
-            options: FlutterBuildOptions(pub: false, buildMode: mode),
-          ),
-          flutterRoot: flutterRoot,
+    test('debug builds need no AOT compiler', () async {
+      final build = runtime();
+      expect(
+        await FlutterAotSnapshotter.forEngine(
+          build,
+          build.engineCache(flutterRoot),
         ),
+        isNull,
       );
-    }
-
-    test('debug builds need no AOT compiler', () {
-      expect(compiler(FlutterBuildMode.debug).aotSnapshotter(), isNull);
     });
 
     for (final mode in [FlutterBuildMode.profile, FlutterBuildMode.release]) {
-      test('${mode.name} fails without an AOT compiler', () {
-        expect(
-          () => compiler(mode).aotSnapshotter(),
+      test('${mode.name} fails without an AOT compiler', () async {
+        final build = runtime();
+        await expectLater(
+          FlutterAotSnapshotter.forEngine(
+            build,
+            build.engineCache(flutterRoot, mode: mode),
+          ),
           throwsA(
             isA<XcrossBuildError>().having(
               (error) => error.message,
@@ -343,6 +330,7 @@ done
       });
     }
 
+    var expectSdkOnly = false;
     final requests = <({String flutterRoot, String engineDirectory})>[];
     Future<String> locate({
       required String flutterRoot,
@@ -350,7 +338,7 @@ done
       required IosGenSnapshotMode mode,
       bool sdkOnly = false,
     }) async {
-      expect(sdkOnly, isFalse);
+      expect(sdkOnly, expectSdkOnly);
       requests.add((
         flutterRoot: flutterRoot,
         engineDirectory: engineDirectory,
@@ -358,7 +346,22 @@ done
       return p.join(engineDirectory, 'gen_snapshot_arm64');
     }
 
-    setUp(requests.clear);
+    setUp(() {
+      requests.clear();
+      expectSdkOnly = false;
+    });
+
+    test('an SDK-only engine also requires an SDK-only AOT compiler', () async {
+      expectSdkOnly = true;
+      final build = runtime(aotCompilers: locate);
+      final engine = build.engineCache(
+        flutterRoot,
+        mode: FlutterBuildMode.release,
+        sdkOnly: true,
+      );
+      await FlutterAotSnapshotter.forEngine(build, engine);
+      expect(requests.single.engineDirectory, sdkEngine('ios-release'));
+    });
 
     test('uses the SDK engine and its MinimumOSVersion when current', () async {
       writeEngine(
@@ -366,10 +369,11 @@ done
         revision: _engine,
         minimumOsVersion: '16.0',
       );
-      final build = compiler(FlutterBuildMode.release, aotCompilers: locate);
-      final snapshotter = await build.aotSnapshotter()!(
-        build.runtime.engineCache(flutterRoot, mode: FlutterBuildMode.release),
-      );
+      final build = runtime(aotCompilers: locate);
+      final snapshotter = (await FlutterAotSnapshotter.forEngine(
+        build,
+        build.engineCache(flutterRoot, mode: FlutterBuildMode.release),
+      ))!;
       expect(requests.single.flutterRoot, flutterRoot);
       expect(requests.single.engineDirectory, sdkEngine('ios-release'));
       expect(
@@ -398,16 +402,14 @@ done
           'ios-profile',
         );
         writeEngine(cached, revision: _engine);
-        final build = compiler(FlutterBuildMode.profile, aotCompilers: locate);
-        final snapshotter = await build.aotSnapshotter()!(
-          build.runtime.engineCache(
-            flutterRoot,
-            mode: FlutterBuildMode.profile,
-          ),
-        );
+        final build = runtime(aotCompilers: locate);
+        final snapshotter = (await FlutterAotSnapshotter.forEngine(
+          build,
+          build.engineCache(flutterRoot, mode: FlutterBuildMode.profile),
+        ))!;
         expect(requests.single.engineDirectory, cached);
         expect(
-          build.runtime
+          build
               .engineCache(
                 flutterRoot,
                 mode: FlutterBuildMode.of(IosGenSnapshotMode.profile),

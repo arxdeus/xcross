@@ -4,14 +4,14 @@
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/dart_ios/app_framework.dart';
 import 'package:xcross/src/shared/flutter/build/dart_plugin_registrant.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_aot_snapshotter.dart';
-import 'package:xcross/src/shared/flutter/build/flutter_debug_bundler.dart';
+import 'package:xcross/src/shared/flutter/build/icon_tree_shaker.dart';
 import 'package:xcross/src/shared/flutter/build/ios_native_assets.dart';
 import 'package:xcross/src/shared/flutter/build/ios_plugins.dart';
 import 'package:xcross/src/shared/flutter/cocoapods/installed_pods.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
-import 'package:xcross/src/shared/flutter/flutter_assets_compiler.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
 import 'package:xcross/src/shared/flutter/flutter_kernel_compiler.dart';
@@ -34,61 +34,59 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
       context.request.packageLocalArtifactJunctionCapability;
   ArtifactJunctionCapabilityResolver? get artifactJunctionCapabilityResolver =>
       context.request.artifactJunctionCapabilityResolver;
-  String _buildDirectory(String name) =>
-      runtime.policy.buildDirectory(projectRoot, name);
+
   @override
   Future<FlutterCompiledArtifacts> compile() async {
     final flutterRoot = context.flutterRoot;
     final deploymentTarget = context.deploymentTarget;
-    // Both Flutter assemble targets also run asset transformers. Let the
-    // first transformed asset request that same build, without changing
-    // when it runs for projects with no transformers.
+    final mode = options.buildMode;
+    final engine = runtime.engineCache(flutterRoot, mode: mode);
+    final framework = DartAppFramework(
+      context,
+      engine,
+      mode.intermediatesDirectory,
+    );
+    final scratch = runtime.host.fileSystem.directory(framework.outputDir);
+    if (scratch.existsSync()) await scratch.delete(recursive: true);
+    await runtime.runner.log.logStep(
+      'Fetching Flutter engine artifacts',
+      engine.ensureArtifactsAvailable,
+    );
+    final aot = await FlutterAotSnapshotter.forEngine(runtime, engine);
+    final kernel = FlutterKernelCompiler(
+      runtime: runtime,
+      registrant: DartPluginRegistrant(
+        runtime.host.fileSystem,
+        runtime.host.paths.context,
+        onWarning: runtime.runner.log.logWarn,
+      ),
+      projectRoot: projectRoot,
+      flutterRoot: flutterRoot,
+      entrypoint: options.target,
+      dartDefines: context.dartDefines,
+      buildMode: mode,
+    );
+    final appDill = await kernel.compile(engine);
+    if (options.shakesIcons) await engine.ensureFontSubsetAvailable();
+    // Defer Flutter assemble until a transformer or the manifest needs it.
     late final nativeBuild = runtime.runner.log.logStep(
       'Building native assets',
-      () => IosNativeAssetsBuilder(
-        nativeAssetFrameworks: runtime.nativeAssetFrameworks,
-        hooks: runtime.nativeAssetHooks,
-        runner: runtime.runner,
-        tools: runtime.nativeTools,
-        engineCache: runtime.engineCache(flutterRoot, mode: options.buildMode),
-        renderer: runtime.toolShimRenderer,
-        projectRoot: projectRoot,
-        flutterRoot: flutterRoot,
-        deploymentTarget: deploymentTarget,
-        entrypoint: options.target,
-        dartDefines: context.dartDefines,
-        debugSymbols: runtime.debugSymbols,
-      ).build(),
+      () => IosNativeAssetsBuilder.forBuild(context, engine).build(),
     );
-    final appFramework = await _buildAppFramework(
-      flutterRoot,
-      deploymentTarget: deploymentTarget,
-      assembleAssets: () async =>
-          runtime.host.paths.context.dirname((await nativeBuild).manifestPath),
+    await framework.build(
+      appDill: appDill,
+      aot: aot,
+      nativeAssets: () => nativeBuild,
+      icons: options.shakesIcons
+          ? IconTreeShaker(
+              runner: runtime.runner,
+              dart: engine.dart,
+              constFinder: engine.constFinder,
+              fontSubset: engine.fontSubset,
+              recordedUsesPath: kernel.recordedUsesPath(engine, appDill),
+            )
+          : null,
     );
-    final nativeAssets = await nativeBuild;
-    runtime.notices.copy(
-      sourceFlutterAssetsDirectory: runtime.host.paths.context.dirname(
-        nativeAssets.manifestPath,
-      ),
-      destinationFlutterAssetsDirectory: runtime.host.paths.context.join(
-        appFramework,
-        'flutter_assets',
-      ),
-    );
-    await runtime.host.fileSystem
-        .file(nativeAssets.manifestPath)
-        .copy(
-          runtime.host.fileSystem
-              .file(
-                runtime.host.paths.context.join(
-                  appFramework,
-                  'flutter_assets',
-                  'NativeAssetsManifest.json',
-                ),
-              )
-              .path,
-        );
     // The app build fetches the selected engine slice. Flutter's podhelper
     // needs that slice when the Podfile runs its post_install hook.
     final plugins = await PluginDiscovery(
@@ -96,99 +94,23 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
     ).discover(projectRoot);
     final pods = await buildFlutterPods(context, plugins);
     final pluginsBuild = await _buildPlugins(
-      flutterRoot,
+      engine.flutterXcframework,
       plugins,
       deploymentTarget: deploymentTarget,
       pods: pods,
       verbose: runtime.runner.log.isVerbose,
     );
     return FlutterCompiledArtifacts(
-      appFramework: appFramework,
-      nativeAssets: nativeAssets,
+      appFramework: framework.appFramework,
+      nativeAssets: await nativeBuild,
       plugins: pluginsBuild,
       pods: pods,
     );
   }
 
-  Future<String> _buildAppFramework(
-    String flutterRoot, {
-    required IosDeploymentTarget deploymentTarget,
-    required Future<String> Function() assembleAssets,
-  }) async {
-    final assembleOut = _buildDirectory(
-      options.buildMode.intermediatesDirectory,
-    );
-    final assembleDir = runtime.host.fileSystem.directory(assembleOut);
-    if (assembleDir.existsSync()) await assembleDir.delete(recursive: true);
-    await assembleDir.create(recursive: true);
-
-    final mode = options.buildMode;
-    final snapshotter = aotSnapshotter();
-    final debugBundle = await FlutterDebugBundler(
-      runtime: runtime,
-      assembleAssets: assembleAssets,
-      assets: FlutterAssetsCompiler(
-        paths: runtime.host.paths.context,
-        fileSystem: runtime.host.fileSystem,
-        projectRoot: projectRoot,
-        flutterRoot: flutterRoot,
-        flavor: options.flavor,
-      ),
-      kernel: FlutterKernelCompiler(
-        runtime: runtime,
-        registrant: DartPluginRegistrant(
-          runtime.host.fileSystem,
-          runtime.host.paths.context,
-          onWarning: runtime.runner.log.logWarn,
-        ),
-        projectRoot: projectRoot,
-        flutterRoot: flutterRoot,
-        entrypoint: options.target,
-        dartDefines: context.dartDefines,
-        buildMode: mode,
-      ),
-      projectRoot: projectRoot,
-      flutterRoot: flutterRoot,
-      outputDir: assembleOut,
-      deploymentTarget: deploymentTarget,
-      entrypoint: options.target,
-      treeShakeIcons: options.shakesIcons,
-      snapshotter: snapshotter,
-      splitDebugInfo: options.splitDebugInfo,
-      obfuscate: options.obfuscate,
-    ).build();
-    return debugBundle;
-  }
-
-  /// Creates the AOT snapshotter from the engine the build uses, or `null`
-  /// for debug builds.
-  @visibleForTesting
-  FlutterAotSnapshotterFactory<T>? aotSnapshotter() {
-    final mode = options.buildMode.genSnapshotMode;
-    if (mode == null) return null;
-    final locate = runtime.aotCompilers;
-    if (locate == null) {
-      throw FlutterBuildError(
-        '${options.buildMode.name} builds need the iOS AOT compiler, which '
-        'this xcross host does not provide.',
-      );
-    }
-    return (engineCache) async => FlutterAotSnapshotter(
-      runtime: runtime,
-      compiler: await locate(
-        flutterRoot: engineCache.flutterRoot,
-        engineDirectory: engineCache.engineDirectory,
-        mode: mode,
-      ),
-      minimumOsVersion:
-          engineCache.engineMinimumOsVersion ??
-          FlutterAotSnapshotter.fallbackMinimumOsVersion,
-    );
-  }
-
   /// Build only plugins not already provided by the installed Pods graph.
   Future<SwiftPmBuildResult?> _buildPlugins(
-    String flutterRoot,
+    String xcframework,
     List<IosPlugin> plugins, {
     required IosDeploymentTarget deploymentTarget,
     required FlutterPodArtifacts? pods,
@@ -223,9 +145,6 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
     }
     if (nativePlugins.isEmpty) return null;
 
-    final xcframework = runtime
-        .engineCache(flutterRoot, mode: options.buildMode)
-        .flutterXcframework;
     final capabilities =
         await artifactJunctionCapabilityResolver?.call() ??
         (

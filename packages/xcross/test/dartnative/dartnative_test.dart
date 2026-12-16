@@ -8,12 +8,12 @@ import 'dart:io';
 import 'package:cli_kit/host/linux/linux_host.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:xcross/src/shared/dart_ios/build_model.dart';
 import 'package:xcross/src/shared/dartnative/dartnative_bundle.dart';
 import 'package:xcross/src/shared/dartnative/dartnative_pack_operation.dart';
 import 'package:xcross/src/shared/dartnative/dartnative_project_resolver.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/flutter_assets_compiler.dart';
-import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
 
@@ -53,7 +53,7 @@ void main() {
     Directory('$sdk/bin/internal').createSync();
     write('$root/flutter/bin/flutter');
   });
-  Future<FlutterBuildContext<LinuxHost>> resolve({
+  Future<DartIosBuildContext<LinuxHost>> resolve({
     bool configured = true,
     String? flavor,
     FlutterBuildMode mode = FlutterBuildMode.debug,
@@ -66,7 +66,7 @@ void main() {
       },
     );
     return DartNativeProjectResolver<LinuxHost>().resolve(
-      FlutterBuildRequest(
+      DartIosBuildRequest(
         runtime: runtime,
         projectRoot: root,
         bundleId: 'org.example.app',

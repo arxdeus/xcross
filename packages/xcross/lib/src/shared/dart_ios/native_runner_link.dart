@@ -67,7 +67,6 @@ final class NativeRunnerLink<T extends PlatformHostInterface> {
   Future<String> compile(
     ProjectRunnerSources sources, {
     bool generateRunnerSupport = true,
-    bool linkPodRegistrant = true,
     bool exportSymbols = false,
     List<String> swiftIncludePaths = const [],
   }) async {
@@ -76,7 +75,6 @@ final class NativeRunnerLink<T extends PlatformHostInterface> {
     final binary = await projectRunnerBuilder.build(
       sources: sources,
       generateRunnerSupport: generateRunnerSupport,
-      linkPodRegistrant: linkPodRegistrant,
       exportSymbols: exportSymbols,
       swiftIncludePaths: swiftIncludePaths,
       useMainStoryboard: mainStoryboard != null,

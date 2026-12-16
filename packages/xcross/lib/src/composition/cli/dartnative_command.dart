@@ -12,6 +12,7 @@ import 'package:xcross/src/shared/dartnative/dartnative_pack_operation.dart';
 import 'package:xcross/src/shared/dartnative/dartnative_project_resolver.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
+import 'package:xcross/src/shared/flutter/project/pubspec_info_reader.dart';
 import 'package:xcross/src/shared/models/pack_result.dart';
 import 'package:xcross/src/shared/runtime/xcross_runtime.dart';
 
@@ -56,7 +57,8 @@ String? detectDartNativeFramework(
   String root,
 ) {
   try {
-    return isDartNativeProject(fs, paths, root) ? 'dartnative' : null;
+    final direct = PubspecInfoReader(fs, paths).directDependenciesSync(root);
+    return isDartNativeProject(direct) ? 'dartnative' : null;
   } on Object {
     // Inspection already reports malformed or unreadable pubspecs.
     return null;

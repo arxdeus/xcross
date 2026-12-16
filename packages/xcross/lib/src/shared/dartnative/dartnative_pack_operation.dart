@@ -9,7 +9,6 @@ import 'package:xcross/src/shared/dartnative/dartnative_bundle_assembler.dart';
 import 'package:xcross/src/shared/dartnative/dartnative_compiler.dart';
 import 'package:xcross/src/shared/dartnative/dartnative_linker.dart';
 import 'package:xcross/src/shared/dartnative/dartnative_project_resolver.dart';
-import 'package:xcross/src/shared/dartnative/dartnative_sdk.dart';
 import 'package:xcross/src/shared/flutter/build/xcode_configuration.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
@@ -40,11 +39,17 @@ abstract final class DartNativePackOperation {
     );
     runtime.runner.log.logInfo('Version', request.versions.describe());
     final context = await DartNativeProjectResolver<T>().resolve(request);
-    final sdk = DartNativeSdk(context);
-    final compiled = await DartNativeCompiler(context, sdk).compile();
+    // Never mix the SDK's precompiled Dart libraries with stock artifacts.
+    final engine = runtime.engineCache(
+      context.flutterRoot,
+      mode: options.buildMode,
+      sdkOnly: true,
+      precacheHint: 'Run `dn precache --ios --force` with this SDK.',
+    );
+    final compiled = await DartNativeCompiler(context, engine).compile();
     final linked = await DartNativeLinker(
       context,
-      sdk.engineCache.flutterXcframework,
+      engine.flutterXcframework,
     ).link(compiled);
     final appPath = await DartNativeBundleAssembler(context).assemble(linked);
     return PackResult(

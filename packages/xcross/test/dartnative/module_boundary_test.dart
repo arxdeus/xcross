@@ -14,7 +14,7 @@ const _pipeline = {
   'composition/cli/flutter_command.dart',
   'shared/flutter/build/flutter_packer.dart',
   'shared/flutter/build/flutter_pack_operation.dart',
-  'shared/flutter/build/flutter_debug_bundler.dart',
+  'shared/flutter/flutter_kernel_compiler.dart',
   'shared/flutter/flutter_artifact_compiler.dart',
   'shared/flutter/flutter_artifact_linker.dart',
   'shared/flutter/flutter_bundle_assembler.dart',
@@ -56,24 +56,35 @@ void main() {
         Uri.parse('package:xcross/src/'),
       )!;
       final prefix = root.toString();
-      final violations = <String>[];
+      final imports = <String, List<String>>{};
       for (final file in Directory.fromUri(
         root,
       ).listSync(recursive: true).whereType<File>()) {
         if (!file.path.endsWith('.dart')) continue;
         final source = file.uri.toString().substring(prefix.length);
-        if (source == 'composition/cli/runner.dart') continue;
-        for (final uri in _dependencies(file)) {
-          if (!uri.startsWith(prefix)) continue;
-          final target = uri.substring(prefix.length);
-          if (_inModule(source)
-              ? _pipeline.contains(target)
-              : _inModule(target)) {
-            violations.add('$source -> $target');
-          }
+        imports[source] = [
+          for (final uri in _dependencies(file))
+            if (uri.startsWith(prefix)) uri.substring(prefix.length),
+        ];
+        if (!_inModule(source) && source != 'composition/cli/runner.dart') {
+          expect(imports[source]!.where(_inModule), isEmpty, reason: source);
         }
       }
-      expect(violations, isEmpty);
+      // A shared helper must not smuggle the Flutter pipeline back in.
+      final pending = imports.keys.where(_inModule).toList();
+      final seen = <String>{};
+      while (pending.isNotEmpty) {
+        final source = pending.removeLast();
+        if (!seen.add(source)) continue;
+        for (final target in imports[source] ?? const <String>[]) {
+          expect(
+            _pipeline,
+            isNot(contains(target)),
+            reason: '$source -> $target',
+          );
+          pending.add(target);
+        }
+      }
     },
   );
 }

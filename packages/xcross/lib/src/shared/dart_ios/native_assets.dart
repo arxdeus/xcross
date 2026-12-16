@@ -9,6 +9,7 @@ import 'package:cli_kit/shared/process/process.dart';
 import 'package:darwin_sdk_kit/target/shared/ios_target.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/build/apple_debug_symbols.dart';
+import 'package:xcross/src/shared/dart_ios/build_model.dart';
 import 'package:xcross/src/shared/flutter/build/internal/native_asset_frameworks.dart';
 import 'package:xcross/src/shared/flutter/build/internal/native_assets_hook_discovery.dart';
 import 'package:xcross/src/shared/flutter/build/internal/native_assets_manifest.dart';
@@ -83,6 +84,21 @@ base class DartIosNativeAssets<T extends PlatformHostInterface> {
       );
     }
   }
+
+  DartIosNativeAssets.forBuild(
+    DartIosBuildContext<T> context,
+    IosEngineCache<T> engine,
+  ) : this(
+        engineCache: engine,
+        projectRoot: context.projectRoot,
+        deploymentTarget: context.deploymentTarget,
+        nativeAssetFrameworks: context.runtime.nativeAssetFrameworks,
+        hooks: context.runtime.nativeAssetHooks,
+        runner: context.runtime.runner,
+        tools: context.runtime.nativeTools,
+        renderer: context.runtime.toolShimRenderer,
+        debugSymbols: context.runtime.debugSymbols,
+      );
 
   final NativeAssetsHookDiscovery hooks;
   final NativeAssetFrameworks<T> nativeAssetFrameworks;

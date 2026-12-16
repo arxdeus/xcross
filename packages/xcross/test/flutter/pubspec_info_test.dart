@@ -286,7 +286,7 @@ packages:
     },
   );
 
-  // Regression check for the manifest byte layout FlutterDebugBundler writes:
+  // Regression check for the manifest byte layout FlutterAssetsCompiler writes:
   // the previous hand-rolled `AssetManifest.bin` bytes didn't decode cleanly
   // (StandardMessageCodec.decodeMessage throws on trailing bytes), so the
   // fix routes through the real codec instead of guessed byte arrays.

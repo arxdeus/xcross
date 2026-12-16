@@ -11,13 +11,13 @@ import 'package:darwin_sdk_kit/shared/tbd/tbd_bundle_patch.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/cocoapods/pod_products.dart';
+import 'package:xcross/src/shared/dart_ios/build_model.dart';
 import 'package:xcross/src/shared/dart_ios/native_assets.dart';
 import 'package:xcross/src/shared/dartnative/dartnative_bundle_assembler.dart';
 import 'package:xcross/src/shared/dartnative/dartnative_linker.dart';
 import 'package:xcross/src/shared/flutter/build/plugin_registration.dart';
 import 'package:xcross/src/shared/flutter/build/project_runner.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
-import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
 
@@ -132,8 +132,8 @@ void main() {
 <key>UISceneConfigurationName</key><string>Default Configuration</string>
 <key>UISceneDelegateClassName</key><string>$(PRODUCT_MODULE_NAME).SceneDelegate</string>
 </dict></array></dict></dict></dict></plist>''');
-        final context = FlutterBuildContext(
-          request: FlutterBuildRequest(
+        final context = DartIosBuildContext(
+          request: DartIosBuildRequest(
             runtime: runtime,
             projectRoot: project.path,
             bundleId: 'com.example.fixture',
@@ -168,13 +168,13 @@ void main() {
             },
           ),
         );
-        final compiled = FlutterCompiledArtifacts(
+        final compiled = DartIosCompiledArtifacts(
           appFramework: appFramework.path,
           nativeAssets: const IosNativeAssetsBuildResult(
             manifestPath: '/unused',
             frameworks: [],
           ),
-          pods: const FlutterPodArtifacts(
+          pods: const DartIosPodArtifacts(
             products: PodProducts(
               libraries: ['/pods/libExtras.a'],
               modulesDir: '/pods/modules',

@@ -6,52 +6,123 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/lld_linker_version.dart';
+import 'package:xcross/src/shared/dart_ios/build_model.dart';
+import 'package:xcross/src/shared/dart_ios/native_assets.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_aot_snapshotter.dart';
+import 'package:xcross/src/shared/flutter/build/flutter_asset_transformer.dart';
+import 'package:xcross/src/shared/flutter/build/icon_tree_shaker.dart';
+import 'package:xcross/src/shared/flutter/build/impeller_shader_compiler.dart';
 import 'package:xcross/src/shared/flutter/build/internal/toolchain.dart';
+import 'package:xcross/src/shared/flutter/build/ios_engine_cache.dart';
 import 'package:xcross/src/shared/flutter/constants.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
+import 'package:xcross/src/shared/flutter/flutter_assets_compiler.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 
-/// The iOS App.framework format shared by Dart engine embedders. The SDK
-/// supplies a kernel and assets. This builder only produces the Mach-O and plist.
+/// Packages a compiled kernel and its assets into the iOS App.framework.
+/// SDKs supply their own kernel and native asset build, never a build mode flag
+/// that switches between pipelines.
 @internal
 final class DartAppFramework<T extends PlatformHostInterface> {
-  DartAppFramework(this.runtime, this.deploymentTarget, this.outputDir);
-  final FlutterBuildRuntime<T> runtime;
-  final IosDeploymentTarget deploymentTarget;
+  DartAppFramework(this.context, this.engine, String outputName)
+    : outputDir = context.runtime.policy.buildDirectory(
+        context.projectRoot,
+        outputName,
+      );
+
+  final DartIosBuildContext<T> context;
+  final IosEngineCache<T> engine;
   final String outputDir;
+  FlutterBuildRuntime<T> get runtime => context.runtime;
+  IosDeploymentTarget get deploymentTarget => context.deploymentTarget;
   String get appFramework => p.join(outputDir, 'App.framework');
   String get assetsDir => p.join(appFramework, 'flutter_assets');
 
-  Future<void> prepare() async {
+  Future<void> build({
+    required String appDill,
+    required FlutterAotSnapshotter<T>? aot,
+    required Future<IosNativeAssetsBuildResult> Function() nativeAssets,
+    String? assetSection,
+    String? assembledFonts,
+    IconTreeShaker<T>? icons,
+  }) async {
     final fs = runtime.host.fileSystem;
+    final paths = runtime.host.paths.context;
+    final options = context.options;
     final appDir = fs.directory(appFramework);
     if (appDir.existsSync()) await appDir.delete(recursive: true);
     await fs.directory(assetsDir).create(recursive: true);
-  }
 
-  Future<void> finish({
-    required String appDill,
-    required String minimumOs,
-    required FlutterAotSnapshotter<T>? aot,
-    required bool obfuscate,
-    required String? splitDebugInfo,
-  }) async {
+    // A transformer may need assembled assets before the native build would
+    // normally run. Both it and the manifest copy must use the same result.
+    late final staged = nativeAssets();
+    final assets = FlutterAssetsCompiler(
+      paths: paths,
+      fileSystem: fs,
+      projectRoot: context.projectRoot,
+      flutterRoot: engine.flutterRoot,
+      flavor: options.flavor,
+      assetSection: assetSection,
+      assembledFonts: assembledFonts,
+    );
+    await runtime.runner.log.logStep(
+      'Bundling iOS assets',
+      () => assets.bundle(
+        assetsDir: assetsDir,
+        appDill: appDill,
+        vmSnapshotData: engine.vmSnapshotData,
+        isolateSnapshotData: engine.isolateSnapshotData,
+        // Dependency resolution may have changed the lockfile since validation.
+        pubspec: runtime.pubspecs.loadSync(
+          context.projectRoot,
+          assetSection: assetSection,
+        ),
+        transformer: FlutterAssetTransformer(
+          runner: runtime.runner,
+          dart: engine.dart,
+          buildMode: options.buildMode,
+          projectRoot: context.projectRoot,
+          assembleAssets: () async =>
+              paths.dirname((await staged).manifestPath),
+        ),
+        shaders: ImpellerShaderCompiler(
+          runner: runtime.runner,
+          impellerc: engine.impellerc,
+          shaderLib: engine.shaderLib,
+        ),
+        icons: icons,
+        precompiled: aot != null,
+      ),
+    );
+
     if (aot != null) {
       await aot.compile(
         appDill: appDill,
         appFramework: appFramework,
         objectFile: p.join(outputDir, 'app.o'),
-        splitDebugInfo: splitDebugInfo,
-        obfuscate: obfuscate,
+        splitDebugInfo: options.splitDebugInfo,
+        obfuscate: options.obfuscate,
       );
     } else {
       await buildAppStub(appFramework, await _resolveToolchain());
     }
 
     runtime.runner.log.logTrace('writing App.framework Info.plist');
-    _writeAppFrameworkInfoPlist(appFramework, minimumOs);
+    _writeAppFrameworkInfoPlist(
+      appFramework,
+      aot?.minimumOsVersion ??
+          engine.engineMinimumOsVersion ??
+          FlutterAotSnapshotter.fallbackMinimumOsVersion,
+    );
+    final manifest = (await staged).manifestPath;
+    runtime.notices.copy(
+      sourceFlutterAssetsDirectory: paths.dirname(manifest),
+      destinationFlutterAssetsDirectory: assetsDir,
+    );
+    await fs
+        .file(manifest)
+        .copy(paths.join(assetsDir, 'NativeAssetsManifest.json'));
   }
 
   Future<Toolchain> _resolveToolchain() async {

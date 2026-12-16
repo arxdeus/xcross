@@ -30,13 +30,7 @@ final class PubspecInfoReader {
       ...?_valueOf<YamlMap>(doc['flutter']),
       if (assetSection != null) ...?_valueOf<YamlMap>(doc[assetSection]),
     };
-    final Object? node = doc['dependencies'];
-    final direct = node is YamlMap
-        ? {
-            for (final key in node.keys)
-              if (key is String) key,
-          }
-        : <String>{};
+    final direct = _directDependencies(doc);
     return PubspecInfo(
       name: name,
       usesMaterialDesign: flutter['uses-material-design'] == true,
@@ -47,6 +41,15 @@ final class PubspecInfoReader {
       dependencies: _parseDependencies(projectRoot, direct),
       version: doc['version']?.toString().trim(),
     );
+  }
+
+  /// Inspection only needs declarations, not the resolved lockfile graph.
+  Set<String> directDependenciesSync(String projectRoot) =>
+      _directDependencies(_loadYamlMap(projectRoot));
+
+  static Set<String> _directDependencies(YamlMap doc) {
+    final Object? node = doc['dependencies'];
+    return node is YamlMap ? node.keys.whereType<String>().toSet() : <String>{};
   }
 
   YamlMap _loadYamlMap(String projectRoot) {

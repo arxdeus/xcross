@@ -33,6 +33,13 @@ final class IosNativeAssetsBuilder<T extends PlatformHostInterface>
       );
     }
   }
+
+  IosNativeAssetsBuilder.forBuild(super.context, super.engine)
+    : flutterRoot = context.flutterRoot,
+      entrypoint = context.options.target,
+      dartDefines = context.dartDefines,
+      super.forBuild();
+
   final String flutterRoot;
   final String entrypoint;
   final List<String> dartDefines;
