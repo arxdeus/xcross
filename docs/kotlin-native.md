@@ -42,7 +42,8 @@ xcross uses the Kotlin version of your project, first match wins:
 
 ```steps
 `KN_VERSION` | | Environment variable, explicit override.
-`gradle/libs.versions.toml` | | Key `kotlin`, `kotlinNative` or `kotlin-native`.
+`gradle/libs.versions.toml` | | Key `kotlin`, `kotlinNative` or `kotlin-native` in `[versions]`.
+`libs.versions.toml` | | The same keys in `[versions]` at the project root.
 `gradle.properties` | | `kotlin.version` or `kotlinNative.version`.
 Default | | `2.2.20`.
 ```
@@ -165,7 +166,7 @@ On Windows, `konanc.bat` gets its arguments through an argument file, and Apple 
 <details>
 <summary>Kotlin/Native X is not available</summary>
 
-JetBrains has not published that archive on Maven Central. Check the Kotlin version in `gradle/libs.versions.toml` or `gradle.properties` (or `KN_VERSION`), or use a released Kotlin version.
+JetBrains has not published that archive on Maven Central. Check `KN_VERSION`, the `[versions]` section of `gradle/libs.versions.toml` or `libs.versions.toml`, and `gradle.properties`. Use a released Kotlin version.
 
 </details>
 

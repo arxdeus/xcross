@@ -79,6 +79,7 @@ final class SwiftRunnerBuilder<T extends PlatformHostInterface> {
     required String frameworkPath,
     required ComposeToolchain<T> toolchain,
     HostPackageLink? packages,
+    String? deploymentTarget,
   }) async {
     _validateFramework(project, frameworkPath, runner.host.fileSystem);
     if (project.swiftSources.isEmpty) {
@@ -138,7 +139,9 @@ final class SwiftRunnerBuilder<T extends PlatformHostInterface> {
         productName: 'Runner',
         productKind: NativeTargetProductKind.application,
         minimumOsVersion:
-            packages?.deploymentTarget ?? composeMinimumIosVersion,
+            packages?.deploymentTarget ??
+            deploymentTarget ??
+            composeMinimumIosVersion,
         configuration: NativeBuildConfiguration.unspecified,
         swiftCompilationMode: SwiftCompilationMode.combinedCompileAndLink,
         intermediatesDir: buildDir,

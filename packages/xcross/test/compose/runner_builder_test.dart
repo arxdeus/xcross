@@ -294,6 +294,7 @@ void main() {
             project: fixture.swiftProject,
             frameworkPath: fixture.frameworkPath,
             toolchain: fixture.toolchain,
+            deploymentTarget: '18.2',
           );
 
       expect(output, p.join(fixture.root, 'build', 'xcross-compose', 'Runner'));
@@ -306,7 +307,7 @@ void main() {
       );
       expect(
         calls.single.arguments,
-        containsAllInOrder(['-target', 'arm64-apple-ios15.0']),
+        containsAllInOrder(['-target', 'arm64-apple-ios18.2']),
       );
       expect(
         calls.single.arguments,
@@ -337,7 +338,7 @@ void main() {
           '-Xlinker',
           'ios',
           '-Xlinker',
-          '15.0',
+          '18.2',
           '-Xlinker',
           '26.5',
         ]),

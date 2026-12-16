@@ -71,6 +71,7 @@ typedef ComposeBuildSwiftRunner<T extends PlatformHostInterface> =
       required String frameworkPath,
       required ComposeToolchain<T> toolchain,
       HostPackageLink? packages,
+      String? deploymentTarget,
     });
 @internal
 typedef ComposeMacroPlugins<T extends PlatformHostInterface> =
@@ -82,6 +83,7 @@ typedef ComposeAssembleApp =
       required String runnerPath,
       required String frameworkPath,
       HostPackageLink? packages,
+      String? deploymentTarget,
     });
 @internal
 typedef ComposeReadHostPackages =
@@ -195,12 +197,16 @@ final class ComposePacker<T extends PlatformHostInterface> {
     final toolchain = await _resolveToolchain();
     HostPackageLink? packages;
     HostSwiftPackages? podHost;
+    String? deploymentTarget;
     if (project.entryKind == KmpEntryKind.swiftApp) {
       final installed = await installPods(
         runner: runner,
         directory: project.iosAppPath,
       );
       final declared = readHostPackages();
+      // The xcodeproj's IPHONEOS_DEPLOYMENT_TARGET holds without any package:
+      // the SwiftUI host may call APIs newer than the Compose minimum.
+      deploymentTarget = hostPackagesDeploymentTarget(declared);
       // A pod can supply imports unknown until its native target is built.
       if (installed) {
         podHost = declared;
@@ -236,7 +242,12 @@ final class ComposePacker<T extends PlatformHostInterface> {
       checkBuiltSwiftImports(toolchain, podHost, linked);
       packages = linked;
     }
-    final appPath = await _buildApp(toolchain, frameworkPath, packages);
+    final appPath = await _buildApp(
+      toolchain,
+      frameworkPath,
+      packages,
+      deploymentTarget,
+    );
     return PackResult(
       outputPath: appPath,
       bundleId: project.bundleId,
@@ -302,13 +313,28 @@ final class ComposePacker<T extends PlatformHostInterface> {
   }
 
   /// The Swift packages the app targets of the iOS app's `*.xcodeproj` link.
-  HostSwiftPackages readHostPackages() =>
-      (_readHostPackages ??
-      (project) => readHostSwiftPackages(
-        files: runner.host.fileSystem,
-        paths: p.context,
-        iosAppDir: project.iosAppPath,
-      ))(project);
+  HostSwiftPackages readHostPackages() {
+    final declared =
+        _readHostPackages?.call(project) ??
+        readHostSwiftPackages(
+          files: runner.host.fileSystem,
+          paths: p.context,
+          iosAppDir: project.iosAppPath,
+        );
+    // The reader takes the maximum across configurations. Once Xcode settings
+    // are resolved, use only the active configuration, even when it leaves
+    // the target unset. SwiftPM, pods and the host must agree on this value.
+    final config = project.iosConfig;
+    if (config == null) return declared;
+    return HostSwiftPackages(
+      packages: declared.packages,
+      products: declared.products,
+      packageResolvedPath: declared.packageResolvedPath,
+      xcodeprojPath: declared.xcodeprojPath,
+      deploymentTarget: config.buildSettings['IPHONEOS_DEPLOYMENT_TARGET']
+          ?.trim(),
+    );
+  }
 
   /// Fails fast, before the network and the slow Kotlin compile, when the
   /// Swift sources import a module that neither the Darwin SDK nor the
@@ -526,6 +552,7 @@ final class ComposePacker<T extends PlatformHostInterface> {
     ComposeToolchain<T> toolchain,
     String frameworkPath,
     HostPackageLink? packages,
+    String? deploymentTarget,
   ) async {
     Future<String> buildRunner() {
       switch (project.entryKind) {
@@ -547,20 +574,13 @@ final class ComposePacker<T extends PlatformHostInterface> {
                 commandLineSpiller: context.commandLineSpiller,
                 macroPlugins: macroPlugins,
               ).build;
-          // Without packages, the call (and so the swiftc arguments) is
-          // exactly what it was before Swift packages were supported.
-          return packages == null
-              ? build(
-                  project: project,
-                  frameworkPath: frameworkPath,
-                  toolchain: toolchain,
-                )
-              : build(
-                  project: project,
-                  frameworkPath: frameworkPath,
-                  toolchain: toolchain,
-                  packages: packages,
-                );
+          return build(
+            project: project,
+            frameworkPath: frameworkPath,
+            toolchain: toolchain,
+            packages: packages,
+            deploymentTarget: deploymentTarget,
+          );
         case KmpEntryKind.frameworkOnly:
           throw StateError('unreachable');
       }
@@ -581,6 +601,7 @@ final class ComposePacker<T extends PlatformHostInterface> {
             runnerPath: runnerPath,
             frameworkPath: frameworkPath,
             packages: packages,
+            deploymentTarget: deploymentTarget,
           ),
     );
     return appPath;

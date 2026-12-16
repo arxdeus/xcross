@@ -139,6 +139,7 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
     required String runnerPath,
     required String frameworkPath,
     HostPackageLink? packages,
+    String? deploymentTarget,
   }) async {
     final files = target.host.fileSystem;
     final runnerFile = files.file(runnerPath);
@@ -161,7 +162,9 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
     final platform = target.buildPlatform;
     final sdkName = platform.sdkName;
     final minimumOsVersion =
-        packages?.deploymentTarget ?? composeMinimumIosVersion;
+        packages?.deploymentTarget ??
+        deploymentTarget ??
+        composeMinimumIosVersion;
 
     final assembler = AppleAppBundleAssembler(
       fileSystem: files,

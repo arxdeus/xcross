@@ -14,6 +14,7 @@ import 'package:xcross/src/shared/compose/build/compose_pack_operation.dart';
 import 'package:xcross/src/shared/compose/build/compose_packer.dart';
 import 'package:xcross/src/shared/compose/build/gradle_klib_builder.dart';
 import 'package:xcross/src/shared/compose/models/compose_build_options.dart';
+import 'package:xcross/src/shared/compose/project/ios_app_config.dart';
 import 'package:xcross/src/shared/compose/project/kmp_project.dart';
 import 'package:xcross/src/shared/compose/swift/swift_import.dart';
 import 'package:xcross/src/shared/compose/swiftpm/host_package_link.dart';
@@ -702,6 +703,7 @@ kotlin {
               required frameworkPath,
               required toolchain,
               packages,
+              deploymentTarget,
             }) async {
               events.add('swift-runner');
               return 'Runner';
@@ -720,7 +722,11 @@ kotlin {
     });
 
     group('Swift import preflight', () {
-      KmpProject withImports(String root, List<SwiftImport> imports) {
+      KmpProject withImports(
+        String root,
+        List<SwiftImport> imports, {
+        IosAppConfig? iosConfig,
+      }) {
         final base = _project(root, KmpEntryKind.swiftApp);
         return KmpProject(
           root: base.root,
@@ -732,6 +738,7 @@ kotlin {
           appName: base.appName,
           swiftSources: base.swiftSources,
           swiftImports: imports,
+          iosConfig: iosConfig,
         );
       }
 
@@ -787,6 +794,7 @@ kotlin {
                 required frameworkPath,
                 required toolchain,
                 packages,
+                deploymentTarget,
               }) async => 'Runner',
         );
         await packer.pack();
@@ -1020,6 +1028,7 @@ kotlin {
                   required frameworkPath,
                   required toolchain,
                   packages,
+                  deploymentTarget,
                 }) async {
                   events.add('swift-runner');
                   runnerLink = packages;
@@ -1031,6 +1040,7 @@ kotlin {
                   required runnerPath,
                   required frameworkPath,
                   packages,
+                  deploymentTarget,
                 }) async {
                   events.add('assemble');
                   appLink = packages;
@@ -1049,6 +1059,83 @@ kotlin {
           expect(runnerLink, same(link));
           expect(appLink, same(link));
         });
+
+        final release = IosAppConfig.fromSettings({
+          'IPHONEOS_DEPLOYMENT_TARGET': '15.0',
+        }, configuration: 'Release');
+        test('SwiftPM receives the active Release deployment target', () {
+          final packer = _packer(
+            session,
+            events: [],
+            project: withImports('/proj', [], iosConfig: release),
+            readHostPackages: (_) => HostSwiftPackages(
+              packages: declared.packages,
+              products: declared.products,
+              packageResolvedPath: declared.packageResolvedPath,
+              xcodeprojPath: declared.xcodeprojPath,
+              deploymentTarget: '18.2',
+            ),
+          );
+          final packages = packer.readHostPackages();
+          expect(packages.products, declared.products);
+          expect(hostPackagesDeploymentTarget(packages), '15.0');
+        });
+
+        final debug = IosAppConfig.fromSettings({
+          'IPHONEOS_DEPLOYMENT_TARGET': r'$(MIN_IOS)',
+          'MIN_IOS': '17.4',
+        });
+        for (final (config, expected) in [
+          (null, '18.2'),
+          (release, '15.0'),
+          (debug, '17.4'),
+          (IosAppConfig.fromSettings(const {}), '15.0'),
+        ]) {
+          test('runner and app without packages use $expected for '
+              '${config?.configuration ?? "unconfigured host"}', () async {
+            String? runnerTarget;
+            String? appTarget;
+            final packer = _packer(
+              session,
+              events: [],
+              project: withImports('/proj', [], iosConfig: config),
+              readHostPackages: (_) => const HostSwiftPackages(
+                packages: [],
+                products: [],
+                packageResolvedPath: null,
+                xcodeprojPath: '/proj/iosApp/iosApp.xcodeproj',
+                deploymentTarget: '18.2',
+              ),
+              swiftRunner:
+                  ({
+                    required project,
+                    required frameworkPath,
+                    required toolchain,
+                    packages,
+                    deploymentTarget,
+                  }) async {
+                    expect(packages, isNull);
+                    runnerTarget = deploymentTarget;
+                    return 'Runner';
+                  },
+              assembleApp:
+                  ({
+                    required project,
+                    required runnerPath,
+                    required frameworkPath,
+                    packages,
+                    deploymentTarget,
+                  }) async {
+                    expect(packages, isNull);
+                    appTarget = deploymentTarget;
+                    return 'Demo.app';
+                  },
+            );
+            await packer.pack();
+            expect(runnerTarget, expected);
+            expect(appTarget, expected);
+          });
+        }
 
         test('reject an import the built packages do not provide', () async {
           final events = <String>[];
@@ -1117,6 +1204,7 @@ kotlin {
                   required frameworkPath,
                   required toolchain,
                   packages,
+                  deploymentTarget,
                 }) async {
                   sawPackages = packages != null;
                   return 'Runner';
@@ -1285,6 +1373,7 @@ ComposePacker _packer(
         required frameworkPath,
         required toolchain,
         packages,
+        deploymentTarget,
       }) async {
         events.add('unexpected-swift-runner');
         return 'Runner';
@@ -1296,6 +1385,7 @@ ComposePacker _packer(
         required runnerPath,
         required frameworkPath,
         packages,
+        deploymentTarget,
       }) async {
         events.add('assemble');
         return p.join(
