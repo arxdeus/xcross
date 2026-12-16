@@ -34,7 +34,6 @@ class UnitWorkflowTests(unittest.TestCase):
             ('linux-arm64', 'ubuntu-24.04-arm', 'arm64'),
             ('windows-x64', 'windows-2022', 'x64'),
             ('windows-arm64', 'windows-11-arm', 'arm64'),
-            ('macos-arm64', 'macos-15', 'arm64'),
         ])
         for command in ('actions/checkout@', 'dart-lang/setup-dart@', 'run: dart pub get'):
             self.assertEqual(JOBS.count(command), 1)
