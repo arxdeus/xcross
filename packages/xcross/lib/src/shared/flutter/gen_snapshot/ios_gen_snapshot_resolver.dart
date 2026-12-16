@@ -17,7 +17,6 @@ import 'package:meta/meta.dart';
 import 'package:xcross/src/host/shared/flutter/engine_archive_writer.dart';
 import 'package:xcross/src/host/shared/flutter/ios_gen_snapshot_host.dart';
 import 'package:xcross/src/shared/config/config.dart';
-import 'package:xcross/src/shared/dartnative/dartnative_sdk.dart';
 import 'package:xcross/src/shared/errors/build_error.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/gen_snapshot/flutter_sdk_release.dart';
@@ -90,9 +89,6 @@ final class IosGenSnapshotResolver<T extends PlatformHostInterface> {
   }
 
   static const repositoryUrl = 'https://github.com/arxdeus/xcross_gen_snapshot';
-  static const _dnCompilerHint =
-      'DartNative requires a matching iOS gen_snapshot. Use a host with a '
-      'bundled compiler or pin a vendor-matched binary in ios_gen_snapshot.';
   static const defaultReleaseBaseUrl = '$repositoryUrl/releases/download';
 
   final IosGenSnapshotHost hostPolicy;
@@ -112,13 +108,21 @@ final class IosGenSnapshotResolver<T extends PlatformHostInterface> {
   Log get log => runner.log;
 
   /// Resolves the [mode] compiler for the Flutter SDK at [flutterRoot] whose
-  /// [mode] device engine is in [engineDirectory].
+  /// [mode] device engine is in [engineDirectory]. With [sdkOnly], only
+  /// the bundled compiler or a matching explicit pin may be used.
   Future<IosGenSnapshot> resolve({
     required String flutterRoot,
     required String engineDirectory,
     required IosGenSnapshotMode mode,
+    bool sdkOnly = false,
   }) async {
-    final shipped = hostPolicy.flutterCompiler(engineDirectory, mode);
+    String? shipped;
+    try {
+      shipped = hostPolicy.flutterCompiler(engineDirectory, mode);
+    } on FlutterBuildError {
+      // Hosts that require a bundled compiler normally fail if it is absent.
+      if (!sdkOnly) rethrow;
+    }
     final release = FlutterSdkReleaseReader(host).read(flutterRoot);
     IosGenSnapshot result(String path, IosGenSnapshotSource source) =>
         IosGenSnapshot(
@@ -131,9 +135,16 @@ final class IosGenSnapshotResolver<T extends PlatformHostInterface> {
     if (shipped != null) {
       return result(shipped, IosGenSnapshotSource.flutterSdk);
     }
+    if (sdkOnly) {
+      final pinned = await _pinned(release, mode);
+      if (pinned != null) return result(pinned, IosGenSnapshotSource.pinned);
+      throw FlutterBuildError(
+        'No bundled iOS ${mode.name} gen_snapshot in $engineDirectory. '
+        'Pin a matching compiler in ios_gen_snapshot.',
+      );
+    }
     final platform = hostPolicy.prebuiltPlatform;
-    final dn = isDartNativeSdk(host, flutterRoot);
-    final cached = dn ? null : await cachedExecutable(release, mode, platform);
+    final cached = await cachedExecutable(release, mode, platform);
     if (cached != null) {
       final current = await _revalidate(cached, release, mode, platform);
       if (current != null) {
@@ -143,7 +154,6 @@ final class IosGenSnapshotResolver<T extends PlatformHostInterface> {
     }
     final pinned = await _pinned(release, mode);
     if (pinned != null) return result(pinned, IosGenSnapshotSource.pinned);
-    if (dn) throw FlutterBuildError(_dnCompilerHint);
     final downloaded = await _download(release, mode, platform);
     return result(downloaded, IosGenSnapshotSource.download);
   }
@@ -172,8 +182,7 @@ final class IosGenSnapshotResolver<T extends PlatformHostInterface> {
       return IosGenSnapshotAvailability(detail: error.message);
     }
     final platform = hostPolicy.prebuiltPlatform;
-    final dn = isDartNativeSdk(host, flutterRoot);
-    final cached = dn ? null : await cachedExecutable(release, mode, platform);
+    final cached = await cachedExecutable(release, mode, platform);
     if (cached != null) {
       return IosGenSnapshotAvailability(
         source: IosGenSnapshotSource.cache,
@@ -190,12 +199,6 @@ final class IosGenSnapshotResolver<T extends PlatformHostInterface> {
         source: IosGenSnapshotSource.pinned,
         path: pin,
         release: release,
-      );
-    }
-    if (dn) {
-      return IosGenSnapshotAvailability(
-        release: release,
-        detail: _dnCompilerHint,
       );
     }
     try {

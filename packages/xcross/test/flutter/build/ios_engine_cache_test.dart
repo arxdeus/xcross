@@ -151,8 +151,10 @@ void main() {
   );
   final policy = IPhoneFlutterTarget(IPhoneTarget(host));
   IosEngineCache<LinuxHost> cache({
+    bool sdkOnly = false,
     FlutterBuildMode mode = FlutterBuildMode.debug,
   }) => IosEngineCache(
+    sdkOnly: sdkOnly,
     targetPolicy: policy,
     hostTools: hostTools,
     flutterRoot: flutterRoot,
@@ -572,18 +574,16 @@ void main() {
       sdk = p.join(flutterRoot, 'bin', 'cache', 'artifacts', 'engine');
     });
 
-    group('DartNative', testOn: '!windows', () {
+    group('SDK-only artifacts', testOn: '!windows', () {
       final needsPrecache = throwsA(
         isA<XcrossBuildError>().having(
           (error) => error.toString(),
           'message',
-          contains('dn precache --ios --force'),
+          contains('Refresh the SDK artifacts'),
         ),
       );
 
       setUp(() {
-        File(p.join(flutterRoot, 'bin', 'flutter')).createSync();
-        File(p.join(flutterRoot, 'bin', 'dn')).createSync();
         for (final stamp in ['ios-sdk', 'flutter_sdk', 'font-subset']) {
           writeStamp(stamp, 'engine-hash');
         }
@@ -606,10 +606,10 @@ void main() {
       });
 
       test(
-        'trusts DN stamps over plist without requiring Impeller or touching shared cache',
+        'trusts SDK stamps over plist without requiring Impeller or touching shared cache',
         () async {
           Directory(userEngine('ios')).createSync(recursive: true);
-          final engine = cache();
+          final engine = cache(sdkOnly: true);
           await engine.ensureArtifactsAvailable();
           await engine.ensureFontSubsetAvailable();
           expect(engine.engineDirectory, p.join(sdk, 'ios'));
@@ -627,11 +627,9 @@ void main() {
         },
       );
 
-      test('dn.bat requires the selected simulator slice', () async {
-        File(
-          p.join(flutterRoot, 'bin', 'dn'),
-        ).renameSync(p.join(flutterRoot, 'bin', 'dn.bat'));
+      test('requires the selected simulator slice', () async {
         final simulator = IosEngineCache(
+          sdkOnly: true,
           targetPolicy: SimulatorFlutterTarget(SimulatorTarget(host)),
           hostTools: hostTools,
           flutterRoot: flutterRoot,
@@ -653,10 +651,10 @@ void main() {
       });
 
       test(
-        'never substitutes shared artifacts for stale or incomplete DN sets',
+        'never substitutes shared artifacts for stale or incomplete SDK sets',
         () async {
           _writeHostArtifacts(userEngine('linux-arm64'), (name) => name);
-          final engine = cache();
+          final engine = cache(sdkOnly: true);
           for (final stamp in ['ios-sdk', 'flutter_sdk']) {
             writeStamp(stamp, 'stale');
             await expectLater(engine.ensureArtifactsAvailable(), needsPrecache);
