@@ -17,6 +17,35 @@ import '../cli/doctor_environment_checks_test.dart';
 import '../cli/runtime_fixture.dart';
 
 void main() {
+  for (final framework in ['dartnative', 'flutter']) {
+    test(
+      '$framework build rejects positional entry points before I/O',
+      () async {
+        final runner = XcrossCli.buildRunner(
+          testApplication(),
+          configTerminal: TestTerminal(),
+        );
+        await expectLater(
+          runner.run([
+            framework,
+            'build',
+            '--target-platform',
+            'simulator',
+            '--no-pub',
+            'lib/alternate.dart',
+          ]),
+          throwsA(
+            isA<UsageException>().having(
+              (e) => e.message,
+              'message',
+              allOf(contains('lib/alternate.dart'), contains('--target')),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   test('dartnative exposes only build with the Flutter build parser', () {
     final runner = XcrossCli.buildRunner(
       testApplication(),

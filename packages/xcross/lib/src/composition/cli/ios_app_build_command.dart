@@ -240,6 +240,13 @@ abstract base class IosAppBuildCommand<T extends PlatformHostInterface>
 
   @override
   Future<void> run() async {
+    final rest = argResults!.rest;
+    if (rest.isNotEmpty) {
+      usageException(
+        'Unexpected arguments: ${rest.join(' ')}. '
+        'Use --target to select the entry point.',
+      );
+    }
     final mode = flutterBuildModeOf(
       debug: options.debug,
       profile: options.profile,
