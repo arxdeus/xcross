@@ -4,22 +4,22 @@
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/dart_ios/build_model.dart';
+import 'package:xcross/src/shared/dart_ios/native_runner_link.dart';
 import 'package:xcross/src/shared/flutter/build/project_runner.dart';
 import 'package:xcross/src/shared/flutter/build/project_runner_sources.dart';
 import 'package:xcross/src/shared/flutter/build/xcode_configuration.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
-import 'package:xcross/src/shared/flutter/flutter_artifact_linker.dart';
-import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
 
 @internal
 final class DartNativeLinker<T extends PlatformHostInterface> {
   DartNativeLinker(this.context, this.xcframework, {this.projectRunnerBuilder});
 
-  final FlutterBuildContext<T> context;
+  final DartIosBuildContext<T> context;
   final String xcframework;
   final ProjectRunnerBuilder<T>? projectRunnerBuilder;
 
-  Future<FlutterLinkedArtifacts> link(FlutterCompiledArtifacts compiled) async {
+  Future<DartIosLinkedArtifacts> link(DartIosCompiledArtifacts compiled) async {
     final runtime = context.runtime;
     final paths = runtime.host.paths.context;
     final ProjectRunnerSources sources;
@@ -45,6 +45,7 @@ final class DartNativeLinker<T extends PlatformHostInterface> {
       context,
       compiled,
       xcframework,
+      outputPrefix: 'xcross-dartnative',
       projectRunnerBuilder: projectRunnerBuilder,
     );
     final String binary;
