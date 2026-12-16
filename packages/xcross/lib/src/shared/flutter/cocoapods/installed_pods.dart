@@ -54,6 +54,25 @@ Future<void> installFlutterPods<T extends PlatformHostInterface>({
   }
 }
 
+/// The upstream Podfile loads bin/podhelper.rb from this setting. Keep the
+/// rest of the settings written by `dn pub get` intact when moving SDKs.
+Future<void> ensureDartNativeRoot(
+  HostFileSystemInterface fs,
+  String directory,
+  String root,
+) async {
+  final file = fs.file(p.join(directory, 'DartNative', 'Generated.xcconfig'));
+  final text = file.existsSync() ? await file.readAsString() : '';
+  final setting = 'DN_ROOT=$root';
+  final pattern = RegExp(r'^DN_ROOT=[^\r\n]*', multiLine: true);
+  final updated = pattern.hasMatch(text)
+      ? text.replaceAll(pattern, setting)
+      : '$setting\n$text';
+  if (updated == text) return;
+  await file.parent.create(recursive: true);
+  await file.writeAsString(updated);
+}
+
 Future<FlutterPodArtifacts?> buildFlutterPods<T extends PlatformHostInterface>(
   FlutterBuildContext<T> context,
   List<IosPlugin> discovered,
@@ -66,14 +85,18 @@ Future<FlutterPodArtifacts?> buildFlutterPods<T extends PlatformHostInterface>(
   final xcframework = runtime
       .engineCache(context.flutterRoot, mode: mode)
       .flutterXcframework;
-  await runtime.runner.log.logStep(
-    'Installing CocoaPods',
-    () => installFlutterPods(
-      runner: runtime.runner,
-      directory: directory,
-      xcframework: xcframework,
-    ),
-  );
+  await runtime.runner.log.logStep('Installing CocoaPods', () async {
+    if (context.dartNative) {
+      await ensureDartNativeRoot(fs, directory, context.flutterRoot);
+      await installPods(runner: runtime.runner, directory: directory);
+    } else {
+      await installFlutterPods(
+        runner: runtime.runner,
+        directory: directory,
+        xcframework: xcframework,
+      );
+    }
+  });
   final deployment = context.deploymentTarget;
   final sdk =
       runtime.sdkRepository.current() ??
@@ -112,6 +135,8 @@ Future<FlutterPodArtifacts?> buildFlutterPods<T extends PlatformHostInterface>(
   if (build.existsSync()) await build.delete(recursive: true);
   final target =
       runtime.extensions.applicationTargetName(context.projectRoot) ?? 'Runner';
+  // Both helpers declare a placeholder pod. The app links the engine itself.
+  final enginePod = context.dartNative ? 'DartNativeCore' : 'Flutter';
   final products = await runtime.runner.log.logStep(
     'Compiling Pods.xcodeproj',
     () => buildPods(
@@ -120,6 +145,7 @@ Future<FlutterPodArtifacts?> buildFlutterPods<T extends PlatformHostInterface>(
       compiler: compiler,
       directory: directory,
       appTarget: target,
+      enginePod: enginePod,
       configuration: context.xcodeConfiguration,
       minimumOs: deployment.version,
       output: output,
@@ -130,15 +156,18 @@ Future<FlutterPodArtifacts?> buildFlutterPods<T extends PlatformHostInterface>(
     fileSystem: fs,
     directory: directory,
     appTarget: target,
+    enginePod: enginePod,
     configuration: context.xcodeConfiguration,
     minimumOs: deployment.version,
   );
+  // DartNative bindings expose FFI symbols, not Flutter plugin registrants.
+  final candidates = context.dartNative ? const <IosPlugin>[] : discovered;
   final registration = PluginRegistration.discover(
-    discovered,
+    candidates,
     installedPods: products.modules.keys.toSet(),
   );
   final plugins = [
-    for (final plugin in discovered)
+    for (final plugin in candidates)
       if (products.modules.containsKey(plugin.name) &&
           plugin.pluginClassIos != null)
         IosPlugin(

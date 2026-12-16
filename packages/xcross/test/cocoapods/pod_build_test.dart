@@ -73,19 +73,83 @@ void main() {
     write('Plugin-umbrella.h', '#import "Shim.h"');
   }
 
-  Future<PodProducts> build(String app) => buildPods(
-    platform: h.iphoneTarget(),
-    runner: h.runner,
-    compiler: NativeTargetCompiler(
-      runner: h.runner,
-      toolchain: h.resolveSyncFixtureToolchain(h.iphoneTarget()),
-    ),
-    directory: h.rootDir.path,
-    appTarget: app,
-    configuration: 'Debug',
-    minimumOs: '15.0',
-    output: h.paths.join(h.rootDir.path, 'output'),
-    frameworkSearchPaths: ['FlutterSDK'],
+  Future<PodProducts> build(String app, {String enginePod = 'Flutter'}) =>
+      buildPods(
+        enginePod: enginePod,
+        platform: h.iphoneTarget(),
+        runner: h.runner,
+        compiler: NativeTargetCompiler(
+          runner: h.runner,
+          toolchain: h.resolveSyncFixtureToolchain(h.iphoneTarget()),
+        ),
+        directory: h.rootDir.path,
+        appTarget: app,
+        configuration: 'Debug',
+        minimumOs: '15.0',
+        output: h.paths.join(h.rootDir.path, 'output'),
+        frameworkSearchPaths: ['FlutterSDK'],
+      );
+  test(
+    'links the DN binding object and transitive pod, not the engine stub',
+    () async {
+      setupProject();
+      final project = File(
+        h.paths.join(
+          h.rootDir.path,
+          'Pods',
+          'Pods.xcodeproj',
+          'project.pbxproj',
+        ),
+      );
+      write(
+        'Pods.xcodeproj/project.pbxproj',
+        project
+            .readAsStringSync()
+            .replaceFirst('name = Flutter;', 'name = DartNativeCore;')
+            .replaceFirst('name = Base;', 'name = FlexLayout;')
+            .replaceFirst('name = Mixed;', 'name = dartnative_ios;')
+            .replaceFirst('buildPhases = (BS,BH);', 'buildPhases = ();'),
+      );
+      write(
+        'Aggregate.xcconfig',
+        'OTHER_LDFLAGS = -framework DartNativeCore -framework FlexLayout -framework dartnative_ios -lc++',
+      );
+      write(
+        'Target Support Files/dartnative_ios/dartnative_ios-xcframeworks.sh',
+        r'install_xcframework "${PODS_ROOT}/../.symlinks/plugins/dartnative_ios/ios/dartnative_ios.xcframework" "dartnative_ios" "framework" "ios-arm64"',
+      );
+      const root =
+          '../.symlinks/plugins/dartnative_ios/ios/dartnative_ios.xcframework';
+      write('$root/Info.plist', '''
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>AvailableLibraries</key><array><dict>
+<key>LibraryIdentifier</key><string>ios-arm64</string>
+<key>LibraryPath</key><string>dartnative_ios.framework</string>
+<key>SupportedPlatform</key><string>ios</string>
+<key>SupportedArchitectures</key><array><string>arm64</string></array>
+</dict></array></dict></plist>''');
+      final object = ByteData(32)
+        ..setUint32(0, 0xfeedfacf, Endian.little)
+        ..setUint32(12, 1, Endian.little);
+      File(
+          h.paths.join(
+            h.rootDir.path,
+            'Pods',
+            root,
+            'ios-arm64',
+            'dartnative_ios.framework',
+            'dartnative_ios',
+          ),
+        )
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(object.buffer.asUint8List());
+      final products = await build('App', enginePod: 'DartNativeCore');
+      expect(products.libraries.single, endsWith('libFlexLayout.a'));
+      expect(products.linkFlags, ['-framework', 'dartnative_ios', '-lc++']);
+      expect(products.frameworkPaths, contains(endsWith('ios-arm64')));
+      expect(products.embedFrameworks, isEmpty);
+    },
   );
   test(
     'selects vendored inputs before compiling and preserves weak links',

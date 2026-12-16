@@ -28,6 +28,7 @@ PodBinaries podBinaries<T extends PlatformHostInterface>({
   required String root,
   required String aggregateId,
   required String configuration,
+  String enginePod = 'Flutter',
 }) {
   final paths = platform.host.paths.context;
   final fs = platform.host.fileSystem;
@@ -62,7 +63,7 @@ PodBinaries podBinaries<T extends PlatformHostInterface>({
   for (final id in project.topologicalBuildOrder(aggregateId)) {
     final target = project.targetById(id)!;
     final name = target.string('name');
-    if (name == 'Flutter' ||
+    if (name == enginePod ||
         project.productTypeOf(target) == PbxProductType.bundle) {
       continue;
     }

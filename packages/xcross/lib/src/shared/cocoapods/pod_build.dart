@@ -33,6 +33,7 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
   required String configuration,
   required String minimumOs,
   required String output,
+  String enginePod = 'Flutter',
   List<String> frameworkSearchPaths = const [],
   List<String> macroArgs = const [],
 }) async {
@@ -53,6 +54,7 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
     project: project,
     root: root,
     aggregateId: aggregate.id,
+    enginePod: enginePod,
     configuration: configuration,
   );
   final out = paths.absolute(output);
@@ -79,7 +81,7 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
   for (final id in project.topologicalBuildOrder(aggregate.id)) {
     final target = project.targetById(id)!;
     final name = target.string('name') ?? id;
-    if (name == 'Flutter' ||
+    if (name == enginePod ||
         project.productTypeOf(target) == PbxProductType.bundle) {
       continue;
     }
@@ -139,6 +141,7 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
         ...modules.keys,
         ...modules.values,
         'Flutter',
+        enginePod,
         for (final library in binaries.libraries)
           paths
               .basenameWithoutExtension(library)
