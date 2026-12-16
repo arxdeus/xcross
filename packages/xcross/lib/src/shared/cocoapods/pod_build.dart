@@ -194,6 +194,7 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
             .replaceAll(RegExp('[^a-zA-Z0-9_]'), '_');
     final work = paths.join(out, 'intermediates', module);
     final podHeaders = project.headersForTarget(id, paths: paths);
+    final distribution = settings['BUILD_LIBRARY_FOR_DISTRIBUTION'] == 'YES';
     final map = _prepareHeaders(
       fs,
       paths,
@@ -204,6 +205,7 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
       podHeaders,
       settings['MODULEMAP_FILE'],
       swift.isNotEmpty,
+      distribution: distribution,
     );
     if (map != null) {
       maps.add(map);
@@ -256,8 +258,7 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
         }.toList(),
         otherSwiftFlags: [
           if (map != null) '-import-underlying-module',
-          if (settings['BUILD_LIBRARY_FOR_DISTRIBUTION'] == 'YES')
-            '-enable-library-evolution',
+          if (distribution) '-enable-library-evolution',
           ..._compileFlags(list('OTHER_SWIFT_FLAGS')),
         ],
         otherCFlags: [

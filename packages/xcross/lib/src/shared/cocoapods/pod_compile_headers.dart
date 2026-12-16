@@ -15,8 +15,9 @@ String? _prepareHeaders(
   String work,
   List<PbxHeaderFile> headers,
   String? moduleMap,
-  bool swift,
-) {
+  bool swift, {
+  required bool distribution,
+}) {
   final dir = paths.join(include, module);
   fs.directory(dir).createSync(recursive: true);
   void forward(String path) {
@@ -35,7 +36,9 @@ String? _prepareHeaders(
   }
   // Swift's separate .swiftinterface compilation needs to discover the
   // underlying Clang module by directory, not just -fmodule-map-file.
-  final map = fs.file(paths.join(dir, 'module.modulemap'));
+  final map = fs.file(
+    paths.join(dir, distribution ? 'module.modulemap' : '$module.modulemap'),
+  );
   if (moduleMap != null && moduleMap.isNotEmpty) {
     final source = fs.file(paths.join(root, moduleMap));
     if (source.existsSync()) {
