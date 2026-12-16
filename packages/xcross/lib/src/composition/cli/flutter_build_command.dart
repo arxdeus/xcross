@@ -14,6 +14,7 @@ import 'package:xcross/src/composition/ios_target.dart';
 import 'package:xcross/src/shared/cli/internal/parsed_command.dart';
 import 'package:xcross/src/shared/cli/shared/ipa_packager.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_pack_operation.dart';
+import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
 import 'package:xcross/src/shared/models/pack_result.dart';
@@ -65,10 +66,7 @@ class CommonFlutterArgs {
   @CliOption(help: 'Load dart-defines from a .json or .env file.')
   late List<String> dartDefineFromFile;
 
-  @CliOption(
-    help: 'Run the SDK pub get command before building.',
-    defaultsTo: true,
-  )
+  @CliOption(help: 'Run "flutter pub get" before building.', defaultsTo: true)
   late bool pub;
 }
 
@@ -194,8 +192,43 @@ final class FlutterBuildArgs extends CommonFlutterArgs {
 /// `--export-method` is given. Otherwise signing happens on install.
 @internal
 final class FlutterBuildCommand<T extends PlatformHostInterface>
+    extends IosAppBuildCommand<T> {
+  FlutterBuildCommand(super.runtime, super.pymd);
+
+  @visibleForTesting
+  FlutterBuildCommand.withSeams(
+    super.runtime,
+    super.pymd, {
+    required super.pack,
+    required super.sign,
+    required super.packageIpa,
+    super.signDistribution,
+  }) : super.withSeams();
+
+  @override
+  String get description => 'Build a Flutter iOS .app without Xcode.';
+
+  @override
+  String get signingHint =>
+      'use --sign, xcross flutter run, or an external re-signer';
+
+  @override
+  Future<PackResult> packApp(
+    FlutterBuildRuntime<T> buildRuntime,
+    String projectRoot,
+    FlutterBuildOptions buildOptions,
+  ) => FlutterPackOperation.pack(
+    runtime: buildRuntime,
+    projectRoot: projectRoot,
+    options: buildOptions,
+  );
+}
+
+/// Shared argument parsing, signing and IPA export for iOS app builders.
+@internal
+abstract base class IosAppBuildCommand<T extends PlatformHostInterface>
     extends ParsedCommand<FlutterBuildArgs, void> {
-  FlutterBuildCommand(this.runtime, this.pymd, {this.dartNative = false})
+  IosAppBuildCommand(this.runtime, this.pymd)
     : _packOverride = null,
       _signOverride = null,
       _distributionSignOverride = null,
@@ -203,14 +236,13 @@ final class FlutterBuildCommand<T extends PlatformHostInterface>
 
   /// Replaces the build, signing and IPA packaging, so tests can observe the
   /// command without a Flutter SDK, an Apple account or a device.
-  @visibleForTesting
-  FlutterBuildCommand.withSeams(
+  @protected
+  IosAppBuildCommand.withSeams(
     this.runtime,
     this.pymd, {
     required FlutterBuildPack pack,
     required FlutterBuildSign sign,
     required FlutterBuildIpa packageIpa,
-    this.dartNative = false,
     FlutterBuildDistributionSign? signDistribution,
   }) : _packOverride = pack,
        _signOverride = sign,
@@ -225,7 +257,6 @@ final class FlutterBuildCommand<T extends PlatformHostInterface>
 
   final XcrossRuntime<T> runtime;
   final Pymd pymd;
-  final bool dartNative;
   final FlutterBuildPack? _packOverride;
   final FlutterBuildSign? _signOverride;
   final FlutterBuildDistributionSign? _distributionSignOverride;
@@ -233,10 +264,15 @@ final class FlutterBuildCommand<T extends PlatformHostInterface>
   @override
   String get name => 'build';
 
-  @override
-  String get description => dartNative
-      ? 'Build a DartNative iOS .app without Xcode.'
-      : 'Build a Flutter iOS .app without Xcode.';
+  @protected
+  String get signingHint => 'use --sign or an external re-signer';
+
+  @protected
+  Future<PackResult> packApp(
+    FlutterBuildRuntime<T> buildRuntime,
+    String projectRoot,
+    FlutterBuildOptions buildOptions,
+  );
 
   @override
   Future<void> run() async {
@@ -290,12 +326,7 @@ final class FlutterBuildCommand<T extends PlatformHostInterface>
 
     final result =
         await _packOverride?.call(buildOptions) ??
-        await FlutterPackOperation.pack(
-          projectRoot: projectRoot,
-          runtime: buildRuntime,
-          options: buildOptions,
-          dartNative: dartNative,
-        );
+        await packApp(buildRuntime, projectRoot, buildOptions);
 
     final signed = switch (distribution) {
       final method? => await _signForDistribution(
@@ -318,10 +349,7 @@ final class FlutterBuildCommand<T extends PlatformHostInterface>
         : result.appPath;
     runtime.log.logDone(
       signed == null
-          ? dartNative
-                ? 'Wrote unsigned $finalPath (use --sign or an external re-signer)'
-                : 'Wrote unsigned $finalPath (use --sign, xcross flutter run, or '
-                      'an external re-signer)'
+          ? 'Wrote unsigned $finalPath ($signingHint)'
           : 'Wrote $finalPath (signed as $signed)',
     );
     runtime.log.events?.event('artifact', {

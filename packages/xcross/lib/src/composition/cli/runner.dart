@@ -268,6 +268,7 @@ abstract final class XcrossCli {
         write: runtime.log.output.write,
         subcommands: [
           InspectProjectCommand(
+            detectFramework: detectDartNativeFramework,
             fileSystem: runtime.host.fileSystem,
             paths: runtime.host.paths.context,
             pbxReader: PbxProjectReader(

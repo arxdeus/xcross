@@ -253,29 +253,6 @@ void main() {
     }
   });
 
-  test('dartnative exposes only build with the Flutter build parser', () {
-    final runner = XcrossCli.buildRunner(
-      testApplication(),
-      configTerminal: TestTerminal(),
-    );
-    final parent = runner.commands['dartnative']!;
-    expect(parent.subcommands.keys, ['build']);
-    final build =
-        parent.subcommands['build']! as FlutterBuildCommand<LinuxHostInterface>;
-    expect(build.dartNative, isTrue);
-    expect(_buildCommand().dartNative, isFalse);
-    expect(
-      build.argParser.options.keys,
-      _buildCommand().argParser.options.keys,
-    );
-    final args = runner.argParser
-        .parse(['dartnative', 'build', '--release', '--ipa', '--sign'])
-        .command!
-        .command!;
-    expect(args.flag('ipa'), isTrue);
-    expect(args.flag('sign'), isTrue);
-  });
-
   group('FlutterBuildCommand', () {
     test('accepts explicit simulator debug and preserves device default', () {
       final command = _buildCommand();
