@@ -88,8 +88,12 @@ abstract final class MainStoryboardCompiler {
       if (sceneChildren.length == 2) {
         final point = sceneChildren.removeLast();
         _check(point, 'point', {'key': 'canvasLocation', 'x': null, 'y': null});
-        if (double.tryParse(point.getAttribute('x') ?? '')?.isFinite != true ||
-            double.tryParse(point.getAttribute('y') ?? '')?.isFinite != true) {
+        final hasValidCoordinates = const ['x', 'y'].every((attribute) {
+          final value = point.getAttribute(attribute);
+          return value != null && double.tryParse(value)?.isFinite == true;
+        });
+
+        if (!hasValidCoordinates) {
           return null;
         }
       }
@@ -143,25 +147,20 @@ abstract final class MainStoryboardCompiler {
         'widthSizable': 'YES',
         'heightSizable': 'YES',
       });
-      if (color.getAttribute('customColorSpace') == 'sRGB') {
-        _check(color, 'color', {
-          'key': 'backgroundColor',
-          'red': '1',
-          'green': '1',
-          'blue': '1',
-          'alpha': '1',
-          'colorSpace': 'custom',
-          'customColorSpace': 'sRGB',
-        });
-      } else {
-        _check(color, 'color', {
-          'key': 'backgroundColor',
-          'white': '1',
-          'alpha': '1',
-          'colorSpace': 'custom',
-          'customColorSpace': 'calibratedWhite',
-        });
-      }
+      _check(color, 'color', {
+        'key': 'backgroundColor',
+        'alpha': '1',
+        'colorSpace': 'custom',
+        ...switch (color.getAttribute('customColorSpace')) {
+          'sRGB' => {
+            'red': '1',
+            'green': '1',
+            'blue': '1',
+            'customColorSpace': 'sRGB',
+          },
+          _ => {'white': '1', 'customColorSpace': 'calibratedWhite'},
+        },
+      });
       final name = 'UIViewController-$controller';
       final viewName = '$controller-view-$viewId';
       return CompiledStoryboard({

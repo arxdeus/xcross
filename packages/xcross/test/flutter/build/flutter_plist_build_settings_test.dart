@@ -2,11 +2,11 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
-@TestOn('!windows')
-library;
-
 import 'dart:io';
 
+import 'package:cli_kit/composition/native_host.dart';
+import 'package:cli_kit/host/linux/linux_host.dart';
+import 'package:darwin_sdk_kit/target/iphone/iphone_target.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/apple/build_settings/build_setting_expander.dart';
@@ -14,6 +14,7 @@ import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
 import 'package:xcross/src/shared/flutter/flutter_bundle_assembler.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
+import 'package:xcross/src/target/iphone/flutter/iphone_flutter_target.dart';
 
 import '../flutter_test_runtime.dart';
 
@@ -117,9 +118,17 @@ void main() {
   });
 
   Future<Map<String, String>> substitutions({String? sdkName}) {
+    final native = detectPlatformHost();
+    final host = LinuxHost(
+      architecture: 'arm64',
+      paths: native.paths,
+      fileSystem: native.fileSystem,
+    );
+    final runtime = testFlutterRuntime(IPhoneFlutterTarget(IPhoneTarget(host)));
+
     final context = FlutterBuildContext(
       request: FlutterBuildRequest(
-        runtime: testIPhoneRuntime(),
+        runtime: runtime,
         projectRoot: project.path,
         bundleId: 'com.example.fixture',
         options: const FlutterBuildOptions(
@@ -130,7 +139,7 @@ void main() {
           buildNumber: '45',
         ),
       ),
-      flutterRoot: '/unused',
+      flutterRoot: p.join(project.path, 'flutter'),
     );
 
     return FlutterBundleAssembler(
