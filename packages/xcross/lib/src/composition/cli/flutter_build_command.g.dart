@@ -50,7 +50,7 @@ ArgParser _$populateFlutterBuildArgsParser(ArgParser parser) => parser
   )
   ..addFlag(
     'pub',
-    help: 'Run "flutter pub get" before building.',
+    help: 'Run the SDK pub get command before building.',
     defaultsTo: true,
   )
   ..addOption(

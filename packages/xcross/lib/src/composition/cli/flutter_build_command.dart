@@ -65,7 +65,10 @@ class CommonFlutterArgs {
   @CliOption(help: 'Load dart-defines from a .json or .env file.')
   late List<String> dartDefineFromFile;
 
-  @CliOption(help: 'Run "flutter pub get" before building.', defaultsTo: true)
+  @CliOption(
+    help: 'Run the SDK pub get command before building.',
+    defaultsTo: true,
+  )
   late bool pub;
 }
 
