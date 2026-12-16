@@ -20,13 +20,7 @@ final class PubspecInfoReader {
   final HostFileSystemInterface fileSystem;
   final p.Context paths;
 
-  /// DN resolves its own SDK packages separately from pubspec.lock.
-  bool isDartNative(String projectRoot) {
-    final dependencies = _loadYamlMap(projectRoot)['dependencies'];
-    return dependencies is YamlMap && dependencies.containsKey('dartnative');
-  }
-
-  PubspecInfo loadSync(String projectRoot, {bool dartNative = false}) {
+  PubspecInfo loadSync(String projectRoot, {String? assetSection}) {
     final doc = _loadYamlMap(projectRoot);
     final name = _valueOf<String>(doc['name']);
     if (name == null) {
@@ -34,7 +28,7 @@ final class PubspecInfoReader {
     }
     final flutter = <Object?, Object?>{
       ...?_valueOf<YamlMap>(doc['flutter']),
-      if (dartNative) ...?_valueOf<YamlMap>(doc['dartnative']),
+      if (assetSection != null) ...?_valueOf<YamlMap>(doc[assetSection]),
     };
     return PubspecInfo(
       name: name,

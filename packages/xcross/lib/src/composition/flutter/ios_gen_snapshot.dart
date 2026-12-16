@@ -44,10 +44,12 @@ composeIosAotCompilerLocator<T extends PlatformHostInterface>({
     required flutterRoot,
     required engineDirectory,
     required mode,
+    sdkOnly = false,
   }) async => (await resolver.resolve(
     flutterRoot: flutterRoot,
     engineDirectory: engineDirectory,
     mode: mode,
+    sdkOnly: sdkOnly,
   )).executable;
 }
 

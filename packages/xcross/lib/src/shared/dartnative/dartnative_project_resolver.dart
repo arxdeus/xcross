@@ -4,22 +4,36 @@
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
+import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/dart_ios/build_model.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
-import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
+import 'package:yaml/yaml.dart';
+
+/// The SDK injects packages outside pubspec.lock, so inspect direct dependencies.
+@internal
+bool isDartNativeProject(
+  HostFileSystemInterface fs,
+  p.Context paths,
+  String root,
+) {
+  final yaml = fs.file(paths.join(root, 'pubspec.yaml'));
+  if (!yaml.existsSync()) return false;
+  final Object? doc = loadYaml(yaml.readAsStringSync());
+  final dependencies = doc is YamlMap ? doc['dependencies'] : null;
+  return dependencies is YamlMap && dependencies.containsKey('dartnative');
+}
 
 /// The two SDKs can be installed together. In particular, never infer the
 /// DartNative SDK from `flutter` on PATH, FLUTTER_ROOT or a Flutter pin.
 @internal
-final class DartNativeProjectResolver<T extends PlatformHostInterface>
-    implements FlutterResolveStep<T> {
-  @override
-  Future<FlutterBuildContext<T>> resolve(FlutterBuildRequest<T> request) async {
+final class DartNativeProjectResolver<T extends PlatformHostInterface> {
+  Future<DartIosBuildContext<T>> resolve(DartIosBuildRequest<T> request) async {
     final runtime = request.runtime;
     final runner = runtime.runner;
     final paths = runtime.host.paths.context;
     final fs = runtime.host.fileSystem;
     final project = request.projectRoot;
-    if (!runtime.pubspecs.isDartNative(project)) {
+    if (!isDartNativeProject(fs, paths, project)) {
       throw FlutterBuildError(
         'Expected a DartNative app with a dartnative dependency in pubspec.yaml.',
       );
@@ -73,10 +87,6 @@ final class DartNativeProjectResolver<T extends PlatformHostInterface>
         'Missing package_config.json. Run `dn pub get` in $project.',
       );
     }
-    return FlutterBuildContext(
-      request: request,
-      flutterRoot: root,
-      dartNative: true,
-    );
+    return DartIosBuildContext(request: request, flutterRoot: root);
   }
 }

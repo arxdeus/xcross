@@ -15,6 +15,7 @@ import 'package:path/path.dart' as p;
 import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/apple/launch_screen/storyboardc/binary_plist.dart';
+import 'package:xcross/src/shared/dart_ios/native_assets.dart';
 import 'package:xcross/src/shared/errors/build_error.dart';
 import 'package:xcross/src/shared/flutter/build/bundle_entitlements.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_aot_snapshotter.dart';
@@ -347,7 +348,9 @@ done
       required String flutterRoot,
       required String engineDirectory,
       required IosGenSnapshotMode mode,
+      bool sdkOnly = false,
     }) async {
+      expect(sdkOnly, isFalse);
       requests.add((
         flutterRoot: flutterRoot,
         engineDirectory: engineDirectory,

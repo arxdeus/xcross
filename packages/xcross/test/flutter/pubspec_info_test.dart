@@ -20,55 +20,6 @@ void main() {
   setUp(() => tmp = Directory.systemTemp.createTempSync('xcross_pubspec_'));
   tearDown(() => tmp.deleteSync(recursive: true));
 
-  test(
-    testOn: '!windows',
-    'DartNative uses iOS assets and SDK fonts',
-    () async {
-      File(p.join(tmp.path, 'pubspec.yaml')).writeAsStringSync('''
-name: demo
-flutter:
-  assets: [other.txt]
-  fonts:
-    - family: Icons
-      fonts:
-        - asset: icons.ttf
-dartnative:
-  assets:
-    - path: iOS.txt
-      platforms: [ios]
-    - path: android.txt
-      platforms: [android]
-''');
-      final runtime = testIPhoneRuntime();
-      expect(runtime.pubspecs.loadSync(tmp.path).assets, ['other.txt']);
-      final info = runtime.pubspecs.loadSync(tmp.path, dartNative: true);
-      expect(
-        [
-          for (final entry in info.assetEntries)
-            if (entry.appliesTo(platform: 'ios', flavor: null)) entry.path,
-        ],
-        ['iOS.txt'],
-      );
-      final sdk = Directory(p.join(tmp.path, 'assembled'))..createSync();
-      File(p.join(tmp.path, 'icons.ttf')).writeAsStringSync('original');
-      File(p.join(sdk.path, 'icons.ttf')).writeAsStringSync('subset');
-      File(p.join(tmp.path, '.dart_tool', 'package_config.json'))
-        ..createSync(recursive: true)
-        ..writeAsStringSync('{"configVersion":2,"packages":[]}');
-      final compiler = FlutterAssetsCompiler(
-        fileSystem: runtime.host.fileSystem,
-        paths: runtime.host.paths.context,
-        projectRoot: tmp.path,
-        flutterRoot: tmp.path,
-        dartNativeAssets: () async => sdk.path,
-      );
-      final output = p.join(tmp.path, 'out');
-      final fonts = await compiler.copyFonts(output, info);
-      expect(fonts.single['family'], 'Icons');
-      expect(File(p.join(output, 'icons.ttf')).readAsStringSync(), 'subset');
-    },
-  );
-
   test(testOn: '!windows', 'parses assets and fonts sections', () {
     File(p.join(tmp.path, 'pubspec.yaml')).writeAsStringSync('''
 name: demo

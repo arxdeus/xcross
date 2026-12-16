@@ -4,9 +4,9 @@
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/dart_ios/build_model.dart';
 import 'package:xcross/src/shared/flutter/build/ios_engine_cache.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
-import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
 
 /// DartNative artifacts cannot be mixed with stock Flutter artifacts even
 /// when the SDKs share an upstream engine revision.
@@ -14,7 +14,7 @@ import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
 final class DartNativeSdk<T extends PlatformHostInterface> {
   DartNativeSdk(this.context);
 
-  final FlutterBuildContext<T> context;
+  final DartIosBuildContext<T> context;
 
   late final IosEngineCache<T> engineCache = IosEngineCache(
     log: context.runtime.runner.log,

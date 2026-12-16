@@ -6,8 +6,8 @@ import 'dart:convert';
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/dart_ios/build_model.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
-import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
 
 /// Only dn knows how to layer the SDK's precompiled framework and plugins
 /// into the kernel. Compiling the pub packages as Dart sources would compile
@@ -16,7 +16,7 @@ import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
 final class DartNativeBundle<T extends PlatformHostInterface> {
   DartNativeBundle(this.context);
 
-  final FlutterBuildContext<T> context;
+  final DartIosBuildContext<T> context;
 
   Future<void> assemble(String assets, {String? iosSdk, String? path}) async {
     final runtime = context.runtime;

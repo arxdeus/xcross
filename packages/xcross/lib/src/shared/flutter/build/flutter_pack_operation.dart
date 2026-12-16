@@ -4,7 +4,6 @@
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
-import 'package:xcross/src/shared/dartnative/dartnative_project_resolver.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_packer.dart';
 import 'package:xcross/src/shared/flutter/build/xcode_configuration.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
@@ -18,7 +17,6 @@ abstract final class FlutterPackOperation {
     required FlutterBuildRuntime<T> runtime,
     required FlutterBuildOptions options,
     required String projectRoot,
-    bool dartNative = false,
   }) async {
     options.validate(
       supportsPrecompiledModes: runtime.policy.supportsPrecompiledModes,
@@ -34,7 +32,6 @@ abstract final class FlutterPackOperation {
       environment: runtime.runner.effectiveEnvironment,
     );
     final packer = FlutterPacker(
-      resolveStep: dartNative ? DartNativeProjectResolver<T>() : null,
       runtime: runtime,
       projectRoot: projectRoot,
       bundleId: bundleId,

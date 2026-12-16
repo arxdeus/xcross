@@ -29,7 +29,8 @@ final class FlutterAssetsCompiler {
     required this.projectRoot,
     required this.flutterRoot,
     this.flavor,
-    this.dartNativeAssets,
+    this.assembledFonts,
+    this.assetSection,
   }) : packageConfigs = PackageConfigResolver(
          fileSystem: fileSystem,
          paths: paths,
@@ -43,8 +44,9 @@ final class FlutterAssetsCompiler {
   /// `--flavor`, which selects flavored asset and shader entries.
   final String? flavor;
 
-  /// DartNative subsets fonts in the SDK, using its own icon definitions.
-  final Future<String> Function()? dartNativeAssets;
+  /// Optional pre-subsetted fonts and additional pubspec asset section.
+  final String? assembledFonts;
+  final String? assetSection;
 
   /// Fragment programs Flutter bundles for every app, as asset key to the
   /// framework source, mirroring flutter_tools' `_getFrameworkShaders`.
@@ -501,10 +503,7 @@ final class FlutterAssetsCompiler {
               FlutterAssetPackage(
                 name: packageName,
                 root: packageRoot,
-                info: reader.loadSync(
-                  packageRoot,
-                  dartNative: dartNativeAssets != null,
-                ),
+                info: reader.loadSync(packageRoot, assetSection: assetSection),
               ),
     ];
   }
@@ -584,7 +583,7 @@ final class FlutterAssetsCompiler {
   }
 
   Future<void> _copyFont(ResolvedFlutterAsset asset, String assetsDir) async {
-    final assembled = await dartNativeAssets?.call();
+    final assembled = assembledFonts;
     final source = assembled == null
         ? asset.source
         : paths.joinAll([assembled, ...p.url.split(asset.key)]);

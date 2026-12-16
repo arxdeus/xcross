@@ -18,6 +18,7 @@ typedef IosAotCompilerLocator =
       required String flutterRoot,
       required String engineDirectory,
       required IosGenSnapshotMode mode,
+      bool sdkOnly,
     });
 
 /// Creates the snapshotter once [engineCache] has its artifacts in place.

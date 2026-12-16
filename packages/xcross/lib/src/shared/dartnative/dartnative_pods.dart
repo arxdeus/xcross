@@ -11,14 +11,14 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/cocoapods/pod_install.dart';
+import 'package:xcross/src/shared/dart_ios/build_model.dart';
+import 'package:xcross/src/shared/dart_ios/pod_products.dart';
 import 'package:xcross/src/shared/flutter/build/plugin_registration.dart';
-import 'package:xcross/src/shared/flutter/cocoapods/installed_pods.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
-import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
 
-Future<FlutterPodArtifacts> buildDartNativePods<
+Future<DartIosPodArtifacts> buildDartNativePods<
   T extends PlatformHostInterface
->(FlutterBuildContext<T> context, String xcframework) async {
+>(DartIosBuildContext<T> context, String xcframework) async {
   final runtime = context.runtime;
   final fs = runtime.host.fileSystem;
   final directory = p.join(context.projectRoot, 'ios');
@@ -39,7 +39,7 @@ Future<FlutterPodArtifacts> buildDartNativePods<
     enginePod: 'DartNativeCore',
     outputName: 'xcross-dartnative-pods',
   );
-  return FlutterPodArtifacts(
+  return DartIosPodArtifacts(
     products: pods.products,
     registrant: null,
     registration: PluginRegistration.empty,

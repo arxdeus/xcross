@@ -11,11 +11,8 @@ import 'package:cli_kit/host/linux/linux_host.dart';
 import 'package:darwin_sdk_kit/target/iphone/iphone_target.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
-import 'package:xcross/src/shared/flutter/build/dart_plugin_registrant.dart';
-import 'package:xcross/src/shared/flutter/build/flutter_debug_bundler.dart';
+import 'package:xcross/src/shared/dart_ios/app_framework.dart';
 import 'package:xcross/src/shared/flutter/build/internal/toolchain.dart';
-import 'package:xcross/src/shared/flutter/flutter_assets_compiler.dart';
-import 'package:xcross/src/shared/flutter/flutter_kernel_compiler.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/target/iphone/flutter/iphone_flutter_target.dart';
 
@@ -53,27 +50,10 @@ printf '%s' "$source" > "$output"
 ''');
       host.fileSystem.makeExecutable(compiler.path);
       final framework = p.join(project.path, 'App.framework');
-      final bundler = FlutterDebugBundler(
-        runtime: runtime,
-        kernel: FlutterKernelCompiler(
-          runtime: runtime,
-          registrant: DartPluginRegistrant(host.fileSystem, host.paths.context),
-          projectRoot: project.path,
-          flutterRoot: '/unused',
-        ),
-        assets: FlutterAssetsCompiler(
-          paths: host.paths.context,
-          fileSystem: host.fileSystem,
-          projectRoot: project.path,
-          flutterRoot: '/unused',
-        ),
-        projectRoot: project.path,
-        flutterRoot: '/unused',
-        outputDir: project.path,
-        deploymentTarget: IosDeploymentTarget(
-          '13.0',
-          platform: runtime.target.buildPlatform,
-        ),
+      final bundler = DartAppFramework(
+        runtime,
+        IosDeploymentTarget('13.0', platform: runtime.target.buildPlatform),
+        project.path,
       );
       await bundler.buildAppStub(
         framework,

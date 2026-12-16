@@ -10,6 +10,8 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:test/test.dart';
 
 const _pipeline = {
+  'composition/cli/flutter_build_command.dart',
+  'composition/cli/flutter_command.dart',
   'shared/flutter/build/flutter_packer.dart',
   'shared/flutter/build/flutter_pack_operation.dart',
   'shared/flutter/build/flutter_debug_bundler.dart',

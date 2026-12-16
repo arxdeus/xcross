@@ -6,10 +6,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:cli_kit/host/linux/linux_host.dart';
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/dartnative/dartnative_bundle.dart';
+import 'package:xcross/src/shared/dartnative/dartnative_pack_operation.dart';
 import 'package:xcross/src/shared/dartnative/dartnative_project_resolver.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
+import 'package:xcross/src/shared/flutter/flutter_assets_compiler.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
@@ -78,13 +81,101 @@ void main() {
     );
   }
 
+  test('DartNative validation preserves a previous Flutter app', () async {
+    final project = await Directory.systemTemp.createTemp('xcross-pack-dn-');
+    addTearDown(() => project.delete(recursive: true));
+    File(
+      p.join(project.path, 'pubspec.yaml'),
+    ).writeAsStringSync('name: demo\n');
+    File(p.join(project.path, 'ios', 'Runner', 'Info.plist'))
+      ..createSync(recursive: true)
+      ..writeAsStringSync(
+        '<plist version="1.0"><dict><key>CFBundleIdentifier</key> '
+        '<string>org.example.demo</string></dict></plist>',
+      );
+    final runtime = testIPhoneRuntime();
+    final previous = File(
+      p.join(
+        runtime.policy.outputDirectory(project.path),
+        'demo.app',
+        'Runner',
+      ),
+    )..createSync(recursive: true);
+    await expectLater(
+      DartNativePackOperation.pack(
+        runtime: runtime,
+        options: const FlutterBuildOptions(pub: false),
+        projectRoot: project.path,
+      ),
+      throwsA(
+        isA<FlutterBuildError>().having(
+          (error) => error.message,
+          'message',
+          contains('dartnative dependency'),
+        ),
+      ),
+    );
+    expect(previous.existsSync(), isTrue);
+  });
+  test(
+    testOn: '!windows',
+    'DartNative uses iOS assets and SDK fonts',
+    () async {
+      final tmp = Directory(root);
+      File(p.join(tmp.path, 'pubspec.yaml')).writeAsStringSync('''
+name: demo
+flutter:
+  assets: [other.txt]
+  fonts:
+    - family: Icons
+      fonts:
+        - asset: icons.ttf
+dartnative:
+  assets:
+    - path: iOS.txt
+      platforms: [ios]
+    - path: android.txt
+      platforms: [android]
+''');
+      final runtime = testIPhoneRuntime();
+      expect(runtime.pubspecs.loadSync(tmp.path).assets, ['other.txt']);
+      final info = runtime.pubspecs.loadSync(
+        tmp.path,
+        assetSection: 'dartnative',
+      );
+      expect(
+        [
+          for (final entry in info.assetEntries)
+            if (entry.appliesTo(platform: 'ios', flavor: null)) entry.path,
+        ],
+        ['iOS.txt'],
+      );
+      final sdk = Directory(p.join(tmp.path, 'assembled'))..createSync();
+      File(p.join(tmp.path, 'icons.ttf')).writeAsStringSync('original');
+      File(p.join(sdk.path, 'icons.ttf')).writeAsStringSync('subset');
+      File(p.join(tmp.path, '.dart_tool', 'package_config.json'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('{"configVersion":2,"packages":[]}');
+      final compiler = FlutterAssetsCompiler(
+        fileSystem: runtime.host.fileSystem,
+        paths: runtime.host.paths.context,
+        projectRoot: tmp.path,
+        flutterRoot: tmp.path,
+        assembledFonts: sdk.path,
+        assetSection: 'dartnative',
+      );
+      final output = p.join(tmp.path, 'out');
+      final fonts = await compiler.copyFonts(output, info);
+      expect(fonts.single['family'], 'Icons');
+      expect(File(p.join(output, 'icons.ttf')).readAsStringSync(), 'subset');
+    },
+  );
   group('DartNativeProjectResolver', () {
     test(
       '--no-pub uses DN_ROOT instead of FLUTTER_ROOT without launching dn',
       () async {
         final context = await resolve();
         expect(context.flutterRoot, sdk);
-        expect(context.dartNative, isTrue);
       },
     );
     test('Flutter alone is not a DartNative SDK', () async {
