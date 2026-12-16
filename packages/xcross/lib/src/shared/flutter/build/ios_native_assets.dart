@@ -2,8 +2,6 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import 'dart:convert';
-
 import 'package:cli_kit/shared/errors/errors.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
@@ -74,17 +72,14 @@ final class IosNativeAssetsBuilder<T extends PlatformHostInterface>
   /// which the higher-level `build bundle` command rejects.
   @visibleForTesting
   List<String> assembleArguments({required String output, String? iosSdk}) => [
-    'assemble',
-    '--no-version-check',
-    '-o',
-    output,
-    '-dTargetPlatform=ios',
-    '-dBuildMode=${engineCache.mode.name}',
-    '-dIosArchs=arm64',
-    if (iosSdk != null) '-dSdkRoot=$iosSdk',
-    '-dTargetFile=$entrypoint',
-    '-dIosDeploymentTarget=${deploymentTarget.version}',
-    '--DartDefines=${dartDefines.map((define) => base64.encode(utf8.encode(define))).join(',')}',
+    ...iosSdkAssembleFlags(
+      output: output,
+      buildMode: engineCache.mode.name,
+      entrypoint: entrypoint,
+      deploymentTarget: deploymentTarget,
+      dartDefines: dartDefines,
+      iosSdk: iosSdk,
+    ),
     if (iosSdk != null)
       'debug_ios_bundle_flutter_assets'
     else

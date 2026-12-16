@@ -2,11 +2,10 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import 'dart:convert';
-
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/dart_ios/build_model.dart';
+import 'package:xcross/src/shared/dart_ios/native_assets.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 
 /// Only dn knows how to layer the SDK's precompiled framework and plugins
@@ -73,20 +72,17 @@ final class DartNativeBundle<T extends PlatformHostInterface> {
     // Request the SDK's kernel + asset target, not its Xcode-dependent iOS
     // app target. xcross owns gen_snapshot and the native iOS build.
     return [
-      'assemble',
-      '--no-version-check',
-      '-o',
-      assets,
-      '-dTargetPlatform=ios',
-      '-dBuildMode=${mode.name}',
+      ...iosSdkAssembleFlags(
+        output: assets,
+        buildMode: mode.name,
+        entrypoint: options.target,
+        deploymentTarget: context.deploymentTarget,
+        dartDefines: context.dartDefines,
+        iosSdk: iosSdk,
+      ),
       if (options.flavor case final flavor?) '-dFlavor=$flavor',
       '-dDnAppId=${context.bundleId}',
-      '-dIosArchs=arm64',
-      if (iosSdk != null) '-dSdkRoot=$iosSdk',
-      '-dTargetFile=${options.target}',
-      '-dIosDeploymentTarget=${context.deploymentTarget.version}',
       '-dTreeShakeIcons=${options.shakesIcons}',
-      '--DartDefines=${context.dartDefines.map((entry) => base64.encode(utf8.encode(entry))).join(',')}',
       'copy_flutter_bundle',
     ];
   }

@@ -2,6 +2,8 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import 'dart:convert';
+
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:darwin_sdk_kit/target/shared/ios_target.dart';
@@ -15,6 +17,28 @@ import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/swiftpm/apple_tool_shim_renderer.dart';
 import 'package:xcross/src/shared/swiftpm/apple_tool_shims.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
+
+@internal
+List<String> iosSdkAssembleFlags({
+  required String output,
+  required String buildMode,
+  required String entrypoint,
+  required IosDeploymentTarget deploymentTarget,
+  required List<String> dartDefines,
+  String? iosSdk,
+}) => [
+  'assemble',
+  '--no-version-check',
+  '-o',
+  output,
+  '-dTargetPlatform=ios',
+  '-dBuildMode=$buildMode',
+  '-dIosArchs=arm64',
+  if (iosSdk != null) '-dSdkRoot=$iosSdk',
+  '-dTargetFile=$entrypoint',
+  '-dIosDeploymentTarget=${deploymentTarget.version}',
+  '--DartDefines=${dartDefines.map((define) => base64.encode(utf8.encode(define))).join(',')}',
+];
 
 /// Native code assets produced by Dart build hooks.
 @internal
