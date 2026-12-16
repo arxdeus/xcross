@@ -107,6 +107,7 @@ $appAssets''');
 
   Future<Map<String, List<String>>> bundle({
     Future<String> Function()? assembleAssets,
+    String? assembledFonts,
   }) async {
     // The host's own file system and path style, so the test also runs on
     // Windows (the iPhone test runtime is a Linux host).
@@ -115,6 +116,7 @@ $appAssets''');
       fileSystem: host.fileSystem,
       paths: host.paths.context,
       projectRoot: app,
+      assembledFonts: assembledFonts,
       flutterRoot: p.join(tmp.path, 'flutter'),
     );
     Directory(out).createSync();
@@ -191,6 +193,57 @@ $appAssets''');
         File(fixture).readAsBytesSync(),
       );
       expect(File(p.join(out, 'FontManifest.json')).readAsStringSync(), '[]');
+    },
+  );
+
+  test(
+    'keeps logical keys but encodes physical files and variants once',
+    () async {
+      writeProject();
+      const name = '日本 #1%20.png';
+      const encoded = '%E6%97%A5%E6%9C%AC%20%231%2520.png';
+      write(p.join(app, 'assets', 'img', name), 'app');
+      write(p.join(tmp.path, 'dep', 'assets', name), 'dep');
+      write(p.join(tmp.path, 'dep', 'assets', '2.0x', name), 'variant');
+      final manifest = await bundle();
+      expect(manifest['assets/img/$name'], ['assets/img/$name']);
+      expect(manifest['packages/dep/assets/$name'], [
+        'packages/dep/assets/$name',
+        'packages/dep/assets/2.0x/$name',
+      ]);
+      expect(
+        File(p.join(out, 'assets', 'img', encoded)).readAsStringSync(),
+        'app',
+      );
+      final dep = p.join(out, 'packages', 'dep', 'assets');
+      expect(File(p.join(dep, encoded)).readAsStringSync(), 'dep');
+      expect(File(p.join(dep, '2.0x', encoded)).readAsStringSync(), 'variant');
+      expect(File(p.join(dep, name)).existsSync(), isFalse);
+    },
+  );
+
+  test(
+    'font manifest resolves the encoded SDK subset, not the original',
+    () async {
+      writeProject(
+        appAssets: '''
+  fonts:
+    - family: Test
+      fonts:
+        - asset: 'assets/My #字.ttf'
+''',
+      );
+      final staged = p.join(tmp.path, 'sdk');
+      const encoded = 'My%20%23%E5%AD%97.ttf';
+      write(p.join(app, 'assets', 'My #字.ttf'), 'original');
+      write(p.join(staged, 'assets', encoded), 'subset');
+      final manifest = await bundle(assembledFonts: staged);
+      expect(manifest['assets/My #字.ttf'], ['assets/My #字.ttf']);
+      expect(
+        File(p.join(out, 'FontManifest.json')).readAsStringSync(),
+        '[{"family":"Test","fonts":[{"asset":"assets/$encoded"}]}]',
+      );
+      expect(File(p.join(out, 'assets', encoded)).readAsStringSync(), 'subset');
     },
   );
 

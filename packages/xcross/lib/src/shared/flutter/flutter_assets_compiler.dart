@@ -164,7 +164,10 @@ final class FlutterAssetsCompiler {
         consume: (input) => compiler.compile(
           source: input,
           includeDirectory: paths.dirname(asset.source),
-          output: paths.joinAll([assetsDir, ...p.url.split(asset.key)]),
+          output: paths.joinAll([
+            assetsDir,
+            ...encodedAssetPath(asset.key).split('/'),
+          ]),
         ),
       );
     }
@@ -466,7 +469,14 @@ final class FlutterAssetsCompiler {
         }
         await _copyFont(asset, assetsDir);
       }
-      fonts.add(family.descriptor);
+      // FontManifest.json points directly at physical files, unlike AssetManifest.bin.
+      fonts.add({
+        'family': family.family,
+        'fonts': [
+          for (final font in family.fonts)
+            {...font.descriptor, 'asset': encodedAssetPath(font.asset)},
+        ],
+      });
     }
   }
 
@@ -573,7 +583,10 @@ final class FlutterAssetsCompiler {
           );
         }
         await _copyFont(asset, assetsDir);
-        descriptors.add({...font.descriptor, 'asset': asset.key});
+        descriptors.add({
+          ...font.descriptor,
+          'asset': encodedAssetPath(asset.key),
+        });
       }
       fonts.add({
         'family': 'packages/${package.name}/${family.family}',
@@ -586,14 +599,14 @@ final class FlutterAssetsCompiler {
     final assembled = assembledFonts;
     final source = assembled == null
         ? asset.source
-        : paths.joinAll([assembled, ...p.url.split(asset.key)]);
+        : paths.joinAll([assembled, ...encodedAssetPath(asset.key).split('/')]);
     await _copyAssetFile(source, assetsDir, asset.key);
   }
 
   /// Copy [src] to `assetsDir/key`, creating parent directories as needed.
   Future<void> _copyAssetFile(String src, String assetsDir, String key) async {
     final dst = fileSystem.file(
-      paths.joinAll([assetsDir, ...p.url.split(key)]),
+      paths.joinAll([assetsDir, ...encodedAssetPath(key).split('/')]),
     );
     await dst.parent.create(recursive: true);
     await fileSystem.file(src).copy(dst.path);
@@ -603,7 +616,7 @@ final class FlutterAssetsCompiler {
   /// flutter_tools' `_createAssetManifestBinary` parses it.
   @visibleForTesting
   static double? devicePixelRatio(String key) {
-    final segments = Uri.parse(key).pathSegments;
+    final segments = key.split('/');
     if (segments.length < 2) return null;
     final match = _variantDirectory.firstMatch(segments[segments.length - 2]);
     return match == null ? null : double.parse(match.group(1)!);

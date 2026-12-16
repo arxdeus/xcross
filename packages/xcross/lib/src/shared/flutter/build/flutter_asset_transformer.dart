@@ -14,6 +14,10 @@ import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart
 import 'package:xcross/src/shared/flutter/models/internal/pubspec_asset_transformer.dart';
 import 'package:xcross/src/shared/flutter/models/internal/resolved_flutter_asset.dart';
 
+/// Physical SDK bundle path. AssetManifest.bin uses logical keys instead.
+@internal
+String encodedAssetPath(String key) => Uri(pathSegments: key.split('/')).path;
+
 /// Runs the app's Dart asset transformers before bundling or shader compilation.
 @internal
 final class FlutterAssetTransformer<T extends PlatformHostInterface> {
@@ -56,7 +60,7 @@ final class FlutterAssetTransformer<T extends PlatformHostInterface> {
             if (variant case {'asset': final String key})
               key: paths.joinAll([
                 directory,
-                ...Uri(pathSegments: key.split('/')).path.split('/'),
+                ...encodedAssetPath(key).split('/'),
               ]),
     };
   }
