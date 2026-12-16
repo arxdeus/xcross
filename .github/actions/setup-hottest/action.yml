@@ -1,0 +1,11 @@
+name: Set up hottest
+description: Install the pinned Dart test runner using the host SDK.
+
+runs:
+  using: composite
+  steps:
+    # The upstream release has no native Windows ARM64 executable. Use the
+    # same Dart package on every host, outside the workspace dependency graph.
+    - name: Activate hottest
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
+      run: dart pub global activate hottest 0.2.0

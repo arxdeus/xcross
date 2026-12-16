@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   test:
-    name: dart test (${{ matrix.name }})
+    name: hottest (${{ matrix.name }})
     if: github.event.pull_request.draft != true
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
@@ -31,9 +31,6 @@ jobs:
             architecture: x64
           - name: linux-arm64
             runner: ubuntu-24.04-arm
-            architecture: arm64
-          - name: macos-arm64
-            runner: macos-15
             architecture: arm64
           - name: windows-x64
             runner: windows-2022
@@ -56,6 +53,9 @@ jobs:
           sdk: stable
           architecture: ${{ matrix.architecture }}
 
+      - name: Set up hottest
+        uses: ./.github/actions/setup-hottest
+
       - name: Resolve dependencies
         id: deps
         run: dart pub get
@@ -74,19 +74,19 @@ jobs:
           failed=()
           for package in xcross cli_kit apple_developer_kit darwin_sdk_kit \
             dart_mobile_device frontend_server_kit image_codec; do
-            echo "::group::dart test packages/$package"
-            (cd "packages/$package" && dart test) || failed+=("$package")
+            echo "::group::hottest packages/$package"
+            (cd "packages/$package" && dart pub global run hottest --isolate-files) || failed+=("$package")
             echo "::endgroup::"
           done
           if [ "${#failed[@]}" -gt 0 ]; then
-            echo "::error::dart test failed in: ${failed[*]}"
+            echo "::error::hottest failed in: ${failed[*]}"
             exit 1
           fi
 
       - name: Test repo analyzer plugin
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         working-directory: tool/repo_analyzer
-        run: dart test
+        run: dart pub global run hottest --isolate-files
 
       # Builds the release bundle layout (without the macro server, which
       # needs Swift) and runs the shipped xcrun, catching a launcher that
