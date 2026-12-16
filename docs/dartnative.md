@@ -31,3 +31,13 @@ xcross dartnative build --target-platform iphone --release --ipa --dart-define-f
 ```
 
 For a team app, use `dn login` instead. Add `--sign` for [iOS code signing](code-signing.md). The [build flags](flutter-build.md#build) are the same as for `xcross flutter build`.
+
+## Module boundary and removal
+
+DartNative owns its build pipeline in `packages/xcross/lib/src/shared/dartnative/`, including `dartnative_pack_operation.dart` and `dartnative_compiler.dart`. It shares low-level iOS helpers and a CLI base with Flutter, not Flutter’s build pipeline.
+
+To remove DartNative without changing Flutter:
+
+1. In `packages/xcross/lib/src/composition/cli/runner.dart`, remove the `dartnative_command.dart` import, the `DartNativeCommand` registration and the `detectDartNativeFramework` callback argument.
+2. Under `packages/xcross/lib/src/`, delete `composition/cli/dartnative_command.dart` and `shared/dartnative/`. Keep `composition/cli/ios_app_build_command.dart` and `shared/dart_ios/`.
+3. Delete `packages/xcross/test/dartnative/` and this guide. Remove DartNative references from `README.md`, `docs/cli.md` and `docs/sidebar.yml`.
