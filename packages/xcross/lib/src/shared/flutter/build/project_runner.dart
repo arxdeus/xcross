@@ -86,12 +86,9 @@ final class ProjectRunner {
 
   static const _subject = 'Runner';
 
-  Future<String?> build({
-    bool dartNative = false,
-    bool Function()? usesMainStoryboard,
-  }) async {
+  Future<String?> build({bool Function()? usesMainStoryboard}) async {
     final parsed = RunnerMode.parse(
-      dartNative ? null : environmentValue(RunnerMode.environmentKey),
+      environmentValue(RunnerMode.environmentKey),
     );
     if (parsed.invalidValue case final invalid?) {
       warnings.warn(
@@ -114,11 +111,6 @@ final class ProjectRunner {
       throw FlutterBuildError('Runner: source discovery failed: $error');
     }
     if (sources.isEmpty) {
-      if (dartNative) {
-        throw FlutterBuildError(
-          'DartNative requires Runner project sources. The Flutter shim cannot start DartNative.',
-        );
-      }
       _failed('the app target has no Swift or Objective-C sources');
       return null;
     }
@@ -136,7 +128,7 @@ final class ProjectRunner {
         'Runner: project compilation failed:\n${errors.join('\n')}',
       );
     }
-    if (dartNative || (usesMainStoryboard?.call() ?? false)) return runnerPath;
+    if (usesMainStoryboard?.call() ?? false) return runnerPath;
     if (sources.registersPluginsAtLaunch && !sources.usesImplicitEngine) {
       warnings.warn(
         'build.runner_legacy_registration',
@@ -183,7 +175,7 @@ final class ProjectRunner {
   ///
   /// Preserves leading [TbdLinkerDiagnostic] guidance lines when present so
   /// filtering for `error:` never strips the actionable SDK rewrite hint.
-  @visibleForTesting
+  @internal
   static List<String> firstErrors(String output, {int limit = 3}) {
     final sections = output.split(RegExp(r'\r?\n\r?\n'));
     if (sections.length > 1 &&
@@ -266,7 +258,10 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
     required IosDeploymentTarget deploymentTarget,
     bool useMainStoryboard = false,
     FlutterBuildMode buildMode = FlutterBuildMode.debug,
-    bool dartNative = false,
+    bool generateRunnerSupport = true,
+    bool linkPodRegistrant = true,
+    bool exportSymbols = false,
+    List<String> swiftIncludePaths = const [],
     FlutterPodArtifacts? pods,
     String? pluginsLibrary,
     List<String> pluginLinkArguments = const [],
@@ -302,7 +297,7 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
     await files.directory(supportDir).create(recursive: true);
     await files.directory(objectDir).create(recursive: true);
     final supportSourcePath = p.join(supportDir, 'XcrossRunnerSupport.m');
-    if (!dartNative) {
+    if (generateRunnerSupport) {
       await files
           .file(p.join(supportDir, 'GeneratedPluginRegistrant.h'))
           .writeAsString(registrantHeader);
@@ -319,7 +314,10 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
             ),
           );
     }
-    final includeDirectories = [...sources.headerDirectories, supportDir];
+    final includeDirectories = [
+      ...sources.headerDirectories,
+      if (generateRunnerSupport) supportDir,
+    ];
     final hasSwift = sources.swift.isNotEmpty;
     final swiftFiles = [...sources.swift];
     if (hasSwift && sources.assetCatalogs.isNotEmpty) {
@@ -357,7 +355,7 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
     final objcxxFiles = <String>[];
     for (final source in [
       ...sources.objc,
-      if (!dartNative) supportSourcePath,
+      if (generateRunnerSupport) supportSourcePath,
     ]) {
       switch (p.extension(source).toLowerCase()) {
         case '.c':
@@ -403,9 +401,8 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
     final moduleCache = p.join(outputDir, 'module-cache');
     await files.directory(moduleCache).create(recursive: true);
 
-    // DartNative resolves dn_* symbols via DynamicLibrary.process(), so
-    // even a Release link must keep functions with no static references.
-    final strip = !dartNative && (sources.deadCodeStripping ?? !isDebug);
+    // Runtime symbol lookups have no static references for the linker to follow.
+    final strip = !exportSymbols && (sources.deadCodeStripping ?? !isDebug);
     final staticPlugins =
         pluginsLibrary != null && pluginsLibrary.endsWith('.a');
     final loadObjects = staticPlugins && sources.deadCodeStripping == false;
@@ -471,7 +468,7 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
             : SwiftCompilationMode.combinedCompileAndLink,
         otherCFlags: [
           if (isRelease) '-g',
-          if (!dartNative && (sources.privateExtern ?? isRelease))
+          if (!exportSymbols && (sources.privateExtern ?? isRelease))
             '-fvisibility=hidden',
         ],
         otherSwiftFlags: [if (isRelease) '-g'],
@@ -502,9 +499,7 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
         swiftIncludePaths: [
           ?pluginModulesDir,
           ?pods?.products.modulesDir,
-          if (dartNative)
-            for (final map in pods?.products.moduleMaps ?? const <String>[])
-              if (!map.contains('.framework${p.separator}')) p.dirname(map),
+          ...swiftIncludePaths,
         ],
         moduleMapFiles: pluginModuleMapFiles,
         preprocessorDefinitions: [if (isDebug) 'DEBUG=1'],
@@ -518,7 +513,7 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
         neededFrameworks: nativeAssetFrameworks,
         linkerInputPaths: [
           if (!loadObjects) ?pluginsLibrary,
-          if (!dartNative) ?pods?.registrant,
+          if (linkPodRegistrant) ?pods?.registrant,
           ...?pods?.products.libraries,
         ],
         otherLdFlags: flags,
