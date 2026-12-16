@@ -1081,7 +1081,16 @@ kotlin {
           expect(hostPackagesDeploymentTarget(packages), '15.0');
         });
 
-        for (final (config, expected) in [(null, '18.2'), (release, '15.0')]) {
+        final debug = IosAppConfig.fromSettings({
+          'IPHONEOS_DEPLOYMENT_TARGET': r'$(MIN_IOS)',
+          'MIN_IOS': '17.4',
+        });
+        for (final (config, expected) in [
+          (null, '18.2'),
+          (release, '15.0'),
+          (debug, '17.4'),
+          (IosAppConfig.fromSettings(const {}), '15.0'),
+        ]) {
           test('runner and app without packages use $expected for '
               '${config?.configuration ?? "unconfigured host"}', () async {
             String? runnerTarget;
@@ -1117,6 +1126,7 @@ kotlin {
                     packages,
                     deploymentTarget,
                   }) async {
+                    expect(packages, isNull);
                     appTarget = deploymentTarget;
                     return 'Demo.app';
                   },

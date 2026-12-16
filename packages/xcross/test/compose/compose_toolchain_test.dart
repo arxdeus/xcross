@@ -261,10 +261,7 @@ void main() {
       () {
         String resolveVersion([String? override]) =>
             ComposeSetupOptions.resolve(
-              env: {
-                'HOME': home.path,
-                if (override != null) 'KN_VERSION': override,
-              },
+              env: {'HOME': home.path, 'KN_VERSION': ?override},
               projectRoot: project.path,
               host: session.hosts.linuxX64,
             ).version;
