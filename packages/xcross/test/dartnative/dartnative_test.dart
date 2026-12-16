@@ -1,0 +1,214 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:cli_kit/host/linux/linux_host.dart';
+import 'package:test/test.dart';
+import 'package:xcross/src/shared/dartnative/dartnative_bundle.dart';
+import 'package:xcross/src/shared/dartnative/dartnative_project_resolver.dart';
+import 'package:xcross/src/shared/flutter/errors.dart';
+import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
+import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
+import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
+
+import '../flutter/flutter_test_runtime.dart';
+
+void main() {
+  late String root;
+  late String sdk;
+  late String assets;
+  File write(String path, [String text = 'data']) => File(path)
+    ..createSync(recursive: true)
+    ..writeAsStringSync(text);
+  Matcher failsWith(String part) => throwsA(
+    isA<FlutterBuildError>().having(
+      (e) => e.message,
+      'message',
+      contains(part),
+    ),
+  );
+  setUp(() {
+    final temp = Directory.systemTemp.createTempSync('dn_test_');
+    addTearDown(() => temp.deleteSync(recursive: true));
+    root = temp.path;
+    sdk = '$root/sdk';
+    assets = '$root/assets';
+    write(
+      '$root/pubspec.yaml',
+      'name: example\ndependencies:\n  dartnative: any\n',
+    );
+    write('$root/ios/Podfile', "platform :ios, '15.0'");
+    write(
+      '$root/.dart_tool/package_config.json',
+      '{"configVersion":2,"packages":[]}',
+    );
+    // Deliberately non-executable: --no-pub must not invoke dn.
+    write('$sdk/bin/dn');
+    write('$root/flutter/bin/flutter');
+  });
+  Future<FlutterBuildContext<LinuxHost>> resolve({
+    bool configured = true,
+    FlutterBuildMode mode = FlutterBuildMode.debug,
+  }) {
+    final runtime = testIPhoneRuntime(
+      environment: {
+        'PATH': '$root/flutter/bin',
+        'FLUTTER_ROOT': '$root/flutter',
+        if (configured) 'DN_ROOT': sdk,
+      },
+    );
+    return DartNativeProjectResolver<LinuxHost>().resolve(
+      FlutterBuildRequest(
+        runtime: runtime,
+        projectRoot: root,
+        bundleId: 'org.example.app',
+        options: FlutterBuildOptions(
+          pub: false,
+          buildMode: mode,
+          target: 'lib/custom.dart',
+          buildNumber: '42',
+          dartDefines: const ['LABEL=café,a', 'FLAG=true'],
+        ),
+      ),
+    );
+  }
+
+  group('DartNativeProjectResolver', () {
+    test(
+      '--no-pub uses DN_ROOT instead of FLUTTER_ROOT without launching dn',
+      () async {
+        final context = await resolve();
+        expect(context.flutterRoot, sdk);
+        expect(context.dartNative, isTrue);
+      },
+    );
+    test('Flutter alone is not a DartNative SDK', () async {
+      await expectLater(resolve(configured: false), failsWith('DN_ROOT'));
+    });
+    test('requires dartnative as a regular dependency', () async {
+      write(
+        '$root/pubspec.yaml',
+        'name: example\ndev_dependencies:\n  dartnative: any\n',
+      );
+      await expectLater(resolve(), failsWith('dartnative dependency'));
+    });
+    for (final path in [
+      'ios/Podfile',
+      'sdk/bin/dn',
+      '.dart_tool/package_config.json',
+    ]) {
+      test('reports missing $path', () async {
+        File('$root/$path').deleteSync();
+        await expectLater(resolve(), failsWith(path.split('/').last));
+      });
+    }
+  });
+  group('DartNativeBundle', () {
+    test('JIT uses build bundle with raw user defines', () async {
+      final args = DartNativeBundle(await resolve()).arguments(assets);
+      expect(args.take(2), ['build', 'bundle']);
+      expect(
+        args,
+        containsAll([
+          '--debug',
+          '--target-platform=ios',
+          '--no-pub',
+          '--target=lib/custom.dart',
+          '--build-number=42',
+          '--dart-define=LABEL=café,a',
+          '--dart-define=FLAG=true',
+        ]),
+      );
+    });
+    for (final mode in [FlutterBuildMode.debug, FlutterBuildMode.release]) {
+      test(
+        '${mode.name} with hooks uses assemble and encoded defines',
+        () async {
+          final context = await resolve(mode: mode);
+          final args = DartNativeBundle(
+            context,
+          ).arguments(assets, iosSdk: '/fake/iOS SDK');
+          expect(args.first, 'assemble');
+          expect(args.last, 'copy_flutter_bundle');
+          expect(
+            args,
+            containsAll([
+              '-dBuildMode=${mode.name}',
+              '-dTargetPlatform=ios',
+              '-dDnAppId=org.example.app',
+              '-dTargetFile=lib/custom.dart',
+              '-dSdkRoot=/fake/iOS SDK',
+              '-dIosArchs=arm64',
+              '-dTreeShakeIcons=${mode == FlutterBuildMode.release}',
+            ]),
+          );
+          const prefix = '--DartDefines=';
+          final encoded = args
+              .singleWhere((a) => a.startsWith(prefix))
+              .substring(prefix.length);
+          final defines = encoded
+              .split(',')
+              .map((s) => utf8.decode(base64.decode(s)));
+          expect(defines, context.dartDefines);
+          expect(defines, containsAll(['LABEL=café,a', 'FLAG=true']));
+        },
+      );
+    }
+    test('AOT without hooks still assembles the kernel', () async {
+      final args = DartNativeBundle(
+        await resolve(mode: FlutterBuildMode.release),
+      ).arguments(assets);
+      expect(args.first, 'assemble');
+      expect(args, contains('-dBuildMode=release'));
+      expect(args.any((a) => a.startsWith('-dSdkRoot=')), isFalse);
+    });
+    group('kernel', () {
+      const id = '0123456789abcdef0123456789abcdef';
+      setUp(() {
+        write('$assets/NativeAssetsManifest.json', '{}');
+        write('$assets/AssetManifest.bin');
+      });
+      test('JIT reads kernel_blob.bin without a build id', () async {
+        final bundle = DartNativeBundle(await resolve());
+        write('$assets/vm_snapshot_data');
+        write('$assets/isolate_snapshot_data');
+        final kernel = write('$assets/kernel_blob.bin');
+        expect(await bundle.kernel(assets), kernel.path);
+      });
+      test('JIT rejects an empty snapshot', () async {
+        final bundle = DartNativeBundle(await resolve());
+        write('$assets/kernel_blob.bin');
+        write('$assets/isolate_snapshot_data');
+        write('$assets/vm_snapshot_data', '');
+        await expectLater(bundle.kernel(assets), failsWith('vm_snapshot_data'));
+      });
+      test(
+        'AOT selects only the marked build even with another kernel',
+        () async {
+          final bundle = DartNativeBundle(
+            await resolve(mode: FlutterBuildMode.release),
+          );
+          final kernel = write('$root/.dart_tool/flutter_build/$id/app.dill');
+          write('$root/.dart_tool/flutter_build/${'a' * 32}/app.dill');
+          write('$assets/.last_build_id', '$id\n');
+          expect(await bundle.kernel(assets), kernel.path);
+          kernel.deleteSync();
+          write('$assets/.last_build_id', id);
+          await expectLater(bundle.kernel(assets), failsWith('app.dill'));
+        },
+      );
+      for (final marker in <String?>[null, '../outside', 'abc', 'z' * 32]) {
+        test('AOT rejects invalid build id: $marker', () async {
+          final bundle = DartNativeBundle(
+            await resolve(mode: FlutterBuildMode.release),
+          );
+          if (marker != null) write('$assets/.last_build_id', marker);
+          await expectLater(bundle.kernel(assets), failsWith('build id'));
+        });
+      }
+    });
+  });
+}
