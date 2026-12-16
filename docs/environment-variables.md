@@ -59,7 +59,7 @@ $env:XCROSS_OFFLINE = '1'; xcross flutter run
 
 | Variable                  | Default                       |                                                                                                  |
 | ------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------ |
-| `KN_VERSION`              | from the project              | Kotlin/Native version. Otherwise read from `gradle/libs.versions.toml`, then `gradle.properties` |
+| `KN_VERSION`              | from the project              | Kotlin/Native version. Otherwise check `[versions]` in `gradle/libs.versions.toml`, then root `libs.versions.toml`, then `gradle.properties`. |
 | `KONAN_DATA_DIR`          | `~/.konan`                    | Kotlin/Native data and caches. `roots.konanData` sets it                                         |
 | `XCROSS_KONAN_DATA_DIR`   |                               | Same, consulted after `KONAN_DATA_DIR`                                                           |
 | `XCROSS_NO_KONAN_CACHE`   | unset                         | `1` disables Kotlin/Native dependency caches, a way out if a cache build breaks                  |

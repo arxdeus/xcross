@@ -132,7 +132,7 @@ Supported requirement kinds: exact version, up to next major, up to next minor, 
 | ---------------------------- | -------------------------------------------------------------------------------------------- |
 | Test and extension targets   | Their packages are skipped.                                                                  |
 | Several `.xcodeproj` bundles | Merged. The same package must use the same reference in each, or the build fails.            |
-| Deployment target            | The app follows the app target's `IPHONEOS_DEPLOYMENT_TARGET` when above 15.0.               |
+| Deployment target            | The app uses the active configuration's `IPHONEOS_DEPLOYMENT_TARGET` (minimum 15.0), even without packages. |
 | C targets                    | Module maps are passed to `swiftc` with `-fmodule-map-file`.                                 |
 | Removed packages             | A changed package graph wipes old products so stale bundles are not shipped.                 |
 | Back-deployment dylibs       | Swift runtime compatibility libraries linked through `@rpath` are embedded in `Frameworks/`. |
