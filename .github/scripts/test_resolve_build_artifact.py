@@ -16,7 +16,9 @@ NAME = 'flutter-example-simulator-ubuntu-24.04'
 JOB = 'Flutter SwiftPM build (ubuntu-24.04)'
 STEP = {'name': 'Upload Flutter example simulator app', 'conclusion': 'success'}
 PRODUCER = dict(name=JOB, run_id=42, run_attempt=2, status='completed',
-                conclusion='success', steps=[STEP])
+                conclusion='success', steps=[STEP], runner_id=51,
+                created_at='2026-12-17T14:19:42Z', started_at='2026-12-17T14:19:43Z',
+                completed_at='2026-12-17T14:50:24Z')
 ART = dict(id=17, name=NAME + '-a2', expired=False, workflow_run={'id': 42})
 OLD = dict(ART, id=12, name=NAME + '-a1')
 
@@ -30,6 +32,27 @@ class ResolveTest(unittest.TestCase):
         previous = dict(PRODUCER, name='Integration / ' + JOB, run_attempt=1)
         self.assertEqual(self.resolve([dict(PRODUCER, name=JOB + ' extra')],
                                       [previous], [OLD]), 12)
+
+    def test_carried_producer_keeps_original_upload_across_partial_reruns(self):
+        # GitHub assigns a new job ID and creation time, not a new execution.
+        original = dict(PRODUCER, id=1, run_attempt=1)
+        carried = dict(original, id=2, run_attempt=2, created_at='2026-12-17T17:35:13Z')
+        again = dict(carried, id=3, run_attempt=3, created_at='2026-12-17T20:01:00Z')
+        with patch.object(resolver, 'records', side_effect=[[again], [carried], [original], [OLD]]):
+            self.assertEqual(resolver.resolve(NAME, JOB, 42, 3), OLD['id'])
+
+    def test_carried_producer_requires_same_execution(self):
+        carried = dict(PRODUCER, created_at='2026-12-17T17:35:13Z')
+        original = dict(PRODUCER, run_attempt=1)
+        for change in (dict(runner_id=52), dict(started_at='2026-12-17T14:19:44Z'),
+                       dict(completed_at='2026-12-17T14:50:23Z'), dict(steps=[])):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.resolve([carried], [dict(original, **change)], [OLD])
+
+    def test_real_rerun_never_reuses_previous_upload(self):
+        with self.assertRaisesRegex(ValueError, NAME + '-a2'):
+            self.resolve([PRODUCER], [OLD])
+        self.assertEqual(self.resolve([PRODUCER], [OLD, ART]), ART['id'])
 
     def test_release_producer(self):
         nested = dict(PRODUCER, name='Full CI / Integration / ' + JOB)

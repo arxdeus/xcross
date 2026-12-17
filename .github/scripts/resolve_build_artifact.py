@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+from datetime import datetime
 
 
 UPLOADS = {
@@ -48,7 +49,7 @@ def single(matches, label):
 
 def resolve(name, producer, run, attempt):
     upload = upload_step(name, producer)
-    # Only absence of the job allows looking back (consumer-only rerun).
+    carried = None
     for number in range(attempt, 0, -1):
         jobs = records(f'{run}/attempts/{number}/jobs', 'jobs')
         names = (producer, 'Integration / ' + producer, 'Full CI / Integration / ' + producer)
@@ -66,6 +67,20 @@ def resolve(name, producer, run, attempt):
             raise ValueError(f'producer failed before {upload}')
         if step['conclusion'] != 'success':
             raise ValueError(f'{upload} did not succeed in attempt {number}')
+
+        # A partial rerun can copy a completed producer into the new jobs list
+        # with a new ID and creation time, but the original execution times.
+        # Trace only that exact execution back, never a missing artifact.
+        started, completed, created = (
+            datetime.strptime(job[key], '%Y-%m-%dT%H:%M:%SZ')
+            for key in ('started_at', 'completed_at', 'created_at')
+        )
+        execution = (job['runner_id'], started, completed)
+        if started > completed or (carried is not None and carried != execution):
+            raise ValueError(f'inconsistent producer execution: {producer} attempt {number}')
+        if completed < created:
+            carried = execution
+            continue
         break
     else:
         raise ValueError(f'missing producer: {producer}')
