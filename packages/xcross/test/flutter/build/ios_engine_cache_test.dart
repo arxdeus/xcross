@@ -138,7 +138,10 @@ void main() {
   late Directory temp;
   late String flutterRoot;
   late String cacheRoot;
-  final host = LinuxHost(architecture: 'arm64');
+  final host = LinuxHost(
+    architecture: 'arm64',
+    paths: PosixPaths(context: p.context),
+  );
   final hostTools = LinuxNativeHostTools(
     host,
     ProcessRunner(
@@ -574,7 +577,7 @@ void main() {
       sdk = p.join(flutterRoot, 'bin', 'cache', 'artifacts', 'engine');
     });
 
-    group('SDK-only artifacts', testOn: '!windows', () {
+    group('SDK-only artifacts', () {
       final needsPrecache = throwsA(
         isA<XcrossBuildError>().having(
           (error) => error.toString(),

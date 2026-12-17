@@ -7,6 +7,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cli_kit/host/linux/linux_host.dart';
+import 'package:cli_kit/host/shared/posix_paths.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:darwin_sdk_kit/target/iphone/iphone_build_platform.dart';
 import 'package:path/path.dart' as p;
@@ -19,7 +20,7 @@ import '../../host_operations_fixtures.dart';
 import 'support/native_asset_framework_fixtures.dart';
 
 void main() {
-  final fixtureHost = LinuxHost();
+  final fixtureHost = LinuxHost(paths: PosixPaths(context: p.context));
   final frameworkService = nativeFrameworkService(
     fixtureRunner(fixtureHost, log: fixtureLog()),
   );
@@ -39,14 +40,14 @@ void main() {
 
   test(
     'an explicit hook root stages only its UUID, never stale output',
-    testOn: '!windows',
     () async {
       final project = Directory.systemTemp.createTempSync('dn-hooks-');
       addTearDown(() => project.deleteSync(recursive: true));
-      final output = '${project.path}/assemble';
-      final root = '${project.path}/custom/native_assets/ios';
+      final output = p.join(project.path, 'assemble');
+      final root = p.join(project.path, 'custom', 'native_assets', 'ios');
       File binary(String directory) =>
-          File('$directory/foo.framework/foo')..createSync(recursive: true);
+          File(p.join(directory, 'foo.framework', 'foo'))
+            ..createSync(recursive: true);
       final fresh = binary(root)..writeAsBytesSync(image(6, 2));
       List<String> collect() => frameworkService.collect(
         '{"native-assets":{"ios_arm64":{"foo":["absolute","@rpath/foo.framework/foo"]}}}',
@@ -56,11 +57,11 @@ void main() {
       );
       expect(collect(), [fresh.parent.path]);
       binary(
-        '${project.path}/build/native_assets/ios',
+        p.join(project.path, 'build', 'native_assets', 'ios'),
       ).writeAsBytesSync(image(6, 1));
-      binary('$output/native_assets').writeAsBytesSync(image(6, 1));
+      binary(p.join(output, 'native_assets')).writeAsBytesSync(image(6, 1));
       final staged = (await frameworkService.stage(collect(), output)).single;
-      expect(File('$staged/foo').readAsBytesSync(), image(6, 2));
+      expect(File(p.join(staged, 'foo')).readAsBytesSync(), image(6, 2));
       fresh.deleteSync();
       expect(collect, throwsA(isA<XcrossBuildError>()));
       fresh.parent.deleteSync();
