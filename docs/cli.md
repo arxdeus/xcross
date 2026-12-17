@@ -1,6 +1,6 @@
 ---
 title: CLI reference
-description: Every xcross command, subcommand and flag for Flutter, Compose Multiplatform, and Swift / Xcode projects, taken straight from the CLI source.
+description: Every xcross command, subcommand and flag for Flutter, DartNative, Compose Multiplatform, and Swift / Xcode projects, taken straight from the CLI source.
 ---
 
 `xcross <command> [subcommand] [options]`. Add `--help` at any level. `-v` / `--verbose` works everywhere and shows every command and tool line.
@@ -14,6 +14,7 @@ description: Every xcross command, subcommand and flag for Flutter, Compose Mult
 settings | Machine | `setup` · `sdk install` · `sdk clean` · `auth` · `config` · `cache prune` · `update` · `completion`
 wifi | Device | `tunnel` · `install` · `inspect` (`project`, `devices`, `logs`, `crash`)
 flutter | Flutter | `flutter run` · `build` · `install` · `precache` · `doctor` · `clean` · `ide`
+code | DartNative | `dn build` · `dn run`
 kotlin | Compose | `compose setup` · `build` · `run` · `doctor` · `clean`
 code | Swift & Xcode | `swift new` · `build` · `run` · `install` · `doctor` · `clean`
 ```
@@ -34,6 +35,7 @@ code | Swift & Xcode | `swift new` · `build` · `run` · `install` · `doctor` 
 | `inspect crash list` / `inspect crash pull`  | List or save iPhone crash reports                                                 |
 | `flutter run`                                | Build, sign, install, launch, hot reload                    |
 | `flutter build`                              | Build a `.app` or `.ipa` (debug, profile, release)          |
+| `dn run` | Build, sign, install and launch on a connected iPhone (iOS 17+), with debug hot reload. |
 | `dn build` | Build a DartNative `.app` or `.ipa` with the `dn` SDK. See [DartNative](dartnative.md). |
 | `flutter install`                            | Build (release by default), sign and install, no debugger   |
 | `flutter precache`                           | Fetch iOS engine artifacts and AOT compilers ahead of time  |
@@ -250,7 +252,7 @@ Read-only crash report inspection over plain USB (no `xcross tunnel` or Develope
 
 ## Device selection
 
-Shared by `install`, `flutter run`, `flutter install`, `compose run`, `compose install`, `swift run` and `swift install`.
+Shared by `install`, `dn run`, `flutter run`, `flutter install`, `compose run`, `compose install`, `swift run` and `swift install`.
 
 | Flag                  | Default |                                  |
 | --------------------- | ------- | -------------------------------- |
@@ -346,10 +348,13 @@ Precedence: `XCROSS_BUNDLE_ID=original|prefixed` for one run, then the saved `bu
 ## dn
 
 ```text
+xcross dn run [--debug|--profile|--release] [-d <device> | -u <UDID>] [--usb|--wifi]
 xcross dn build [--target-platform simulator|iphone] [--release|--profile|--debug] [--ipa] [--sign] [--no-pub]
 ```
 
-Accepts the same build flags as `xcross flutter build`. See [DartNative setup and licensing](dartnative.md). No `run` or hot reload.
+`xcross dn run` accepts the same [flags as `xcross flutter run`](flutter-run.md#flags). It targets a connected iPhone running iOS 17+, not a simulator. Debug is the default: press `r` to hot reload, `R` to hot restart or `q` to quit. `--profile` and `--release` run without hot reload or hot restart.
+
+`xcross dn build` accepts the same build flags as `xcross flutter build`. Both commands use the DartNative SDK. See [DartNative setup and licensing](dartnative.md).
 
 ## compose
 

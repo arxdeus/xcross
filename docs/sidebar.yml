@@ -53,7 +53,7 @@
 - title: DartNative
   items:
     - slug: dartnative
-      label: dn build
+      label: dn build and run
 
 - title: Compose Multiplatform
   items:
