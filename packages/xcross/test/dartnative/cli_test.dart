@@ -133,7 +133,7 @@ void main() {
               application.runtime,
               application.pymd,
               sockets: application.sockets,
-              precheck: ({selector, required mode}) async {
+              precheck: ({required mode, selector}) async {
                 events.add('precheck');
                 expect((selector, mode), device);
                 return null;
