@@ -4,19 +4,21 @@
 
 import 'dart:io';
 
-import 'package:cli_kit/host/linux/linux_host.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/dartnative/dartnative_pods.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 
+import '../support/test_file_system.dart';
+
 void main() {
+  const fs = IoFileSystem();
+
   test(
     'DartNative prefers native bindings in the DN manifest over legacy entries',
     () async {
       final dir = await Directory.systemTemp.createTemp('xcross_dn_manifest-');
       addTearDown(() => dir.delete(recursive: true));
-      final fs = LinuxHost().fileSystem;
       Future<void> check() => requireDartNativeBinding(fs, dir.path);
       final missing = throwsA(
         isA<FlutterBuildError>().having(
@@ -72,7 +74,6 @@ void main() {
     () async {
       final dir = await Directory.systemTemp.createTemp('xcross_dn_pods-');
       addTearDown(() => dir.delete(recursive: true));
-      final fs = LinuxHost().fileSystem;
       final file = File(p.join(dir.path, 'DartNative', 'Generated.xcconfig'));
       await ensureDartNativeRoot(fs, dir.path, '/sdk');
       expect(await file.readAsString(), 'DN_ROOT=/sdk\n');
