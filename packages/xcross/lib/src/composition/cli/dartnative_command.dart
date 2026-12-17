@@ -24,7 +24,7 @@ final class DartNativeCommand<T extends PlatformHostInterface>
   }
 
   @override
-  String get name => 'dartnative';
+  String get name => 'dn';
 
   @override
   String get description => 'Build DartNative iOS apps without Xcode.';
