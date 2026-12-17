@@ -259,39 +259,44 @@ void main() {
 
       'falls back from Gradle version catalog to Gradle properties to default',
       () {
+        String resolveVersion([String? override]) =>
+            ComposeSetupOptions.resolve(
+              env: {'HOME': home.path, 'KN_VERSION': ?override},
+              projectRoot: project.path,
+              host: session.hosts.linuxX64,
+            ).version;
+
+        final properties = File(p.join(project.path, 'gradle.properties'))
+          ..writeAsStringSync('kotlin.version=2.1.21\n');
+        final rootCatalog = File(p.join(project.path, 'libs.versions.toml'))
+          ..writeAsStringSync('[versions] # compiler\nkotlin = "2.4.20"\n');
         final catalog =
             File(p.join(project.path, 'gradle', 'libs.versions.toml'))
               ..createSync(recursive: true)
-              ..writeAsStringSync('kotlin = "2.2.10"\n');
-        expect(
-          ComposeSetupOptions.resolve(
-            env: {'HOME': home.path},
-            projectRoot: project.path,
-            host: session.hosts.linuxX64,
-          ).version,
-          '2.2.10',
-        );
+              ..writeAsStringSync('[versions]\nkotlin = "2.2.10"\n');
+        expect(resolveVersion('2.3.0'), '2.3.0');
+        expect(resolveVersion(), '2.2.10');
 
-        catalog.deleteSync();
-        File(
-          p.join(project.path, 'gradle.properties'),
-        ).writeAsStringSync('kotlin.version=2.1.21\n');
-        expect(
-          ComposeSetupOptions.resolve(
-            env: {'HOME': home.path},
-            projectRoot: project.path,
-            host: session.hosts.linuxX64,
-          ).version,
-          '2.1.21',
-        );
+        const libraryOnly =
+            '[versions]\nagp = "8.0.0"\n'
+            '[libraries]\nkotlin = "org.jetbrains.kotlin:kotlin-stdlib:2.0.0"\n';
+        catalog.writeAsStringSync(libraryOnly);
+        expect(resolveVersion(), '2.4.20');
 
-        File(p.join(project.path, 'gradle.properties')).deleteSync();
+        for (final header in ['["versions"]', "['versions']"]) {
+          rootCatalog.writeAsStringSync(
+            '[libraries]\nkotlin = "org.example:library:1.0"\n'
+            '$header\nkotlin = "2.4.20"\n',
+          );
+          expect(resolveVersion(), '2.4.20', reason: header);
+        }
+
+        rootCatalog.writeAsStringSync(libraryOnly);
+        expect(resolveVersion(), '2.1.21');
+
+        properties.deleteSync();
         expect(
-          ComposeSetupOptions.resolve(
-            env: {'HOME': home.path},
-            projectRoot: project.path,
-            host: session.hosts.linuxX64,
-          ).version,
+          resolveVersion(),
           ComposeSetupOptions.defaultKotlinNativeVersion,
         );
       },

@@ -167,9 +167,9 @@ final class ComposeToolchainInstaller<T extends PlatformHostInterface> {
     required String url,
   }) =>
       'Kotlin/Native $version is not available: JetBrains has not published '
-      '$artifact on Maven Central ($url). Check the Kotlin version in '
-      'gradle/libs.versions.toml or gradle.properties (or KN_VERSION), or use '
-      'a released Kotlin version.';
+      '$artifact on Maven Central ($url). Check KN_VERSION, the [versions] '
+      'section of gradle/libs.versions.toml or libs.versions.toml, and '
+      'gradle.properties. Use a released Kotlin version.';
 
   static bool isComplete(ComposeSetupOptions options, {String? konanTarget}) {
     final files = options.host.host.fileSystem;
