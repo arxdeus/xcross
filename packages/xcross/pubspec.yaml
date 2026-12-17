@@ -33,7 +33,7 @@ dependencies:
   crypto: ^3.0.8
   dart_mobile_device: ^1.0.0
   darwin_sdk_kit: ^1.0.0
-  dds: ^5.4.0
+  dds: ^6.0.0
   embed_annotation: ^1.2.3
   ffi: ^2.2.0
   frontend_server_kit: ^1.0.0
