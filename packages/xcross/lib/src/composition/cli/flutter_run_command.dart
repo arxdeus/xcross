@@ -7,8 +7,8 @@ library;
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/composition/cli/flutter_app_pack.dart';
 import 'package:xcross/src/composition/cli/ios_app_run_command.dart';
-import 'package:xcross/src/shared/flutter/build/flutter_pack_operation.dart';
 import 'package:xcross/src/shared/flutter/build/hot_reload_setup.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
@@ -22,7 +22,8 @@ import 'package:xcross/src/shared/models/pack_result.dart';
 /// `--release` run ahead-of-time compiled code without it.
 @internal
 final class FlutterRunCommand<T extends PlatformHostInterface>
-    extends IosAppRunCommand<T> {
+    extends IosAppRunCommand<T>
+    with FlutterAppPack<T> {
   FlutterRunCommand(super.runtime, super.pymd, {required super.sockets});
 
   @visibleForTesting
@@ -42,17 +43,6 @@ final class FlutterRunCommand<T extends PlatformHostInterface>
   @override
   String get description =>
       'Build, install, and run a Flutter iOS app on a device.';
-
-  @override
-  Future<PackResult> packApp(
-    FlutterBuildRuntime<T> buildRuntime,
-    String projectRoot,
-    FlutterBuildOptions buildOptions,
-  ) => FlutterPackOperation.pack(
-    projectRoot: projectRoot,
-    runtime: buildRuntime,
-    options: buildOptions,
-  );
 
   @override
   Future<HotReloadConfig?> hotReloadConfig(

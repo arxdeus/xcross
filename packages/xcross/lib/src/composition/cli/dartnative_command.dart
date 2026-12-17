@@ -9,6 +9,7 @@ import 'package:dart_mobile_device/target/iphone/device/pymd/pymd.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/composition/cli/ios_app_build_command.dart';
+import 'package:xcross/src/composition/cli/ios_app_install_command.dart';
 import 'package:xcross/src/composition/cli/ios_app_run_command.dart';
 import 'package:xcross/src/shared/dartnative/dartnative_hot_reload.dart';
 import 'package:xcross/src/shared/dartnative/dartnative_pack_operation.dart';
@@ -29,6 +30,7 @@ final class DartNativeCommand<T extends PlatformHostInterface>
     DeviceSockets sockets,
   ) {
     addSubcommand(DartNativeBuildCommand(runtime, pymd));
+    addSubcommand(DartNativeInstallCommand(runtime, pymd));
     addSubcommand(DartNativeRunCommand(runtime, pymd, sockets: sockets));
   }
 
@@ -36,7 +38,8 @@ final class DartNativeCommand<T extends PlatformHostInterface>
   String get name => 'dn';
 
   @override
-  String get description => 'Build and run DartNative iOS apps without Xcode.';
+  String get description =>
+      'Build, install, and run DartNative iOS apps without Xcode.';
 }
 
 @internal
@@ -51,6 +54,25 @@ final class DartNativeBuildCommand<T extends PlatformHostInterface>
   @override
   String get signingHint =>
       'use --sign, xcross dn run, or an external re-signer';
+}
+
+@internal
+final class DartNativeInstallCommand<T extends PlatformHostInterface>
+    extends IosAppInstallCommand<T>
+    with DartNativePack<T> {
+  DartNativeInstallCommand(super.runtime, super.pymd);
+
+  @visibleForTesting
+  DartNativeInstallCommand.withSeams(
+    super.runtime,
+    super.pymd, {
+    required super.pack,
+    required super.installDevice,
+  }) : super.withSeams();
+
+  @override
+  String get description =>
+      'Build, sign, and install a persistent DartNative iOS app on a device.';
 }
 
 @internal

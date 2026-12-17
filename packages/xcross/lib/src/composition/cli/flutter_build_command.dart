@@ -7,11 +7,8 @@ library;
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/composition/cli/flutter_app_pack.dart';
 import 'package:xcross/src/composition/cli/ios_app_build_command.dart';
-import 'package:xcross/src/shared/flutter/build/flutter_pack_operation.dart';
-import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
-import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
-import 'package:xcross/src/shared/models/pack_result.dart';
 
 /// `xcross flutter build` — build a Flutter iOS `.app` (optionally ipa).
 ///
@@ -19,7 +16,8 @@ import 'package:xcross/src/shared/models/pack_result.dart';
 /// `--export-method` is given. Otherwise signing happens on install.
 @internal
 final class FlutterBuildCommand<T extends PlatformHostInterface>
-    extends IosAppBuildCommand<T> {
+    extends IosAppBuildCommand<T>
+    with FlutterAppPack<T> {
   FlutterBuildCommand(super.runtime, super.pymd);
 
   @visibleForTesting
@@ -38,15 +36,4 @@ final class FlutterBuildCommand<T extends PlatformHostInterface>
   @override
   String get signingHint =>
       'use --sign, xcross flutter run, or an external re-signer';
-
-  @override
-  Future<PackResult> packApp(
-    FlutterBuildRuntime<T> buildRuntime,
-    String projectRoot,
-    FlutterBuildOptions buildOptions,
-  ) => FlutterPackOperation.pack(
-    runtime: buildRuntime,
-    projectRoot: projectRoot,
-    options: buildOptions,
-  );
 }
