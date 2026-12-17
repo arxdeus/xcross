@@ -1,9 +1,9 @@
 ---
-title: Build and run DartNative iOS apps
-description: Build an app or IPA with the dn SDK and xcross, or run on a connected iPhone with debug hot reload.
+title: Build, install and run DartNative iOS apps
+description: Build an app or IPA with the dn SDK and xcross, install it, or run on a connected iPhone with debug hot reload.
 ---
 
-Use `xcross dn build` for an iOS `.app` or `.ipa` and `xcross dn run` to launch on a connected iPhone. Commands starting with `dn` invoke the DartNative SDK directly. Commands starting with `xcross dn` use that SDK through xcross.
+Use `xcross dn build` for an iOS `.app` or `.ipa`, `xcross dn install` to install without launching, or `xcross dn run` to launch on a connected iPhone. Commands starting with `dn` invoke the DartNative SDK directly. Commands starting with `xcross dn` use that SDK through xcross.
 
 ## Build the official example
 
@@ -39,6 +39,22 @@ xcross dn run --release --dart-define-from-file /path/to/license.json
 
 **Test coverage:** Live edits to the official `layout_basics` tutorial were verified with the production `HotReloadController` in a separate iOS simulator harness on Apple Silicon macOS with DartNative 1.14.0. This did not test a physical iPhone. `xcross dn run` does not launch simulators.
 
+## Install without launching
+
+Connect your iPhone over USB and sign in with `xcross auth` for [iOS signing](code-signing.md). No `xcross tunnel` is needed over USB. From your app root, build, sign and install a release app you can open from the Home Screen:
+
+```sh
+xcross dn install --usb --dart-define-from-file /path/to/license.json
+```
+
+Release (the default) and `--profile` use AOT compilation. Check the [DartNative licensing and compiler requirements](#licensing-and-device-builds). A `--debug` app needs an attached debugger to launch. Use `xcross dn run` for hot reload.
+
+To skip the build, pass an existing iPhone `.app` directory with `--app`. Do not combine it with `--release`, `--profile` or `--debug`. Use `-d` for a device name or ID, or `-u` for a UDID:
+
+```sh
+xcross dn install --app ./Runner.app -d "My iPhone"
+```
+
 ## Build settings
 
 - Use `--target lib/other.dart` for a different entry point. Positional paths are rejected.
@@ -66,5 +82,5 @@ DartNative owns its build pipeline in `packages/xcross/lib/src/shared/dartnative
 To remove DartNative without changing Flutter:
 
 1. In `packages/xcross/lib/src/composition/cli/runner.dart`, remove the `dartnative_command.dart` import, the `DartNativeCommand` registration and the `detectDartNativeFramework` callback argument.
-2. Under `packages/xcross/lib/src/`, delete `composition/cli/dartnative_command.dart` and `shared/dartnative/`. Keep `composition/cli/ios_app_build_command.dart`, `composition/cli/ios_app_run_command.dart`, their generated `.g.dart` files and `shared/dart_ios/`.
+2. Under `packages/xcross/lib/src/`, delete `composition/cli/dartnative_command.dart` and `shared/dartnative/`. Keep `composition/cli/ios_app_build_command.dart`, `composition/cli/ios_app_install_command.dart`, `composition/cli/ios_app_run_command.dart`, their generated `.g.dart` files and `shared/dart_ios/`.
 3. Delete `packages/xcross/test/dartnative/` and this guide. Remove DartNative references from `README.md`, `docs/cli.md` and `docs/sidebar.yml`.

@@ -255,6 +255,7 @@ Save your signing identity once so CI never issues a new certificate per run. Te
 | `xcross inspect devices [--json] [--watch]` | List connected iPhones or watch for connection changes |
 | `xcross inspect logs [--app <bundle-id>]` | Stream and filter live iPhone logs over USB |
 | `xcross inspect crash list` / `pull` | List or save iPhone crash reports |
+| `xcross dn install` | Build (release by default), sign, and install a DartNative app without launching it |
 | `xcross dn build` / `run` | Build a DartNative `.app` or `.ipa` / run on an iPhone (iOS 17+) with debug hot reload |
 | `xcross flutter run` | Build, sign, install, launch, hot reload |
 | `xcross flutter build` | Build a debug, profile, or release `.app` / `.ipa`, unsigned or signed |
@@ -280,7 +281,7 @@ Every flag of every command: [CLI reference](docs/cli.md), or `xcross <command> 
 | Topic | Pages |
 |---|---|
 | Getting started | [Introduction](docs/introduction.md) • [Requirements](docs/requirements.md) • [Installation](docs/installation.md) • [Host setup](docs/setup.md) • [Darwin SDK](docs/darwin-sdk.md) • [Quick start](docs/quick-start.md) • [NixOS](docs/nixos.md) |
-| DartNative | [Build and run on iPhone](docs/dartnative.md) • `r` hot reload, `R` hot restart, `q` quit in debug |
+| DartNative | [Build, install and run on iPhone](docs/dartnative.md) • `r` hot reload, `R` hot restart, `q` quit in debug |
 | Flutter | [flutter run](docs/flutter-run.md) • [Hot reload](docs/hot-reload.md) • [flutter build](docs/flutter-build.md) • [Plugins](docs/flutter-plugins.md) • [flutter doctor](docs/flutter-doctor.md) |
 | Compose Multiplatform | [Overview](docs/compose.md) • [Project detection](docs/compose-project.md) • [Build and run](docs/compose-run.md) • [SwiftUI hosts](docs/compose-swiftui.md) • [Kotlin/Native](docs/kotlin-native.md) |
 | Swift & Xcode | [Swift and Xcode apps](docs/swift.md) • [Native Xcode projects](docs/swift.md#native-xcode-projects) • [SwiftPM apps](docs/swift.md#swiftpm-apps) • [Simulator builds](docs/swift.md#simulator-builds) |
