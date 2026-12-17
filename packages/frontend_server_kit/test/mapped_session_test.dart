@@ -17,6 +17,57 @@ import 'package:test/test.dart';
 import 'support/mapped_frontend_file_system.dart';
 
 void main() {
+  test('spawn redacts define values only in the command trace', () async {
+    final temp = await Directory.systemTemp.createTemp('compiler-trace-');
+    addTearDown(() => temp.delete(recursive: true));
+    final paths = p.Context(style: p.Style.posix, current: '/');
+    final files = MappedFrontendFileSystem(
+      temp.path.replaceAll(r'\', '/'),
+      paths,
+    );
+    final root = files.logicalRoot;
+    final factory = MappedCompilerFactory('$root/app.dill');
+    final traces = <String>[];
+    final session = FrontendServerSession(
+      FrontendServerOptions(
+        dart: 'owned-dart',
+        frontendServer: 'frontend_server_aot.snapshot',
+        sdkRoot: '/sdk',
+        packageConfig: '$root/missing.json',
+        entrypoint: '$root/main.dart',
+        outputDill: '$root/app.dill',
+        dartDefines: const ['TOKEN=private value==', 'OTHER=second'],
+        modeOptions: const ['-DMODE=hidden', '--enable-asserts'],
+        onTrace: traces.add,
+      ),
+      processFactory: factory,
+      fileSystem: files,
+      paths: paths,
+      packageUriLoader: PackageUriLoader(fileSystem: files, paths: paths),
+      diagnostics: (_) {},
+    );
+    addTearDown(session.close);
+    await session.spawn();
+    expect(
+      factory.arguments,
+      containsAllInOrder([
+        '-DTOKEN=private value==',
+        '-DOTHER=second',
+        '-DMODE=hidden',
+        '--enable-asserts',
+      ]),
+    );
+    expect(
+      traces.single,
+      contains(
+        '-DTOKEN=<redacted> -DOTHER=<redacted> -DMODE=<redacted> --enable-asserts',
+      ),
+    );
+    for (final secret in ['private', 'value==', 'second', 'hidden']) {
+      expect(traces.single, isNot(contains(secret)));
+    }
+  });
+
   for (final relative in [false, true]) {
     test(
       testOn: '!windows',
