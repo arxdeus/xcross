@@ -20,7 +20,7 @@ dependencies:
   basic_utils: ^5.8.2
   cli_kit: ^1.0.0
   crypto: ^3.0.8
-  http: ^1.6.0
+  http: ^1.7.0
   meta: ^1.19.0
   path: ^1.9.1
   pointycastle: ^4.0.0
