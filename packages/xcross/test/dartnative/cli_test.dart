@@ -53,14 +53,36 @@ void main() {
     );
   }
 
-  test('dn registers build and run with matching Flutter parsers', () {
+  test('dn registers build, install and run with matching Flutter parsers', () {
     final runner = XcrossCli.buildRunner(
       testApplication(),
       configTerminal: TestTerminal(),
     );
     expect(runner.commands, isNot(contains('dartnative')));
     final parent = runner.commands['dn']!;
-    expect(parent.subcommands.keys, unorderedEquals(['build', 'run']));
+    expect(
+      parent.subcommands.keys,
+      unorderedEquals(['build', 'install', 'run']),
+    );
+    final install = parent.subcommands['install']!;
+    expect(install, isA<DartNativeInstallCommand>());
+    expect(
+      install.argParser.options.keys,
+      runner
+          .commands['flutter']!
+          .subcommands['install']!
+          .argParser
+          .options
+          .keys,
+    );
+    final installDefaults = install.argParser.parse([]);
+    expect(installDefaults.option('device-connection'), 'both');
+    expect(installDefaults.option('target'), 'lib/main.dart');
+    expect(installDefaults.flag('pub'), isTrue);
+    expect(
+      () => install.argParser.parse(['--device-connection=invalid']),
+      throwsFormatException,
+    );
     final run = parent.subcommands['run']!;
     expect(run, isA<DartNativeRunCommand>());
     expect(

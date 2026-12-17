@@ -12,6 +12,7 @@ import 'package:test/test.dart';
 const _pipeline = {
   'composition/cli/flutter_build_command.dart',
   'composition/cli/flutter_command.dart',
+  'composition/cli/flutter_install_command.dart',
   'composition/cli/flutter_run_command.dart',
   'shared/flutter/build/flutter_packer.dart',
   'shared/flutter/build/flutter_pack_operation.dart',
