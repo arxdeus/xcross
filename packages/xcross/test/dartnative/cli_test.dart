@@ -17,9 +17,9 @@ import '../cli/doctor_environment_checks_test.dart';
 import '../cli/runtime_fixture.dart';
 
 void main() {
-  for (final framework in ['dartnative', 'flutter']) {
+  for (final commandName in ['dn', 'flutter']) {
     test(
-      '$framework build rejects positional entry points before I/O',
+      '$commandName build rejects positional entry points before I/O',
       () async {
         final runner = XcrossCli.buildRunner(
           testApplication(),
@@ -27,7 +27,7 @@ void main() {
         );
         await expectLater(
           runner.run([
-            framework,
+            commandName,
             'build',
             '--target-platform',
             'simulator',
@@ -46,12 +46,13 @@ void main() {
     );
   }
 
-  test('dartnative exposes only build with the Flutter build parser', () {
+  test('dn exposes only build with the Flutter build parser', () {
     final runner = XcrossCli.buildRunner(
       testApplication(),
       configTerminal: TestTerminal(),
     );
-    final parent = runner.commands['dartnative']!;
+    expect(runner.commands, isNot(contains('dartnative')));
+    final parent = runner.commands['dn']!;
     expect(parent.subcommands.keys, ['build']);
     final build = parent.subcommands['build']!;
     expect(build, isA<DartNativeBuildCommand>());
@@ -60,7 +61,7 @@ void main() {
       runner.commands['flutter']!.subcommands['build']!.argParser.options.keys,
     );
     final args = runner.argParser
-        .parse(['dartnative', 'build', '--release', '--ipa', '--sign'])
+        .parse(['dn', 'build', '--release', '--ipa', '--sign'])
         .command!
         .command!;
     expect(args.flag('ipa'), isTrue);
