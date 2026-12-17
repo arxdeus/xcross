@@ -452,13 +452,13 @@ final class FlutterAssetsCompiler {
     }
   }
 
-  // Font declarations are URI paths, unlike literal filenames found when
-  // listing asset directories. Decode once before resolving package prefixes.
-  Future<ResolvedFlutterAsset> _resolveFont(
+  /// Font declarations are URI paths, unlike literal filenames found when
+  /// listing asset directories. Decode once before resolving package prefixes.
+  @visibleForTesting
+  static ({String key, String declaredPath}) parseFontPath(
     String entry,
-    String root,
-    String? package,
-  ) async {
+    p.Style style,
+  ) {
     final invalid = FlutterBuildError('Invalid font asset path: $entry');
     try {
       // Preserve literal filename delimiters instead of dropping a fragment or query.
@@ -476,23 +476,31 @@ final class FlutterAssetsCompiler {
                 part == '.' ||
                 part == '..' ||
                 part.contains(RegExp(r'[/\\\x00]')) ||
-                (paths.style == p.Style.windows && part.contains(':')),
+                (style == p.Style.windows && part.contains(':')),
           )) {
         throw invalid;
       }
-      final key = segments.join('/');
-      final asset = await _resolveEntry(key, root, package);
-      // The SDK rebuilds dependency paths with a packages/<name>/ prefix,
-      // but retains the original URI for app and direct package references.
-      if (asset.key != key) return asset;
-      return ResolvedFlutterAsset(
-        key: key,
-        source: asset.source,
-        declaredPath: uri.path,
-      );
+      return (key: segments.join('/'), declaredPath: uri.path);
     } on FormatException {
       throw invalid;
     }
+  }
+
+  Future<ResolvedFlutterAsset> _resolveFont(
+    String entry,
+    String root,
+    String? package,
+  ) async {
+    final (:key, :declaredPath) = parseFontPath(entry, paths.style);
+    final asset = await _resolveEntry(key, root, package);
+    // The SDK rebuilds dependency paths with a packages/<name>/ prefix,
+    // but retains the original URI for app and direct package references.
+    if (asset.key != key) return asset;
+    return ResolvedFlutterAsset(
+      key: key,
+      source: asset.source,
+      declaredPath: declaredPath,
+    );
   }
 
   Future<void> _copyPubspecFonts(

@@ -313,23 +313,18 @@ $appAssets''');
     );
   });
 
-  test('allows colons in nested POSIX font filenames', () async {
-    writeProject(
-      appAssets: '''
-  fonts:
-    - family: Test
-      fonts:
-        - asset: assets/A:B.ttf
-''',
-    );
-    write(p.join(app, 'assets', 'A:B.ttf'), 'original');
-    final manifest = await bundle();
-    expect(manifest['assets/A:B.ttf'], ['assets/A:B.ttf']);
-    expect(
-      File(p.join(out, 'assets', 'A:B.ttf')).readAsStringSync(),
-      'original',
-    );
-  }, testOn: '!windows');
+  for (final path in ['assets/A:B.ttf', 'assets/A%3AB.ttf']) {
+    test('allows $path on POSIX and rejects it on Windows', () {
+      expect(
+        FlutterAssetsCompiler.parseFontPath(path, p.Style.posix).key,
+        'assets/A:B.ttf',
+      );
+      expect(
+        () => FlutterAssetsCompiler.parseFontPath(path, p.Style.windows),
+        throwsA(isA<FlutterBuildError>()),
+      );
+    });
+  }
 
   for (final path in [
     '%2e%2e/outside.ttf',
