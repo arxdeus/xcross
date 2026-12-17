@@ -18,6 +18,7 @@ import 'package:xcross/src/shared/models/pack_result.dart';
 
 import '../cli/doctor_environment_checks_test.dart';
 import '../cli/runtime_fixture.dart';
+import '../host_operations_fixtures.dart';
 
 void main() {
   for (final commandName in ['dn', 'flutter']) {
@@ -109,6 +110,100 @@ void main() {
       ),
     );
   });
+
+  for (final artifacts in ['plugins', 'base', 'missing']) {
+    test(
+      'dn run uses the installed debug kernel and $artifacts SDK artifacts',
+      () async {
+        final temp = await Directory.systemTemp.createTemp('dn-session-');
+        addTearDown(() => temp.delete(recursive: true));
+        final fs = FixtureMappedFileSystem(temp);
+        final app = testApplication(
+          fileSystem: fs,
+          environment: const {'FLUTTER_ROOT': '/stock'},
+        );
+        const root = '/my app';
+        const sdk = '/dn';
+        const sdkBin = '$sdk/bin/cache/dart-sdk/bin';
+        const snapshot = '$sdkBin/snapshots/frontend_server_aot.dart.snapshot';
+        const platform =
+            '$root/.dart_tool/dn_platform/flutter_patched_sdk/platform_strong.dill';
+        const output = '$root/build/Runner.app';
+        const assets = '$output/Frameworks/App.framework/flutter_assets';
+        const hooks = '$assets/NativeAssetsManifest.json';
+        const packageConfig = '$root/.dart_tool/package_config.json';
+        const result = PackResult(
+          outputPath: output,
+          bundleId: 'dev.example.app',
+          projectRoot: root,
+          sdkRoot: sdk,
+          dartDefines: ['ACTIVE=1', 'FLUTTER_BUILD_NAME=2.3.4'],
+        );
+        for (final path in [
+          if (artifacts != 'missing') snapshot,
+          if (artifacts == 'plugins') ...[platform, hooks],
+          '$assets/kernel_blob.bin',
+          packageConfig,
+        ]) {
+          fs.file(path)
+            ..createSync(recursive: true)
+            ..writeAsStringSync('{"configVersion":2,"packages":[]}');
+        }
+        var launched = false;
+        final runner = CommandRunner<void>('xcross', 'test')
+          ..addCommand(
+            DartNativeRunCommand.withSeams(
+              app.runtime,
+              app.pymd,
+              sockets: app.sockets,
+              pack: (options) async => result,
+              runDevice:
+                  ({
+                    required pack,
+                    required selector,
+                    required mode,
+                    required launchProfile,
+                  }) async {
+                    launched = true;
+                    expect(launchProfile.buildMode, FlutterBuildMode.debug);
+                    expect(launchProfile.debuggingEnabled, isTrue);
+                    final config = launchProfile.hotReload;
+                    if (artifacts == 'missing') {
+                      expect(config, isNull);
+                      return;
+                    }
+                    expect(config!.dart, '$sdkBin/dartaotruntime');
+                    expect(config.frontendServer, snapshot);
+                    expect(
+                      config.sdkRoot,
+                      '$sdk/bin/cache/artifacts/engine/common/flutter_patched_sdk',
+                    );
+                    expect(config.entrypoint, '$root/lib/other.dart');
+                    expect(config.dartDefines, result.dartDefines);
+                    expect(config.warmDill, '$assets/kernel_blob.bin');
+                    expect(
+                      config.outputDill,
+                      '$root/build/xcross-dartnative-debug/.hotreload/app.dill',
+                    );
+                    expect(config.frontendOptions, [
+                      '--link-platform',
+                      '--experimental-emit-debug-metadata',
+                      '--enable-experiment=alternative-invalidation-strategy',
+                      if (artifacts == 'plugins') ...[
+                        '--platform',
+                        p.posix.toUri(platform).toString(),
+                        '--native-assets',
+                        p.posix.toUri(hooks).toString(),
+                      ],
+                    ]);
+                  },
+            ),
+          );
+        await runner.run(['run', '--target=lib/other.dart']);
+        expect(launched, isTrue);
+      },
+    );
+  }
 
   for (final buildMode in [
     FlutterBuildMode.profile,

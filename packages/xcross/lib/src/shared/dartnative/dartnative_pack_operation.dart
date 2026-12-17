@@ -76,6 +76,7 @@ abstract final class DartNativePackOperation {
     final appPath = await DartNativeBundleAssembler(context).assemble(linked);
     return PackResult(
       outputPath: appPath,
+      sdkRoot: engine.flutterRoot,
       bundleId: request.bundleId,
       projectRoot: projectRoot,
       dartDefines: context.dartDefines,

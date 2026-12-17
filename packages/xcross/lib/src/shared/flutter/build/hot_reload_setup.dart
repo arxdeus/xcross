@@ -4,6 +4,7 @@
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/flutter/build/ios_engine_cache.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/flutter/models/hot_reload_config.dart';
@@ -29,8 +30,36 @@ abstract final class HotReloadSetup {
     final flutterRoot = await runtime.resolveFlutterRoot(
       projectRoot: projectRoot,
     );
-    final engineCache = runtime.engineCache(flutterRoot);
+    final intermediates = runtime.policy.buildDirectory(
+      projectRoot,
+      FlutterBuildMode.debug.intermediatesDirectory,
+    );
+    final config = await forEngine(
+      runtime: runtime,
+      engineCache: runtime.engineCache(flutterRoot),
+      projectRoot: projectRoot,
+      target: target,
+      dartDefines: dartDefines,
+      intermediates: intermediates,
+      warmDill: paths.join(intermediates, '.kernel', 'app.dill'),
+      verbose: verbose,
+    );
+    return config;
+  }
 
+  /// Use the same compiler, platform and project as the installed app.
+  static Future<HotReloadConfig?> forEngine<T extends PlatformHostInterface>({
+    required FlutterBuildRuntime<T> runtime,
+    required IosEngineCache<T> engineCache,
+    required String projectRoot,
+    required String target,
+    required List<String> dartDefines,
+    required String intermediates,
+    String? warmDill,
+    List<String> frontendOptions = const [],
+    bool verbose = false,
+  }) async {
+    final paths = runtime.host.paths.context;
     final frontendServer = engineCache.frontendServer;
     final frontendServerExists = runtime.host.fileSystem
         .file(frontendServer)
@@ -51,7 +80,7 @@ abstract final class HotReloadSetup {
 
     // frontend_server is AOT (dartaotruntime) or a kernel snapshot (dart).
     final dartSdkBin = paths.join(
-      flutterRoot,
+      engineCache.flutterRoot,
       'bin',
       'cache',
       'dart-sdk',
@@ -64,10 +93,6 @@ abstract final class HotReloadSetup {
     );
 
     // Persistent dill output for incremental reloads.
-    final intermediates = runtime.policy.buildDirectory(
-      projectRoot,
-      FlutterBuildMode.debug.intermediatesDirectory,
-    );
     final outputDill = paths.join(intermediates, '.hotreload', 'app.dill');
     await runtime.host.fileSystem
         .directory(paths.dirname(outputDill))
@@ -82,7 +107,8 @@ abstract final class HotReloadSetup {
       projectRoot: projectRoot,
       outputDill: outputDill,
       dartDefines: dartDefines,
-      warmDill: paths.join(intermediates, '.kernel', 'app.dill'),
+      frontendOptions: frontendOptions,
+      warmDill: warmDill,
       verbose: verbose,
     );
   }

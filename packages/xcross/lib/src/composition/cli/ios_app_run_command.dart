@@ -277,7 +277,7 @@ abstract base class IosAppRunCommand<T extends PlatformHostInterface>
         buildMode.isJit &&
         runtime.runner.effectiveEnvironment['XCROSS_DAP'] == '1') {
       throw XcrossError(
-        'DAP launch requires the Flutter frontend_server artifacts '
+        'DAP launch requires the SDK frontend_server artifacts '
         'needed for hot reload.',
       );
     }

@@ -4,14 +4,18 @@
 
 import 'package:args/command_runner.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
+import 'package:dart_mobile_device/shared/network/device_sockets.dart';
 import 'package:dart_mobile_device/target/iphone/device/pymd/pymd.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/composition/cli/ios_app_build_command.dart';
+import 'package:xcross/src/composition/cli/ios_app_run_command.dart';
+import 'package:xcross/src/shared/dartnative/dartnative_hot_reload.dart';
 import 'package:xcross/src/shared/dartnative/dartnative_pack_operation.dart';
 import 'package:xcross/src/shared/dartnative/dartnative_project_resolver.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
+import 'package:xcross/src/shared/flutter/models/hot_reload_config.dart';
 import 'package:xcross/src/shared/flutter/project/pubspec_info_reader.dart';
 import 'package:xcross/src/shared/models/pack_result.dart';
 import 'package:xcross/src/shared/runtime/xcross_runtime.dart';
@@ -19,26 +23,72 @@ import 'package:xcross/src/shared/runtime/xcross_runtime.dart';
 @internal
 final class DartNativeCommand<T extends PlatformHostInterface>
     extends Command<void> {
-  DartNativeCommand(XcrossRuntime<T> runtime, Pymd pymd) {
+  DartNativeCommand(
+    XcrossRuntime<T> runtime,
+    Pymd pymd,
+    DeviceSockets sockets,
+  ) {
     addSubcommand(DartNativeBuildCommand(runtime, pymd));
+    addSubcommand(DartNativeRunCommand(runtime, pymd, sockets: sockets));
   }
 
   @override
   String get name => 'dn';
 
   @override
-  String get description => 'Build DartNative iOS apps without Xcode.';
+  String get description => 'Build and run DartNative iOS apps without Xcode.';
 }
 
 @internal
 final class DartNativeBuildCommand<T extends PlatformHostInterface>
-    extends IosAppBuildCommand<T> {
+    extends IosAppBuildCommand<T>
+    with DartNativePack<T> {
   DartNativeBuildCommand(super.runtime, super.pymd);
 
   @override
   String get description => 'Build a DartNative iOS .app without Xcode.';
 
   @override
+  String get signingHint =>
+      'use --sign, xcross dn run, or an external re-signer';
+}
+
+@internal
+final class DartNativeRunCommand<T extends PlatformHostInterface>
+    extends IosAppRunCommand<T>
+    with DartNativePack<T> {
+  DartNativeRunCommand(super.runtime, super.pymd, {required super.sockets});
+
+  @visibleForTesting
+  DartNativeRunCommand.withSeams(
+    super.runtime,
+    super.pymd, {
+    required super.sockets,
+    required super.pack,
+    required super.runDevice,
+    super.precheck,
+  }) : super.withSeams();
+
+  @override
+  String get description =>
+      'Build, install, and run a DartNative app on an iPhone with debug hot reload.';
+
+  @override
+  Future<HotReloadConfig?> hotReloadConfig(
+    FlutterBuildRuntime<T> buildRuntime,
+    PackResult pack,
+    FlutterBuildOptions buildOptions, {
+    required bool verbose,
+  }) => dartNativeHotReload(
+    runtime: buildRuntime,
+    pack: pack,
+    target: buildOptions.target,
+    verbose: verbose,
+  );
+}
+
+@internal
+mixin DartNativePack<T extends PlatformHostInterface> {
   Future<PackResult> packApp(
     FlutterBuildRuntime<T> buildRuntime,
     String projectRoot,

@@ -104,9 +104,10 @@ final class HotReloadController {
       entrypoint: config.entrypoint,
       outputDill: config.outputDill,
       dartDefines: config.dartDefines,
-      modeOptions: FlutterBuildMode.debug.frontendServerOptions(
-        config.dartDefines,
-      ),
+      modeOptions: [
+        ...FlutterBuildMode.debug.frontendServerOptions(config.dartDefines),
+        ...config.frontendOptions,
+      ],
       initializeFromDill: initializeFromDill,
       onTrace: log.logTrace,
     );
