@@ -228,13 +228,7 @@ abstract base class IosAppRunCommand<T extends PlatformHostInterface>
 
   @override
   Future<void> run() async {
-    final rest = argResults!.rest;
-    if (rest.isNotEmpty) {
-      usageException(
-        'Unexpected arguments: ${rest.join(' ')}. '
-        'Use --target to select the entry point.',
-      );
-    }
+    if (argResults!.rest.isNotEmpty) usageException(unexpectedAppArguments);
     if (options.verbose) runtime.log.setVerbose();
 
     final buildMode = flutterBuildModeOf(

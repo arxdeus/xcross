@@ -211,7 +211,7 @@ void main() {
           isA<UsageException>().having(
             (error) => error.message,
             'message',
-            contains('Unexpected arguments: lib/other.dart'),
+            allOf(contains('--target'), isNot(contains('lib/other.dart'))),
           ),
         ),
       );

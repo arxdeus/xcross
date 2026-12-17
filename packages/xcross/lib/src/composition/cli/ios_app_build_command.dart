@@ -45,6 +45,11 @@ typedef FlutterBuildDistributionSign =
 @internal
 typedef FlutterBuildIpa = Future<String> Function(String appPath);
 
+// Never echo unparsed arguments: they may include private Dart defines.
+@internal
+const unexpectedAppArguments =
+    'Unexpected arguments. Use --target to select the entry point.';
+
 /// Shared build, run and install options: entry-point target, flavor,
 /// dart-defines, and `--pub`.
 @internal
@@ -240,13 +245,7 @@ abstract base class IosAppBuildCommand<T extends PlatformHostInterface>
 
   @override
   Future<void> run() async {
-    final rest = argResults!.rest;
-    if (rest.isNotEmpty) {
-      usageException(
-        'Unexpected arguments: ${rest.join(' ')}. '
-        'Use --target to select the entry point.',
-      );
-    }
+    if (argResults!.rest.isNotEmpty) usageException(unexpectedAppArguments);
     final mode = flutterBuildModeOf(
       debug: options.debug,
       profile: options.profile,

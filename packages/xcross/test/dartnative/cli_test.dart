@@ -42,7 +42,10 @@ void main() {
             isA<UsageException>().having(
               (e) => e.message,
               'message',
-              allOf(contains('lib/alternate.dart'), contains('--target')),
+              allOf(
+                contains('--target'),
+                isNot(contains('lib/alternate.dart')),
+              ),
             ),
           ),
         );
@@ -97,13 +100,16 @@ void main() {
         'run',
         'lib/other.dart',
         '--dart-define-from-file=missing.json',
+        '--',
+        '--dart-define=PRIVATE=sensitive',
       ]),
       throwsA(
         isA<UsageException>().having(
           (e) => e.message,
           'message',
           allOf(
-            contains('Unexpected arguments: lib/other.dart'),
+            contains('Unexpected arguments'),
+            isNot(contains('sensitive')),
             contains('--target'),
           ),
         ),
