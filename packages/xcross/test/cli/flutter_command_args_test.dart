@@ -204,6 +204,21 @@ void main() {
       launched = [];
     });
 
+    test('rejects positional arguments before reading defines', () async {
+      await expectLater(
+        run(['lib/other.dart', '--dart-define-from-file=missing.json']),
+        throwsA(
+          isA<UsageException>().having(
+            (error) => error.message,
+            'message',
+            contains('Unexpected arguments: lib/other.dart'),
+          ),
+        ),
+      );
+      expect(packed, isEmpty);
+      expect(launched, isEmpty);
+    });
+
     test('profile builds AOT and launches with the VM Service', () async {
       await run(['--profile', '--route=/home']);
 

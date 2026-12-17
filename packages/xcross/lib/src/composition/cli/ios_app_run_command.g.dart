@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 
-part of 'flutter_run_command.dart';
+part of 'ios_app_run_command.dart';
 
 // **************************************************************************
 // CliGenerator
