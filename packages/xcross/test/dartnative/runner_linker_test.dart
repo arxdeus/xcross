@@ -2,9 +2,6 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
-@TestOn('!windows')
-library;
-
 import 'dart:io';
 
 import 'package:darwin_sdk_kit/shared/tbd/tbd_bundle_patch.dart';
@@ -21,7 +18,7 @@ import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
 
-import '../flutter/flutter_test_runtime.dart';
+import 'runtime_fixture.dart';
 
 /// Creates a minimal valid Darwin SDK bundle under [configRoot] so
 /// `DarwinSdkRepository.current()` succeeds without touching host state.
@@ -104,7 +101,8 @@ void main() {
     test(
       'DartNative $mode keeps project lifecycle and pod FFI symbols',
       () async {
-        final runtime = testIPhoneRuntime(
+        final runtime = dnRuntime(
+          tempRoot.path,
           environment: {
             'XDG_CONFIG_HOME': configRoot.path,
             'XDG_CACHE_HOME': cacheRoot.path,
@@ -168,21 +166,23 @@ void main() {
             },
           ),
         );
+        String pod(String path) =>
+            p.joinAll([tempRoot.path, 'pods', ...path.split('/')]);
         final compiled = DartIosCompiledArtifacts(
           appFramework: appFramework.path,
           nativeAssets: const IosNativeAssetsBuildResult(
             manifestPath: '/unused',
             frameworks: [],
           ),
-          pods: const DartIosPodArtifacts(
+          pods: DartIosPodArtifacts(
             products: PodProducts(
-              libraries: ['/pods/libExtras.a'],
-              modulesDir: '/pods/modules',
+              libraries: [pod('libExtras.a')],
+              modulesDir: pod('modules'),
               moduleMaps: [
-                '/pods/shipped/module.modulemap',
-                '/pods/Kit.framework/Modules/module.modulemap',
+                pod('shipped/module.modulemap'),
+                pod('Kit.framework/Modules/module.modulemap'),
               ],
-              frameworkPaths: ['/pods/frameworks'],
+              frameworkPaths: [pod('frameworks')],
               linkFlags: ['-framework', 'dartnative_ios'],
             ),
             registrant: null,
@@ -209,13 +209,13 @@ void main() {
         );
         expect(
           swift,
-          containsAll(['/pods/frameworks', '/pods/modules', '/pods/shipped']),
+          containsAll([pod('frameworks'), pod('modules'), pod('shipped')]),
         );
-        expect(swift, isNot(contains('/pods/Kit.framework/Modules')));
+        expect(swift, isNot(contains(pod('Kit.framework/Modules'))));
         final link = calls.singleWhere(
-          (call) => call.contains('/pods/libExtras.a'),
+          (call) => call.contains(pod('libExtras.a')),
         );
-        expect(link, containsAll(['/pods/frameworks', 'dartnative_ios']));
+        expect(link, containsAll([pod('frameworks'), 'dartnative_ios']));
         if (mode == FlutterBuildMode.debug) {
           final bundle = await DartNativeBundleAssembler(
             context,

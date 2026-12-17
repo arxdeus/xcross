@@ -18,13 +18,14 @@ import 'package:xcross/src/shared/flutter/flutter_assets_compiler.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
 
-import '../flutter/flutter_test_runtime.dart';
+import '../flutter/build/support/native_flutter_fixtures.dart';
+import 'runtime_fixture.dart';
 
 void main() {
   late String root;
   late String sdk;
   late String assets;
-  File write(String path, [String text = 'data']) => File(path)
+  File write(String path, [String text = 'data']) => File(p.normalize(path))
     ..createSync(recursive: true)
     ..writeAsStringSync(text);
   Matcher failsWith(String part) => throwsA(
@@ -38,8 +39,8 @@ void main() {
     final temp = Directory.systemTemp.createTempSync('dn_test_');
     addTearDown(() => temp.deleteSync(recursive: true));
     root = temp.path;
-    sdk = '$root/sdk';
-    assets = '$root/assets';
+    sdk = p.join(root, 'sdk');
+    assets = p.join(root, 'assets');
     write(
       '$root/pubspec.yaml',
       'name: example\ndependencies:\n  dartnative: any\n',
@@ -56,12 +57,18 @@ void main() {
   });
   Future<DartIosBuildContext<LinuxHost>> resolve({
     bool configured = true,
+    String? launcherTarget,
+    LinkRecordingProcesses? processes,
     String? flavor,
     FlutterBuildMode mode = FlutterBuildMode.debug,
   }) {
-    final runtime = testIPhoneRuntime(
+    final runtime = dnRuntime(
+      root,
+      launcherTarget: launcherTarget,
+      processes: processes,
       environment: {
-        'PATH': '$root/flutter/bin',
+        // A drive letter would split a POSIX PATH at the colon.
+        'PATH': p.join('flutter', 'bin'),
         'FLUTTER_ROOT': '$root/flutter',
         if (configured) 'DN_ROOT': sdk,
       },
@@ -95,7 +102,7 @@ void main() {
         '<plist version="1.0"><dict><key>CFBundleIdentifier</key> '
         '<string>org.example.demo</string></dict></plist>',
       );
-    final runtime = testIPhoneRuntime();
+    final runtime = dnRuntime(root);
     final previous = File(
       p.join(
         runtime.policy.outputDirectory(project.path),
@@ -119,12 +126,9 @@ void main() {
     );
     expect(previous.existsSync(), isTrue);
   });
-  test(
-    testOn: '!windows',
-    'DartNative uses iOS assets and SDK fonts',
-    () async {
-      final tmp = Directory(root);
-      File(p.join(tmp.path, 'pubspec.yaml')).writeAsStringSync('''
+  test('DartNative uses iOS assets and SDK fonts', () async {
+    final tmp = Directory(root);
+    File(p.join(tmp.path, 'pubspec.yaml')).writeAsStringSync('''
 name: demo
 flutter:
   assets: [other.txt]
@@ -139,53 +143,55 @@ dartnative:
     - path: android.txt
       platforms: [android]
 ''');
-      final runtime = testIPhoneRuntime();
-      expect(runtime.pubspecs.loadSync(tmp.path).assets, ['other.txt']);
-      final info = runtime.pubspecs.loadSync(
-        tmp.path,
-        assetSection: 'dartnative',
-      );
-      expect(
-        [
-          for (final entry in info.assetEntries)
-            if (entry.appliesTo(platform: 'ios', flavor: null)) entry.path,
-        ],
-        ['iOS.txt'],
-      );
-      final sdk = Directory(p.join(tmp.path, 'assembled'))..createSync();
-      File(p.join(tmp.path, 'icons.ttf')).writeAsStringSync('original');
-      File(p.join(sdk.path, 'icons.ttf')).writeAsStringSync('subset');
-      File(p.join(tmp.path, '.dart_tool', 'package_config.json'))
-        ..createSync(recursive: true)
-        ..writeAsStringSync('{"configVersion":2,"packages":[]}');
-      final compiler = FlutterAssetsCompiler(
-        fileSystem: runtime.host.fileSystem,
-        paths: runtime.host.paths.context,
-        projectRoot: tmp.path,
-        flutterRoot: tmp.path,
-        assembledFonts: sdk.path,
-        assetSection: 'dartnative',
-      );
-      final output = p.join(tmp.path, 'out');
-      final fonts = await compiler.copyFonts(output, info);
-      expect(fonts.single['family'], 'Icons');
-      expect(File(p.join(output, 'icons.ttf')).readAsStringSync(), 'subset');
-    },
-  );
+    final runtime = dnRuntime(root);
+    expect(runtime.pubspecs.loadSync(tmp.path).assets, ['other.txt']);
+    final info = runtime.pubspecs.loadSync(
+      tmp.path,
+      assetSection: 'dartnative',
+    );
+    expect(
+      [
+        for (final entry in info.assetEntries)
+          if (entry.appliesTo(platform: 'ios', flavor: null)) entry.path,
+      ],
+      ['iOS.txt'],
+    );
+    final sdk = Directory(p.join(tmp.path, 'assembled'))..createSync();
+    File(p.join(tmp.path, 'icons.ttf')).writeAsStringSync('original');
+    File(p.join(sdk.path, 'icons.ttf')).writeAsStringSync('subset');
+    File(p.join(tmp.path, '.dart_tool', 'package_config.json'))
+      ..createSync(recursive: true)
+      ..writeAsStringSync('{"configVersion":2,"packages":[]}');
+    final compiler = FlutterAssetsCompiler(
+      fileSystem: runtime.host.fileSystem,
+      paths: runtime.host.paths.context,
+      projectRoot: tmp.path,
+      flutterRoot: tmp.path,
+      assembledFonts: sdk.path,
+      assetSection: 'dartnative',
+    );
+    final output = p.join(tmp.path, 'out');
+    final fonts = await compiler.copyFonts(output, info);
+    expect(fonts.single['family'], 'Icons');
+    expect(File(p.join(output, 'icons.ttf')).readAsStringSync(), 'subset');
+  });
   group('DartNativeProjectResolver', () {
     test('resolves a PATH symlink to the SDK', () async {
-      Link('$root/flutter/bin/dn').createSync('$sdk/bin/dn');
-      final context = await resolve(configured: false);
+      final context = await resolve(
+        configured: false,
+        launcherTarget: p.join(sdk, 'bin', 'dn'),
+      );
       expect(context.flutterRoot, Directory(sdk).resolveSymbolicLinksSync());
-    }, testOn: '!windows');
+    });
     test('rejects a PATH wrapper without SDK directories', () async {
-      final wrapper = write('$root/flutter/bin/dn', '#!/bin/sh\nexit 1\n');
-      expect((await Process.run('chmod', ['+x', wrapper.path])).exitCode, 0);
+      write('$root/flutter/bin/dn');
+      final processes = LinkRecordingProcesses(exitCode: 1);
       await expectLater(
-        resolve(configured: false),
+        resolve(configured: false, processes: processes),
         failsWith('Invalid DartNative SDK'),
       );
-    }, testOn: '!windows');
+      expect(processes.arguments.single, ['--version', '--machine']);
+    });
     test('accepts a direct dependency missing from the lockfile', () async {
       write('$root/pubspec.lock', 'packages: {}');
       expect((await resolve()).flutterRoot, sdk);
@@ -279,7 +285,7 @@ dartnative:
             '<string>org.example.demo</string></dict></plist>',
       );
       final request = DartNativePackOperation.resolveRequest(
-        runtime: testIPhoneRuntime(environment: {'DN_ROOT': sdk}),
+        runtime: dnRuntime(root, environment: {'DN_ROOT': sdk}),
         projectRoot: root,
         options: FlutterBuildOptions(
           flavor: flavor,
