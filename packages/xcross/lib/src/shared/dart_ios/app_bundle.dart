@@ -26,6 +26,7 @@ import 'package:xcross/src/shared/apple/mach_o_source_version.dart';
 import 'package:xcross/src/shared/apple/platform/sdk_plist_metadata.dart';
 import 'package:xcross/src/shared/apple/platform/xcode_build_metadata.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/ios_bundle_resources.dart';
+import 'package:xcross/src/shared/apple/xcodeproj/pbx_project.dart';
 import 'package:xcross/src/shared/artifact/embedded_extension.dart';
 import 'package:xcross/src/shared/cocoapods/pod_resources.dart';
 import 'package:xcross/src/shared/dart_ios/build_model.dart';
@@ -603,9 +604,7 @@ abstract base class DartIosAppBundle<T extends PlatformHostInterface> {
     final target = project?.applicationTarget;
 
     final layers = project == null || target == null
-        ? const <
-            ({String? name, String? xcconfig, Map<String, Object?> settings})
-          >[]
+        ? const <PbxConfigurationLayer>[]
         : project.configurationLayers(
             target,
             preferredConfiguration: configuration,

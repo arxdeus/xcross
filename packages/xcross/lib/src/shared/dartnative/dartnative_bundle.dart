@@ -6,6 +6,7 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/dart_ios/build_model.dart';
 import 'package:xcross/src/shared/dart_ios/native_assets.dart';
+import 'package:xcross/src/shared/dartnative/dartnative_project_resolver.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/dart_defines.dart';
 
@@ -20,16 +21,10 @@ final class DartNativeBundle<T extends PlatformHostInterface> {
 
   Future<void> assemble(String assets, {String? iosSdk, String? path}) async {
     final runtime = context.runtime;
-    final paths = runtime.host.paths.context;
     final runner = runtime.runner;
-    final dn = paths.join(
-      context.flutterRoot,
-      'bin',
-      runner.hostExecutableName('dn', extension: '.bat'),
-    );
     // runChecked traces argv. Don't echo license keys or their base64 form.
     final result = await runner.run(
-      dn,
+      dartNativeLauncher(runtime, context.flutterRoot),
       arguments(assets, iosSdk: iosSdk),
       workingDirectory: context.projectRoot,
       environment: {'PATH': ?path},

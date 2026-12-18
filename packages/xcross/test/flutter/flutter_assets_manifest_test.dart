@@ -316,7 +316,10 @@ $appAssets''');
   for (final path in ['assets/A:B.ttf', 'assets/A%3AB.ttf']) {
     test('allows $path on POSIX and rejects it on Windows', () {
       expect(
-        FlutterAssetsCompiler.parseFontPath(path, p.Style.posix).key,
+        FlutterAssetsCompiler.parseFontPath(
+          path,
+          p.Style.posix,
+        ).pathSegments.join('/'),
         'assets/A:B.ttf',
       );
       expect(

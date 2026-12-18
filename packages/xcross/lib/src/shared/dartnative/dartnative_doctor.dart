@@ -19,7 +19,7 @@ Future<List<DoctorCheck>> dartNativeSdkChecks<T extends PlatformHostInterface>(
 ) async {
   final String root;
   try {
-    root = (await resolveDartNativeSdk(runtime)).root;
+    root = await resolveDartNativeRoot(runtime);
   } on Object catch (error) {
     return [DoctorCheck.failure('SDK', '$error')];
   }

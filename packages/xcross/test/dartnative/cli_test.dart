@@ -252,9 +252,10 @@ void main() {
       () async {
         final application = testApplication();
         final profile = buildMode == FlutterBuildMode.profile;
-        final device = profile
-            ? ('ABCD1234', DeviceSearchMode.usb)
-            : ('iPhone', DeviceSearchMode.wifi);
+        final expectedSelector = profile ? 'ABCD1234' : 'iPhone';
+        final expectedMode = profile
+            ? DeviceSearchMode.usb
+            : DeviceSearchMode.wifi;
         final events = <String>[];
         const result = PackResult(
           outputPath: 'build/Runner.app',
@@ -268,7 +269,8 @@ void main() {
               sockets: application.sockets,
               precheck: ({required mode, selector}) async {
                 events.add('precheck');
-                expect((selector, mode), device);
+                expect(selector, expectedSelector);
+                expect(mode, expectedMode);
                 return null;
               },
               pack: (options) async {
@@ -287,7 +289,8 @@ void main() {
                   }) async {
                     events.add('launch');
                     expect(pack, same(result));
-                    expect((selector, mode), device);
+                    expect(selector, expectedSelector);
+                    expect(mode, expectedMode);
                     expect(launchProfile.buildMode, buildMode);
                     expect(launchProfile.hotReload, isNull);
                     expect(launchProfile.debuggingEnabled, profile);

@@ -15,12 +15,22 @@ import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart
 bool isDartNativeProject(Set<String> dependencies) =>
     dependencies.contains('dartnative');
 
+@internal
+String dartNativeLauncher<T extends PlatformHostInterface>(
+  FlutterBuildRuntime<T> runtime,
+  String root,
+) => runtime.host.paths.context.join(
+  root,
+  'bin',
+  runtime.runner.hostExecutableName('dn', extension: '.bat'),
+);
+
 /// The two SDKs can be installed together. In particular, never infer the
 /// DartNative SDK from `flutter` on PATH, FLUTTER_ROOT or a Flutter pin.
 @internal
-Future<({String root, String dn})> resolveDartNativeSdk<
-  T extends PlatformHostInterface
->(FlutterBuildRuntime<T> runtime) async {
+Future<String> resolveDartNativeRoot<T extends PlatformHostInterface>(
+  FlutterBuildRuntime<T> runtime,
+) async {
   final runner = runtime.runner;
   final paths = runtime.host.paths.context;
   final fs = runtime.host.fileSystem;
@@ -40,11 +50,7 @@ Future<({String root, String dn})> resolveDartNativeSdk<
     }
     root = await runtime.sdkHostPolicy.rootFromExecutable(executable, runner);
   }
-  final dn = paths.join(
-    root,
-    'bin',
-    runner.hostExecutableName('dn', extension: '.bat'),
-  );
+  final dn = dartNativeLauncher(runtime, root);
   if (!fs.file(dn).existsSync()) {
     throw FlutterBuildError(
       'DartNative launcher missing at $dn. Set DN_ROOT to the DartNative SDK directory.',
@@ -57,7 +63,7 @@ Future<({String root, String dn})> resolveDartNativeSdk<
     );
   }
   runner.log.logTrace('DartNative SDK: $root');
-  return (root: root, dn: dn);
+  return root;
 }
 
 /// Never mix the SDK's precompiled Dart libraries with stock artifacts.
@@ -91,12 +97,12 @@ final class DartNativeProjectResolver<T extends PlatformHostInterface> {
         'DartNative needs the ios/Podfile from `dn create` to link the iOS bindings.',
       );
     }
-    final (:root, :dn) = await resolveDartNativeSdk(runtime);
+    final root = await resolveDartNativeRoot(runtime);
     if (request.options.pub) {
       await runner.log.logStep(
         'Resolving DartNative dependencies',
         () => runner.runChecked(
-          dn,
+          dartNativeLauncher(runtime, root),
           const ['pub', 'get'],
           workingDirectory: project,
           inheritStdio: runner.log.isVerbose,

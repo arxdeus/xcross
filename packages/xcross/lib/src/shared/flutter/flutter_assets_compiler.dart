@@ -455,10 +455,7 @@ final class FlutterAssetsCompiler {
   /// Font declarations are URI paths, unlike literal filenames found when
   /// listing asset directories. Decode once before resolving package prefixes.
   @visibleForTesting
-  static ({String key, String declaredPath}) parseFontPath(
-    String entry,
-    p.Style style,
-  ) {
+  static Uri parseFontPath(String entry, p.Style style) {
     final invalid = FlutterBuildError('Invalid font asset path: $entry');
     try {
       // Preserve literal filename delimiters instead of dropping a fragment or query.
@@ -480,7 +477,7 @@ final class FlutterAssetsCompiler {
           )) {
         throw invalid;
       }
-      return (key: segments.join('/'), declaredPath: uri.path);
+      return uri;
     } on FormatException {
       throw invalid;
     }
@@ -491,7 +488,8 @@ final class FlutterAssetsCompiler {
     String root,
     String? package,
   ) async {
-    final (:key, :declaredPath) = parseFontPath(entry, paths.style);
+    final uri = parseFontPath(entry, paths.style);
+    final key = uri.pathSegments.join('/');
     final asset = await _resolveEntry(key, root, package);
     // The SDK rebuilds dependency paths with a packages/<name>/ prefix,
     // but retains the original URI for app and direct package references.
@@ -499,7 +497,7 @@ final class FlutterAssetsCompiler {
     return ResolvedFlutterAsset(
       key: key,
       source: asset.source,
-      declaredPath: declaredPath,
+      declaredPath: uri.path,
     );
   }
 

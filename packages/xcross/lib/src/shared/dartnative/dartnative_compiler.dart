@@ -11,6 +11,7 @@ import 'package:xcross/src/shared/dart_ios/build_model.dart';
 import 'package:xcross/src/shared/dart_ios/native_assets.dart';
 import 'package:xcross/src/shared/dartnative/dartnative_bundle.dart';
 import 'package:xcross/src/shared/dartnative/dartnative_pods.dart';
+import 'package:xcross/src/shared/dartnative/dartnative_project_resolver.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_aot_snapshotter.dart';
 import 'package:xcross/src/shared/flutter/build/ios_engine_cache.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
@@ -69,11 +70,7 @@ final class DartNativeCompiler<T extends PlatformHostInterface> {
   Future<String> _nativeAssetsRoot() async {
     final runtime = context.runtime;
     final runner = runtime.runner;
-    final dn = runtime.host.paths.context.join(
-      context.flutterRoot,
-      'bin',
-      runner.hostExecutableName('dn', extension: '.bat'),
-    );
+    final dn = dartNativeLauncher(runtime, context.flutterRoot);
     final result = await runner.run(dn, const [
       'config',
       '--machine',

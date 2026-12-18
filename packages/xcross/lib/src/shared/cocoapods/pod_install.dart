@@ -22,16 +22,16 @@ Future<bool> installPods<T extends PlatformHostInterface>({
   bool exists(String path) => runner.host.fileSystem.file(path).existsSync();
   if (!exists(p.join(root, 'Podfile'))) return false;
 
-  final (:tool, :executable, :hint) = await resolvePodCommand(
+  final command = await resolvePodCommand(
     runner,
     root,
     environment: environment,
   );
   try {
     await runner.runTool(
-      executable,
+      command.executable,
       [
-        if (tool == 'bundle') ...['exec', 'pod'],
+        if (command.tool == 'bundle') ...['exec', 'pod'],
         'install',
       ],
       workingDirectory: root,
@@ -47,7 +47,9 @@ Future<bool> installPods<T extends PlatformHostInterface>({
       label: 'pod install',
     );
   } on ProcessException catch (error) {
-    throw CliError('Could not launch $tool in $root: $error\n$hint');
+    throw CliError(
+      'Could not launch ${command.tool} in $root: $error\n${command.hint}',
+    );
   }
   final project = p.join(root, 'Pods', 'Pods.xcodeproj', 'project.pbxproj');
   if (!exists(project)) {
@@ -58,10 +60,22 @@ Future<bool> installPods<T extends PlatformHostInterface>({
   return true;
 }
 
+@internal
+final class PodCommand {
+  const PodCommand({
+    required this.tool,
+    required this.executable,
+    required this.hint,
+  });
+
+  final String tool;
+  final String executable;
+  final String hint;
+}
+
 /// Select the same launcher for installation and read-only diagnostics.
 @internal
-Future<({String tool, String executable, String hint})>
-resolvePodCommand<T extends PlatformHostInterface>(
+Future<PodCommand> resolvePodCommand<T extends PlatformHostInterface>(
   ProcessRunner<T> runner,
   String root, {
   Map<String, String> environment = const {},
@@ -84,7 +98,7 @@ resolvePodCommand<T extends PlatformHostInterface>(
       : 'Install Ruby and CocoaPods (gem install cocoapods) and put pod on PATH.';
   if (executable == null) throw CliError('$tool not found. $hint');
 
-  return (tool: tool, executable: executable, hint: hint);
+  return PodCommand(tool: tool, executable: executable, hint: hint);
 }
 
 /// RubyGems writes both an extensionless Ruby script and a batch launcher.
