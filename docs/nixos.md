@@ -151,7 +151,6 @@ xcross = xcross.packages.${system}.xcross.overrideAttrs { src = ./xcross-linux-x
 | `packages.<system>.pymobiledevice3`    | pymobiledevice3, see `setup/nix/pymobiledevice3/README.md`.                                                                                                                                                                                                                 |
 | `overlays.default`                     | Adds `pkgs.xcross` (the CLI) and `pkgs.xcrossPackages`, the full scope built from your package set (`swiftToolchain`, `runtimePackages`, `mkXcrossShell`, `mkXcrossConfig`, `mkXcrossSettings`, ...), e.g. `pkgs.xcrossPackages.mkXcrossShell { flutter = pkgs.flutter; }`. |
 | `devShells.<system>.default`           | `mkXcrossShell` with nixpkgs' Flutter and JDK 21.                                                                                                                                                                                                                           |
-| `devShells.<system>.contributor`       | Dart, Swift, LLVM and build tools for working on xcross itself.                                                                                                                                                                                                             |
 
 The xcross package on its own sets `SWIFT_EXEC`, `CC` and friends with
 `--set-default`, so `nix run` works without a configuration file, and an
@@ -192,11 +191,7 @@ the store, binary caches and git.
 nix flake update xcross
 ```
 
-`xcross update` is excluded because the store is read-only. Maintainers bump
-the release in `setup/nix/sources.nix`. The `Nix` workflow builds every check
-and a consumer shell on both architectures. For branches in this repository it
-also restores the Darwin SDK and runs `xcross flutter build` on
-`examples/flutter_example` inside that shell.
+The Nix store is read-only. Use the flake update command above instead of `xcross update`, then reopen your development shell.
 
 ## Troubleshooting
 

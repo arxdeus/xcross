@@ -290,9 +290,10 @@ Every flag of every command: [CLI reference](docs/cli.md), or `xcross <command> 
 | Signing and bundle | [Authentication](docs/authentication.md) • [Code signing](docs/code-signing.md) • [Distribution](docs/distribution.md) • [Bundle identity](docs/bundle-identity.md) • [Entitlements](docs/entitlements.md) • [App resources](docs/app-resources.md) • [App extensions](docs/app-extensions.md) |
 | Toolchain | [Native toolchain](docs/native-toolchain.md) • [SwiftPM](docs/swiftpm.md) • [Swift macros](docs/swift-macros.md) |
 | Reference | [CI/CD](docs/ci.md) • [CLI](docs/cli.md) • [Configuration](docs/configuration.md) • [Environment variables](docs/environment-variables.md) • [Caching](docs/caching.md) • [Updates](docs/updates.md) • [Security](docs/security.md) • [Troubleshooting](docs/troubleshooting.md) • [FAQ](docs/faq.md) |
-| Internals | [How it works](docs/how-it-works.md) • [Architecture](docs/architecture.md) |
+| Project setup | [Hosts and targets](docs/architecture.md) • [Project dependencies](docs/packages.md) |
+| Contributors | [Architecture](docs/_contributors/architecture.md) • [Workspace packages](docs/_contributors/packages.md) |
 
-The same docs are published at [xcross.sh/docs](https://xcross.sh/docs).
+The CLI guides are published at [xcross.sh/docs](https://xcross.sh/docs).
 
 ## FAQ
 

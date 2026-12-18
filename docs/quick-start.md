@@ -106,7 +106,7 @@ q | Quit
 > [!TIP]
 > Several iPhones? You get a picker. In CI, pass `-u <UDID>`.
 
-How `r` and `R` work under the hood: [Hot reload](hot-reload.md).
+See [Flutter hot reload](hot-reload.md) or [DartNative hot reload](dartnative-run.md#hot-reload) for when to restart instead.
 
 On the first device run xcross asks whether to register the **original** bundle id or an `XCR-` prefixed one, and saves the answer as `bundle_id` in your project. Commit it so CI and IDE runs agree. See [App ID on first device run](cli.md#app-id-on-first-device-run).
 

@@ -27,7 +27,7 @@ For a **personal app**, pass your license explicitly for profile and release bui
 }
 ```
 
-Replace `your-key` with your own license key. Pass the file to `build`, `run` or `install` with `--dart-define-from-file`. For a **team app**, use `dn login` instead and omit the license file from the examples.
+Replace `your-key` with your own license key. The examples assume the app directory is the repository root. If your app is in a subdirectory, use the absolute path to the private file instead of `../license.json`. For a **team app**, use `dn login` instead and omit the license file from the examples.
 
 ## Build an IPA
 

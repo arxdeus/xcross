@@ -125,7 +125,7 @@ roots:
 <details>
 <summary>Linux: "Circular swiftly proxy invocation"</summary>
 
-Fixed in the next release (after 2.1.3): xcross resolves swiftly shims through `swift -print-target-info`. Update once that release is out. Putting the toolchain's `usr/bin` first on `PATH` is no longer needed.
+Run `swift -print-target-info` to check the toolchain selected by swiftly. If it works but xcross still selects the shim, run `xcross update` and check again with `xcross flutter doctor`.
 
 </details>
 
@@ -155,7 +155,7 @@ Offline signing needs one earlier online run of that app on that device, an unex
 <details>
 <summary>"Saved Apple ID session uses local Android ADI anisette, which is no longer supported"</summary>
 
-In the next release (after 2.1.3), local ADI anisette and `--adi-library-dir` are removed. Apple ID sign-in always uses Omnisette remote anisette now. Sign in again:
+Remove `--adi-library-dir` from your command. Apple ID sign-in uses [remote anisette](authentication.md#remote-anisette). Sign in again:
 
 ```sh
 xcross auth --apple-id you@example.com
@@ -256,7 +256,7 @@ It requires `--split-debug-info <dir>`, and both apply only to profile and relea
 <details>
 <summary>Native assets: "Failed to find clang with xcrun"</summary>
 
-Releases before 2.1.2 shipped a broken `xcrun` on Linux and macOS. Run `xcross update`. If it persists, run `xcross config validate`, which in the next release (after 2.1.3) warns when an `environment.PATH` entry shadows the `clang`, `clang++` or `ld64.lld` that `flutter doctor` selects.
+Run `xcross update`, then `xcross config validate`. Check for an `environment.PATH` entry that shadows the `clang`, `clang++` or `ld64.lld` selected by `xcross flutter doctor`.
 
 </details>
 
@@ -291,7 +291,7 @@ Update xcross and run `xcross compose setup` if it asks for a pinned digest or r
 <details>
 <summary>Compose: the app shows only the text of a Swift package such as "lottie-spm"</summary>
 
-Releases up to 2.1.3 compiled the first `@main` found under `iosApp`, including package checkouts. The next release (after 2.1.3) compiles the Xcode app target's sources and let you pick the folder and entry explicitly:
+xcross compiles the sources in the Xcode app target. If it selects the wrong app, specify the iOS folder and entry point explicitly:
 
 ```sh
 xcross compose run --ios-app-dir app/iosApp --entry swift

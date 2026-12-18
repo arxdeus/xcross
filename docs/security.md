@@ -163,7 +163,7 @@ SwiftPM dependency resolution runs Git with prompts disabled (`GIT_TERMINAL_PROM
 - Sources picked from the app bundle must stay inside it: `Xcode SDK source escapes the app`.
 
 > [!IMPORTANT]
-> The extracted SDK is Apple's. Don't redistribute it. In xcross's own CI it is built once per host by a manual workflow and only ever restored from the Actions cache. `test_darwin_sdk_security.py` asserts it is never downloaded by the shared action, never uploaded as an artifact, and that jobs from forks get no secrets.
+> The extracted SDK is Apple's. Don't redistribute it. Keep it out of public artifacts and review who can read your [CI caches](ci.md#caching).
 
 ## Network endpoints
 
@@ -187,5 +187,5 @@ Apple traffic uses a client that adds Apple Inc. Root and Apple Root CA G3 to th
 key | Authentication | Apple ID, API keys and anisette. | authentication.md
 refresh | Updates | `xcross update` and verification. | updates.md
 archive | Darwin SDK | Building the SDK from `Xcode.xip`. | darwin-sdk.md
-layers | Architecture | How the pieces are composed. | architecture.md
+settings | Configuration | Set tool and SDK paths. | configuration.md
 ```

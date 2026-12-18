@@ -99,7 +99,7 @@ jobs:
 
 Runs on `ubuntu-*` (x64 and arm64) and `windows-*` (x64 and ARM64) runners. Install Flutter before the action for Flutter, or JDK 21 for Compose (`actions/setup-java`). SwiftPM and native Xcode projects need only Swift and LLVM, which `toolchain: auto` installs for you. xcross publishes no macOS binary, and macOS runners have Xcode anyway.
 
-The integrations ship with xcross itself, starting with the release after 2.2.0. The action installs the xcross release matching its own tag: `arxdeus/xcross@v2.3.0` runs xcross v2.3.0. The moving major tag `@v2` and a commit SHA install the latest release unless you set `xcross-version`.
+The action installs the xcross release matching its own tag: `arxdeus/xcross@v2.3.0` runs xcross v2.3.0. The moving major tag `@v2` and a commit SHA install the latest release unless you set `xcross-version`.
 
 <details>
 <summary>All inputs</summary>
@@ -146,15 +146,7 @@ Outputs: `path`, `ipa-path`, `app-path`, `dsym-path`, `signed`, `bundle-id`, `ex
 </details>
 
 > [!NOTE]
-> Fork pull requests can read base-branch Actions caches even without repository secrets. This repository accepts public read access to the cached SDK. Set `sdk-cache: false` to skip SDK restore and save in this action only. It does not delete existing caches or disable the repository's separate SDK workflows. Never put a secret URL in `sdk-cache-key` or logs.
-
-### Running CI in the xcross repository
-
-For an open, non-draft fork PR targeting `main`, a maintainer with write access can approve SDK, iOS build and simulator checks by commenting exactly `/check <40hex>`. Replace `<40hex>` with the reviewed PR head SHA. A new head requires a new approval.
-
-Push a `vX.Y.Z` tag on `main` to start one **Release xcross** run. Full CI and the Linux and Windows builds run in parallel on the tagged commit. Publication requires all three to pass and the tag to still point to that commit on protected `main`. Scheduled and manual Full CI runs are independent.
-
-For read-only JSON diagnostics, authenticate `gh` and run `python3 .github/scripts/ci_run_report.py <run_id>` locally from the repository root. Add `--attempt N` to inspect an earlier attempt.
+> Fork pull requests can read base-branch Actions caches even without repository secrets. Set `sdk-cache: false` to skip SDK restore and save in this action only. It does not delete existing caches or disable other workflows in your repository. Never put a secret URL in `sdk-cache-key` or logs.
 
 ## GitLab CI
 

@@ -163,7 +163,7 @@ The session falls back to the slower userspace tunnel over USB. Run `xcross tunn
 ## Related
 
 ```cards
-code | Debugging | DAP internals, logs, crashes. | debugging.md
+code | Debugging | Attach a debugger, read logs and investigate crashes. | debugging.md
 refresh | Hot reload | What the toolbar buttons do. | hot-reload.md
 shield | Tunnel | Required for Wi-Fi sessions. | tunnel.md
 ```

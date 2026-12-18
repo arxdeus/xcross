@@ -8,6 +8,8 @@
   items:
     - slug: requirements
       label: Requirements
+    - slug: architecture
+      label: Hosts and targets
     - slug: installation
       label: Installation
       children:
@@ -170,6 +172,8 @@
       label: App extensions
 - title: Toolchain
   items:
+    - slug: packages
+      label: Project dependencies
     - slug: native-toolchain
       label: Native toolchain
       children:
@@ -245,17 +249,6 @@
       label: Troubleshooting
     - slug: faq
       label: FAQ
-- title: Under the hood
-  items:
-    - slug: architecture
-      label: Architecture
-      children:
-        - hash: layering
-          label: Layering
-        - hash: what-ci-verifies
-          label: What CI verifies
-    - slug: packages
-      label: Packages
     - slug: security
       label: Security
       children:

@@ -37,7 +37,7 @@ xcross sdk install ~/Downloads/Xcode.xip
 xcross sdk install /Applications/Xcode.app
 ```
 
-Runs once per Xcode archive and is shared by Flutter and Compose builds. Re-running replaces the old SDK. On macOS you can point it at an installed `Xcode.app` instead of a `.xip` (xcross checks that `Contents/Developer` exists).
+Runs once per Xcode archive and is shared by Flutter, DartNative, Compose and Swift builds. Re-running replaces the old SDK. On macOS you can point it at an installed `Xcode.app` instead of a `.xip` (xcross checks that `Contents/Developer` exists).
 
 <div class="doc-screen">
   <div class="doc-screen-bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span> xcross sdk install ~/Downloads/Xcode_27.0.xip</div>
@@ -135,11 +135,7 @@ Either select the toolchain the SDK was installed with, or reinstall the SDK aga
 
 The official [CI integrations](ci.md) install the SDK from an Xcode `.xip` URL kept in a secret and derive the cache identity from OS, CPU, Swift, xcross and Xcode. For opaque URLs, set a public `sdk-revision` (`XCROSS_SDK_REVISION`) to enable reuse. Otherwise the driver reinstalls rather than guessing the version. See [CI caching](ci.md) for custom keys and cache visibility.
 
-This repository accepts public Actions cache reads, including by fork PRs. If `.github/actions/setup-darwin-sdk` cannot restore `xcross-darwin.artifactbundle`, seed the cache:
-
-1. Create the `darwin-sdk-seed` GitHub environment and restrict deployments to the protected `main` branch only.
-2. In that environment, set `XCODE_XIP_URL` as a secret (direct HTTPS download) and `XCODE_XIP_SHA256` as a variable (the archive's 64-hex SHA-256 digest).
-3. Run **Warm Darwin SDK cache** manually from the current `main` tip with write access. The workflow verifies the archive before installation. Only the runner OS and architecture distinguish cache keys. The secret URL stays out of keys and logs.
+If fork pull requests can read your Actions caches, consider disabling SDK caching with `sdk-cache: false`. Never put a private download URL in a cache key.
 
 ## Troubleshooting
 

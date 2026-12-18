@@ -57,4 +57,16 @@ Run `xcross dn doctor` from your app directory. The [doctor guide](dartnative-do
 
 ## Run on an iPhone
 
-To see edits as you work, [start a debug session](dartnative-run.md). For an app you can open without a debugger, [install a release build](dartnative-install.md).
+To see edits as you work, [start a debug session](dartnative-run.md). Save a change and press `r` in the run terminal to reload it.
+
+## Install without launching
+
+Use [dn install](dartnative-install.md) to put a release build on your Home Screen. Over USB you can install without starting a tunnel.
+
+## Build settings
+
+Use the [build options](dartnative-build.md#build-settings) to select an entry point or flavor, set a version or pass values to Dart.
+
+## Licensing and device builds
+
+Before building for profile or release, check the [DartNative compiler and license requirements](dartnative-build.md#licensing-and-device-builds). Apple signing is a separate step.

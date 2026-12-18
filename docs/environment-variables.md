@@ -106,24 +106,7 @@ Read by `install.sh`, `install.ps1` and the [setup](cli.md#setup) scripts, not b
 | `XCROSS_SWIFT_SHA256`, `XCROSS_LLVM_SHA256`                            | pinned                           | Windows `direct` setup: expected digests for overridden versions                                                                |
 | `XCROSS_LLVM_DIR`                                                      |                                  | Where the pinned LLVM goes when another LLVM is already on `PATH`                                                               |
 | `XCROSS_SETUP_ASSUME_YES`                                              |                                  | Set to `1` by `xcross setup --yes` for the script                                                                               |
-| `XCROSS_SETUP_RESULT`                                                  |                                  | In the next release (after 2.1.3): file a setup script writes `llvm=<dir>`, `swift=<dir>` lines to, recorded under `toolchains` |
-
-<details>
-<summary>Internal variables you should not set</summary>
-
-xcross sets these for its own child processes and shims. They are listed so you recognise them in `-v` output.
-
-| Variable                                                                             | Set for                                                                                 |
-| ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
-| `XCROSS_DAP`                                                                         | Runs launched by the IDE debug adapter                                                  |
-| `XCROSS_SELF_UPDATE_VERIFY`                                                          | The new binary's self-test during `xcross update`                                       |
-| `XCROSS_APPLE_TOOL_*`                                                                | The `xcrun` shim (`CLANG`, `CLANGXX`, `LD`, `LIBTOOL`, `STRIP`, `DSYMUTIL`, `AR`, `CC`) |
-| `XCROSS_LD_SHIM_SELF`, `XCROSS_LD_SHIM_DEPTH`                                        | The linker shim                                                                         |
-| `XCROSS_MANIFEST_COMPILER`, `XCROSS_MANIFEST_POLICY`, `XCROSS_MANIFEST_COMPILER_LOG` | The SwiftPM manifest compiler                                                           |
-| `XCROSS_RSYNC_*`, `XCROSS_OTOOL_*`                                                   | Tool shims used by plugin build scripts                                                 |
-| `XCROSS_VERSION`, `XCROSS_RELEASED`, `XCROSS_BUNDLE_MACROS`                          | Build-time defines for `tool/build_xcross.dart`                                         |
-
-</details>
+| `XCROSS_SETUP_RESULT`                                                  |                                  | File where a setup script reports `llvm=<dir>` and `swift=<dir>` entries for `toolchains` |
 
 ## Related
 

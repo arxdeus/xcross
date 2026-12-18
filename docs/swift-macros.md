@@ -64,14 +64,6 @@ The identity hashes the revision, the host Swift compiler version, the OS and th
 
 </details>
 
-## The submodule
-
-The server's source lives in the `third_party/OpenAppleMacros` git submodule (`branch = xcross` of the OpenAppleMacros fork). The release workflow builds the server from it with a pinned Swift toolchain and packs it into every archive: `lib/OpenAppleMacrosServer.exe` on Windows, with the Swift runtime DLLs it loads, and `lib/OpenAppleMacrosServer` on Linux and macOS. A test pins the submodule commit to the revision the source fallback fetches, so both paths always build the same code.
-
-```sh
-git submodule update --init third_party/OpenAppleMacros   # only for xcross contributors
-```
-
 ## Using your own server
 
 ```yaml
@@ -82,7 +74,7 @@ tools:
 A configured path that does not exist fails the build with `Configured OpenAppleMacrosServer does not exist: <path>`.
 
 > [!NOTE]
-> Macros only expand Swift you compile. In a Flutter app that is SwiftPM plugins and Swift packages. The project's own `AppDelegate.swift` is not compiled by xcross. In Compose, SwiftUI hosts and their packages use the same server.
+> For Flutter, xcross compiles Swift in your [Runner target and plugins](flutter-plugins.md) by default. Setting `XCROSS_RUNNER=shim` skips the project’s Runner sources. Compose SwiftUI hosts and their Swift packages can also use macros.
 
 ## Troubleshooting
 

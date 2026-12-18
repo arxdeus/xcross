@@ -220,7 +220,7 @@ With a declarative config and no SDK set, the build stops with `Flutter SDK not 
 ## Related
 
 ```cards
-refresh | Hot reload internals | DevFS, incremental kernels, keys. | hot-reload.md
+refresh | Hot reload | Choose between reload, restart and rebuild. | hot-reload.md
 package | flutter build | `.app`, `.ipa`, install, precache, clean. | flutter-build.md
 wifi | Wireless | Pair once, run with `--wifi`. | wireless.md
 code | IDE debugging | F5 and breakpoints through DAP. | ide-integration.md

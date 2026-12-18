@@ -1,109 +1,57 @@
 ---
 title: How it works
-description: Follow your project from source to a running app on an iPhone, and see why none of it needs a Mac.
+description: Choose between building, installing and running an iOS app, and see when you need signing credentials or a device tunnel.
 ---
 
-xcross does not wrap Apple's tools. It reimplements the iOS build, signing and launch pipeline in pure Dart, on top of the official Swift and LLVM compilers and the same engine artifacts and device protocols the official tooling uses.
+Choose the command for the result you need. Replace `dn` in the examples with `flutter`, `compose` or `swift` for your project. Each framework has its own [build options](cli.md).
 
-## Shared pipeline
+| Goal | Example | Result |
+| --- | --- | --- |
+| Check your setup | `xcross dn doctor` | A report on your tools, project and device. No build. |
+| Create a bundle | `xcross dn build` | An unsigned `.app` by default. Add `--ipa` for an archive. |
+| Open the app later | `xcross dn install` | A signed app on your phone, without starting a debug session. |
+| Edit and test | `xcross dn run` | A running app and an attached terminal session. |
 
-Both frameworks end in the same place: a signed `.app` launched over the iOS 17+ CoreDevice tunnel.
+## Build without a phone
 
-```flow
-code | Compile | framework-specific
-cpu | Link Runner | `clang` + `ld64.lld`
-lock | Sign | in-process, no `codesign`
-download | Install | `pymobiledevice3`
-play | Launch | CoreDevice RSD tunnel
+Install the [host tools](setup.md), [Darwin SDK](darwin-sdk.md) and [project dependencies](packages.md) first. Run the build command in your app directory. The output path appears in the terminal.
+
+An `.app` is a directory containing the executable and resources. An `.ipa` is a packaged app for a device. Packaging alone doesn't sign the app. Use `--sign` for development or follow the [distribution guide](distribution.md) for TestFlight.
+
+For an iOS Simulator bundle, select [the simulator target](architecture.md#choose-an-ios-target). You need macOS to launch the Simulator. An iPhone requires a device build.
+
+## Install on a phone
+
+[Sign in](authentication.md), connect and unlock the phone, then trust the computer. To install a device app you already built, pass the path printed by the build command:
+
+```sh
+xcross install ./MyApp.ipa
 ```
 
-## Per framework
+Over USB, installation alone doesn't need a tunnel. If you want to open a Flutter or DartNative app from the Home Screen, choose a release build. Debug builds need a debugger.
 
-```flow vertical tab="Flutter"
-flutter | Engine artifacts | the exact engine your Flutter SDK pins
-code | Kernel compile | `frontend_server` → `app.dill` (JIT) or AOT kernel
-cpu | AOT snapshot | `gen_snapshot` → `App.framework/App` (profile, release on devices, every host)
-package | Flutter plugins | linked statically into Runner
-zap | Hot reload | DevFS upload + `reloadSources` over the VM Service
-```
+## Launch and edit
 
-```flow vertical tab="Compose"
-kotlin | Kotlin sources | Gradle compiles the klib
-layers | Kotlin/Native | `konanc` links the iOS framework (fingerprinted)
-cpu | Runner | generated ObjC host or your SwiftUI `@main`
-refresh | Watch loop | `r` rebuilds, reinstalls and relaunches
-```
-
-## One run, step by step
-
-What `xcross flutter run` does on a Linux or Windows host:
-
-```steps
-Load config and host | | `createNativeXcrossContext()` detects the OS and builds a host context. Config, toolchains and the Darwin SDK are resolved.
-Fetch engine artifacts | | `IosEngineCache` downloads what `flutter` would cache for your SDK's engine hash, once.
-Compile Dart | | `frontend_server` writes `app.dill`, laid out as `App.framework` the way Flutter does.
-Build native code | | Native plugins, native-asset hooks and the `Runner` shim compile with `swift`, `clang` and `ld64.lld` against the Darwin SDK.
-Assemble the bundle | | `Flutter.framework`, `Info.plist`, `Assets.car`, `flutter_assets` and entitlements go into `.app`.
-Provision and sign | | `apple_developer_kit` gets a certificate and profile, then signs every Mach-O in-process.
-Install and launch | xcross tunnel | `pymobiledevice3` installs. `CoreDeviceLauncher` launches suspended and attaches gdb-remote.
-Attach the VM Service | | The Dart VM Service is port-forwarded to localhost. Hot reload and DevTools connect there.
-```
-
-## Why no Mac is needed
+Start [the tunnel](tunnel.md) in one terminal and leave it open. In a second terminal, run the command for your project:
 
 ```cards
-archive | Darwin SDK | Extracted once from `Xcode.xip` by pure-Dart xar, pbzx and cpio readers. | darwin-sdk.md
-cpu | Upstream compilers | Swift and LLVM target `arm64-apple-ios` from any host. | native-toolchain.md
-key | Native signing | GrandSlam, Developer Services and Mach-O signing, spoken directly. | code-signing.md
-smartphone | Open device protocols | `pymobiledevice3` and a Dart gdb-remote client, over USB or Wi-Fi. | tunnel.md
-code | Bundled `xcrun` | Answers the `xcrun` calls Flutter and SwiftPM make, from the Darwin SDK. | native-toolchain.md
-zap | Prebuilt AOT compiler | `gen_snapshot` from xcross_gen_snapshot on Linux and Windows. | flutter-build.md
+flutter | Flutter | `xcross flutter run` for hot reload and debugging. | flutter-run.md
+code | DartNative | `xcross dn run` for hot reload and hot restart. | dartnative-run.md
+kotlin | Compose | `xcross compose run --watch` for rebuilds and relaunches. | compose-run.md
+code | Swift | `xcross swift run --watch` for SwiftPM and Xcode apps. | swift.md#watch-mode
 ```
 
-## What each piece replaces
-
-```matrix
-Apple / Flutter tool | xcross replacement | Where
-`xcodebuild` | direct `clang` + `ld64.lld` + `swift build` | `xcross`
-Xcode SDK install | `xcross sdk install` from `Xcode.xip` | `darwin_sdk_kit`
-`actool`, `ibtool` | pure-Dart `Assets.car` and storyboard compilers | `xcross`
-`codesign`, Xcode account | GrandSlam + Developer Services + in-process signer | `apple_developer_kit`
-`devicectl`, `debugserver` launch | RSD tunnel + CoreDevice + gdb-remote | `dart_mobile_device`
-Flutter tool's resident runner | persistent `frontend_server` + DevFS | `frontend_server_kit`
-`xcrun` | bundled `xcrun` executable | `xcross`
-```
+xcross signs the app for the selected phone, installs it and launches it. If more than one device appears, [select a device](devices.md#selecting-a-device) with `-d` or `-u`.
 
 ## Offline after the first run
 
-Everything a run needs is cached locally: engine artifacts per engine revision, the Darwin SDK, the Kotlin/Native toolchain, SwiftPM checkouts, and the signing certificate and provisioning profiles under `<config dir>/signing`. A later run without network signs with the cached profile. See [Working offline](authentication.md#working-offline) and [Caching](caching.md).
-
-## What still needs macOS
-
-> [!NOTE]
-> Nothing at build time. Flutter publishes its iOS AOT `gen_snapshot` for macOS only, so on Linux and Windows xcross downloads one built by [xcross_gen_snapshot](https://github.com/arxdeus/xcross_gen_snapshot) for your Flutter release. Each published compiler produced output byte-identical to Flutter's own on the reference app, and xcross checks the engine revision and both digests before using it.
-
-> [!IMPORTANT]
-> Launching needs iOS 17 or later, because xcross speaks CoreDevice over the RSD tunnel, not the pre-17 debug path.
-
-<details>
-<summary>Is the engine rebuilt or patched?</summary>
-
-No. `IosEngineCache` reads the engine revision from your Flutter SDK and downloads the same `Flutter.xcframework`, JIT snapshots, `frontend_server` and patched Dart SDK that `flutter precache` would. On Linux and Windows, SDK iOS artifacts are reused only when the `FlutterEngine` revision matches, so a stale cache can't ship an "Invalid SDK hash" black screen.
-
-</details>
-
-<details>
-<summary>Is the build reproducible across hosts?</summary>
-
-CI builds the same Flutter example on Linux, Windows and macOS and compares AOT output with a digest verifier (`ios_native_parity.py`, `aot_run_smoke.py`). See [Architecture](architecture.md#what-ci-verifies).
-
-</details>
+Once the SDK, dependencies and signing credentials are cached, you can often build and run offline. A new device, dependency or expired profile may require a connection. See [Working offline](authentication.md#working-offline) and [Caching](caching.md).
 
 ## Related
 
 ```cards
-layers | Architecture | The pipelines, packages and layering in depth. | architecture.md
-package | Packages | Each Dart package and its public API. | packages.md
+cpu | Hosts and targets | Choose the right build for your device. | architecture.md
+package | Project dependencies | Prepare plugins and native dependencies. | packages.md
 shield | Security | Credentials, verification and network endpoints. | security.md
 play | Quick start | From zero to a running app. | quick-start.md
 ```

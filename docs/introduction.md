@@ -12,24 +12,18 @@ zap | xcross | build · sign · launch
 smartphone | iPhone | iOS 17+
 ```
 
-It is not a wrapper around `flutter build ios` or `xcodebuild`. It reimplements the iOS build, signing and CoreDevice launch pipeline in pure Dart on top of the official Swift and LLVM compilers. See [How it works](how-it-works.md).
+You can [build an unsigned app](how-it-works.md) without a phone or Apple account. To install it on a device, [sign in](authentication.md) with an Apple ID or App Store Connect API key.
 
 ## What you get
 
-For **DartNative**, [build a device app or IPA](dartnative-build.md), [run with hot reload](dartnative-run.md) or [install a standalone app](dartnative-install.md). The table below compares the other three project types.
+| Project | Build | Run on an iPhone | Edit and retry |
+| --- | --- | --- | --- |
+| [Flutter](flutter-build.md) | `xcross flutter build` | `xcross flutter run` | `r` to hot reload, `R` to restart |
+| [DartNative](dartnative.md) | `xcross dn build` | `xcross dn run` | `r` to hot reload, `R` to restart |
+| [Compose Multiplatform](compose.md) | `xcross compose build` | `xcross compose run --watch` | `r` to rebuild and relaunch |
+| [Swift and Xcode](swift.md) | `xcross swift build` | `xcross swift run --watch` | `r` to relaunch and rebuild if needed |
 
-```matrix
-Feature | Flutter | Compose | Swift / Xcode
-Build `.app` / `.ipa` for devices | yes: debug (JIT), profile and release (AOT), from every host | yes | yes: debug and release, `.xcodeproj`/`.xcworkspace` and SwiftPM
-Install + launch on device | yes | yes | yes
-Reload loop | yes: hot reload `r` / `R` | partial: fast restart `--watch` | partial: fast restart `--watch`
-Breakpoints + DevTools | yes: VS Code, JetBrains | partial: native attach, no Kotlin DAP yet | partial: native attach
-Simulator builds | yes: debug, as with Flutter on a Mac | yes: any supported host (build-only off macOS) | yes: any host (build-only)
-USB and Wi-Fi | yes | yes | yes
-Free Apple ID signing | yes | yes | yes
-Offline runs after the first | yes | yes | yes
-Windows / Linux ARM64 hosts | yes | no | yes
-```
+Use a [device build](architecture.md#choose-an-ios-target) for a physical iPhone. To launch the app from xcross, connect the phone over USB or [Wi-Fi](wireless.md) and start [xcross tunnel](tunnel.md) in a separate terminal.
 
 ## Start here
 
@@ -58,7 +52,7 @@ help | FAQ | Limits, CI, accounts, plugins. | faq.md
 ```cards
 play | flutter run | Build, sign, install and attach with hot reload. | flutter-run.md
 package | flutter build | `.app` and `.ipa` in debug, profile or release. | flutter-build.md
-zap | Hot reload | DevFS reimplemented: `r`, `R`, expression evaluation. | hot-reload.md
+zap | Hot reload | When to reload, restart or rebuild. | hot-reload.md
 layers | Plugins | SwiftPM iOS plugins compiled on any host. | flutter-plugins.md
 check | flutter doctor | Every toolchain and SDK check in one report. | flutter-doctor.md
 ```
@@ -125,11 +119,11 @@ zap | Shell completion | Tab completion for bash, zsh and more. | shell-completi
 alert | Troubleshooting | Fixes by symptom. | troubleshooting.md
 ```
 
-## Under the hood
+## Project setup and privacy
 
 ```cards
-layers | Architecture | Packages, layering and the build pipelines. | architecture.md
-package | Packages | The seven Dart packages and how they compose. | packages.md
+cpu | Hosts and targets | Choose a download and build for an iPhone or Simulator. | architecture.md
+package | Project dependencies | Resolve packages and native plugins for your app. | packages.md
 shield | Security | Credentials, verification and network endpoints. | security.md
 ```
 
