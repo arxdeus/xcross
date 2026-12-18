@@ -10,6 +10,7 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:darwin_sdk_kit/target/iphone/iphone_target.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/flutter/build/flutter_aot_snapshotter.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/target/iphone/flutter/iphone_flutter_target.dart';
 
@@ -23,6 +24,7 @@ FlutterBuildRuntime<LinuxHost> dnRuntime(
   Map<String, String> environment = const {},
   HostProcessInterface? processes,
   String? launcherTarget,
+  IosAotCompilerLocator? aotCompilers,
 }) {
   final paths = PosixPaths(
     environment: environment,
@@ -36,7 +38,10 @@ FlutterBuildRuntime<LinuxHost> dnRuntime(
     processes: processes,
     fileSystem: DnFixtureFiles(paths, launcherTarget),
   );
-  return testFlutterRuntime(IPhoneFlutterTarget(IPhoneTarget(host)));
+  return testFlutterRuntime(
+    IPhoneFlutterTarget(IPhoneTarget(host)),
+    aotCompilers: aotCompilers,
+  );
 }
 
 @internal

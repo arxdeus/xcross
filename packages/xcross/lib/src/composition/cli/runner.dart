@@ -241,7 +241,7 @@ abstract final class XcrossCli {
           log: runtime.log,
         ),
       ),
-      DartNativeCommand(runtime, pymd, application.sockets),
+      DartNativeCommand(runtime, pymd, application.sockets, doctor: doctor),
       ComposeCommand(
         runtime,
         pymd,

@@ -426,6 +426,17 @@ final class IosEngineCache<T extends PlatformHostInterface> {
     return host.paths.context.join(snapshotsDir, jitSnapshot);
   }
 
+  /// The host executable that can run this frontend server snapshot.
+  String frontendRuntime(String snapshot) {
+    final paths = host.paths.context;
+    return paths.basename(snapshot).contains('_aot')
+        ? paths.join(
+            paths.dirname(dart),
+            host.paths.executableName('dartaotruntime'),
+          )
+        : dart;
+  }
+
   /// Patched SDK platform .dill — debug uses `flutter_patched_sdk/`.
   String get patchedSdkRoot {
     final flutterSdkDirectory = host.paths.context.join(

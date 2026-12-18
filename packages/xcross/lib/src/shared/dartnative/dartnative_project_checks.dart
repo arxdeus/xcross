@@ -50,7 +50,10 @@ Future<List<DoctorCheck>> dartNativeProjectChecks<
     if (fs.file(paths.join(projectRoot, 'lib', 'main.dart')).existsSync())
       const DoctorCheck.success('Entrypoint', 'Found lib/main.dart')
     else
-      const DoctorCheck.failure('Entrypoint', 'lib/main.dart does not exist.'),
+      const DoctorCheck.warning(
+        'Entrypoint',
+        'No lib/main.dart. Use --target to select a custom entry point.',
+      ),
     if (fs.file(paths.join(projectRoot, 'ios', 'Podfile')).existsSync())
       const DoctorCheck.success('Podfile', 'Found ios/Podfile')
     else

@@ -5,7 +5,10 @@
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/dart_ios/build_model.dart';
+import 'package:xcross/src/shared/flutter/build/ios_engine_cache.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
+import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
+import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 
 /// The SDK injects packages outside pubspec.lock, so inspect direct dependencies.
 @internal
@@ -14,6 +17,62 @@ bool isDartNativeProject(Set<String> dependencies) =>
 
 /// The two SDKs can be installed together. In particular, never infer the
 /// DartNative SDK from `flutter` on PATH, FLUTTER_ROOT or a Flutter pin.
+@internal
+Future<({String root, String dn})> resolveDartNativeSdk<
+  T extends PlatformHostInterface
+>(FlutterBuildRuntime<T> runtime) async {
+  final runner = runtime.runner;
+  final paths = runtime.host.paths.context;
+  final fs = runtime.host.fileSystem;
+  final configured = runner.environmentValue(
+    runner.effectiveEnvironment,
+    'DN_ROOT',
+  );
+  final String root;
+  if (configured != null && configured.isNotEmpty) {
+    root = paths.normalize(paths.absolute(configured));
+  } else {
+    final executable = await runner.which('dn');
+    if (executable == null) {
+      throw FlutterBuildError(
+        'DartNative SDK not found. Put dn on PATH or set DN_ROOT to the SDK directory.',
+      );
+    }
+    root = await runtime.sdkHostPolicy.rootFromExecutable(executable, runner);
+  }
+  final dn = paths.join(
+    root,
+    'bin',
+    runner.hostExecutableName('dn', extension: '.bat'),
+  );
+  if (!fs.file(dn).existsSync()) {
+    throw FlutterBuildError(
+      'DartNative launcher missing at $dn. Set DN_ROOT to the DartNative SDK directory.',
+    );
+  }
+  if (!fs.directory(paths.join(root, 'bin', 'internal')).existsSync() &&
+      !fs.directory(paths.join(root, 'bin', 'cache')).existsSync()) {
+    throw FlutterBuildError(
+      'Invalid DartNative SDK at $root. Set DN_ROOT to the SDK directory.',
+    );
+  }
+  runner.log.logTrace('DartNative SDK: $root');
+  return (root: root, dn: dn);
+}
+
+/// Never mix the SDK's precompiled Dart libraries with stock artifacts.
+@internal
+IosEngineCache<T> dartNativeEngine<T extends PlatformHostInterface>(
+  FlutterBuildRuntime<T> runtime,
+  String root,
+  FlutterBuildMode mode,
+) => runtime.engineCache(
+  root,
+  mode: mode,
+  sdkOnly: true,
+  precacheHint: 'Run `dn precache --ios --universal --force` with this SDK.',
+);
+
 @internal
 final class DartNativeProjectResolver<T extends PlatformHostInterface> {
   Future<DartIosBuildContext<T>> resolve(DartIosBuildRequest<T> request) async {
@@ -32,39 +91,7 @@ final class DartNativeProjectResolver<T extends PlatformHostInterface> {
         'DartNative needs the ios/Podfile from `dn create` to link the iOS bindings.',
       );
     }
-    final configured = runner.environmentValue(
-      runner.effectiveEnvironment,
-      'DN_ROOT',
-    );
-    final String root;
-    if (configured != null && configured.isNotEmpty) {
-      root = paths.normalize(paths.absolute(configured));
-    } else {
-      final executable = await runner.which('dn');
-      if (executable == null) {
-        throw FlutterBuildError(
-          'DartNative SDK not found. Put dn on PATH or set DN_ROOT to the SDK directory.',
-        );
-      }
-      root = await runtime.sdkHostPolicy.rootFromExecutable(executable, runner);
-    }
-    final dn = paths.join(
-      root,
-      'bin',
-      runner.hostExecutableName('dn', extension: '.bat'),
-    );
-    if (!fs.file(dn).existsSync()) {
-      throw FlutterBuildError(
-        'DartNative launcher missing at $dn. Set DN_ROOT to the DartNative SDK directory.',
-      );
-    }
-    if (!fs.directory(paths.join(root, 'bin', 'internal')).existsSync() &&
-        !fs.directory(paths.join(root, 'bin', 'cache')).existsSync()) {
-      throw FlutterBuildError(
-        'Invalid DartNative SDK at $root. Set DN_ROOT to the SDK directory.',
-      );
-    }
-    runner.log.logTrace('DartNative SDK: $root');
+    final (:root, :dn) = await resolveDartNativeSdk(runtime);
     if (request.options.pub) {
       await runner.log.logStep(
         'Resolving DartNative dependencies',

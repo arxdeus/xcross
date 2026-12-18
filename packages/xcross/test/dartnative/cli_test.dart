@@ -12,6 +12,7 @@ import 'package:test/test.dart';
 import 'package:xcross/src/composition/cli/dartnative_command.dart';
 import 'package:xcross/src/composition/cli/runner.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
+import 'package:xcross/src/shared/cli/basic/doctor_command.dart';
 import 'package:xcross/src/shared/cli/basic/inspect_project_command.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/models/pack_result.dart';
@@ -53,7 +54,7 @@ void main() {
     );
   }
 
-  test('dn registers build, install and run with matching Flutter parsers', () {
+  test('dn registers doctor and the shared build, install and run parsers', () {
     final runner = XcrossCli.buildRunner(
       testApplication(),
       configTerminal: TestTerminal(),
@@ -62,8 +63,17 @@ void main() {
     final parent = runner.commands['dn']!;
     expect(
       parent.subcommands.keys,
-      unorderedEquals(['build', 'install', 'run']),
+      unorderedEquals(['build', 'doctor', 'install', 'run']),
     );
+    final doctor = parent.subcommands['doctor']! as DoctorCommand;
+    expect(doctor.framework, 'DartNative');
+    expect(doctor.sections.map((s) => s.title), [
+      'DartNative project',
+      'DartNative SDK',
+      'iOS toolchain',
+      'CocoaPods',
+      'Deployment',
+    ]);
     final install = parent.subcommands['install']!;
     expect(install, isA<DartNativeInstallCommand>());
     expect(

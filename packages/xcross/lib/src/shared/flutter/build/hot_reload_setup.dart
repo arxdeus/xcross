@@ -78,20 +78,6 @@ abstract final class HotReloadSetup {
         ? target
         : paths.join(projectRoot, target);
 
-    // frontend_server is AOT (dartaotruntime) or a kernel snapshot (dart).
-    final dartSdkBin = paths.join(
-      engineCache.flutterRoot,
-      'bin',
-      'cache',
-      'dart-sdk',
-      'bin',
-    );
-    final isAot = paths.basename(frontendServer).contains('_aot');
-    final dart = paths.join(
-      dartSdkBin,
-      runtime.runner.hostExecutableName(isAot ? 'dartaotruntime' : 'dart'),
-    );
-
     // Persistent dill output for incremental reloads.
     final outputDill = paths.join(intermediates, '.hotreload', 'app.dill');
     await runtime.host.fileSystem
@@ -99,7 +85,7 @@ abstract final class HotReloadSetup {
         .create(recursive: true);
 
     return HotReloadConfig(
-      dart: dart,
+      dart: engineCache.frontendRuntime(frontendServer),
       frontendServer: frontendServer,
       sdkRoot: sdkRoot,
       packageConfig: packageConfig,

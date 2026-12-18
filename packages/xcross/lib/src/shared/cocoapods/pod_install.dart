@@ -22,27 +22,16 @@ Future<bool> installPods<T extends PlatformHostInterface>({
   bool exists(String path) => runner.host.fileSystem.file(path).existsSync();
   if (!exists(p.join(root, 'Podfile'))) return false;
 
-  final env = runner.host.environment.overlay(
-    runner.effectiveEnvironment,
-    environment,
+  final (:tool, :executable, :hint) = await resolvePodCommand(
+    runner,
+    root,
+    environment: environment,
   );
-  // Mobile projects often keep the Gemfile one level above ios/.
-  final bundled =
-      (runner.environmentValue(env, 'BUNDLE_GEMFILE') ?? '').isNotEmpty ||
-      exists(p.join(root, 'Gemfile')) ||
-      exists(p.join(p.dirname(root), 'Gemfile'));
-  final tool = bundled ? 'bundle' : 'pod';
-  final executable = await findRubyCommand(runner, tool, environment: env);
-  final hint = bundled
-      ? 'Install Ruby and Bundler, put bundle on PATH and run bundle install with CocoaPods in the Gemfile.'
-      : 'Install Ruby and CocoaPods (gem install cocoapods) and put pod on PATH.';
-  if (executable == null) throw CliError('$tool not found. $hint');
-
   try {
     await runner.runTool(
       executable,
       [
-        if (bundled) ...['exec', 'pod'],
+        if (tool == 'bundle') ...['exec', 'pod'],
         'install',
       ],
       workingDirectory: root,
@@ -67,6 +56,35 @@ Future<bool> installPods<T extends PlatformHostInterface>({
     );
   }
   return true;
+}
+
+/// Select the same launcher for installation and read-only diagnostics.
+@internal
+Future<({String tool, String executable, String hint})>
+resolvePodCommand<T extends PlatformHostInterface>(
+  ProcessRunner<T> runner,
+  String root, {
+  Map<String, String> environment = const {},
+}) async {
+  final p = runner.host.paths.context;
+  bool exists(String path) => runner.host.fileSystem.file(path).existsSync();
+  final env = runner.host.environment.overlay(
+    runner.effectiveEnvironment,
+    environment,
+  );
+  // Mobile projects often keep the Gemfile one level above ios/.
+  final bundled =
+      (runner.environmentValue(env, 'BUNDLE_GEMFILE') ?? '').isNotEmpty ||
+      exists(p.join(root, 'Gemfile')) ||
+      exists(p.join(p.dirname(root), 'Gemfile'));
+  final tool = bundled ? 'bundle' : 'pod';
+  final executable = await findRubyCommand(runner, tool, environment: env);
+  final hint = bundled
+      ? 'Install Ruby and Bundler, put bundle on PATH and run bundle install with CocoaPods in the Gemfile.'
+      : 'Install Ruby and CocoaPods (gem install cocoapods) and put pod on PATH.';
+  if (executable == null) throw CliError('$tool not found. $hint');
+
+  return (tool: tool, executable: executable, hint: hint);
 }
 
 /// RubyGems writes both an extensionless Ruby script and a batch launcher.

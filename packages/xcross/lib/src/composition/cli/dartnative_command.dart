@@ -8,11 +8,16 @@ import 'package:dart_mobile_device/shared/network/device_sockets.dart';
 import 'package:dart_mobile_device/target/iphone/device/pymd/pymd.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/composition/cli/doctor_sections.dart';
 import 'package:xcross/src/composition/cli/ios_app_build_command.dart';
 import 'package:xcross/src/composition/cli/ios_app_install_command.dart';
 import 'package:xcross/src/composition/cli/ios_app_run_command.dart';
+import 'package:xcross/src/shared/cli/basic/doctor_command.dart';
+import 'package:xcross/src/shared/cli/basic/doctor_models.dart';
+import 'package:xcross/src/shared/dartnative/dartnative_doctor.dart';
 import 'package:xcross/src/shared/dartnative/dartnative_hot_reload.dart';
 import 'package:xcross/src/shared/dartnative/dartnative_pack_operation.dart';
+import 'package:xcross/src/shared/dartnative/dartnative_project_checks.dart';
 import 'package:xcross/src/shared/dartnative/dartnative_project_resolver.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
@@ -27,11 +32,32 @@ final class DartNativeCommand<T extends PlatformHostInterface>
   DartNativeCommand(
     XcrossRuntime<T> runtime,
     Pymd pymd,
-    DeviceSockets sockets,
-  ) {
+    DeviceSockets sockets, {
+    required DoctorSections<T> doctor,
+  }) {
     addSubcommand(DartNativeBuildCommand(runtime, pymd));
     addSubcommand(DartNativeInstallCommand(runtime, pymd));
     addSubcommand(DartNativeRunCommand(runtime, pymd, sockets: sockets));
+    final build = doctor.features.flutterRuntime;
+    addSubcommand(
+      DoctorCommand(
+        framework: 'DartNative',
+        log: runtime.log,
+        sections: [
+          DoctorSection(
+            'DartNative project',
+            () => dartNativeProjectChecks(build, doctor.projectRoot),
+          ),
+          DoctorSection('DartNative SDK', () => dartNativeSdkChecks(build)),
+          DoctorSection('iOS toolchain', doctor.dartIosToolchain),
+          DoctorSection(
+            'CocoaPods',
+            () => dartNativePodChecks(build, doctor.projectRoot),
+          ),
+          DoctorSection('Deployment', doctor.environment.deployment),
+        ],
+      ),
+    );
   }
 
   @override
@@ -39,7 +65,7 @@ final class DartNativeCommand<T extends PlatformHostInterface>
 
   @override
   String get description =>
-      'Build, install, and run DartNative iOS apps without Xcode.';
+      'Build, install, run, and diagnose DartNative iOS apps without Xcode.';
 }
 
 @internal

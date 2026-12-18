@@ -61,12 +61,10 @@ abstract final class DartNativePackOperation {
     );
     runtime.runner.log.logInfo('Version', request.versions.describe());
     final context = await DartNativeProjectResolver<T>().resolve(request);
-    // Never mix the SDK's precompiled Dart libraries with stock artifacts.
-    final engine = runtime.engineCache(
+    final engine = dartNativeEngine(
+      runtime,
       context.flutterRoot,
-      mode: options.buildMode,
-      sdkOnly: true,
-      precacheHint: 'Run `dn precache --ios --force` with this SDK.',
+      options.buildMode,
     );
     final compiled = await DartNativeCompiler(context, engine).compile();
     final linked = await DartNativeLinker(

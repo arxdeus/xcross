@@ -56,12 +56,16 @@ void main() {
     expect(check.status, DoctorStatus.failure);
     expect(check.message, isNot(contains('secret')));
   });
-  test('reports both missing source files', () async {
+  test('requires a Podfile but allows a custom entry point', () async {
     write('pubspec.yaml', spec);
-    final failures = (await examine()).where(
-      (c) => c.status == DoctorStatus.failure,
+    final checks = await examine();
+    final entry = checks.singleWhere((c) => c.name == 'Entrypoint');
+    expect(entry.status, DoctorStatus.warning);
+    expect(entry.message, contains('--target'));
+    expect(
+      checks.singleWhere((c) => c.status == DoctorStatus.failure).name,
+      'Podfile',
     );
-    expect(failures.map((c) => c.name), ['Entrypoint', 'Podfile']);
   });
   test('unresolved packages warn without a binding failure', () async {
     app();

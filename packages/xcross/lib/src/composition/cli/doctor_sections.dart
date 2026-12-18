@@ -59,7 +59,7 @@ final class DoctorSections<T extends PlatformHostInterface> {
 
   List<DoctorSection> get flutter => [
     DoctorSection('Flutter project', flutterProject),
-    DoctorSection('iOS toolchain', _flutterToolchain),
+    DoctorSection('iOS toolchain', dartIosToolchain),
     ..._hostChecks,
   ];
 
@@ -94,7 +94,7 @@ final class DoctorSections<T extends PlatformHostInterface> {
     await _swiftPmLibrarian(),
   ];
 
-  Future<List<DoctorCheck>> _flutterToolchain() async => [
+  Future<List<DoctorCheck>> dartIosToolchain() async => [
     ...await _swiftToolchain(),
     await environment.llvmLipo(
       () => features.flutterRuntime.nativeTools.findLlvmTool('llvm-lipo'),
