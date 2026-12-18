@@ -60,6 +60,14 @@ abstract interface class DeviceBackend {
     String? projectRoot,
   });
 
+  /// Signs [appPath] for these devices. An empty list includes all team devices.
+  Future<String> signForDevices(
+    String appPath, {
+    required List<String> deviceUdids,
+    required String bundleId,
+    String? projectRoot,
+  });
+
   static Future<DeviceBackend> resolve(
     Pymd pymd, {
     required AppleHostServices hostServices,
@@ -153,6 +161,20 @@ final class NativeBackend implements DeviceBackend {
   );
 
   @override
+  Future<String> signForDevices(
+    String appPath, {
+    required List<String> deviceUdids,
+    required String bundleId,
+    String? projectRoot,
+  }) => _provision(
+    appPath,
+    deviceUdids: deviceUdids,
+    bundleId: bundleId,
+    projectRoot: projectRoot,
+    installOnDevice: false,
+  );
+
+  @override
   Future<String> sign(
     String appPath, {
     required Device device,
@@ -168,12 +190,16 @@ final class NativeBackend implements DeviceBackend {
 
   Future<String> _provision(
     String appOrIpaPath, {
-    required Device device,
     required String bundleId,
     required String? projectRoot,
     required bool installOnDevice,
+    Device? device,
+    List<String>? deviceUdids,
   }) async {
-    final udid = device.udid;
+    final selectedUdids = deviceUdids ?? [device!.udid];
+    if (installOnDevice && device == null) {
+      throw ArgumentError('Installing requires a selected device.');
+    }
     final isAppDirectory =
         appOrIpaPath.endsWith('.app') &&
         pymd.runner.host.fileSystem.directory(appOrIpaPath).existsSync();
@@ -192,6 +218,7 @@ final class NativeBackend implements DeviceBackend {
       final installed = await _provisionOffline(
         appOrIpaPath,
         device: device,
+        deviceUdids: selectedUdids,
         bundleId: bundleId,
         projectRoot: projectRoot,
         unavailable: unavailable,
@@ -214,6 +241,7 @@ final class NativeBackend implements DeviceBackend {
         return await _provisionOffline(
           appOrIpaPath,
           device: device,
+          deviceUdids: selectedUdids,
           bundleId: bundleId,
           projectRoot: projectRoot,
           unavailable: SigningServiceUnavailable.unreachable(
@@ -246,20 +274,21 @@ final class NativeBackend implements DeviceBackend {
         appOrIpaPath,
         signing: signing,
         bundleId: bundleIdentity.exact,
-        udid: udid,
+        deviceUdids: selectedUdids,
         outputDir: outputDir,
         appGroups: appGroups,
       );
       final extensionAssets = await _provisionExtensions(
         extensions,
         signing: signing,
-        udid: udid,
+        deviceUdids: selectedUdids,
         profilesDir: profilesDir,
         appGroups: appGroups,
       );
       return await _signAndInstall(
         appOrIpaPath,
         device: device,
+        deviceUdids: selectedUdids,
         bundleIdentity: bundleIdentity,
         asset: asset,
         extensions: extensions,
@@ -278,7 +307,8 @@ final class NativeBackend implements DeviceBackend {
 
   Future<String> _signAndInstall(
     String appOrIpaPath, {
-    required Device device,
+    required Device? device,
+    required List<String> deviceUdids,
     required SignedBundleIdentity bundleIdentity,
     required SigningAsset asset,
     required List<EmbeddedExtension> extensions,
@@ -303,10 +333,11 @@ final class NativeBackend implements DeviceBackend {
     );
     await _verifySignedBundleId(appOrIpaPath, bundleIdentity);
     if (!installOnDevice) return bundleIdentity.exact;
+    final installDevice = device!;
     await PymdDevices(pymd).install(
       appOrIpaPath,
-      udid: device.udid,
-      overTunnel: device.source == DeviceSource.tunneld,
+      udid: installDevice.udid,
+      overTunnel: installDevice.source == DeviceSource.tunneld,
     );
     return bundleIdentity.exact;
   }
@@ -322,7 +353,8 @@ final class NativeBackend implements DeviceBackend {
   /// a pointer to reconnect.
   Future<String> _provisionOffline(
     String appOrIpaPath, {
-    required Device device,
+    required Device? device,
+    required List<String> deviceUdids,
     required String bundleId,
     required String? projectRoot,
     required SigningServiceUnavailable unavailable,
@@ -355,7 +387,7 @@ final class NativeBackend implements DeviceBackend {
       identity,
       bundleId: bundleIdentity.exact,
       bundlePath: appOrIpaPath,
-      udid: device.udid,
+      udids: deviceUdids,
       unavailable: unavailable,
     );
     final extensionAssets = <String, SigningAsset>{
@@ -364,13 +396,14 @@ final class NativeBackend implements DeviceBackend {
           identity,
           bundleId: extension.bundleId,
           bundlePath: extension.path,
-          udid: device.udid,
+          udids: deviceUdids,
           unavailable: unavailable,
         ),
     };
     final installed = await _signAndInstall(
       appOrIpaPath,
       device: device,
+      deviceUdids: deviceUdids,
       bundleIdentity: bundleIdentity,
       asset: asset,
       extensions: extensions,
@@ -436,7 +469,7 @@ final class NativeBackend implements DeviceBackend {
     SigningIdentity identity, {
     required String bundleId,
     required String? bundlePath,
-    required String udid,
+    required List<String> udids,
     required SigningServiceUnavailable unavailable,
   }) async {
     final paths = pymd.runner.host.paths.context;
@@ -472,12 +505,16 @@ final class NativeBackend implements DeviceBackend {
         'Reconnect and run again so xcross can renew it.',
       );
     }
-    if (!profileCoversDevice(asset.profile, udid)) {
+    final uncovered = udids
+        .where((udid) => !profileCoversDevice(asset.profile, udid))
+        .toList();
+    if (uncovered.isNotEmpty) {
       throw XcrossError(
         '${unavailable.message}\n'
-        'The cached profile for "$bundleId" does not include device $udid. '
+        'The cached profile for "$bundleId" does not include '
+        '${uncovered.join(', ')}. '
         'Adding a device to a profile needs Apple: reconnect and run once '
-        'with this device attached, and later runs work offline.',
+        'with those devices attached, and later runs work offline.',
       );
     }
     return asset;
@@ -599,7 +636,7 @@ final class NativeBackend implements DeviceBackend {
     String appOrIpaPath, {
     required SigningSession signing,
     required String bundleId,
-    required String udid,
+    required List<String> deviceUdids,
     required String outputDir,
     required List<String> appGroups,
   }) async {
@@ -609,7 +646,7 @@ final class NativeBackend implements DeviceBackend {
           client: signing.client,
         ).provisionDevelopmentIdentity(
           bundleId: bundleId,
-          deviceUdids: [udid],
+          deviceUdids: deviceUdids,
           outputDir: outputDir,
           identityDir: signing.identityDir,
           appGroups: appGroups,
@@ -701,7 +738,7 @@ final class NativeBackend implements DeviceBackend {
   Future<Map<String, SigningAsset>> _provisionExtensions(
     List<EmbeddedExtension> extensions, {
     required SigningSession signing,
-    required String udid,
+    required List<String> deviceUdids,
     required String profilesDir,
     required List<String> appGroups,
   }) async {
@@ -718,7 +755,7 @@ final class NativeBackend implements DeviceBackend {
               client: signing.client,
             ).provisionDevelopmentIdentity(
               bundleId: extensionBundleId,
-              deviceUdids: [udid],
+              deviceUdids: deviceUdids,
               outputDir: pymd.runner.host.paths.context.join(
                 profilesDir,
                 extensionBundleId,

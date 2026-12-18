@@ -310,4 +310,12 @@ final class RecordingDeviceBackend implements DeviceBackend {
     events.add('backend.sign:$appPath:${device.udid}:$bundleId');
     return 'XCR-TEAM.$bundleId';
   }
+
+  @override
+  Future<String> signForDevices(
+    String appPath, {
+    required List<String> deviceUdids,
+    required String bundleId,
+    String? projectRoot,
+  }) async => 'XCR-TEAM.$bundleId';
 }
