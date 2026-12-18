@@ -42,6 +42,9 @@ concurrency:
   group: integration-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Five simultaneous Apple runner requests can be abandoned before checkout.
+# Limit each run to two queues. Keep every pending job, including the later
+# cross-built app checks, without serializing Linux or changing verdicts.
 jobs:
   gate:
     name: Gate
@@ -906,6 +909,9 @@ jobs:
   # on Apple silicon: their iOS arm64 Mach-Os are retargeted, not rebuilt.
   flutter-aot-run:
     name: Run cross-built precompiled apps (Mac Catalyst)
+    concurrency:
+      group: integration-${{ github.run_id }}-mac-host
+      queue: max
     needs: [gate, flutter-build]
     if: >-
       ${{ !cancelled() && needs.gate.outputs.run == 'true' &&
@@ -1123,6 +1129,9 @@ jobs:
 
   flutter-aot-reference:
     name: Flutter AOT reference (macOS)
+    concurrency:
+      group: integration-${{ github.run_id }}-mac-simulator
+      queue: max
     needs: gate
     if: needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' && needs.gate.outputs.flutter == 'true'
     permissions:
@@ -1179,6 +1188,9 @@ jobs:
 
   flutter-simulator:
     name: Flutter ARM64 iOS Simulator
+    concurrency:
+      group: integration-${{ github.run_id }}-mac-simulator
+      queue: max
     needs: gate
     if: needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' && needs.gate.outputs.flutter == 'true'
     runs-on: macos-15
@@ -1334,6 +1346,9 @@ jobs:
 
   flutter-example-simulator-run:
     name: Run cross-built Flutter examples on simulator
+    concurrency:
+      group: integration-${{ github.run_id }}-mac-simulator
+      queue: max
     needs: [gate, flutter-build]
     if: >-
       ${{ !cancelled() && needs.gate.outputs.run == 'true' &&
@@ -1406,6 +1421,9 @@ jobs:
 
   compose-simulator:
     name: Compose ARM64 iOS Simulator
+    concurrency:
+      group: integration-${{ github.run_id }}-mac-simulator
+      queue: max
     needs: gate
     if: needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' && needs.gate.outputs.compose == 'true'
     runs-on: macos-15
@@ -1568,6 +1586,9 @@ jobs:
 
   scene-lifecycle:
     name: iOS 27 scene lifecycle
+    concurrency:
+      group: integration-${{ github.run_id }}-mac-host
+      queue: max
     needs: gate
     if: needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' && (needs.gate.outputs.flutter == 'true' || needs.gate.outputs.compose == 'true')
     permissions:
@@ -2019,6 +2040,9 @@ jobs:
 
   native-host:
     name: Native ARM64 host (${{ matrix.os }})
+    concurrency:
+      group: integration-${{ github.run_id }}-${{ startsWith(matrix.os, 'macos-') && 'mac-host' || matrix.os }}
+      queue: max
     needs: gate
     if: needs.gate.outputs.run == 'true' && (needs.gate.outputs.flutter == 'true' || needs.gate.outputs.compose == 'true')
     strategy:

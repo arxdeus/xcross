@@ -84,6 +84,27 @@ def step_body(lines, name):
 
 
 class ArchitectureWorkflowTests(unittest.TestCase):
+    def test_integration_bounds_apple_runner_requests_without_dropping_jobs(self):
+        jobs = workflow_jobs((ROOT / '.github/workflows/integration.yml').read_text())
+        apple_jobs = {name for name, lines in jobs.items()
+                      if any(re.match(r'    runs-on: (macos-|xcode-)', line) for line in lines)}
+        lanes = set()
+        for name in sorted(apple_jobs | {'native-host'}):
+            with self.subTest(job=name):
+                lines = jobs[name]
+                start = lines.index('    concurrency:')
+                group = lines[start + 1]
+                self.assertEqual(lines[start + 2], '      queue: max')
+                self.assertNotIn('      cancel-in-progress: true', lines)
+                prefix = '      group: integration-${{ github.run_id }}-'
+                self.assertTrue(group.startswith(prefix))
+                lane = group[len(prefix):]
+                if name == 'native-host':
+                    self.assertEqual(lane, "${{ startsWith(matrix.os, 'macos-') && 'mac-host' || matrix.os }}")
+                    lane = 'mac-host'
+                lanes.add(lane)
+        self.assertEqual(lanes, {'mac-host', 'mac-simulator'})
+
     def check_simulator_uploads(self, workflow, job, artifact, staged):
         lines = workflow_jobs(workflow)[job]
         steps = workflow_steps(lines)
