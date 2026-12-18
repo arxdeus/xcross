@@ -11,6 +11,8 @@ on:
     paths:
       - action.yml
       - ci/**
+      - setup/direct.ps1
+      - setup/tests/llvm_installer_test.ps1
       - .github/workflows/ci-integrations.yml
       - .github/scripts/test_xcross_ci.py
       - .github/scripts/test_ci_integrations.py
@@ -20,6 +22,8 @@ on:
     paths:
       - action.yml
       - ci/**
+      - setup/direct.ps1
+      - setup/tests/llvm_installer_test.ps1
       - .github/workflows/ci-integrations.yml
       - .github/scripts/test_xcross_ci.py
       - .github/scripts/test_ci_integrations.py
@@ -116,6 +120,10 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+      - name: Test Windows LLVM installer selection
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: .\setup\tests\llvm_installer_test.ps1
       # Use released CLI assets with the checkout's Windows setup scripts.
       - name: install-xcross
         shell: bash

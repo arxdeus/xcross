@@ -18,7 +18,7 @@
     2. Swift 6.4+ from download.swift.org (latest release, or
        XCROSS_SWIFT_VERSION), run only with a valid Apple signature and, when
        XCROSS_SWIFT_SHA256 is set, a matching SHA-256.
-    3. LLVM 20+ from the llvm/llvm-project GitHub release (latest, or
+    3. LLVM 20+ from llvm/llvm-project (latest with a native installer, or
        XCROSS_LLVM_VERSION), checked against GitHub's recorded asset digest
        or XCROSS_LLVM_SHA256. XCROSS_LLVM_DIR picks the install root.
     4. Python 3.13 from python.org (latest 3.13.x, or XCROSS_PYTHON_VERSION),
@@ -329,12 +329,18 @@ function Test-Wanted([string]$Component) { $Only.Count -eq 0 -or $Only -contains
 
 # Anonymous GitHub API calls share a 60/hour limit per IP, which CI runners
 # exhaust quickly; send a token when one is available.
-function Get-GitHubRelease([string]$Tag) {
-  $api = 'https://api.github.com/repos/llvm/llvm-project/releases/' + $(if ($Tag) { "tags/$Tag" } else { 'latest' })
+function Get-LlvmReleases([string]$Path) {
+  $api = 'https://api.github.com/repos/llvm/llvm-project/releases' + $Path
   $headers = @{ 'User-Agent' = 'xcross-setup'; 'Accept' = 'application/vnd.github+json' }
   $token = if ($env:GITHUB_TOKEN) { $env:GITHUB_TOKEN } elseif ($env:GH_TOKEN) { $env:GH_TOKEN }
   if ($token) { $headers['Authorization'] = "Bearer $token" }
   return Invoke-RestMethod -UseBasicParsing -Headers $headers $api
+}
+
+function Find-LlvmInstaller($Release, [string]$Suffix) {
+  # LLVM 22 ships NSIS .exe installers, LLVM 23+ ships .msi.
+  $version = [regex]::Escape(($Release.tag_name -replace '^llvmorg-', ''))
+  return $Release.assets | Where-Object { $_.name -match "^LLVM-$version-$Suffix\.(exe|msi)$" } | Select-Object -First 1
 }
 
 # A pinned version with a pinned SHA-256 needs no API lookup: the asset URL is
@@ -389,11 +395,26 @@ if ((Test-Wanted 'llvm') -and (-not $clangMajor -or $clangMajor -lt $MinClang -o
   $suffix = if ($isArm64) { 'woa64' } else { 'win64' }
   $release = if ($LlvmPin -and $LlvmPinSha) {
     Get-PinnedLlvmRelease $LlvmPin $suffix
+  } elseif ($LlvmPin) {
+    Get-LlvmReleases "/tags/llvmorg-$LlvmPin"
   } else {
-    Get-GitHubRelease $(if ($LlvmPin) { "llvmorg-$LlvmPin" })
+    Get-LlvmReleases '/latest'
   }
-  # LLVM 22 ships NSIS .exe installers, LLVM 23+ ships .msi.
-  $asset = @($release.assets) | Where-Object { $_.name -match "^LLVM-[\d.]+-$suffix\.(exe|msi)$" } | Select-Object -First 1
+  $asset = Find-LlvmInstaller $release $suffix
+  # Windows installers are published independently. For example, 23.1.8
+  # shipped woa64 before win64. Never substitute a version or digest pin.
+  if (-not $asset -and -not $LlvmPin -and -not $LlvmPinSha) {
+    foreach ($candidate in (Get-LlvmReleases '?per_page=10')) {
+      if ($candidate.draft -or $candidate.prerelease -or $candidate.tag_name -notmatch '^llvmorg-(\d+)\.\d+\.\d+$') { continue }
+      if ([int]$Matches[1] -lt $MinClang) { continue }
+      $installer = Find-LlvmInstaller $candidate $suffix
+      if ($installer.digest -notmatch '^sha256:[0-9a-f]{64}$') { continue }
+      Write-Info "No $suffix installer in $($release.tag_name); using $($candidate.tag_name)."
+      $release = $candidate
+      $asset = $installer
+      break
+    }
+  }
   if (-not $asset) {
     Write-Warn "No Windows $suffix installer in LLVM release $($release.tag_name)."
   } else {

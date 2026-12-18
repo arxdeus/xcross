@@ -134,7 +134,7 @@ Only absolute paths are accepted. `llvm` entries are appended to `toolchains.llv
 | ----------------------- | -------------------------------------------------------------------------------------------------------- |
 | `XCROSS_SWIFT_VERSION`  | Swift release, e.g. `6.4.0`. Default: latest.                                                            |
 | `XCROSS_SWIFT_SHA256`   | Also require this SHA-256 (the Apple signature is always checked).                                       |
-| `XCROSS_LLVM_VERSION`   | LLVM release, e.g. `22.1.8`. Default: latest from llvm/llvm-project.                                     |
+| `XCROSS_LLVM_VERSION`   | LLVM release, e.g. `22.1.8`. Default: latest stable release with a Windows installer for your CPU.       |
 | `XCROSS_LLVM_SHA256`    | Require this digest instead of GitHub's recorded one.                                                    |
 | `XCROSS_LLVM_DIR`       | Install root. Default `Program Files\LLVM`. Used when another LLVM is already on `PATH`.                 |
 | `XCROSS_PYTHON_VERSION` | Python 3.13.x release, e.g. `3.13.16`.                                                                   |
