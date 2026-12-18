@@ -1,12 +1,12 @@
 ---
 title: CLI reference
-description: Every xcross command, subcommand and flag for Flutter, DartNative, Compose Multiplatform, and Swift / Xcode projects, taken straight from the CLI source.
+description: Commands, flags and examples for Flutter, DartNative, Compose Multiplatform and Swift or Xcode projects.
 ---
 
 `xcross <command> [subcommand] [options]`. Add `--help` at any level. `-v` / `--verbose` works everywhere and shows every command and tool line.
 
 > [!IMPORTANT]
-> **Coming from 1.x?** In 2.0 `xcross doctor` became `flutter doctor` / `compose doctor`, `xcross clean` became `flutter clean` / `compose clean` / `sdk clean`, and `auth clear` became `auth clean`. In the next release (after 2.1.3) `auth --adi-library-dir` is gone: Apple ID sign-in always uses remote anisette.
+> **Coming from 1.x?** In 2.0 `xcross doctor` became `flutter doctor` / `compose doctor`, `xcross clean` became `flutter clean` / `compose clean` / `sdk clean`, and `auth clear` became `auth clean`. Apple ID sign-in uses [remote anisette](authentication.md#remote-anisette) instead of `--adi-library-dir`.
 
 ## At a glance
 
@@ -37,7 +37,7 @@ code | Swift & Xcode | `swift new` · `build` · `run` · `install` · `doctor` 
 | `flutter build`                              | Build a `.app` or `.ipa` (debug, profile, release)          |
 | `dn run` | Build, sign, install and launch on a connected iPhone (iOS 17+), with debug hot reload. |
 | `dn install` | Build (release by default), sign and install a DartNative app without launching it. |
-| `dn build` | Build a DartNative `.app` or `.ipa` with the `dn` SDK. See [DartNative](dartnative.md). |
+| `dn build` | Build a DartNative `.app` or `.ipa` with the `dn` SDK. See [dn build](dartnative-build.md). |
 | `flutter install`                            | Build (release by default), sign and install, no debugger   |
 | `flutter precache`                           | Fetch iOS engine artifacts and AOT compilers ahead of time  |
 | `flutter doctor` / `dn doctor` / `compose doctor` / `swift doctor` | Read-only readiness check for that framework        |
@@ -48,9 +48,6 @@ code | Swift & Xcode | `swift new` · `build` · `run` · `install` · `doctor` 
 | `ide vscode` / `ide idea`                    | Wire up IDE debugging (Flutter)                             |
 | `update`                                     | Verified self-update                                        |
 | `completion`                                 | Print a bash/zsh completion script                          |
-
-> [!NOTE]
-> `flutter install`, the manifest-driven `setup` (`--manager`), `compose build`/`run` `--entry` and `--ios-app-dir`, and the `config validate` PATH warning ship in the next release (after 2.1.3). 2.1.3 and earlier do not have them.
 
 ## Global options
 
@@ -356,13 +353,16 @@ xcross dn install [--app <path.app> | --release | --profile | --debug] [-d <devi
 xcross dn build [--target-platform simulator|iphone] [--release|--profile|--debug] [--ipa] [--sign] [--no-pub]
 ```
 
-`xcross dn doctor` takes no flags. It [checks your setup](dartnative.md#check-your-setup) without building or signing an app.
+[Set up DartNative](dartnative.md) before building. Run `xcross dn <command> --help` to see all flags for a command.
 
-`xcross dn run` accepts the same [flags as `xcross flutter run`](flutter-run.md#flags). It targets a connected iPhone running iOS 17+, not a simulator. Debug is the default: press `r` to hot reload, `R` to hot restart or `q` to quit. `--profile` and `--release` run without hot reload or hot restart.
+| Command | Default | When to use it |
+| --- | --- | --- |
+| [dn doctor](dartnative-doctor.md) | Read-only checks | Diagnose missing SDK files, dependencies or signing credentials. |
+| [dn build](dartnative-build.md) | Unsigned debug `.app` for iPhone | Create an app or use `--release --ipa` to package it. |
+| [dn run](dartnative-run.md) | Debug with hot reload | Launch on an iPhone with `xcross tunnel` running. |
+| [dn install](dartnative-install.md) | Release, no launch | Install from source or pass an existing device `.app` with `--app`. |
 
-`xcross dn install` accepts the same flags as `xcross flutter install`. It defaults to release AOT. Use `--app` to skip the build and install a prebuilt device bundle. See [Install without launching](dartnative.md#install-without-launching).
-
-`xcross dn build` accepts the same build flags as `xcross flutter build`. Build, install and run use the DartNative SDK when building. See [DartNative setup and licensing](dartnative.md).
+For personal apps, see [when to pass a DartNative license file](dartnative-build.md#licensing-and-device-builds). This is separate from Apple code signing.
 
 ## compose
 

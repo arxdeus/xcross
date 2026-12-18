@@ -53,8 +53,23 @@
 - title: DartNative
   items:
     - slug: dartnative
-      label: dn doctor, build, install and run
-
+      label: Get started
+    - slug: dartnative-doctor
+      label: dn doctor
+    - slug: dartnative-build
+      label: dn build
+      children:
+        - hash: licensing-and-device-builds
+          label: Licensing
+        - hash: build-an-ipa
+          label: Build an IPA
+    - slug: dartnative-run
+      label: dn run
+      children:
+        - hash: hot-reload
+          label: Hot reload
+    - slug: dartnative-install
+      label: dn install
 - title: Compose Multiplatform
   items:
     - slug: compose
@@ -189,6 +204,8 @@
       children:
         - hash: flutter
           label: flutter
+        - hash: dn
+          label: dn
         - hash: compose
           label: compose
         - hash: swift

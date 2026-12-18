@@ -17,7 +17,7 @@ settings | Operations | CI, caches, updates, config. | #operations
 <details>
 <summary>Which frameworks are supported?</summary>
 
-**Flutter** and **Compose Multiplatform**. Flutter gets hot reload and IDE debugging, Compose gets a fast rebuild loop. See [Compose](compose.md).
+[Flutter](flutter-run.md) and [DartNative](dartnative.md) support hot reload. [Compose Multiplatform](compose-run.md) and [Swift or Xcode projects](swift.md) support rebuilding and relaunching with `--watch`.
 
 </details>
 

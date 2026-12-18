@@ -1,13 +1,13 @@
 ---
 title: Introduction
-description: xcross builds, signs, runs and debugs Flutter, Compose Multiplatform and Swift/Xcode iOS apps on a real iPhone, natively from Windows or Linux. No Mac required.
+description: Build, sign and run Flutter, DartNative, Compose Multiplatform and Swift apps on an iPhone with xcross.
 ---
 
-xcross builds, signs, installs, launches and debugs **Flutter**, **Compose Multiplatform**, and **Swift / Xcode** iOS apps on a real iPhone, straight from Windows or Linux (and macOS, if you have one). No Xcode, no VM, no WSL.
+xcross builds, signs, installs, launches and debugs **Flutter**, **[DartNative](dartnative.md)**, **Compose Multiplatform**, and **Swift / Xcode** iOS apps on a real iPhone, straight from Windows or Linux (and macOS, if you have one). No Xcode, no VM, no WSL.
 
 ```flow
 cpu | Windows / Linux | your machine
-code | Flutter, CMP, or Swift | your project
+code | Flutter, DartNative, CMP or Swift | your project
 zap | xcross | build · sign · launch
 smartphone | iPhone | iOS 17+
 ```
@@ -15,6 +15,8 @@ smartphone | iPhone | iOS 17+
 It is not a wrapper around `flutter build ios` or `xcodebuild`. It reimplements the iOS build, signing and CoreDevice launch pipeline in pure Dart on top of the official Swift and LLVM compilers. See [How it works](how-it-works.md).
 
 ## What you get
+
+For **DartNative**, [build a device app or IPA](dartnative-build.md), [run with hot reload](dartnative-run.md) or [install a standalone app](dartnative-install.md). The table below compares the other three project types.
 
 ```matrix
 Feature | Flutter | Compose | Swift / Xcode
@@ -37,13 +39,14 @@ Install xcross | | One line for [Windows, Linux or macOS](installation.md), or t
 Install toolchains | xcross setup | Shows the setup script's source and SHA-256, then asks before running it.
 Build the Darwin SDK once | xcross sdk install ~/Downloads/Xcode.xip | You are solely responsible for complying with [Apple’s SDK license](darwin-sdk.md#install), which prohibits SDK use on non-Apple-branded hardware.
 Sign in | xcross auth --apple-id you@example.com | Free accounts work. See [Authentication](authentication.md).
-Run | xcross flutter run | Or `xcross compose run`, or `xcross swift run`. See [Quick start](quick-start.md).
+Run | xcross flutter run | Or use `xcross dn run`, `xcross compose run` or `xcross swift run`. See [Quick start](quick-start.md).
 ```
 
 ## Pick your path
 
 ```cards
 flutter | Flutter | Hot reload, breakpoints and DevTools on device. | quick-start.md
+code | DartNative | Set up the SDK, build an IPA and hot reload on iPhone. | dartnative.md
 kotlin | Compose Multiplatform | Kotlin/Native builds with a fast restart loop. | compose.md
 code | Swift & Xcode | Native `.xcodeproj`/`.xcworkspace` and SwiftPM apps. | swift.md
 download | Install | One-line installer for Windows, Linux or macOS. | installation.md

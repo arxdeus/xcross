@@ -53,7 +53,13 @@ $env:XCROSS_OFFLINE = '1'; xcross flutter run
 | Variable        | Default             |                                                                                                                           |
 | --------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `FLUTTER_ROOT`  | `flutter` on `PATH` | Flutter SDK. `roots.flutterSdk` in the config sets it for you. `cache prune` keeps this SDK's engine                      |
-| `XCROSS_RUNNER` | `shim`              | Set to `project` to compile the project's own `ios/Runner` Swift/Objective-C sources instead of xcross's generic runner   |
+| `XCROSS_RUNNER` | `project` | Set to `shim` to use the generic runner instead of compiling the project's `ios/Runner` sources. See [Flutter plugins](flutter-plugins.md). |
+
+## DartNative
+
+| Variable | Default | Use |
+| --- | --- | --- |
+| `DN_ROOT` | SDK containing `dn` on `PATH` | Select a [DartNative SDK](dartnative.md#set-up-your-tools). Use its root directory, not `bin`. |
 
 ## Compose Multiplatform
 
