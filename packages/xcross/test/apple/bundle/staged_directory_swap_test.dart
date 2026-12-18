@@ -59,7 +59,7 @@ void main() {
 
       setUp(() async {
         symbols = '$dest.dSYM';
-        companion = (
+        companion = DirectoryCompanion(
           source: replace ? p.join(root.path, 'new.dSYM') : null,
           destination: symbols,
         );
@@ -194,7 +194,7 @@ void main() {
     await swap.swap(
       await stageWith(swap, 'new'),
       dest,
-      companion: (source: null, destination: '$dest.dSYM'),
+      companion: DirectoryCompanion(source: null, destination: '$dest.dSYM'),
     );
     expect(File(p.join(dest, 'Info.plist')).readAsStringSync(), 'new');
     expect(siblings(), ['Runner.app']);

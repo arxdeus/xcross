@@ -20,7 +20,12 @@ typedef DirectoryRenamer =
 /// A sibling directory to publish alongside the primary directory. A null
 /// source removes a stale sibling as part of the same transaction.
 @internal
-typedef DirectoryCompanion = ({String? source, String destination});
+final class DirectoryCompanion {
+  const DirectoryCompanion({required this.source, required this.destination});
+
+  final String? source;
+  final String destination;
+}
 
 /// How [StagedDirectorySwap.swap] handles persistent rename failures.
 @internal
@@ -162,12 +167,12 @@ final class StagedDirectorySwap {
         '${_prefix(destination)}backup-$suffix',
       ),
     );
-    final undo = <(String, String)>[];
+    final undo = <Future<void> Function()>[];
     var preserveBackup = false;
 
     Future<void> move(String from, String to) async {
       await _renameWithRetry(fileSystem.directory(from), to);
-      undo.add((to, from));
+      undo.add(() => _renameWithRetry(fileSystem.directory(to), from));
     }
 
     Future<void> install(String? source, String target) async {
@@ -186,9 +191,9 @@ final class StagedDirectorySwap {
       await install(staging.path, destination);
     } on Object catch (installError) {
       final failures = <Object>[];
-      for (final (from, to) in undo.reversed) {
+      for (final restore in undo.reversed) {
         try {
-          await _renameWithRetry(fileSystem.directory(from), to);
+          await restore();
         } on Object catch (error) {
           failures.add(error);
         }

@@ -15,6 +15,7 @@ import 'package:xcross/src/shared/apple/build_settings/xcconfig.dart';
 import 'package:xcross/src/shared/apple/bundle/apple_app_bundle_assembler.dart';
 import 'package:xcross/src/shared/apple/bundle/apple_bundle_embedder.dart';
 import 'package:xcross/src/shared/apple/bundle/apple_resource_stager.dart';
+import 'package:xcross/src/shared/apple/bundle/staged_directory_swap.dart';
 import 'package:xcross/src/shared/apple/info_plist/info_plist_context.dart';
 import 'package:xcross/src/shared/apple/info_plist/info_plist_contributor.dart';
 import 'package:xcross/src/shared/apple/info_plist/info_plist_pipeline.dart';
@@ -134,7 +135,7 @@ abstract base class DartIosAppBundle<T extends PlatformHostInterface> {
     await assembler.assemble(
       AppleBundleSpec(
         destinationAppPath: dest,
-        companion: (
+        companion: DirectoryCompanion(
           source:
               options.buildMode == FlutterBuildMode.release &&
                   runnerSymbols.existsSync()
