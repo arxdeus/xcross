@@ -20,22 +20,37 @@ final class PubspecInfoReader {
   final HostFileSystemInterface fileSystem;
   final p.Context paths;
 
-  PubspecInfo loadSync(String projectRoot) {
+  PubspecInfo loadSync(String projectRoot, {String? assetSection}) {
     final doc = _loadYamlMap(projectRoot);
     final name = _valueOf<String>(doc['name']);
     if (name == null) {
       throw FlutterBuildError('pubspec.yaml: missing "name"');
     }
-    final flutter = _valueOf<YamlMap>(doc['flutter']);
+    final flutter = <Object?, Object?>{
+      ...?_valueOf<YamlMap>(doc['flutter']),
+      if (assetSection != null) ...?_valueOf<YamlMap>(doc[assetSection]),
+    };
+    final direct = _directDependencies(doc);
     return PubspecInfo(
       name: name,
-      usesMaterialDesign: flutter?['uses-material-design'] == true,
-      assetEntries: _parseAssets(flutter?['assets']),
-      fonts: _parseFonts(flutter?['fonts']),
-      shaders: _parseShaders(flutter?['shaders']),
-      dependencies: _parseDependencies(projectRoot, doc['dependencies']),
+      defaultFlavor: _valueOf<String>(flutter['default-flavor']),
+      usesMaterialDesign: flutter['uses-material-design'] == true,
+      assetEntries: _parseAssets(flutter['assets']),
+      fonts: _parseFonts(flutter['fonts']),
+      shaders: _parseShaders(flutter['shaders']),
+      directDependencies: direct,
+      dependencies: _parseDependencies(projectRoot, direct),
       version: doc['version']?.toString().trim(),
     );
+  }
+
+  /// Inspection only needs declarations, not the resolved lockfile graph.
+  Set<String> directDependenciesSync(String projectRoot) =>
+      _directDependencies(_loadYamlMap(projectRoot));
+
+  static Set<String> _directDependencies(YamlMap doc) {
+    final Object? node = doc['dependencies'];
+    return node is YamlMap ? node.keys.whereType<String>().toSet() : <String>{};
   }
 
   YamlMap _loadYamlMap(String projectRoot) {
@@ -76,13 +91,7 @@ final class PubspecInfoReader {
     ];
   }
 
-  List<String> _parseDependencies(String projectRoot, Object? node) {
-    final direct = node is YamlMap
-        ? {
-            for (final key in node.keys)
-              if (key is String) key,
-          }
-        : <String>{};
+  List<String> _parseDependencies(String projectRoot, Set<String> direct) {
     final lockFile = fileSystem.file(paths.join(projectRoot, 'pubspec.lock'));
     if (!lockFile.existsSync()) return direct.toList();
 

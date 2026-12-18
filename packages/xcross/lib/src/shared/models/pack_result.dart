@@ -14,6 +14,7 @@ final class PackResult {
     required this.bundleId,
     this.kind = PackOutputKind.app,
     this.projectRoot,
+    this.sdkRoot,
     this.dartDefines = const [],
   });
 
@@ -28,6 +29,9 @@ final class PackResult {
   /// up to find `settings.gradle.kts`), and watching the wrong directory
   /// silently reports "no source changes" forever.
   final String? projectRoot;
+
+  /// SDK that compiled the app, when the run session must reuse that SDK.
+  final String? sdkRoot;
 
   /// The complete Dart defines the bundle was compiled with, for builders
   /// that compile Dart; incremental recompiles must reuse them.

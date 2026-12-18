@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 
-part of 'flutter_run_command.dart';
+part of 'ios_app_run_command.dart';
 
 // **************************************************************************
 // CliGenerator
@@ -67,7 +67,7 @@ ArgParser _$populateFlutterRunArgsParser(ArgParser parser) => parser
   )
   ..addFlag(
     'pub',
-    help: 'Run "flutter pub get" before building.',
+    help: 'Run the SDK pub get command before building.',
     defaultsTo: true,
   )
   ..addOption(

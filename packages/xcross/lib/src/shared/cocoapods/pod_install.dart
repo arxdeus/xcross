@@ -22,6 +22,66 @@ Future<bool> installPods<T extends PlatformHostInterface>({
   bool exists(String path) => runner.host.fileSystem.file(path).existsSync();
   if (!exists(p.join(root, 'Podfile'))) return false;
 
+  final command = await resolvePodCommand(
+    runner,
+    root,
+    environment: environment,
+  );
+  try {
+    await runner.runTool(
+      command.executable,
+      [
+        if (command.tool == 'bundle') ...['exec', 'pod'],
+        'install',
+      ],
+      workingDirectory: root,
+      environment: {
+        // CocoaPods 1.16 deletes a locked download-cache file before closing
+        // it, which fails on Windows. Project Pods and lockfiles still work.
+        if (runner.host.fileSystem case OpenFileDeletionPolicy(
+          canDeleteOpenFiles: false,
+        ))
+          'COCOAPODS_SKIP_CACHE': '1',
+        ...environment,
+      },
+      label: 'pod install',
+    );
+  } on ProcessException catch (error) {
+    throw CliError(
+      'Could not launch ${command.tool} in $root: $error\n${command.hint}',
+    );
+  }
+  final project = p.join(root, 'Pods', 'Pods.xcodeproj', 'project.pbxproj');
+  if (!exists(project)) {
+    throw CliError(
+      'pod install succeeded but $project is missing. Check the Podfile project generation settings.',
+    );
+  }
+  return true;
+}
+
+@internal
+final class PodCommand {
+  const PodCommand({
+    required this.tool,
+    required this.executable,
+    required this.hint,
+  });
+
+  final String tool;
+  final String executable;
+  final String hint;
+}
+
+/// Select the same launcher for installation and read-only diagnostics.
+@internal
+Future<PodCommand> resolvePodCommand<T extends PlatformHostInterface>(
+  ProcessRunner<T> runner,
+  String root, {
+  Map<String, String> environment = const {},
+}) async {
+  final p = runner.host.paths.context;
+  bool exists(String path) => runner.host.fileSystem.file(path).existsSync();
   final env = runner.host.environment.overlay(
     runner.effectiveEnvironment,
     environment,
@@ -38,35 +98,7 @@ Future<bool> installPods<T extends PlatformHostInterface>({
       : 'Install Ruby and CocoaPods (gem install cocoapods) and put pod on PATH.';
   if (executable == null) throw CliError('$tool not found. $hint');
 
-  try {
-    await runner.runTool(
-      executable,
-      [
-        if (bundled) ...['exec', 'pod'],
-        'install',
-      ],
-      workingDirectory: root,
-      environment: {
-        // CocoaPods 1.16 deletes a locked download-cache file before closing
-        // it, which fails on Windows. Project Pods and lockfiles still work.
-        if (runner.host.fileSystem case OpenFileDeletionPolicy(
-          canDeleteOpenFiles: false,
-        ))
-          'COCOAPODS_SKIP_CACHE': '1',
-        ...environment,
-      },
-      label: 'pod install',
-    );
-  } on ProcessException catch (error) {
-    throw CliError('Could not launch $tool in $root: $error\n$hint');
-  }
-  final project = p.join(root, 'Pods', 'Pods.xcodeproj', 'project.pbxproj');
-  if (!exists(project)) {
-    throw CliError(
-      'pod install succeeded but $project is missing. Check the Podfile project generation settings.',
-    );
-  }
-  return true;
+  return PodCommand(tool: tool, executable: executable, hint: hint);
 }
 
 /// RubyGems writes both an extensionless Ruby script and a batch launcher.

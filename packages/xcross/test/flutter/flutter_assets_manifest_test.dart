@@ -11,6 +11,7 @@ import 'package:cli_kit/shared/process/process_models.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_asset_transformer.dart';
+import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/flutter_assets_compiler.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/flutter/project/pubspec_info_reader.dart';
@@ -107,6 +108,7 @@ $appAssets''');
 
   Future<Map<String, List<String>>> bundle({
     Future<String> Function()? assembleAssets,
+    String? assembledFonts,
   }) async {
     // The host's own file system and path style, so the test also runs on
     // Windows (the iPhone test runtime is a Linux host).
@@ -115,6 +117,7 @@ $appAssets''');
       fileSystem: host.fileSystem,
       paths: host.paths.context,
       projectRoot: app,
+      assembledFonts: assembledFonts,
       flutterRoot: p.join(tmp.path, 'flutter'),
     );
     Directory(out).createSync();
@@ -194,6 +197,171 @@ $appAssets''');
     },
   );
 
+  test(
+    'keeps logical keys but encodes physical files and variants once',
+    () async {
+      writeProject();
+      const name = '日本 #1%20.png';
+      const encoded = '%E6%97%A5%E6%9C%AC%20%231%2520.png';
+      write(p.join(app, 'assets', 'img', name), 'app');
+      write(p.join(tmp.path, 'dep', 'assets', name), 'dep');
+      write(p.join(tmp.path, 'dep', 'assets', '2.0x', name), 'variant');
+      final manifest = await bundle();
+      expect(manifest['assets/img/$name'], ['assets/img/$name']);
+      expect(manifest['packages/dep/assets/$name'], [
+        'packages/dep/assets/$name',
+        'packages/dep/assets/2.0x/$name',
+      ]);
+      expect(
+        File(p.join(out, 'assets', 'img', encoded)).readAsStringSync(),
+        'app',
+      );
+      final dep = p.join(out, 'packages', 'dep', 'assets');
+      expect(File(p.join(dep, encoded)).readAsStringSync(), 'dep');
+      expect(File(p.join(dep, '2.0x', encoded)).readAsStringSync(), 'variant');
+      expect(File(p.join(dep, name)).existsSync(), isFalse);
+    },
+  );
+
+  test(
+    'font manifest resolves the encoded SDK subset, not the original',
+    () async {
+      writeProject(
+        appAssets: '''
+  fonts:
+    - family: Test
+      fonts:
+        - asset: 'assets/My%20#字.ttf'
+''',
+      );
+      final staged = p.join(tmp.path, 'sdk');
+      const encoded = 'My%20%23%E5%AD%97.ttf';
+      write(p.join(app, 'assets', 'My #字.ttf'), 'original');
+      write(p.join(staged, 'assets', encoded), 'subset');
+      final manifest = await bundle(assembledFonts: staged);
+      expect(manifest['assets/My #字.ttf'], ['assets/My #字.ttf']);
+      expect(
+        File(p.join(out, 'FontManifest.json')).readAsStringSync(),
+        '[{"family":"Test","fonts":[{"asset":"assets/$encoded"}]}]',
+      );
+      expect(File(p.join(out, 'assets', encoded)).readAsStringSync(), 'subset');
+    },
+  );
+
+  test(
+    'decodes package font URIs once and preserves literal percent',
+    () async {
+      writeProject(
+        appAssets: '''
+  fonts:
+    - family: Test
+      fonts:
+        - asset: packages/dep/My%20Font.ttf
+        - asset: assets/100%.ttf
+        - asset: assets/My%2520Font.ttf
+''',
+      );
+      write(p.join(tmp.path, 'dep', 'lib', 'My Font.ttf'), 'package');
+      write(p.join(app, 'assets', '100%.ttf'), 'percent');
+      write(p.join(app, 'assets', 'My%20Font.ttf'), 'literal');
+      final manifest = await bundle();
+      expect(
+        manifest.keys,
+        containsAll([
+          'packages/dep/My Font.ttf',
+          'assets/100%.ttf',
+          'assets/My%20Font.ttf',
+        ]),
+      );
+      expect(
+        File(p.join(out, 'packages/dep/My%20Font.ttf')).readAsStringSync(),
+        'package',
+      );
+      expect(
+        File(p.join(out, 'assets/100%25.ttf')).readAsStringSync(),
+        'percent',
+      );
+      expect(
+        File(p.join(out, 'assets/My%2520Font.ttf')).readAsStringSync(),
+        'literal',
+      );
+    },
+  );
+
+  test('preserves reserved escapes from the SDK font URI', () async {
+    writeProject(
+      appAssets: '''
+  fonts:
+    - family: Test
+      fonts:
+        - asset: assets/A%40B.ttf
+''',
+    );
+    final staged = p.join(tmp.path, 'sdk');
+    write(p.join(app, 'assets', 'A@B.ttf'), 'original');
+    write(p.join(staged, 'assets', 'A%40B.ttf'), 'subset');
+    final manifest = await bundle(assembledFonts: staged);
+    expect(manifest['assets/A@B.ttf'], ['assets/A@B.ttf']);
+    expect(
+      File(p.join(out, 'assets', 'A%40B.ttf')).readAsStringSync(),
+      'subset',
+    );
+    expect(File(p.join(out, 'assets', 'A@B.ttf')).existsSync(), isFalse);
+    expect(
+      File(p.join(out, 'FontManifest.json')).readAsStringSync(),
+      contains('assets/A%40B.ttf'),
+    );
+  });
+
+  for (final path in ['assets/A:B.ttf', 'assets/A%3AB.ttf']) {
+    test('allows $path on POSIX and rejects it on Windows', () {
+      expect(
+        FlutterAssetsCompiler.parseFontPath(
+          path,
+          p.Style.posix,
+        ).pathSegments.join('/'),
+        'assets/A:B.ttf',
+      );
+      expect(
+        () => FlutterAssetsCompiler.parseFontPath(path, p.Style.windows),
+        throwsA(isA<FlutterBuildError>()),
+      );
+    });
+  }
+
+  for (final path in [
+    '%2e%2e/outside.ttf',
+    'assets/..%2F..%2Foutside.ttf',
+    '%5Coutside.ttf',
+    '/outside.ttf',
+    'assets/%FF.ttf',
+  ]) {
+    test('rejects unsafe font path $path', () async {
+      writeProject(
+        appAssets:
+            '''
+  fonts:
+    - family: Test
+      fonts:
+        - asset: '$path'
+''',
+      );
+      final outside = p.join(tmp.path, 'outside.ttf');
+      write(outside, 'unchanged');
+      await expectLater(
+        bundle(),
+        throwsA(
+          isA<FlutterBuildError>().having(
+            (e) => e.toString(),
+            'message',
+            contains('Invalid font asset path'),
+          ),
+        ),
+      );
+      expect(File(outside).readAsStringSync(), 'unchanged');
+    });
+  }
+
   test('writes package font descriptors in flutter_tools order', () async {
     writeProject(
       depAssets: '''
@@ -201,16 +369,16 @@ $appAssets''');
   fonts:
     - family: Test
       fonts:
-        - asset: font.ttf
+        - asset: My%20font.ttf
           style: italic
           weight: 600''',
     );
-    write(p.join(tmp.path, 'dep', 'font.ttf'), 'font');
+    write(p.join(tmp.path, 'dep', 'My font.ttf'), 'font');
     await bundle();
     expect(
       File(p.join(out, 'FontManifest.json')).readAsStringSync(),
       '[{"family":"packages/dep/Test","fonts":[{"weight":600,'
-      '"style":"italic","asset":"packages/dep/font.ttf"}]}]',
+      '"style":"italic","asset":"packages/dep/My%20font.ttf"}]}]',
     );
   });
 

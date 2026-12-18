@@ -26,7 +26,7 @@ part 'swift_install_command.g.dart';
 
 @internal
 typedef SwiftInstallDevice =
-    Future<({String bundleId, String deviceName})> Function({
+    Future<DeviceInstallResult> Function({
       required String appPath,
       required String bundleId,
       required String? projectRoot,
@@ -148,7 +148,7 @@ final class SwiftInstallCommand<T extends PlatformHostInterface>
       _packOverride?.call(options: buildOptions, targetPlatform: 'iphone') ??
       features.swiftAppOperation.pack(options: buildOptions);
 
-  Future<({String bundleId, String deviceName})> _install({
+  Future<DeviceInstallResult> _install({
     required String appPath,
     required String bundleId,
     required String? projectRoot,

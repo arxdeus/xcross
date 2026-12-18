@@ -17,6 +17,7 @@ final class HotReloadConfig {
     required this.projectRoot,
     required this.outputDill,
     this.dartDefines = const [],
+    this.frontendOptions = const [],
     this.verbose = false,
     this.warmDill,
   });
@@ -46,6 +47,9 @@ final class HotReloadConfig {
   /// as `KEY=VALUE` strings, so a reload compiles with the same
   /// `FLUTTER_*` values as the installed kernel.
   final List<String> dartDefines;
+
+  /// SDK-specific incremental compiler flags, in addition to debug options.
+  final List<String> frontendOptions;
 
   /// Whether to emit verbose timing logs.
   final bool verbose;

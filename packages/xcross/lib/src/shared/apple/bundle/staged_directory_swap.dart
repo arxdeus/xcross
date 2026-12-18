@@ -17,6 +17,16 @@ import 'package:xcross/src/shared/swiftpm/recursive_directory_copy.dart';
 typedef DirectoryRenamer =
     Future<void> Function(Directory source, String destination);
 
+/// A sibling directory to publish alongside the primary directory. A null
+/// source removes a stale sibling as part of the same transaction.
+@internal
+final class DirectoryCompanion {
+  const DirectoryCompanion({required this.source, required this.destination});
+
+  final String? source;
+  final String destination;
+}
+
 /// How [StagedDirectorySwap.swap] handles persistent rename failures.
 @internal
 enum SwapFailurePolicy {
@@ -107,13 +117,20 @@ final class StagedDirectorySwap {
       _deleteQuietly(fileSystem.directory(paths.dirname(staging.path)));
 
   /// Moves [staging] (from [createStaging]) into place at [destination].
-  Future<void> swap(Directory staging, String destination) async {
-    switch (failurePolicy) {
-      case SwapFailurePolicy.copyFallback:
-        await _swapCopyFallback(staging, destination);
-      case SwapFailurePolicy.restoreBackup:
-        await _swapRestoreBackup(staging, destination);
+  Future<void> swap(
+    Directory staging,
+    String destination, {
+    DirectoryCompanion? companion,
+  }) {
+    // Destructive copy fallback cannot roll back a paired publication.
+    final paired =
+        companion != null &&
+        (companion.source != null ||
+            fileSystem.directory(companion.destination).existsSync());
+    if (paired || failurePolicy == SwapFailurePolicy.restoreBackup) {
+      return _swapRestoreBackup(staging, destination, companion: companion);
     }
+    return _swapCopyFallback(staging, destination);
   }
 
   Future<void> _swapCopyFallback(Directory staging, String destination) async {
@@ -138,56 +155,60 @@ final class StagedDirectorySwap {
     if (old != null) await _deleteQuietly(old);
   }
 
-  Future<void> _swapRestoreBackup(Directory staging, String destination) async {
-    final dest = fileSystem.directory(destination);
-    final baseName = paths.basename(destination);
-    final parentPath = paths.dirname(destination);
-    Directory? backupContainer;
-    String? backupTarget;
+  Future<void> _swapRestoreBackup(
+    Directory staging,
+    String destination, {
+    DirectoryCompanion? companion,
+  }) async {
+    final suffix = _random.nextInt(1 << 32).toRadixString(16);
+    final backup = fileSystem.directory(
+      paths.join(
+        paths.dirname(destination),
+        '${_prefix(destination)}backup-$suffix',
+      ),
+    );
+    final undo = <Future<void> Function()>[];
     var preserveBackup = false;
+
+    Future<void> move(String from, String to) async {
+      await _renameWithRetry(fileSystem.directory(from), to);
+      undo.add(() => _renameWithRetry(fileSystem.directory(to), from));
+    }
+
+    Future<void> install(String? source, String target) async {
+      if (fileSystem.directory(target).existsSync()) {
+        await backup.create(recursive: true);
+        await move(target, paths.join(backup.path, paths.basename(target)));
+      }
+      if (source != null) await move(source, target);
+    }
+
     try {
-      if (dest.existsSync()) {
-        final suffix = _random.nextInt(1 << 32).toRadixString(16);
-        backupContainer = fileSystem.directory(
-          paths.join(parentPath, '${_prefix(destination)}backup-$suffix'),
-        );
-        await backupContainer.create(recursive: true);
-        backupTarget = paths.join(backupContainer.path, baseName);
-        await _renameWithRetry(dest, backupTarget);
-        preserveBackup = true;
+      // Publish the primary last so a companion failure never touches it.
+      if (companion != null) {
+        await install(companion.source, companion.destination);
       }
-      try {
-        await _renameWithRetry(staging, destination);
-      } on Object catch (installError) {
-        if (backupTarget != null &&
-            fileSystem.directory(backupTarget).existsSync()) {
-          try {
-            await _renameWithRetry(
-              fileSystem.directory(backupTarget),
-              destination,
-            );
-            preserveBackup = false;
-            await _deleteQuietly(backupContainer!);
-          } on Object catch (restoreError) {
-            throw XcrossError(
-              'Failed to install staged app at $destination and failed to '
-              'restore previous app. Previous app backup preserved at '
-              '${backupContainer!.path}. Install error: $installError. '
-              'Restore error: $restoreError',
-            );
-          }
+      await install(staging.path, destination);
+    } on Object catch (installError) {
+      final failures = <Object>[];
+      for (final restore in undo.reversed) {
+        try {
+          await restore();
+        } on Object catch (error) {
+          failures.add(error);
         }
-        rethrow;
       }
-      preserveBackup = false;
-      if (backupContainer != null) {
-        await _deleteQuietly(backupContainer);
+      if (failures.isNotEmpty) {
+        preserveBackup = true;
+        throw XcrossError(
+          'Failed to install $destination: $installError. '
+          'Restore errors: $failures. Backup preserved at ${backup.path}.',
+        );
       }
+      rethrow;
     } finally {
       await discard(staging);
-      if (!preserveBackup && backupContainer != null) {
-        await _deleteQuietly(backupContainer);
-      }
+      if (!preserveBackup && backup.existsSync()) await _deleteQuietly(backup);
     }
   }
 

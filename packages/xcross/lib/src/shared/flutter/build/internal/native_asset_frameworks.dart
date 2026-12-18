@@ -59,6 +59,7 @@ final class NativeAssetFrameworks<T extends PlatformHostInterface> {
     String manifest,
     String outputDirectory, {
     String? projectRoot,
+    String? nativeAssetsRoot,
   }) {
     final Object? decoded;
     try {
@@ -80,6 +81,8 @@ final class NativeAssetFrameworks<T extends PlatformHostInterface> {
         'Invalid native assets manifest: ios_arm64 is not a map',
       );
     }
+    // An explicit SDK root is authoritative, even if an old assemble or
+    // default build directory still contains a complete framework.
     final directories = <String>[
       paths.join(outputDirectory, 'native_assets'),
       if (projectRoot != null)
@@ -99,14 +102,24 @@ final class NativeAssetFrameworks<T extends PlatformHostInterface> {
           .lastIndexWhere((part) => part.endsWith('.framework'));
       if (component < 0) continue;
       final frameworkPath = path.split('/').take(component + 1).join('/');
-      final candidates = paths.isAbsolute(frameworkPath)
+      final candidates = nativeAssetsRoot != null
+          ? [paths.join(nativeAssetsRoot, paths.basename(frameworkPath))]
+          : paths.isAbsolute(frameworkPath)
           ? [frameworkPath]
           : [
               for (final directory in directories)
                 paths.normalize(paths.join(directory, frameworkPath)),
             ];
       final found = candidates
-          .where((path) => fileSystem.directory(path).existsSync())
+          .where(
+            (path) => nativeAssetsRoot == null
+                ? fileSystem.directory(path).existsSync()
+                : fileSystem
+                      .file(
+                        paths.join(path, paths.basenameWithoutExtension(path)),
+                      )
+                      .existsSync(),
+          )
           .toList();
       if (found.isEmpty) {
         throw FlutterBuildError(

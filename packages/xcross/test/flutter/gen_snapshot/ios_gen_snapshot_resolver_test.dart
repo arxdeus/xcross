@@ -335,6 +335,25 @@ void main() {
       expect(server.requests, isEmpty);
     });
 
+    test('SDK-only resolution skips cached and remote compilers', () async {
+      const mode = IosGenSnapshotMode.release;
+      server.publish('3.47.0', mode, 'linux-x64');
+      final subject = resolver();
+      Future<IosGenSnapshot> resolve({bool sdkOnly = false}) => subject.resolve(
+        flutterRoot: flutterRoot,
+        engineDirectory: engineDirectory,
+        mode: mode,
+        sdkOnly: sdkOnly,
+      );
+      expect((await resolve()).source, IosGenSnapshotSource.download);
+      server.requests.clear();
+      await expectLater(
+        resolve(sdkOnly: true),
+        throwsA(isA<XcrossBuildError>()),
+      );
+      expect(server.requests, isEmpty);
+    });
+
     test('downloads again when the cached executable was altered', () async {
       server.publish('3.47.0', IosGenSnapshotMode.release, 'linux-x64');
       final first = await resolver().resolve(
@@ -945,6 +964,53 @@ void main() {
               mode: IosGenSnapshotMode.release,
             );
         expect(resolved.source, IosGenSnapshotSource.download);
+      });
+
+      test(
+        'SDK-only resolution prefers the engine compiler to a matching pin',
+        () async {
+          final path = fakeCompiler('3.13.0');
+          final host = MacOSHost(architecture: 'arm64');
+          final subject = _resolver(
+            MacOSIosGenSnapshotHost(host),
+            host,
+            cacheRoot: cacheRoot,
+            httpClient: _rejectingClient,
+            pins: {_engine: XcrossIosGenSnapshotPin(release: path)},
+          );
+          Future<IosGenSnapshot> resolve() => subject.resolve(
+            flutterRoot: flutterRoot,
+            engineDirectory: engineDirectory,
+            mode: IosGenSnapshotMode.release,
+            sdkOnly: true,
+          );
+          final bundled = File(p.join(engineDirectory, 'gen_snapshot_arm64'))
+            ..createSync(recursive: true);
+          expect((await resolve()).executable, bundled.path);
+          bundled.deleteSync();
+          final resolved = await resolve();
+          expect(resolved.source, IosGenSnapshotSource.pinned);
+          expect(resolved.executable, path);
+          expect(server.requests, isEmpty);
+        },
+      );
+
+      test('SDK-only engine pin outranks a conflicting version pin', () async {
+        final exact = fakeCompiler('3.13.0');
+        final resolved =
+            await resolver(
+              pins: {
+                '3.47.0': const XcrossIosGenSnapshotPin(release: 'other-sdk'),
+                _engine: XcrossIosGenSnapshotPin(release: exact),
+              },
+            ).resolve(
+              flutterRoot: flutterRoot,
+              engineDirectory: engineDirectory,
+              mode: IosGenSnapshotMode.release,
+              sdkOnly: true,
+            );
+        expect(resolved.executable, exact);
+        expect(server.requests, isEmpty);
       });
 
       test('a verified cache wins over a pin', () async {

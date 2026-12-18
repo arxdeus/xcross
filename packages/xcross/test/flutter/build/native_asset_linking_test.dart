@@ -7,6 +7,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cli_kit/host/linux/linux_host.dart';
+import 'package:cli_kit/host/shared/posix_paths.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:darwin_sdk_kit/target/iphone/iphone_build_platform.dart';
 import 'package:path/path.dart' as p;
@@ -19,9 +20,53 @@ import '../../host_operations_fixtures.dart';
 import 'support/native_asset_framework_fixtures.dart';
 
 void main() {
-  final fixtureHost = LinuxHost();
+  final fixtureHost = LinuxHost(paths: PosixPaths(context: p.context));
   final frameworkService = nativeFrameworkService(
     fixtureRunner(fixtureHost, log: fixtureLog()),
+  );
+
+  Uint8List image(int type, int uuid) =>
+      (ByteData(56)
+            ..setUint32(0, 0xfeedfacf, Endian.little)
+            ..setUint32(4, 0x0100000c, Endian.little)
+            ..setUint32(12, type, Endian.little)
+            ..setUint32(16, 1, Endian.little)
+            ..setUint32(20, 24, Endian.little)
+            ..setUint32(32, 0x1b, Endian.little)
+            ..setUint32(36, 24, Endian.little)
+            ..setUint8(55, uuid))
+          .buffer
+          .asUint8List();
+
+  test(
+    'an explicit hook root stages only its UUID, never stale output',
+    () async {
+      final project = Directory.systemTemp.createTempSync('dn-hooks-');
+      addTearDown(() => project.deleteSync(recursive: true));
+      final output = p.join(project.path, 'assemble');
+      final root = p.join(project.path, 'custom', 'native_assets', 'ios');
+      File binary(String directory) =>
+          File(p.join(directory, 'foo.framework', 'foo'))
+            ..createSync(recursive: true);
+      final fresh = binary(root)..writeAsBytesSync(image(6, 2));
+      List<String> collect() => frameworkService.collect(
+        '{"native-assets":{"ios_arm64":{"foo":["absolute","@rpath/foo.framework/foo"]}}}',
+        output,
+        projectRoot: project.path,
+        nativeAssetsRoot: root,
+      );
+      expect(collect(), [fresh.parent.path]);
+      binary(
+        p.join(project.path, 'build', 'native_assets', 'ios'),
+      ).writeAsBytesSync(image(6, 1));
+      binary(p.join(output, 'native_assets')).writeAsBytesSync(image(6, 1));
+      final staged = (await frameworkService.stage(collect(), output)).single;
+      expect(File(p.join(staged, 'foo')).readAsBytesSync(), image(6, 2));
+      fresh.deleteSync();
+      expect(collect, throwsA(isA<XcrossBuildError>()));
+      fresh.parent.deleteSync();
+      expect(collect, throwsA(isA<XcrossBuildError>()));
+    },
   );
 
   test(
@@ -39,18 +84,6 @@ void main() {
       final dwarf = File('$source$suffix');
       Future<bool> reuse() =>
           frameworkService.stageMatchingDsym(source, staged, root.path);
-      Uint8List image(int type, int uuid) =>
-          (ByteData(56)
-                ..setUint32(0, 0xfeedfacf, Endian.little)
-                ..setUint32(4, 0x0100000c, Endian.little)
-                ..setUint32(12, type, Endian.little)
-                ..setUint32(16, 1, Endian.little)
-                ..setUint32(20, 24, Endian.little)
-                ..setUint32(32, 0x1b, Endian.little)
-                ..setUint32(36, 24, Endian.little)
-                ..setUint8(55, uuid))
-              .buffer
-              .asUint8List();
       binary.writeAsBytesSync(image(6, 0));
       expect(await reuse(), isFalse);
       dwarf.parent.createSync(recursive: true);

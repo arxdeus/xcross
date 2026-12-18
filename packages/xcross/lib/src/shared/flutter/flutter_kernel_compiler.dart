@@ -111,7 +111,7 @@ final class FlutterKernelCompiler<T extends PlatformHostInterface> {
 
     if (!runtime.host.fileSystem.file(outputDill).existsSync()) {
       throw FlutterBuildError(
-        'FlutterDebugBundler: kernel snapshot did not produce $outputDill',
+        'FlutterKernelCompiler: kernel snapshot did not produce $outputDill',
       );
     }
     final recordedUses = recordedUsesPath(engineCache, outputDill);
@@ -119,7 +119,7 @@ final class FlutterKernelCompiler<T extends PlatformHostInterface> {
       final file = runtime.host.fileSystem.file(recordedUses);
       if (!file.existsSync() || file.lengthSync() == 0) {
         throw FlutterBuildError(
-          'FlutterDebugBundler: kernel snapshot did not produce '
+          'FlutterKernelCompiler: kernel snapshot did not produce '
           '$recordedUses',
         );
       }
@@ -155,14 +155,14 @@ final class FlutterKernelCompiler<T extends PlatformHostInterface> {
   ) {
     if (!runtime.host.fileSystem.file(compiler.snapshot).existsSync()) {
       throw FlutterBuildError(
-        'FlutterDebugBundler: frontend_server snapshot missing at '
+        'FlutterKernelCompiler: frontend_server snapshot missing at '
         '${compiler.snapshot}.\n'
         'Run `<FLUTTER_ROOT>/bin/dart --version` once to materialize.',
       );
     }
     if (!runtime.host.fileSystem.file(compiler.runtime).existsSync()) {
       throw FlutterBuildError(
-        'FlutterDebugBundler: ${compiler.runtimeName} not at '
+        'FlutterKernelCompiler: ${compiler.runtimeName} not at '
         '${compiler.runtime}',
       );
     }
@@ -172,7 +172,7 @@ final class FlutterKernelCompiler<T extends PlatformHostInterface> {
     );
     if (!runtime.host.fileSystem.file(platformDill).existsSync()) {
       throw FlutterBuildError(
-        'FlutterDebugBundler: ${engineCache.patchedSdkRoot} is missing\n'
+        'FlutterKernelCompiler: ${engineCache.patchedSdkRoot} is missing\n'
         'platform_strong.dill. Try deleting '
         '`bin/cache/artifacts/engine/common/` and rerunning.',
       );

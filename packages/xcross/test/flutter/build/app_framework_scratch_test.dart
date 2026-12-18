@@ -11,12 +11,10 @@ import 'package:cli_kit/host/linux/linux_host.dart';
 import 'package:darwin_sdk_kit/target/iphone/iphone_target.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
-import 'package:xcross/src/shared/flutter/build/dart_plugin_registrant.dart';
-import 'package:xcross/src/shared/flutter/build/flutter_debug_bundler.dart';
+import 'package:xcross/src/shared/dart_ios/app_framework.dart';
+import 'package:xcross/src/shared/dart_ios/build_model.dart';
 import 'package:xcross/src/shared/flutter/build/internal/toolchain.dart';
-import 'package:xcross/src/shared/flutter/flutter_assets_compiler.dart';
-import 'package:xcross/src/shared/flutter/flutter_kernel_compiler.dart';
-import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
+import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
 import 'package:xcross/src/target/iphone/flutter/iphone_flutter_target.dart';
 
 import '../flutter_test_runtime.dart';
@@ -32,6 +30,7 @@ void main() {
       final selected = Directory(p.join(project.path, 'selected-host-temp'))
         ..createSync();
       final host = LinuxHost(
+        architecture: 'arm64',
         currentDirectory: project.path,
         temporaryDirectory: selected.path,
       );
@@ -52,29 +51,23 @@ done
 printf '%s' "$source" > "$output"
 ''');
       host.fileSystem.makeExecutable(compiler.path);
-      final framework = p.join(project.path, 'App.framework');
-      final bundler = FlutterDebugBundler(
-        runtime: runtime,
-        kernel: FlutterKernelCompiler(
-          runtime: runtime,
-          registrant: DartPluginRegistrant(host.fileSystem, host.paths.context),
-          projectRoot: project.path,
-          flutterRoot: '/unused',
+      File(
+        p.join(project.path, 'pubspec.yaml'),
+      ).writeAsStringSync('name: demo');
+      final bundler = DartAppFramework(
+        DartIosBuildContext(
+          request: DartIosBuildRequest(
+            runtime: runtime,
+            projectRoot: project.path,
+            bundleId: 'org.example.demo',
+            options: const FlutterBuildOptions(),
+          ),
+          flutterRoot: '/flutter',
         ),
-        assets: FlutterAssetsCompiler(
-          paths: host.paths.context,
-          fileSystem: host.fileSystem,
-          projectRoot: project.path,
-          flutterRoot: '/unused',
-        ),
-        projectRoot: project.path,
-        flutterRoot: '/unused',
-        outputDir: project.path,
-        deploymentTarget: IosDeploymentTarget(
-          '13.0',
-          platform: runtime.target.buildPlatform,
-        ),
+        runtime.engineCache('/flutter'),
+        'stub',
       );
+      final framework = bundler.appFramework;
       await bundler.buildAppStub(
         framework,
         Toolchain(clang: compiler.path, iosSdk: '/unused', linker: '/unused'),

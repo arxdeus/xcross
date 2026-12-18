@@ -26,7 +26,7 @@ part 'compose_install_command.g.dart';
 
 @internal
 typedef ComposeInstallDevice =
-    Future<({String bundleId, String deviceName})> Function({
+    Future<DeviceInstallResult> Function({
       required String appPath,
       required String bundleId,
       required String? projectRoot,
@@ -167,7 +167,7 @@ final class ComposeInstallCommand<T extends PlatformHostInterface>
         requireRunnableApp: true,
       );
 
-  Future<({String bundleId, String deviceName})> _install({
+  Future<DeviceInstallResult> _install({
     required String appPath,
     required String bundleId,
     required String? projectRoot,

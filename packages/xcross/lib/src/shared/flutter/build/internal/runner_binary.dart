@@ -6,7 +6,13 @@ import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/launch_screen/storyboardc/launch_storyboard_compiler.dart';
 
 @internal
-typedef RunnerStoryboard = ({String directory, CompiledStoryboard compiled});
+@immutable
+final class RunnerStoryboard {
+  const RunnerStoryboard({required this.directory, required this.compiled});
+
+  final String directory;
+  final CompiledStoryboard compiled;
+}
 
 /// Result of building the ObjC Runner shim: the xcframework used and the
 /// linked Runner binary path.

@@ -71,7 +71,7 @@ final class FrontendServerSession {
         .create(recursive: true);
 
     options.onTrace?.call(
-      '[frontend_server] running: ${options.dart} ${args.join(' ')}',
+      '[frontend_server] running: ${options.dart} ${args.map(_traceArgument).join(' ')}',
     );
     if (_process != null) {
       throw FrontendServerException('frontend_server already running');
@@ -80,6 +80,14 @@ final class FrontendServerSession {
     _process = proc;
     _queue = StreamQueue<String>(proc.output);
     _diagnosticsSubscription = proc.diagnostics.listen(diagnostics);
+  }
+
+  static String _traceArgument(String argument) {
+    if (!argument.startsWith('-D')) return argument;
+    final separator = argument.indexOf('=');
+    return separator < 0
+        ? '-D<redacted>'
+        : '${argument.substring(0, separator)}=<redacted>';
   }
 
   List<String> _spawnArguments() {

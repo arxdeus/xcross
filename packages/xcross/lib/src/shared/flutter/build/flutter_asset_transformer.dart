@@ -56,7 +56,7 @@ final class FlutterAssetTransformer<T extends PlatformHostInterface> {
             if (variant case {'asset': final String key})
               key: paths.joinAll([
                 directory,
-                ...Uri(pathSegments: key.split('/')).path.split('/'),
+                ...encodedAssetPath(key).split('/'),
               ]),
     };
   }

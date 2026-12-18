@@ -6,7 +6,7 @@ import 'package:darwin_sdk_kit/target/iphone/iphone_build_platform.dart';
 import 'package:darwin_sdk_kit/target/simulator/simulator_build_platform.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/apple/lld_linker_version.dart';
-import 'package:xcross/src/shared/flutter/build/flutter_debug_bundler.dart';
+import 'package:xcross/src/shared/dart_ios/app_framework.dart';
 import 'package:xcross/src/shared/flutter/build/internal/toolchain.dart';
 import 'package:xcross/src/shared/flutter/build/runner_shim.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
@@ -22,7 +22,7 @@ void main() {
       iosSdk: '/simulator-sdk',
       linker: '/ld64.lld',
     );
-    final app = FlutterDebugBundler.appStubClangArgs(
+    final app = DartAppFramework.appStubClangArgs(
       toolchain: toolchain,
       stubSource: '/stub.c',
       outputBinary: '/App',
@@ -76,7 +76,7 @@ void main() {
         linker: '/toolchain/ld64.lld',
       );
 
-      final appArgs = FlutterDebugBundler.appStubClangArgs(
+      final appArgs = DartAppFramework.appStubClangArgs(
         toolchain: toolchain,
         stubSource: '/tmp/debug_app.c',
         outputBinary: '/tmp/App',
@@ -113,7 +113,7 @@ void main() {
       // flutter_tools writes Flutter's own floor (the engine's
       // MinimumOSVersion), not the app's deployment target; native Xcode
       // 26.6 with IPHONEOS_DEPLOYMENT_TARGET 16.0 ships 15.0 here.
-      final plist = FlutterDebugBundler.appFrameworkInfoPlist('15.0');
+      final plist = DartAppFramework.appFrameworkInfoPlist('15.0');
       expect(plist, contains('<key>MinimumOSVersion</key>'));
       expect(plist, contains('<string>15.0</string>'));
       expect(plist, isNot(contains('<string>15.6</string>')));

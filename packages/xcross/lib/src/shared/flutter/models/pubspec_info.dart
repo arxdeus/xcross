@@ -15,12 +15,17 @@ final class PubspecInfo {
     this.assetEntries = const [],
     this.fonts = const [],
     this.shaders = const [],
+    this.directDependencies = const {},
     this.dependencies = const [],
+    this.defaultFlavor,
     this.version,
   });
 
   /// The `version:` key, such as `1.0.0+1`.
   final String? version;
+
+  /// The SDK manifest's default when the CLI does not select a flavor.
+  final String? defaultFlavor;
 
   /// [version] when it is a valid semantic version, as flutter_tools requires
   /// (`FlutterManifest.appVersion`); `null` otherwise.
@@ -76,5 +81,9 @@ final class PubspecInfo {
   final List<PubspecShader> shaders;
 
   /// Package names under `dependencies:` (excluding `dev_dependencies`).
+  final Set<String> directDependencies;
+
+  /// Locked package names excluding direct dev dependencies, or the direct
+  /// dependencies when no lock data is available.
   final List<String> dependencies;
 }

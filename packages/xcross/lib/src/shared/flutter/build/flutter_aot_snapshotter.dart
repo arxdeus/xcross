@@ -18,12 +18,8 @@ typedef IosAotCompilerLocator =
       required String flutterRoot,
       required String engineDirectory,
       required IosGenSnapshotMode mode,
+      bool sdkOnly,
     });
-
-/// Creates the snapshotter once [engineCache] has its artifacts in place.
-@internal
-typedef FlutterAotSnapshotterFactory<T extends PlatformHostInterface> =
-    Future<FlutterAotSnapshotter<T>> Function(IosEngineCache<T> engineCache);
 
 /// Compiles an AOT kernel into `App.framework/App` the way `flutter build
 /// ios` does: `gen_snapshot --snapshot_kind=app-aot-macho-dylib` writes the
@@ -35,6 +31,33 @@ final class FlutterAotSnapshotter<T extends PlatformHostInterface> {
     required this.compiler,
     this.minimumOsVersion = fallbackMinimumOsVersion,
   });
+
+  /// Use the same engine directory and artifact policy for the compiler as
+  /// for the embedded framework. JIT builds need no AOT host tools.
+  static Future<FlutterAotSnapshotter<H>?> forEngine<
+    H extends PlatformHostInterface
+  >(FlutterBuildRuntime<H> runtime, IosEngineCache<H> engine) async {
+    final mode = engine.mode.genSnapshotMode;
+    if (mode == null) return null;
+    final locate = runtime.aotCompilers;
+    if (locate == null) {
+      throw FlutterBuildError(
+        '${engine.mode.name} builds need the iOS AOT compiler, which '
+        'this xcross host does not provide.',
+      );
+    }
+    return FlutterAotSnapshotter(
+      runtime: runtime,
+      compiler: await locate(
+        flutterRoot: engine.flutterRoot,
+        engineDirectory: engine.engineDirectory,
+        mode: mode,
+        sdkOnly: engine.sdkOnly,
+      ),
+      minimumOsVersion:
+          engine.engineMinimumOsVersion ?? fallbackMinimumOsVersion,
+    );
+  }
 
   final FlutterBuildRuntime<T> runtime;
 

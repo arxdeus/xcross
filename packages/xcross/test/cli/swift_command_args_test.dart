@@ -39,6 +39,7 @@ import 'package:xcross/src/shared/models/pack_result.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_build_options.dart';
 import 'package:xcross/src/target/iphone/device/core_device_launch_profile.dart';
 import 'package:xcross/src/target/iphone/device/device_backend.dart';
+import 'package:xcross/src/target/iphone/device/device_bundle_signing.dart';
 import 'package:xcross/src/target/iphone/device/device_run_operation.dart';
 import 'package:xcross/src/target/iphone/swift_app/iphone_swift_app_target.dart';
 import 'package:xcross/src/target/simulator/swift_app/simulator_swift_app_target.dart';
@@ -652,7 +653,10 @@ void main() {
                     selector: selector,
                     mode: mode,
                   ));
-                  return (bundleId: bundleId, deviceName: 'Test iPhone');
+                  return DeviceInstallResult(
+                    bundleId: bundleId,
+                    deviceName: 'Test iPhone',
+                  );
                 },
           ),
         );

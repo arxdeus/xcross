@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 
-part of 'flutter_install_command.dart';
+part of 'ios_app_install_command.dart';
 
 // **************************************************************************
 // CliGenerator
@@ -17,8 +17,8 @@ T _$enumValueHelper<T>(Map<T, String> enumValues, String source) => enumValues
     )
     .key;
 
-FlutterInstallArgs _$parseFlutterInstallArgsResult(ArgResults result) =>
-    FlutterInstallArgs()
+IosAppInstallArgs _$parseIosAppInstallArgsResult(ArgResults result) =>
+    IosAppInstallArgs()
       ..target = result['target'] as String
       ..flavor = result['flavor'] as String?
       ..dartDefine = result['dart-define'] as List<String>
@@ -49,7 +49,7 @@ const _$DeviceConnectionEnumMapBuildCli = <DeviceConnection, String>{
   DeviceConnection.both: 'both',
 };
 
-ArgParser _$populateFlutterInstallArgsParser(ArgParser parser) => parser
+ArgParser _$populateIosAppInstallArgsParser(ArgParser parser) => parser
   ..addOption(
     'target',
     abbr: 't',
@@ -71,13 +71,13 @@ ArgParser _$populateFlutterInstallArgsParser(ArgParser parser) => parser
   )
   ..addFlag(
     'pub',
-    help: 'Run "flutter pub get" before building.',
+    help: 'Run the SDK pub get command before building.',
     defaultsTo: true,
   )
   ..addOption(
     'app',
     help:
-        'Install an existing .app bundle instead of building the current Flutter project.',
+        'Install an existing .app bundle instead of building the current project.',
   )
   ..addFlag(
     'release',
@@ -114,11 +114,7 @@ ArgParser _$populateFlutterInstallArgsParser(ArgParser parser) => parser
         'Obfuscate Dart symbol names. Requires --split-debug-info; applies to profile and release builds.',
     negatable: false,
   )
-  ..addOption(
-    'device-id',
-    abbr: 'd',
-    help: 'Target device id or name (flutter-style).',
-  )
+  ..addOption('device-id', abbr: 'd', help: 'Target device id or name.')
   ..addOption('udid', abbr: 'u', help: 'Target device UDID.')
   ..addFlag('usb', help: 'Search USB devices only.', negatable: false)
   ..addFlag('wifi', help: 'Search Wi-Fi devices only.', negatable: false)
@@ -130,11 +126,11 @@ ArgParser _$populateFlutterInstallArgsParser(ArgParser parser) => parser
   )
   ..addFlag('verbose', abbr: 'v', help: 'Verbose output.', negatable: false);
 
-final _$parserForFlutterInstallArgs = _$populateFlutterInstallArgsParser(
+final _$parserForIosAppInstallArgs = _$populateIosAppInstallArgsParser(
   ArgParser(),
 );
 
-FlutterInstallArgs parseFlutterInstallArgs(List<String> args) {
-  final result = _$parserForFlutterInstallArgs.parse(args);
-  return _$parseFlutterInstallArgsResult(result);
+IosAppInstallArgs parseIosAppInstallArgs(List<String> args) {
+  final result = _$parserForIosAppInstallArgs.parse(args);
+  return _$parseIosAppInstallArgsResult(result);
 }

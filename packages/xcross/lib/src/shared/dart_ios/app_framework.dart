@@ -6,6 +6,8 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/lld_linker_version.dart';
+import 'package:xcross/src/shared/dart_ios/build_model.dart';
+import 'package:xcross/src/shared/dart_ios/native_assets.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_aot_snapshotter.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_asset_transformer.dart';
 import 'package:xcross/src/shared/flutter/build/icon_tree_shaker.dart';
@@ -16,122 +18,81 @@ import 'package:xcross/src/shared/flutter/constants.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/flutter_assets_compiler.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
-import 'package:xcross/src/shared/flutter/flutter_kernel_compiler.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 
-/// Assembles `App.framework` (debug/JIT mode) for a Flutter iOS app without
-/// invoking `xcrun` or `flutter_tools.snapshot assemble`.
-///
-/// Cross-platform path for hosts where `xcrun` is unavailable.
-///
-/// Pipeline:
-///   1. Download iOS engine artifacts via [IosEngineCache] if missing.
-///   2. Run `frontend_server` → `app.dill` (Dart kernel for JIT).
-///   3. Bundle `flutter_assets/` (kernel blob, snapshot data, manifests).
-///   4. Build App stub Mach-O dylib via clang + ld64.lld from PATH.
-///   5. Write `App.framework/Info.plist`.
-///
+/// Packages a compiled kernel and its assets into the iOS App.framework.
+/// SDKs supply their own kernel and native asset build, never a build mode flag
+/// that switches between pipelines.
 @internal
-final class FlutterDebugBundler<T extends PlatformHostInterface> {
-  FlutterDebugBundler({
-    required this.runtime,
-    required this.kernel,
-    required this.assets,
-    required this.projectRoot,
-    required this.flutterRoot,
-    required this.outputDir,
-    required this.deploymentTarget,
-    this.assembleAssets,
-    this.entrypoint = 'lib/main.dart',
-    this.treeShakeIcons = false,
-    this.snapshotter,
-    this.splitDebugInfo,
-    this.obfuscate = false,
-  });
-  final FlutterBuildRuntime<T> runtime;
-  final FlutterKernelCompiler<T> kernel;
-  final FlutterAssetsCompiler assets;
-  final String projectRoot;
-  final String flutterRoot;
+final class DartAppFramework<T extends PlatformHostInterface> {
+  DartAppFramework(this.context, this.engine, String outputName)
+    : outputDir = context.runtime.policy.buildDirectory(
+        context.projectRoot,
+        outputName,
+      );
+
+  final DartIosBuildContext<T> context;
+  final IosEngineCache<T> engine;
   final String outputDir;
-  final IosDeploymentTarget deploymentTarget;
-  final Future<String> Function()? assembleAssets;
+  FlutterBuildRuntime<T> get runtime => context.runtime;
+  IosDeploymentTarget get deploymentTarget => context.deploymentTarget;
+  String get appFramework => p.join(outputDir, 'App.framework');
+  String get assetsDir => p.join(appFramework, 'flutter_assets');
 
-  /// Dart entrypoint to compile (default: `lib/main.dart`).
-  final String entrypoint;
-
-  /// Whether icon fonts are subset to the glyphs the app uses.
-  final bool treeShakeIcons;
-
-  /// Creates the compiler of the kernel to native code for profile and
-  /// release builds; `null` builds the debug (JIT) framework.
-  final FlutterAotSnapshotterFactory<T>? snapshotter;
-
-  /// `--split-debug-info` directory for AOT builds.
-  final String? splitDebugInfo;
-
-  /// `--obfuscate` for AOT builds.
-  final bool obfuscate;
-
-  bool get _precompiled => snapshotter != null;
-  Future<String> build() async {
-    final engineCache = runtime.engineCache(
-      flutterRoot,
-      mode: kernel.buildMode,
-    );
-    await runtime.runner.log.logStep(
-      'Fetching Flutter engine artifacts',
-      engineCache.ensureArtifactsAvailable,
-    );
-
-    final aot = await snapshotter?.call(engineCache);
-    runtime.runner.log.logTrace('resolving iOS debug toolchain');
-    final toolchain = _precompiled ? null : await _resolveToolchain();
-
-    runtime.runner.log.logTrace('preparing App.framework output');
-    await runtime.host.fileSystem.directory(outputDir).create(recursive: true);
-
-    final appFramework = p.join(outputDir, 'App.framework');
-    final assetsDir = p.join(appFramework, 'flutter_assets');
-
-    final appDir = runtime.host.fileSystem.directory(appFramework);
+  Future<void> build({
+    required String appDill,
+    required FlutterAotSnapshotter<T>? aot,
+    required Future<IosNativeAssetsBuildResult> Function() nativeAssets,
+    String? assetSection,
+    String? assembledFonts,
+    IconTreeShaker<T>? icons,
+  }) async {
+    final fs = runtime.host.fileSystem;
+    final paths = runtime.host.paths.context;
+    final options = context.options;
+    final appDir = fs.directory(appFramework);
     if (appDir.existsSync()) await appDir.delete(recursive: true);
-    await runtime.host.fileSystem.directory(assetsDir).create(recursive: true);
+    await fs.directory(assetsDir).create(recursive: true);
 
-    final appDill = await kernel.compile(engineCache);
-    final pubspec = runtime.pubspecs.loadSync(projectRoot);
-    if (treeShakeIcons) await engineCache.ensureFontSubsetAvailable();
-
+    // A transformer may need assembled assets before the native build would
+    // normally run. Both it and the manifest copy must use the same result.
+    late final staged = nativeAssets();
+    final assets = FlutterAssetsCompiler(
+      paths: paths,
+      fileSystem: fs,
+      projectRoot: context.projectRoot,
+      flutterRoot: engine.flutterRoot,
+      flavor: options.flavor,
+      assetSection: assetSection,
+      assembledFonts: assembledFonts,
+    );
     await runtime.runner.log.logStep(
-      'Bundling assets',
+      'Bundling iOS assets',
       () => assets.bundle(
         assetsDir: assetsDir,
         appDill: appDill,
-        vmSnapshotData: engineCache.vmSnapshotData,
-        isolateSnapshotData: engineCache.isolateSnapshotData,
-        pubspec: pubspec,
+        vmSnapshotData: engine.vmSnapshotData,
+        isolateSnapshotData: engine.isolateSnapshotData,
+        // Dependency resolution may have changed the lockfile since validation.
+        pubspec: runtime.pubspecs.loadSync(
+          context.projectRoot,
+          assetSection: assetSection,
+        ),
         transformer: FlutterAssetTransformer(
           runner: runtime.runner,
-          dart: engineCache.dart,
-          buildMode: kernel.buildMode,
-          projectRoot: projectRoot,
-          assembleAssets: assembleAssets,
+          dart: engine.dart,
+          buildMode: options.buildMode,
+          projectRoot: context.projectRoot,
+          assembleAssets: () async =>
+              paths.dirname((await staged).manifestPath),
         ),
         shaders: ImpellerShaderCompiler(
           runner: runtime.runner,
-          impellerc: engineCache.impellerc,
-          shaderLib: engineCache.shaderLib,
+          impellerc: engine.impellerc,
+          shaderLib: engine.shaderLib,
         ),
-        icons: treeShakeIcons
-            ? IconTreeShaker(
-                runner: runtime.runner,
-                dart: engineCache.dart,
-                constFinder: engineCache.constFinder,
-                fontSubset: engineCache.fontSubset,
-                recordedUsesPath: kernel.recordedUsesPath(engineCache, appDill),
-              )
-            : null,
-        precompiled: _precompiled,
+        icons: icons,
+        precompiled: aot != null,
       ),
     );
 
@@ -140,28 +101,35 @@ final class FlutterDebugBundler<T extends PlatformHostInterface> {
         appDill: appDill,
         appFramework: appFramework,
         objectFile: p.join(outputDir, 'app.o'),
-        splitDebugInfo: splitDebugInfo,
-        obfuscate: obfuscate,
+        splitDebugInfo: options.splitDebugInfo,
+        obfuscate: options.obfuscate,
       );
     } else {
-      await buildAppStub(appFramework, toolchain!);
+      await buildAppStub(appFramework, await _resolveToolchain());
     }
 
     runtime.runner.log.logTrace('writing App.framework Info.plist');
     _writeAppFrameworkInfoPlist(
       appFramework,
-      engineCache.engineMinimumOsVersion ??
+      aot?.minimumOsVersion ??
+          engine.engineMinimumOsVersion ??
           FlutterAotSnapshotter.fallbackMinimumOsVersion,
     );
-
-    return appFramework;
+    final manifest = (await staged).manifestPath;
+    runtime.notices.copy(
+      sourceFlutterAssetsDirectory: paths.dirname(manifest),
+      destinationFlutterAssetsDirectory: assetsDir,
+    );
+    await fs
+        .file(manifest)
+        .copy(paths.join(assetsDir, 'NativeAssetsManifest.json'));
   }
 
   Future<Toolchain> _resolveToolchain() async {
     final darwin = runtime.sdkRepository.current();
     if (darwin == null) {
       throw FlutterBuildError(
-        'FlutterDebugBundler: no usable toolchain. No Darwin SDK found.\n'
+        'App.framework: no usable toolchain. No Darwin SDK found.\n'
         'Install with `xcross sdk install <Xcode.xip|Xcode.app>` first.',
       );
     }
@@ -214,7 +182,7 @@ final class FlutterDebugBundler<T extends PlatformHostInterface> {
             .existsSync();
         if (!outputBinaryExists) {
           throw FlutterBuildError(
-            'FlutterDebugBundler: clang did not produce $outputBinary',
+            'App.framework: clang did not produce $outputBinary',
           );
         }
 

@@ -12,6 +12,7 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/host/windows/apple/windows_command_line_spiller.dart';
 import 'package:xcross/src/shared/artifact/embedded_extension.dart';
+import 'package:xcross/src/shared/cocoapods/pod_products.dart';
 import 'package:xcross/src/shared/flutter/build/app_extension_builder.dart';
 import 'package:xcross/src/shared/flutter/build/ios_app_extensions.dart';
 import 'package:xcross/src/shared/flutter/build/ios_bundle_versions.dart';
@@ -23,6 +24,7 @@ import '../flutter_test_runtime.dart';
 
 IosAppExtension _extension({
   String name = 'Share Extension',
+  String? deploymentTarget,
   String bundleId = 'com.example.App.Share-Extension',
   List<String> sources = const [
     '/ios/Share Extension/ShareViewController.swift',
@@ -37,7 +39,7 @@ IosAppExtension _extension({
   resources: resources,
   entitlementsPath: null,
   swiftVersion: '5.0',
-  deploymentTarget: null,
+  deploymentTarget: deploymentTarget,
   appGroups: appGroups,
 );
 
@@ -301,7 +303,7 @@ void main() {
 
     test(
       testOn: '!windows',
-      'spills oversized swiftc arguments via CommandLineSpiller',
+      'spills swiftc arguments and isolates widget pod products by target',
       () async {
         final temp = Directory.systemTemp.createTempSync('xcross_appex_spill_');
         addTearDown(() => temp.deleteSync(recursive: true));
@@ -401,7 +403,10 @@ void main() {
           resolveLd64Lld: () async => '/bin/ld64.lld',
           runChecked: (executable, arguments, {required label}) async {
             recorded.add(arguments);
-            File(p.join(outDir, 'Share Extension.appex', 'Share Extension'))
+            final name = recorded.length == 1
+                ? 'DartNativeWidgets'
+                : 'Share Extension';
+            File(p.join(outDir, '$name.appex', name))
               ..createSync(recursive: true)
               ..writeAsStringSync('binary');
           },
@@ -410,8 +415,26 @@ void main() {
         final built = await builder.buildAll(
           projectRoot: projectRoot.path,
           extensions: [
+            _extension(
+              name: 'DartNativeWidgets',
+              deploymentTarget: '16.1',
+              sources: [extSource.path],
+            ),
             _extension(sources: [extSource.path]),
           ],
+          buildExtensionPods: (target, version) async {
+            if (target == 'Share Extension') return null;
+            expect(target, 'DartNativeWidgets');
+            expect(version, '16.1');
+            return const PodProducts(
+              modulesDir: '/widget/modules',
+              moduleMaps: ['/widget/Widget.modulemap'],
+              headerPaths: ['/widget/headers'],
+              frameworkPaths: ['/widget/frameworks'],
+              libraries: ['/widget/libWidget.a'],
+              linkFlags: ['-framework', 'ActivityKit'],
+            );
+          },
           deploymentTarget: const IosDeploymentTarget(
             '15.0',
             platform: IPhoneBuildPlatform(),
@@ -421,14 +444,39 @@ void main() {
           versions: IosBundleVersions.fallback,
         );
 
-        expect(built, hasLength(1));
-        expect(recorded, hasLength(1));
-        final rspArg = recorded.single.singleWhere(
-          (arg) => arg.startsWith('@'),
+        expect(built, hasLength(2));
+        expect(recorded, hasLength(2));
+        String response(List<String> args) {
+          final rspArg = args.singleWhere((arg) => arg.startsWith('@'));
+          return File(rspArg.substring(1)).readAsStringSync();
+        }
+
+        final widget = response(recorded.first);
+        final share = response(recorded.last);
+        expect(share, contains('-application-extension'));
+        expect(share, isNot(contains('/widget/')));
+        expect(share, isNot(contains('ActivityKit')));
+        for (final input in [
+          '-application-extension',
+          '/widget/modules',
+          '-fmodule-map-file=/widget/Widget.modulemap',
+          '-I/widget/headers',
+          '/widget/frameworks',
+          '/widget/libWidget.a',
+          'ActivityKit',
+        ]) {
+          expect(widget, contains(input));
+        }
+        expect(
+          File(
+            p.join(built.first.bundlePath, 'DartNativeWidgets'),
+          ).existsSync(),
+          isTrue,
         );
-        final rspFile = File(rspArg.substring(1));
-        expect(rspFile.existsSync(), isTrue);
-        expect(rspFile.readAsStringSync(), contains('-application-extension'));
+        expect(
+          File(p.join(built.first.bundlePath, 'Info.plist')).readAsStringSync(),
+          contains('16.1'),
+        );
       },
     );
   });

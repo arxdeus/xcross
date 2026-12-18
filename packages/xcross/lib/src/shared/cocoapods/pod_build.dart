@@ -33,6 +33,8 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
   required String configuration,
   required String minimumOs,
   required String output,
+  PbxProject? installedProject,
+  String enginePod = 'Flutter',
   List<String> frameworkSearchPaths = const [],
   List<String> macroArgs = const [],
 }) async {
@@ -40,7 +42,8 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
   final paths = runner.host.paths.context;
   final root = paths.absolute(directory, 'Pods');
   final file = paths.join(root, 'Pods.xcodeproj', 'project.pbxproj');
-  final project = PbxProjectReader(fs, paths).parseFile(file);
+  final project =
+      installedProject ?? PbxProjectReader(fs, paths).parseFile(file);
   if (project == null) {
     throw XcrossError('Cannot read CocoaPods project: $file');
   }
@@ -53,6 +56,7 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
     project: project,
     root: root,
     aggregateId: aggregate.id,
+    enginePod: enginePod,
     configuration: configuration,
   );
   final out = paths.absolute(output);
@@ -79,7 +83,7 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
   for (final id in project.topologicalBuildOrder(aggregate.id)) {
     final target = project.targetById(id)!;
     final name = target.string('name') ?? id;
-    if (name == 'Flutter' ||
+    if (name == enginePod ||
         project.productTypeOf(target) == PbxProductType.bundle) {
       continue;
     }
@@ -139,6 +143,7 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
         ...modules.keys,
         ...modules.values,
         'Flutter',
+        enginePod,
         for (final library in binaries.libraries)
           paths
               .basenameWithoutExtension(library)
@@ -191,6 +196,7 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
             .replaceAll(RegExp('[^a-zA-Z0-9_]'), '_');
     final work = paths.join(out, 'intermediates', module);
     final podHeaders = project.headersForTarget(id, paths: paths);
+    final distribution = settings['BUILD_LIBRARY_FOR_DISTRIBUTION'] == 'YES';
     final map = _prepareHeaders(
       fs,
       paths,
@@ -201,6 +207,7 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
       podHeaders,
       settings['MODULEMAP_FILE'],
       swift.isNotEmpty,
+      distribution: distribution,
     );
     if (map != null) {
       maps.add(map);
@@ -253,6 +260,7 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
         }.toList(),
         otherSwiftFlags: [
           if (map != null) '-import-underlying-module',
+          if (distribution) '-enable-library-evolution',
           ..._compileFlags(list('OTHER_SWIFT_FLAGS')),
         ],
         otherCFlags: [
@@ -266,6 +274,7 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
           ..._compileFlags(list('OTHER_CFLAGS')),
         ],
         otherCxxFlags: _compileFlags(list('OTHER_CPLUSPLUSFLAGS')),
+        cxxStandardBySource: _cxxStandards(project, target, paths),
         cLanguageStandard: settings['GCC_C_LANGUAGE_STANDARD'],
         cxxLanguageStandard: settings['CLANG_CXX_LANGUAGE_STANDARD'],
         macroServerArguments: macroArgs,
@@ -297,6 +306,38 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
     modules: modules,
     linkFlags: [...flags, if (usesCpp && !flags.contains('-lc++')) '-lc++'],
   );
+}
+
+// CocoaPods writes a podspec's compiler_flags on individual PBXBuildFiles.
+// For example, FlexLayout's Yoga sources require C++20 even when the Pods
+// project defaults to gnu++14. Apply these only to C++ and Objective-C++.
+Map<String, String> _cxxStandards(
+  PbxProject project,
+  PbxObject target,
+  p.Context paths,
+) {
+  final result = <String, String>{};
+  for (final phaseId in target.stringList('buildPhases')) {
+    final phase = project.object(phaseId);
+    if (phase == null || phase.isa != 'PBXSourcesBuildPhase') continue;
+    for (final id in phase.stringList('files')) {
+      final file = project.object(id);
+      if (file == null) continue;
+      final flags = file.map('settings')['COMPILER_FLAGS'];
+      if (flags is! String || !flags.contains('-std=')) continue;
+      final path = project.resolveFileReference(
+        file.string('fileRef'),
+        paths: paths,
+      );
+      if (path == null) continue;
+      for (final flag in SwiftBuildHelpers.splitSettingList(flags)) {
+        if (flag.startsWith('-std=c++') || flag.startsWith('-std=gnu++')) {
+          result[path] = flag.substring(5);
+        }
+      }
+    }
+  }
+  return result;
 }
 
 // CocoaPods emits references to Xcode's derived module maps. The maps

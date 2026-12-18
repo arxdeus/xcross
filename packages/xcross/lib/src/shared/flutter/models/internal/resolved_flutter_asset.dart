@@ -6,15 +6,26 @@ import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/flutter/models/internal/pubspec_asset_transformer.dart';
 import 'package:xcross/src/shared/flutter/models/pubspec_info.dart';
 
+/// Physical SDK bundle path. AssetManifest.bin uses logical keys instead.
+@internal
+String encodedAssetPath(String key) => Uri(pathSegments: key.split('/')).path;
+
 /// A bundle entry and the source it reads before any transformations.
 @internal
 final class ResolvedFlutterAsset {
   const ResolvedFlutterAsset({
     required this.key,
     required this.source,
+    String? declaredPath,
     this.transformers = const [],
     this.canReuseAssembly = true,
-  });
+  }) : _declaredPath = declaredPath;
+
+  final String? _declaredPath;
+
+  /// A URI declaration can retain an escape (e.g. `%40`) that rebuilding
+  /// the path from the decoded logical key would lose.
+  String get bundlePath => _declaredPath ?? encodedAssetPath(key);
 
   final String key;
   final String source;

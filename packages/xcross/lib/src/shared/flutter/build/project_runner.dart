@@ -175,7 +175,7 @@ final class ProjectRunner {
   ///
   /// Preserves leading [TbdLinkerDiagnostic] guidance lines when present so
   /// filtering for `error:` never strips the actionable SDK rewrite hint.
-  @visibleForTesting
+  @internal
   static List<String> firstErrors(String output, {int limit = 3}) {
     final sections = output.split(RegExp(r'\r?\n\r?\n'));
     if (sections.length > 1 &&
@@ -258,6 +258,9 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
     required IosDeploymentTarget deploymentTarget,
     bool useMainStoryboard = false,
     FlutterBuildMode buildMode = FlutterBuildMode.debug,
+    bool generateRunnerSupport = true,
+    bool exportSymbols = false,
+    List<String> swiftIncludePaths = const [],
     FlutterPodArtifacts? pods,
     String? pluginsLibrary,
     List<String> pluginLinkArguments = const [],
@@ -292,23 +295,28 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
     final objectDir = p.join(outputDir, 'obj');
     await files.directory(supportDir).create(recursive: true);
     await files.directory(objectDir).create(recursive: true);
-    await files
-        .file(p.join(supportDir, 'GeneratedPluginRegistrant.h'))
-        .writeAsString(registrantHeader);
     final supportSourcePath = p.join(supportDir, 'XcrossRunnerSupport.m');
-    await files
-        .file(supportSourcePath)
-        .writeAsString(
-          supportSource(
-            registration:
-                pods?.registration ??
-                (pluginsLibrary == null
-                    ? PluginRegistration.empty
-                    : PluginRegistration.swiftPm),
-            useMainStoryboard: useMainStoryboard,
-          ),
-        );
-    final includeDirectories = [...sources.headerDirectories, supportDir];
+    if (generateRunnerSupport) {
+      await files
+          .file(p.join(supportDir, 'GeneratedPluginRegistrant.h'))
+          .writeAsString(registrantHeader);
+      await files
+          .file(supportSourcePath)
+          .writeAsString(
+            supportSource(
+              registration:
+                  pods?.registration ??
+                  (pluginsLibrary == null
+                      ? PluginRegistration.empty
+                      : PluginRegistration.swiftPm),
+              useMainStoryboard: useMainStoryboard,
+            ),
+          );
+    }
+    final includeDirectories = [
+      ...sources.headerDirectories,
+      if (generateRunnerSupport) supportDir,
+    ];
     final hasSwift = sources.swift.isNotEmpty;
     final swiftFiles = [...sources.swift];
     if (hasSwift && sources.assetCatalogs.isNotEmpty) {
@@ -344,7 +352,10 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
     final objcFiles = <String>[];
     final cxxFiles = <String>[];
     final objcxxFiles = <String>[];
-    for (final source in [...sources.objc, supportSourcePath]) {
+    for (final source in [
+      ...sources.objc,
+      if (generateRunnerSupport) supportSourcePath,
+    ]) {
       switch (p.extension(source).toLowerCase()) {
         case '.c':
           cFiles.add(source);
@@ -389,7 +400,8 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
     final moduleCache = p.join(outputDir, 'module-cache');
     await files.directory(moduleCache).create(recursive: true);
 
-    final strip = sources.deadCodeStripping ?? !isDebug;
+    // Runtime symbol lookups have no static references for the linker to follow.
+    final strip = !exportSymbols && (sources.deadCodeStripping ?? !isDebug);
     final staticPlugins =
         pluginsLibrary != null && pluginsLibrary.endsWith('.a');
     final loadObjects = staticPlugins && sources.deadCodeStripping == false;
@@ -455,7 +467,8 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
             : SwiftCompilationMode.combinedCompileAndLink,
         otherCFlags: [
           if (isRelease) '-g',
-          if (sources.privateExtern ?? isRelease) '-fvisibility=hidden',
+          if (!exportSymbols && (sources.privateExtern ?? isRelease))
+            '-fvisibility=hidden',
         ],
         otherSwiftFlags: [if (isRelease) '-g'],
         linkerMode: hasSwift
@@ -482,7 +495,11 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
           ...pluginFrameworkSearchPaths,
           ...?pods?.products.frameworkPaths,
         ],
-        swiftIncludePaths: [?pluginModulesDir, ?pods?.products.modulesDir],
+        swiftIncludePaths: [
+          ?pluginModulesDir,
+          ?pods?.products.modulesDir,
+          ...swiftIncludePaths,
+        ],
         moduleMapFiles: pluginModuleMapFiles,
         preprocessorDefinitions: [if (isDebug) 'DEBUG=1'],
         swiftConditions: [if (isDebug) 'DEBUG'],

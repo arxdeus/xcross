@@ -10,6 +10,7 @@ import 'package:xcross/src/shared/apple/build/apple_native_toolchain.dart';
 import 'package:xcross/src/shared/apple/build/native_target_compiler.dart';
 import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
 import 'package:xcross/src/shared/apple/platform/xcode_build_metadata.dart';
+import 'package:xcross/src/shared/cocoapods/pod_products.dart';
 import 'package:xcross/src/shared/flutter/build/ios_app_extensions.dart';
 import 'package:xcross/src/shared/flutter/build/ios_bundle_versions.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
@@ -104,6 +105,7 @@ final class AppExtensionBuilder<T extends PlatformHostInterface> {
     required String outputDir,
     required String flutterXcframework,
     required IosBundleVersions versions,
+    ExtensionPodBuilder? buildExtensionPods,
     String? pluginsLibrary,
     List<String> pluginLinkArguments = const [],
     String? pluginModulesDir,
@@ -127,6 +129,7 @@ final class AppExtensionBuilder<T extends PlatformHostInterface> {
           () => _build(
             projectRoot: projectRoot,
             extension: extension,
+            buildExtensionPods: buildExtensionPods,
             sdk: darwin,
             deploymentTarget: deploymentTarget,
             outputDir: outputDir,
@@ -145,6 +148,7 @@ final class AppExtensionBuilder<T extends PlatformHostInterface> {
   Future<BuiltAppExtension> _build({
     required String projectRoot,
     required IosAppExtension extension,
+    required ExtensionPodBuilder? buildExtensionPods,
     required DarwinSdk sdk,
     required IosDeploymentTarget deploymentTarget,
     required String outputDir,
@@ -175,6 +179,7 @@ final class AppExtensionBuilder<T extends PlatformHostInterface> {
     await _compile(
       sdk: sdk,
       extensionName: extension.name,
+      pods: await buildExtensionPods?.call(extension.name, target.version),
       outputDir: outputDir,
       sources: sources,
       outputPath: p.join(bundleDir, extension.executableName),
@@ -205,6 +210,7 @@ final class AppExtensionBuilder<T extends PlatformHostInterface> {
   Future<void> _compile({
     required DarwinSdk sdk,
     required String extensionName,
+    required PodProducts? pods,
     required String outputDir,
     required List<String> sources,
     required String outputPath,
@@ -280,11 +286,13 @@ final class AppExtensionBuilder<T extends PlatformHostInterface> {
         swiftCompilationMode: SwiftCompilationMode.combinedCompileAndLink,
         swiftFiles: sources,
         parseAsLibrary: true,
-        frameworkSearchPaths: [flutterSlice],
-        swiftIncludePaths: [?pluginModulesDir],
+        frameworkSearchPaths: [flutterSlice, ...?pods?.frameworkPaths],
+        swiftIncludePaths: [?pluginModulesDir, ?pods?.modulesDir],
+        headerSearchPaths: pods?.headerPaths ?? const [],
+        moduleMapFiles: pods?.moduleMaps ?? const [],
         linkedFrameworks: const ['Foundation', 'UIKit'],
-        linkerInputPaths: [?pluginsLibrary],
-        otherLdFlags: pluginLinkArguments,
+        linkerInputPaths: [?pluginsLibrary, ...?pods?.libraries],
+        otherLdFlags: [...pluginLinkArguments, ...?pods?.linkFlags],
         linkObjcFlag: false,
         deadStrip: false,
         includeSubframeworksDir: false,

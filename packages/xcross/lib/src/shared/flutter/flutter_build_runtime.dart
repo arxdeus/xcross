@@ -216,7 +216,11 @@ final class FlutterBuildRuntime<T extends PlatformHostInterface> {
   IosEngineCache<T> engineCache(
     String flutterRoot, {
     FlutterBuildMode mode = FlutterBuildMode.debug,
+    bool sdkOnly = false,
+    String? precacheHint,
   }) => IosEngineCache(
+    sdkOnly: sdkOnly,
+    precacheHint: precacheHint,
     downloader: downloader,
     log: runner.log,
     hostTools: hostTools,

@@ -19,7 +19,8 @@ smartphone | Device | RSD tunnel · CoreDevice launch · gdb-remote attach
 xcross flutter run / build
    ├─ FlutterPacker
    │    ├─ IosEngineCache        engine artifacts pinned to the SDK's engine hash
-   │    ├─ FlutterDebugBundler   frontend_server → app.dill → App.framework (JIT, debug)
+   │    ├─ FlutterKernelCompiler frontend_server → app.dill
+   │    ├─ DartAppFramework      iOS assets + kernel → App.framework
    │    ├─ FlutterAotSnapshotter AOT app.dill → gen_snapshot → App.framework/App + dSYM
    │    │    └─ IosGenSnapshotResolver  Flutter's gen_snapshot on macOS, xcross_gen_snapshot elsewhere
    │    ├─ Native assets         Dart build hooks → arm64 frameworks + manifest

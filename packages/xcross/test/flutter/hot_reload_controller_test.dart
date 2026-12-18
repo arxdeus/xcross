@@ -59,6 +59,7 @@ void main() {
           projectRoot: root,
           outputDill: '$root/output/app.dill',
           warmDill: '$root/artifacts/warm.dill',
+          frontendOptions: const ['--platform', 'file:///sdk/custom.dill'],
           dartDefines: const [
             'USER=1',
             'FLUTTER_BUILD_NAME=1.0.0',
@@ -90,6 +91,8 @@ void main() {
           '-Ddart.vm.profile=false',
           '-Ddart.vm.product=false',
           '--enable-asserts',
+          '--platform',
+          'file:///sdk/custom.dill',
           '--track-widget-creation',
         ]),
       );

@@ -29,6 +29,8 @@ final class FlutterAssetsCompiler {
     required this.projectRoot,
     required this.flutterRoot,
     this.flavor,
+    this.assembledFonts,
+    this.assetSection,
   }) : packageConfigs = PackageConfigResolver(
          fileSystem: fileSystem,
          paths: paths,
@@ -41,6 +43,10 @@ final class FlutterAssetsCompiler {
 
   /// `--flavor`, which selects flavored asset and shader entries.
   final String? flavor;
+
+  /// Optional pre-subsetted fonts and additional pubspec asset section.
+  final String? assembledFonts;
+  final String? assetSection;
 
   /// Fragment programs Flutter bundles for every app, as asset key to the
   /// framework source, mirroring flutter_tools' `_getFrameworkShaders`.
@@ -158,7 +164,7 @@ final class FlutterAssetsCompiler {
         consume: (input) => compiler.compile(
           source: input,
           includeDirectory: paths.dirname(asset.source),
-          output: paths.joinAll([assetsDir, ...p.url.split(asset.key)]),
+          output: paths.joinAll([assetsDir, ...asset.bundlePath.split('/')]),
         ),
       );
     }
@@ -282,7 +288,7 @@ final class FlutterAssetsCompiler {
     for (final file in outputs.values) {
       await transformer.process(
         file,
-        consume: (input) => _copyAssetFile(input, assetsDir, file.key),
+        consume: (input) => _copyAssetFile(input, assetsDir, file.bundlePath),
       );
     }
     return {
@@ -360,7 +366,7 @@ final class FlutterAssetsCompiler {
     }
     for (final family in info.fonts) {
       for (final font in family.fonts) {
-        final asset = await _resolveEntry(font.asset, root, package);
+        final asset = await _resolveFont(font.asset, root, package);
         if (!fileSystem.file(asset.source).existsSync()) {
           throw FlutterBuildError(
             '$owner: font asset not found: ${font.asset}',
@@ -416,7 +422,9 @@ final class FlutterAssetsCompiler {
       await _copyMaterialIcons(assetsDir, fonts);
     }
     await _copyPubspecFonts(assetsDir, pubspec, fonts);
-    await _copyDependencyFonts(assetsDir, pubspec, fonts);
+    for (final package in await _dependencyPubspecs(pubspec)) {
+      await _copyPubspecFonts(assetsDir, package.info, fonts, package: package);
+    }
     return fonts;
   }
 
@@ -444,33 +452,84 @@ final class FlutterAssetsCompiler {
     }
   }
 
-  Future<void> _copyPubspecFonts(
-    String assetsDir,
-    PubspecInfo pubspec,
-    List<Map<String, Object?>> fonts,
-  ) async {
-    for (final family in pubspec.fonts) {
-      for (final font in family.fonts) {
-        final asset = await _resolveEntry(font.asset, projectRoot, null);
-        final srcExists = fileSystem.file(asset.source).existsSync();
-        if (!srcExists) {
-          throw FlutterBuildError(
-            'pubspec.yaml: font asset not found: ${font.asset}',
-          );
-        }
-        await _copyAssetFile(asset.source, assetsDir, asset.key);
+  /// Font declarations are URI paths, unlike literal filenames found when
+  /// listing asset directories. Decode once before resolving package prefixes.
+  @visibleForTesting
+  static Uri parseFontPath(String entry, p.Style style) {
+    final invalid = FlutterBuildError('Invalid font asset path: $entry');
+    try {
+      // Preserve literal filename delimiters instead of dropping a fragment or query.
+      final uri = Uri.parse(
+        entry.replaceAll('#', '%23').replaceAll('?', '%3F'),
+      );
+      final segments = uri.pathSegments;
+      if (uri.hasScheme ||
+          uri.hasAuthority ||
+          uri.hasAbsolutePath ||
+          segments.isEmpty ||
+          segments.any(
+            (part) =>
+                part.isEmpty ||
+                part == '.' ||
+                part == '..' ||
+                part.contains(RegExp(r'[/\\\x00]')) ||
+                (style == p.Style.windows && part.contains(':')),
+          )) {
+        throw invalid;
       }
-      fonts.add(family.descriptor);
+      return uri;
+    } on FormatException {
+      throw invalid;
     }
   }
 
-  Future<void> _copyDependencyFonts(
+  Future<ResolvedFlutterAsset> _resolveFont(
+    String entry,
+    String root,
+    String? package,
+  ) async {
+    final uri = parseFontPath(entry, paths.style);
+    final key = uri.pathSegments.join('/');
+    final asset = await _resolveEntry(key, root, package);
+    // The SDK rebuilds dependency paths with a packages/<name>/ prefix,
+    // but retains the original URI for app and direct package references.
+    if (asset.key != key) return asset;
+    return ResolvedFlutterAsset(
+      key: key,
+      source: asset.source,
+      declaredPath: uri.path,
+    );
+  }
+
+  Future<void> _copyPubspecFonts(
     String assetsDir,
     PubspecInfo pubspec,
-    List<Map<String, Object?>> fonts,
-  ) async {
-    for (final package in await _dependencyPubspecs(pubspec)) {
-      await _copyPackageFonts(assetsDir, package, fonts);
+    List<Map<String, Object?>> fonts, {
+    FlutterAssetPackage? package,
+  }) async {
+    final root = package?.root ?? projectRoot;
+    final owner = package == null
+        ? 'pubspec.yaml'
+        : '${package.name}/pubspec.yaml';
+    final prefix = package == null ? '' : 'packages/${package.name}/';
+    for (final family in pubspec.fonts) {
+      final descriptors = <Map<String, Object>>[];
+      for (final font in family.fonts) {
+        final asset = await _resolveFont(font.asset, root, package?.name);
+        if (!fileSystem.file(asset.source).existsSync()) {
+          throw FlutterBuildError(
+            '$owner: font asset not found: ${font.asset}',
+          );
+        }
+        final path = asset.bundlePath;
+        final assembled = assembledFonts;
+        final source = assembled == null
+            ? asset.source
+            : paths.joinAll([assembled, ...path.split('/')]);
+        await _copyAssetFile(source, assetsDir, path);
+        descriptors.add({...font.descriptor, 'asset': path});
+      }
+      fonts.add({'family': '$prefix${family.family}', 'fonts': descriptors});
     }
   }
 
@@ -497,7 +556,7 @@ final class FlutterAssetsCompiler {
               FlutterAssetPackage(
                 name: packageName,
                 root: packageRoot,
-                info: reader.loadSync(packageRoot),
+                info: reader.loadSync(packageRoot, assetSection: assetSection),
               ),
     ];
   }
@@ -547,39 +606,13 @@ final class FlutterAssetsCompiler {
     ];
   }
 
-  Future<void> _copyPackageFonts(
+  Future<void> _copyAssetFile(
+    String src,
     String assetsDir,
-    FlutterAssetPackage package,
-    List<Map<String, Object?>> fonts,
+    String bundlePath,
   ) async {
-    for (final family in package.info.fonts) {
-      final descriptors = <Map<String, Object>>[];
-      for (final font in family.fonts) {
-        final asset = await _resolveEntry(
-          font.asset,
-          package.root,
-          package.name,
-        );
-        final srcExists = fileSystem.file(asset.source).existsSync();
-        if (!srcExists) {
-          throw FlutterBuildError(
-            '${package.name}/pubspec.yaml: font asset not found: ${font.asset}',
-          );
-        }
-        await _copyAssetFile(asset.source, assetsDir, asset.key);
-        descriptors.add({...font.descriptor, 'asset': asset.key});
-      }
-      fonts.add({
-        'family': 'packages/${package.name}/${family.family}',
-        'fonts': descriptors,
-      });
-    }
-  }
-
-  /// Copy [src] to `assetsDir/key`, creating parent directories as needed.
-  Future<void> _copyAssetFile(String src, String assetsDir, String key) async {
     final dst = fileSystem.file(
-      paths.joinAll([assetsDir, ...p.url.split(key)]),
+      paths.joinAll([assetsDir, ...bundlePath.split('/')]),
     );
     await dst.parent.create(recursive: true);
     await fileSystem.file(src).copy(dst.path);
@@ -589,7 +622,7 @@ final class FlutterAssetsCompiler {
   /// flutter_tools' `_createAssetManifestBinary` parses it.
   @visibleForTesting
   static double? devicePixelRatio(String key) {
-    final segments = Uri.parse(key).pathSegments;
+    final segments = key.split('/');
     if (segments.length < 2) return null;
     final match = _variantDirectory.firstMatch(segments[segments.length - 2]);
     return match == null ? null : double.parse(match.group(1)!);

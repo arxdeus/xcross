@@ -138,7 +138,10 @@ void main() {
   late Directory temp;
   late String flutterRoot;
   late String cacheRoot;
-  final host = LinuxHost(architecture: 'arm64');
+  final host = LinuxHost(
+    architecture: 'arm64',
+    paths: PosixPaths(context: p.context),
+  );
   final hostTools = LinuxNativeHostTools(
     host,
     ProcessRunner(
@@ -151,8 +154,10 @@ void main() {
   );
   final policy = IPhoneFlutterTarget(IPhoneTarget(host));
   IosEngineCache<LinuxHost> cache({
+    bool sdkOnly = false,
     FlutterBuildMode mode = FlutterBuildMode.debug,
   }) => IosEngineCache(
+    sdkOnly: sdkOnly,
     targetPolicy: policy,
     hostTools: hostTools,
     flutterRoot: flutterRoot,
@@ -570,6 +575,100 @@ void main() {
 
     setUp(() {
       sdk = p.join(flutterRoot, 'bin', 'cache', 'artifacts', 'engine');
+    });
+
+    group('SDK-only artifacts', () {
+      final needsPrecache = throwsA(
+        isA<XcrossBuildError>().having(
+          (error) => error.toString(),
+          'message',
+          contains('Refresh the SDK artifacts'),
+        ),
+      );
+
+      setUp(() {
+        for (final stamp in ['ios-sdk', 'flutter_sdk', 'font-subset']) {
+          writeStamp(stamp, 'engine-hash');
+        }
+        _writeEngineFramework(
+          p.join(sdk, 'ios', 'Flutter.xcframework', 'ios-arm64'),
+          folded: false,
+          engineRevision: 'upstream-hash',
+        );
+        for (final name in [
+          'vm_isolate_snapshot.bin',
+          'isolate_snapshot.bin',
+          'font-subset',
+          'const_finder.dart.snapshot',
+        ]) {
+          File(p.join(sdk, 'linux-arm64', name)).createSync(recursive: true);
+        }
+        File(
+          p.join(sdk, 'common', 'flutter_patched_sdk', 'platform_strong.dill'),
+        ).createSync(recursive: true);
+      });
+
+      test(
+        'trusts SDK stamps over plist without requiring Impeller or touching shared cache',
+        () async {
+          Directory(userEngine('ios')).createSync(recursive: true);
+          final engine = cache(sdkOnly: true);
+          await engine.ensureArtifactsAvailable();
+          await engine.ensureFontSubsetAvailable();
+          expect(engine.engineDirectory, p.join(sdk, 'ios'));
+          expect(
+            engine.vmSnapshotData,
+            p.join(sdk, 'linux-arm64', 'vm_isolate_snapshot.bin'),
+          );
+          expect(engine.fontSubset, p.join(sdk, 'linux-arm64', 'font-subset'));
+          expect(
+            File(
+              p.join(cacheRoot, 'engine-hash', IosEngineCache.lastUsedStamp),
+            ).existsSync(),
+            isFalse,
+          );
+        },
+      );
+
+      test('requires the selected simulator slice', () async {
+        final simulator = IosEngineCache(
+          sdkOnly: true,
+          targetPolicy: SimulatorFlutterTarget(SimulatorTarget(host)),
+          hostTools: hostTools,
+          flutterRoot: flutterRoot,
+          cacheRoot: cacheRoot,
+          log: _log(),
+          downloader: _downloader(),
+        );
+        await expectLater(simulator.ensureArtifactsAvailable(), needsPrecache);
+        _writeEngineFramework(
+          p.join(
+            sdk,
+            'ios',
+            'Flutter.xcframework',
+            'ios-arm64_x86_64-simulator',
+          ),
+          folded: false,
+        );
+        await simulator.ensureArtifactsAvailable();
+      });
+
+      test(
+        'never substitutes shared artifacts for stale or incomplete SDK sets',
+        () async {
+          _writeHostArtifacts(userEngine('linux-arm64'), (name) => name);
+          final engine = cache(sdkOnly: true);
+          for (final stamp in ['ios-sdk', 'flutter_sdk']) {
+            writeStamp(stamp, 'stale');
+            await expectLater(engine.ensureArtifactsAvailable(), needsPrecache);
+            writeStamp(stamp, 'engine-hash');
+          }
+          File(engine.isolateSnapshotData).deleteSync();
+          await expectLater(engine.ensureArtifactsAvailable(), needsPrecache);
+          File(engine.fontSubset).deleteSync();
+          await expectLater(engine.ensureFontSubsetAvailable(), needsPrecache);
+        },
+      );
     });
 
     test(

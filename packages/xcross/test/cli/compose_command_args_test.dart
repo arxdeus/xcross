@@ -15,6 +15,7 @@ import 'package:xcross/src/shared/compose/models/compose_build_options.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/models/pack_result.dart';
 import 'package:xcross/src/target/iphone/device/core_device_launch_profile.dart';
+import 'package:xcross/src/target/iphone/device/device_bundle_signing.dart';
 
 import '../log_fixture.dart';
 import 'runtime_fixture.dart';
@@ -467,7 +468,10 @@ void main() {
                     selector: selector,
                     mode: mode,
                   ));
-                  return (bundleId: bundleId, deviceName: 'Test iPhone');
+                  return DeviceInstallResult(
+                    bundleId: bundleId,
+                    deviceName: 'Test iPhone',
+                  );
                 },
           ),
         );
@@ -620,7 +624,10 @@ void main() {
                     selector: selector,
                     mode: mode,
                   ));
-                  return (bundleId: bundleId, deviceName: 'Test iPhone');
+                  return DeviceInstallResult(
+                    bundleId: bundleId,
+                    deviceName: 'Test iPhone',
+                  );
                 },
           ),
         );
@@ -675,7 +682,10 @@ void main() {
                     selector: selector,
                     mode: mode,
                   ));
-                  return (bundleId: bundleId, deviceName: 'Test iPhone');
+                  return DeviceInstallResult(
+                    bundleId: bundleId,
+                    deviceName: 'Test iPhone',
+                  );
                 },
           ),
         );

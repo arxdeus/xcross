@@ -24,6 +24,21 @@ enum PbxProductType {
   other,
 }
 
+/// Project or target settings in Xcode's build configuration order.
+@internal
+@immutable
+final class PbxConfigurationLayer {
+  const PbxConfigurationLayer({
+    required this.name,
+    required this.xcconfig,
+    required this.settings,
+  });
+
+  final String? name;
+  final String? xcconfig;
+  final Map<String, Object?> settings;
+}
+
 /// A parsed `PBXContainerItemProxy` used by local and cross-project target
 /// dependencies or product proxies.
 @internal
@@ -771,8 +786,7 @@ final class PbxProject {
     return result;
   }
 
-  List<({String? name, String? xcconfig, Map<String, Object?> settings})>
-  configurationLayers(
+  List<PbxConfigurationLayer> configurationLayers(
     PbxObject target, {
     String preferredConfiguration = 'Debug',
     p.Context? paths,
@@ -790,7 +804,7 @@ final class PbxProject {
         : null;
     return [
       for (final configuration in [projectConfig, targetConfig])
-        (
+        PbxConfigurationLayer(
           name: configuration?.string('name'),
           xcconfig: resolveFileReference(
             configuration?.string('baseConfigurationReference'),

@@ -23,6 +23,7 @@ podAssets({
   required String appTarget,
   required String configuration,
   required String minimumOs,
+  String enginePod = 'Flutter',
 }) {
   _validate(appTarget);
   _validate(configuration);
@@ -73,7 +74,7 @@ podAssets({
       final target = project.targetById(id)!;
       final name = target.string('name');
       if (id == selected.id ||
-          name == 'Flutter' ||
+          name == enginePod ||
           project.productTypeOf(target) == PbxProductType.bundle) {
         continue;
       }

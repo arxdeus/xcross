@@ -11,9 +11,6 @@ $abi = switch ($env:RUNNER_ARCH) {
 $root = Join-Path $env:RUNNER_TEMP (New-Guid).ToString('N').Substring(0, 10)
 if ($root -match '\s') { throw 'Regression Flutter SDK needs a space-free RUNNER_TEMP' }
 New-Item -ItemType Directory -Path $root | Out-Null
-$env:FLUTTER_ROOT = Join-Path $root 'flutter'
-$env:PATH = "$env:FLUTTER_ROOT\bin;$env:PATH"
-$flutter = Join-Path $env:FLUTTER_ROOT 'bin\flutter.bat'
 $xcross = Join-Path $env:RUNNER_TEMP 'xcross-bundle\bin\xcross.exe'
 $app = Join-Path $root 'probe'
 Copy-Item -Recurse -LiteralPath "$PSScriptRoot\..\fixtures\flutter_native_hook" -Destination $app
@@ -21,9 +18,20 @@ foreach ($dir in 'build', '.dart_tool') {
     if (Test-Path -LiteralPath (Join-Path $app $dir)) { throw "Unexpected fixture state: $dir" }
 }
 Set-Location -LiteralPath $app
-git clone --config core.autocrlf=false --config core.eol=lf --depth 1 `
-    --branch $version https://github.com/flutter/flutter.git $env:FLUTTER_ROOT
-if ($LASTEXITCODE -ne 0) { throw 'Regression SDK clone failed' }
+$maxAttempts = 3
+for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
+    $env:FLUTTER_ROOT = Join-Path $root "flutter$attempt"
+    git clone --config core.autocrlf=false --config core.eol=lf --depth 1 `
+        --branch $version https://github.com/flutter/flutter.git $env:FLUTTER_ROOT
+    if ($LASTEXITCODE -eq 0) { break }
+    if ($attempt -lt $maxAttempts) {
+        Write-Warning "Regression SDK clone attempt $attempt failed, retrying in 5 seconds"
+        Start-Sleep -Seconds 5
+    }
+}
+if ($LASTEXITCODE -ne 0) { throw "Regression SDK clone failed after $maxAttempts attempts" }
+$env:PATH = "$env:FLUTTER_ROOT\bin;$env:PATH"
+$flutter = Join-Path $env:FLUTTER_ROOT 'bin\flutter.bat'
 # First launch bootstraps flutter_tools and can print pub output before JSON.
 & $flutter --version
 if ($LASTEXITCODE -ne 0) { throw 'Flutter bootstrap failed' }

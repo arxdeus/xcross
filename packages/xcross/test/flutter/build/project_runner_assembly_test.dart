@@ -11,9 +11,9 @@ import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:darwin_sdk_kit/shared/tbd/tbd_bundle_patch.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:xcross/src/shared/dart_ios/native_assets.dart';
 import 'package:xcross/src/shared/flutter/build/bundle_entitlements.dart';
 import 'package:xcross/src/shared/flutter/build/internal/runner_binary.dart';
-import 'package:xcross/src/shared/flutter/build/ios_native_assets.dart';
 import 'package:xcross/src/shared/flutter/build/project_runner.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/flutter_artifact_linker.dart';
@@ -295,10 +295,7 @@ void main() {
         );
         expect(File(linked.runner.runnerBinary).existsSync(), isTrue);
         final binary = linked.runner.runnerBinary;
-        final dsym = p.join(
-          runtime.policy.outputDirectory(project.path),
-          'fixture.app.dSYM',
-        );
+        final dsym = '$binary.dSYM';
         expect(invocations[invocations.length - 2].args, [binary, dsym]);
         expect(invocations.last.label, 'llvm-strip');
         expect(invocations.last.args, ['-S', binary, '-o', binary]);
@@ -647,7 +644,7 @@ void main() {
 
         final linked = await linker.link(compiledArtifacts());
         expect(projectBuilderCalled, isFalse);
-        expect(stale.existsSync(), isFalse);
+        expect(stale.existsSync(), isTrue);
         expect(shimCalled, isTrue);
         expect(linked.runner.sceneDelegateClass, isNull);
         expect(

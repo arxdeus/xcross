@@ -38,6 +38,7 @@ final class InspectProjectCommand
     required PbxProjectReader pbxReader,
     required String Function() projectRoot,
     required void Function(String) write,
+    this.detectFramework,
     void Function(String)? logVerbose,
   }) : _fileSystem = fileSystem,
        _paths = paths,
@@ -46,6 +47,8 @@ final class InspectProjectCommand
        _write = write,
        _logVerbose = logVerbose;
 
+  final String? Function(HostFileSystemInterface, p.Context, String)?
+  detectFramework;
   final HostFileSystemInterface _fileSystem;
   final p.Context _paths;
   final PbxProjectReader _pbxReader;
@@ -102,10 +105,12 @@ final class InspectProjectCommand
             logVerbose: traceLog,
           ).inspect();
 
+    final framework = detectFramework?.call(_fileSystem, _paths, root);
     if (args.json) {
-      _write(encodeReportJson(report.toJson()));
+      _write(encodeReportJson({...report.toJson(), 'framework': ?framework}));
       return;
     }
+    if (framework != null) _write('Framework: $framework\n');
     _write(formatTextReport(report));
   }
 

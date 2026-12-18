@@ -4,6 +4,11 @@
 
 import 'package:meta/meta.dart';
 
+/// Builds only the named extension's aggregate, or returns null if absent.
+@internal
+typedef ExtensionPodBuilder =
+    Future<PodProducts?> Function(String target, String minimumOs);
+
 /// The selected Pods aggregate's native inputs for the host application.
 /// No CocoaPods product is itself an application entry point.
 @internal

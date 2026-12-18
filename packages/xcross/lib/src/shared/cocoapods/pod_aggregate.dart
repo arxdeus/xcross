@@ -8,7 +8,11 @@ import 'package:xcross/src/shared/apple/xcodeproj/pbx_project.dart';
 /// Keep compilation and resource selection on the same host aggregate, even
 /// when the application product and its Xcode target have different names.
 @internal
-PbxObject? podAggregate(PbxProject project, String appTarget) {
+PbxObject? podAggregate(
+  PbxProject project,
+  String appTarget, {
+  bool allowSingleFallback = true,
+}) {
   final aggregates = [
     ...project.nativeTargets,
     ...project.byIsa('PBXAggregateTarget'),
@@ -16,5 +20,5 @@ PbxObject? podAggregate(PbxProject project, String appTarget) {
   return aggregates
           .where((t) => t.string('name') == 'Pods-$appTarget')
           .firstOrNull ??
-      aggregates.singleOrNull;
+      (allowSingleFallback ? aggregates.singleOrNull : null);
 }
