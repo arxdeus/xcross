@@ -14,7 +14,7 @@ description: Every xcross command, subcommand and flag for Flutter, DartNative, 
 settings | Machine | `setup` · `sdk install` · `sdk clean` · `auth` · `config` · `cache prune` · `update` · `completion`
 wifi | Device | `tunnel` · `install` · `inspect` (`project`, `devices`, `logs`, `crash`)
 flutter | Flutter | `flutter run` · `build` · `install` · `precache` · `doctor` · `clean` · `ide`
-code | DartNative | `dn build` · `dn install` · `dn run`
+code | DartNative | `dn doctor` · `dn build` · `dn install` · `dn run`
 kotlin | Compose | `compose setup` · `build` · `run` · `doctor` · `clean`
 code | Swift & Xcode | `swift new` · `build` · `run` · `install` · `doctor` · `clean`
 ```
@@ -40,7 +40,7 @@ code | Swift & Xcode | `swift new` · `build` · `run` · `install` · `doctor` 
 | `dn build` | Build a DartNative `.app` or `.ipa` with the `dn` SDK. See [DartNative](dartnative.md). |
 | `flutter install`                            | Build (release by default), sign and install, no debugger   |
 | `flutter precache`                           | Fetch iOS engine artifacts and AOT compilers ahead of time  |
-| `flutter doctor` / `compose doctor` / `swift doctor` | Read-only readiness check for that framework        |
+| `flutter doctor` / `dn doctor` / `compose doctor` / `swift doctor` | Read-only readiness check for that framework        |
 | `flutter clean` / `compose clean` / `swift clean` | Clear this project's xcross caches                     |
 | `compose setup` / `build` / `run` / `install` | Set up, build, install or run a Compose app                |
 | `swift new` / `build` / `run` / `install`    | Create, build, install or run a SwiftPM or Xcode app        |
@@ -151,6 +151,7 @@ No flags. `validate` also warns when an `environment.PATH` entry shadows the `cl
 
 ```sh
 xcross flutter doctor   # in a Flutter project
+xcross dn doctor        # in a DartNative project or anywhere to inspect the SDK
 xcross compose doctor   # in a Gradle project
 xcross swift doctor     # in a SwiftPM or Xcode project
 ```
@@ -349,16 +350,19 @@ Precedence: `XCROSS_BUNDLE_ID=original|prefixed` for one run, then the saved `bu
 ## dn
 
 ```text
+xcross dn doctor
 xcross dn run [--debug|--profile|--release] [-d <device> | -u <UDID>] [--usb|--wifi]
 xcross dn install [--app <path.app> | --release | --profile | --debug] [-d <device> | -u <UDID>] [--usb|--wifi]
 xcross dn build [--target-platform simulator|iphone] [--release|--profile|--debug] [--ipa] [--sign] [--no-pub]
 ```
 
+`xcross dn doctor` takes no flags. It [checks your setup](dartnative.md#check-your-setup) without building or signing an app.
+
 `xcross dn run` accepts the same [flags as `xcross flutter run`](flutter-run.md#flags). It targets a connected iPhone running iOS 17+, not a simulator. Debug is the default: press `r` to hot reload, `R` to hot restart or `q` to quit. `--profile` and `--release` run without hot reload or hot restart.
 
 `xcross dn install` accepts the same flags as `xcross flutter install`. It defaults to release AOT. Use `--app` to skip the build and install a prebuilt device bundle. See [Install without launching](dartnative.md#install-without-launching).
 
-`xcross dn build` accepts the same build flags as `xcross flutter build`. All three commands use the DartNative SDK when building. See [DartNative setup and licensing](dartnative.md).
+`xcross dn build` accepts the same build flags as `xcross flutter build`. Build, install and run use the DartNative SDK when building. See [DartNative setup and licensing](dartnative.md).
 
 ## compose
 

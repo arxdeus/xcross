@@ -255,6 +255,7 @@ Save your signing identity once so CI never issues a new certificate per run. Te
 | `xcross inspect devices [--json] [--watch]` | List connected iPhones or watch for connection changes |
 | `xcross inspect logs [--app <bundle-id>]` | Stream and filter live iPhone logs over USB |
 | `xcross inspect crash list` / `pull` | List or save iPhone crash reports |
+| `xcross dn doctor` | [Check the DartNative SDK and iOS setup](docs/dartnative.md#check-your-setup) with or without a project |
 | `xcross dn install` | Build (release by default), sign, and install a DartNative app without launching it |
 | `xcross dn build` / `run` | Build a DartNative `.app` or `.ipa` / run on an iPhone (iOS 17+) with debug hot reload |
 | `xcross flutter run` | Build, sign, install, launch, hot reload |
