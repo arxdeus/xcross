@@ -1,7 +1,12 @@
-## Unreleased
+## 2.3.2
 
-- Fix Flutter iOS Info.plist variable expansion to include inline Xcode project and target build settings, preserving flavor-specific settings and configuration precedence.
-- Support modern Flutter Main.storyboard documents containing Interface Builder device metadata, capability declarations, canvas positions and opaque white sRGB backgrounds.
+- Build, install and run DartNative iOS apps with `xcross dn build`, `xcross dn install` and `xcross dn run`. Debug sessions support hot reload. ([#295](https://github.com/arxdeus/xcross/pull/295))
+- Flutter iOS builds now expand `Info.plist` variables using inline Xcode project and target settings, including flavor-specific overrides. The storyboard compiler also supports modern Flutter `Main.storyboard` files with Interface Builder metadata and opaque white sRGB backgrounds. ([#291](https://github.com/arxdeus/xcross/pull/291))
+- CocoaPods builds now handle Swift 5.x language versions and nested public headers. ([#289](https://github.com/arxdeus/xcross/pull/289))
+- Compose builds read the Kotlin version from a root `libs.versions.toml` and honor the Xcode project's active iOS deployment target even without Swift packages. ([#290](https://github.com/arxdeus/xcross/pull/290))
+- `xcross flutter doctor` validates the Flutter SDK and checks the LLVM tools selected for the build. ([#288](https://github.com/arxdeus/xcross/pull/288))
+- `xcross sdk install` now warns about Apple's hardware restrictions on SDK use. ([#294](https://github.com/arxdeus/xcross/pull/294))
+- On Windows, `xcross setup --manager direct` now falls back to a recent stable LLVM release if the latest one lacks an installer for your CPU. Explicit version and SHA-256 pins still take precedence.
 
 ## 2.3.1
 
