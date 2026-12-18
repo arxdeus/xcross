@@ -17,6 +17,7 @@ import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
 import 'package:xcross/src/shared/models/pack_result.dart';
 import 'package:xcross/src/shared/runtime/xcross_runtime.dart';
+import 'package:xcross/src/target/iphone/device/device_bundle_signing.dart';
 
 import '../host_operations_fixtures.dart';
 import 'runtime_fixture.dart';
@@ -36,16 +37,7 @@ void checkIosAppInstall(
 ) {
   group(name, () {
     late List<FlutterBuildOptions> packed;
-    late List<
-      ({
-        String appPath,
-        String bundleId,
-        String? projectRoot,
-        String? selector,
-        DeviceSearchMode mode,
-      })
-    >
-    installed;
+    late List<IosAppInstallCall> installed;
 
     late FixtureMappedFileSystem fs;
 
@@ -71,14 +63,18 @@ void checkIosAppInstall(
                   required selector,
                   required mode,
                 }) async {
-                  installed.add((
-                    appPath: appPath,
+                  installed.add(
+                    IosAppInstallCall(
+                      appPath: appPath,
+                      bundleId: bundleId,
+                      selector: selector,
+                      mode: mode,
+                    ),
+                  );
+                  return DeviceInstallResult(
                     bundleId: bundleId,
-                    projectRoot: projectRoot,
-                    selector: selector,
-                    mode: mode,
-                  ));
-                  return (bundleId: bundleId, deviceName: 'Test iPhone');
+                    deviceName: 'Test iPhone',
+                  );
                 },
           ),
         );
@@ -235,4 +231,18 @@ void checkIosAppInstall(
       );
     });
   });
+}
+
+@internal
+final class IosAppInstallCall {
+  const IosAppInstallCall({
+    required this.appPath,
+    required this.bundleId,
+    required this.selector,
+    required this.mode,
+  });
+  final String appPath;
+  final String bundleId;
+  final String? selector;
+  final DeviceSearchMode mode;
 }

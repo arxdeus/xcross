@@ -28,7 +28,7 @@ part 'ios_app_install_command.g.dart';
 
 @internal
 typedef IosAppInstallDevice =
-    Future<({String bundleId, String deviceName})> Function({
+    Future<DeviceInstallResult> Function({
       required String appPath,
       required String bundleId,
       required String? projectRoot,
@@ -168,7 +168,7 @@ abstract base class IosAppInstallCommand<T extends PlatformHostInterface>
     FlutterBuildOptions buildOptions,
   );
 
-  Future<({String bundleId, String deviceName})> _install({
+  Future<DeviceInstallResult> _install({
     required String appPath,
     required String bundleId,
     required String? projectRoot,
@@ -190,7 +190,7 @@ abstract base class IosAppInstallCommand<T extends PlatformHostInterface>
         mode: _searchMode,
       );
 
-  Future<({String appPath, String bundleId})> _resolvePrebuiltApp(
+  Future<PackResult> _resolvePrebuiltApp(
     String rawPath,
     String projectRoot,
   ) async {
@@ -218,7 +218,7 @@ abstract base class IosAppInstallCommand<T extends PlatformHostInterface>
         'Could not read CFBundleIdentifier from "${infoPlist.path}".',
       );
     }
-    return (appPath: appPath, bundleId: bundleId.trim());
+    return PackResult(outputPath: appPath, bundleId: bundleId.trim());
   }
 
   @override
@@ -232,8 +232,7 @@ abstract base class IosAppInstallCommand<T extends PlatformHostInterface>
     if (options.verbose) runtime.log.setVerbose();
 
     final projectRoot = runtime.host.paths.context.current;
-    final String appPath;
-    final String bundleId;
+    final PackResult app;
 
     if (options.app case final prebuilt?) {
       if (options.debug || options.profile || options.release) {
@@ -241,12 +240,10 @@ abstract base class IosAppInstallCommand<T extends PlatformHostInterface>
           '--debug, --profile, and --release cannot be used with --app.',
         );
       }
-      final resolved = await _resolvePrebuiltApp(prebuilt, projectRoot);
-      appPath = resolved.appPath;
-      bundleId = resolved.bundleId;
+      app = await _resolvePrebuiltApp(prebuilt, projectRoot);
       runtime.log.logInfo(
         'App',
-        '$bundleId ${runtime.log.dim('prebuilt .app')}',
+        '${app.bundleId} ${runtime.log.dim('prebuilt .app')}',
       );
     } else {
       final buildMode = flutterBuildModeOf(
@@ -278,20 +275,18 @@ abstract base class IosAppInstallCommand<T extends PlatformHostInterface>
         obfuscate: options.obfuscate,
         projectRoot: projectRoot,
       );
-      final pack =
+      app =
           await (_packOverride?.call(buildOptions) ??
               packApp(buildRuntime, projectRoot, buildOptions));
-      appPath = pack.appPath;
-      bundleId = pack.bundleId;
       runtime.log.logInfo(
         'App',
-        '$bundleId ${runtime.log.dim('${buildMode.name}/${buildMode.isPrecompiled ? 'AOT' : 'JIT'}')}',
+        '${app.bundleId} ${runtime.log.dim('${buildMode.name}/${buildMode.isPrecompiled ? 'AOT' : 'JIT'}')}',
       );
     }
 
     final installed = await _install(
-      appPath: appPath,
-      bundleId: bundleId,
+      appPath: app.appPath,
+      bundleId: app.bundleId,
       projectRoot: projectRoot,
     );
     runtime.log.logDone(

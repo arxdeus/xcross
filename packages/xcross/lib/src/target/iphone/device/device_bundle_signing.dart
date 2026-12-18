@@ -146,13 +146,21 @@ Future<String> signBundleForDevice<T extends PlatformHostInterface>(
   return signed;
 }
 
+@internal
+final class DeviceInstallResult {
+  const DeviceInstallResult({required this.bundleId, required this.deviceName});
+
+  final String bundleId;
+  final String deviceName;
+}
+
 /// Provisions, signs, and installs a built `.app` on a connected device
 /// without launching a CoreDevice/debugger session (`flutter install`).
 ///
 /// Over USB this installs directly through usbmuxd/lockdown, so neither
 /// `xcross tunnel` nor elevated privileges are required.
 @internal
-Future<({String bundleId, String deviceName})>
+Future<DeviceInstallResult>
 installBundleOnDevice<T extends PlatformHostInterface>(
   XcrossRuntime<T> runtime,
   Pymd pymd, {
@@ -179,5 +187,5 @@ installBundleOnDevice<T extends PlatformHostInterface>(
     bundleId: bundleId,
     projectRoot: projectRoot,
   );
-  return (bundleId: installed, deviceName: device.name);
+  return DeviceInstallResult(bundleId: installed, deviceName: device.name);
 }
