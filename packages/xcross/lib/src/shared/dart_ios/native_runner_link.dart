@@ -215,7 +215,7 @@ final class NativeRunnerLink<T extends PlatformHostInterface> {
     if (compiled == null) return null;
     final parent = paths.basename(paths.dirname(source));
     final folder = paths.basename(paths.setExtension(source, '.storyboardc'));
-    return (
+    return RunnerStoryboard(
       directory: parent.endsWith('.lproj')
           ? paths.join(parent, folder)
           : folder,
