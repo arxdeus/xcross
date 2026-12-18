@@ -70,20 +70,15 @@ Future<FlutterPodArtifacts?> buildFlutterPods<T extends PlatformHostInterface>(
       xcframework: xcframework,
     ),
   );
-  final (
-    :products,
-    buildExtensionPods: _,
-    :compiler,
-    :output,
-    :bundles,
-    :resources,
-  ) = await buildInstalledPodProducts(
+  final pods = await buildInstalledPodProducts(
     context,
     directory: directory,
     xcframework: xcframework,
     enginePod: 'Flutter',
     outputName: 'xcross-flutter-pods',
   );
+  final products = pods.products;
+  final output = pods.output;
   final deployment = context.deploymentTarget;
   final registration = PluginRegistration.discover(
     discovered,
@@ -111,7 +106,7 @@ Future<FlutterPodArtifacts?> buildFlutterPods<T extends PlatformHostInterface>(
     );
     final path = p.join(output, 'XcrossPodRegistrant.swift');
     await fs.file(path).writeAsString(source);
-    final result = await compiler.compileAndLink(
+    final result = await pods.compiler.compileAndLink(
       NativeTargetRequest(
         targetName: 'XcrossPodRegistrant',
         productName: 'XcrossPodRegistrant',
@@ -136,8 +131,8 @@ Future<FlutterPodArtifacts?> buildFlutterPods<T extends PlatformHostInterface>(
     products: products,
     registrant: registrant,
     registration: registration,
-    bundles: bundles,
-    resources: resources,
+    bundles: pods.bundles,
+    resources: pods.resources,
   );
 }
 

@@ -19,18 +19,28 @@ import 'package:xcross/src/shared/dart_ios/build_model.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/swiftpm/resource_manifest.dart';
 
+@internal
+final class InstalledPodProducts<T extends PlatformHostInterface> {
+  const InstalledPodProducts({
+    required this.products,
+    required this.buildExtensionPods,
+    required this.compiler,
+    required this.output,
+    required this.bundles,
+    required this.resources,
+  });
+
+  final PodProducts products;
+  final ExtensionPodBuilder buildExtensionPods;
+  final NativeTargetCompiler<T> compiler;
+  final String output;
+  final List<SwiftPmResourceBundle> bundles;
+  final List<SwiftPmBundleResource> resources;
+}
+
 /// Compile an already installed Pods project without invoking SDK helpers
 /// or generating plugin registration code.
-Future<
-  ({
-    PodProducts products,
-    ExtensionPodBuilder buildExtensionPods,
-    NativeTargetCompiler<T> compiler,
-    String output,
-    List<SwiftPmResourceBundle> bundles,
-    List<SwiftPmBundleResource> resources,
-  })
->
+Future<InstalledPodProducts<T>>
 buildInstalledPodProducts<T extends PlatformHostInterface>(
   DartIosBuildContext<T> context, {
   required String directory,
@@ -113,7 +123,7 @@ buildInstalledPodProducts<T extends PlatformHostInterface>(
     minimumOs: deployment.version,
   );
   var extensionIndex = 0;
-  return (
+  return InstalledPodProducts<T>(
     products: products,
     buildExtensionPods: (String name, String minimumOs) {
       // A single aggregate may be Runner. Never use that fallback for widgets.
