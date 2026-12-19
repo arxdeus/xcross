@@ -65,36 +65,25 @@ final class SwiftPmHostSourceNormalizer {
     return result;
   }
 
+  static final _resourcePattern = RegExp(
+    r'\.(?:process|copy)\(\s*"([^"]+)"\s*\)\s*(?:,|(?=\]))',
+  );
+
   String removeMissingResources(String manifest, String packageDir) {
     final targets = SwiftPmManifestLexer.swiftCalls(manifest, '.target');
     final code = SwiftPmManifestLexer.swiftCodeMask(manifest);
-    final resourcePattern = RegExp(
-      r'\.(?:process|copy)\(\s*"([^"]+)"\s*\)\s*(?:,|(?=\]))',
-    );
     var result = manifest;
     resources:
     for (final match
-        in resourcePattern.allMatches(manifest).toList().reversed) {
+        in _resourcePattern.allMatches(manifest).toList().reversed) {
       if (!code[match.start]) continue;
       var root = packageDir;
       for (final target in targets) {
         if (target.start > match.start || target.end < match.end) continue;
         if (!code[target.start]) continue;
-        final name = RegExp(
-          r'^\.target\s*\(\s*name\s*:\s*"([^"\\]+)"\s*[,)]',
-        ).firstMatch(target.text)?[1];
-        final path = RegExp(r'\bpath\s*:').firstMatch(target.text);
-        if (path != null) {
-          final literal = RegExp(
-            r'^\s*"([^"\\]+)"\s*[,)]',
-          ).firstMatch(target.text.substring(path.end))?[1];
-          if (literal == null) continue resources;
-          root = p.joinAll([packageDir, ...literal.split('/')]);
-        } else if (name != null) {
-          root = p.join(packageDir, 'Sources', name);
-        } else {
-          continue resources;
-        }
+        final targetRoot = _targetRoot(target.text, packageDir);
+        if (targetRoot == null) continue resources;
+        root = targetRoot;
         break;
       }
       final resource = p.joinAll([root, ...match.group(1)!.split('/')]);
@@ -103,6 +92,173 @@ final class SwiftPmHostSourceNormalizer {
       }
     }
     return result;
+  }
+
+  /// Extensions SwiftPM and Swift Build both treat as sources, headers, module
+  /// maps or API notes (`SupportedLanguageExtension`, `FileRuleDescription`).
+  static const _sourceExtensions = {
+    'swift', 'c', 'm', 'mm', 'cc', 'cpp', 'cxx', 's', 'S', //
+    'h', 'hh', 'hpp', 'h++', 'hp', 'hxx', 'H', 'ipp', 'def', //
+    'modulemap', 'apinotes',
+  };
+
+  /// Adds to a target's `exclude:` the files under its declared `sources:`
+  /// directories that have no source extension (`LICENSE.vendored`,
+  /// `README.md`, `Makefile`).
+  ///
+  /// From tools version 5.3, SwiftPM's native build system compiles every file
+  /// under a declared source path whatever its extension
+  /// (`TargetSourcesBuilder.computeRule`), so clang fails on a vendored
+  /// license. Swift Build, which Xcode uses, skips the file with "no rule to
+  /// process". Only literal `sources:` and `exclude:` lists are rewritten.
+  String excludeUnprocessedSources(String manifest, String packageDir) {
+    final code = SwiftPmManifestLexer.swiftCodeMask(manifest);
+    var result = manifest;
+    for (final target in SwiftPmManifestLexer.swiftCalls(
+      manifest,
+      '.target',
+    ).reversed) {
+      if (!code[target.start]) continue;
+      final inCode = [
+        for (var index = 0; index < target.text.length; index++)
+          code[target.start + index],
+      ];
+      final sources = _literalList(target.text, 'sources', inCode);
+      if (sources == null) continue;
+      final exclude = _literalList(target.text, 'exclude', inCode);
+      if (exclude == null && _label(target.text, 'exclude', inCode) != null) {
+        continue;
+      }
+      final root = _targetRoot(target.text, packageDir);
+      if (root == null) continue;
+      final kept = [
+        ...?exclude?.values,
+        for (final match in _resourcePattern.allMatches(target.text))
+          if (inCode[match.start]) match[1]!,
+        SwiftPmManifestLexer.namedString(target.text, 'publicHeadersPath') ??
+            'include',
+      ].map(p.posix.normalize).toList();
+      final unprocessed = <String>{
+        for (final source in sources.values)
+          ..._unprocessedFiles(root, source, kept),
+      };
+      if (unprocessed.isEmpty) continue;
+      final entries = [
+        for (final path in unprocessed.toList()..sort()) '"$path"',
+      ].join(', ');
+      final String patched;
+      if (exclude == null) {
+        patched = target.text.replaceRange(
+          sources.label,
+          sources.label,
+          'exclude: [$entries], ',
+        );
+      } else {
+        final inner = target.text
+            .substring(exclude.open + 1, exclude.close)
+            .trimRight();
+        final separator = inner.isEmpty || inner.endsWith(',') ? '' : ', ';
+        patched = target.text.replaceRange(
+          exclude.close,
+          exclude.close,
+          '$separator$entries',
+        );
+      }
+      result = result.replaceRange(target.start, target.end, patched);
+    }
+    return result;
+  }
+
+  Iterable<String> _unprocessedFiles(
+    String root,
+    String source,
+    List<String> kept,
+  ) sync* {
+    final start = p.posix.normalize(source);
+    final pending = [start];
+    while (pending.isNotEmpty) {
+      final relative = pending.removeLast();
+      final directory = relative == '.'
+          ? root
+          : p.joinAll([root, ...relative.split('/')]);
+      if (fileSystem.typeSync(directory) != FileSystemEntityType.directory) {
+        continue;
+      }
+      final children = fileSystem.directory(directory).listSync().toList()
+        ..sort((a, b) => a.path.compareTo(b.path));
+      for (final child in children) {
+        final name = p.basename(child.path);
+        if (name.startsWith('.') || name.contains('"') || name.contains('\\')) {
+          continue;
+        }
+        final path = relative == '.' ? name : '$relative/$name';
+        if (kept.any((k) => path == k || path.startsWith('$k/'))) continue;
+        if (child is Directory) {
+          // Bundles, catalogs and `.lproj` folders are resources, not sources.
+          if (p.extension(name).isEmpty) pending.add(path);
+        } else if (child is File &&
+            !_sourceExtensions.contains(
+              p.extension(name).replaceFirst('.', ''),
+            )) {
+          yield path;
+        }
+      }
+    }
+  }
+
+  static int? _label(String call, String name, List<bool> inCode) {
+    for (final match in RegExp('\\b$name\\s*:').allMatches(call)) {
+      if (inCode[match.start]) return match.start;
+    }
+    return null;
+  }
+
+  /// The `name: [ "a", "b" ]` argument of [call] when it is a literal list of
+  /// plain strings.
+  static ({int label, int open, int close, List<String> values})? _literalList(
+    String call,
+    String name,
+    List<bool> inCode,
+  ) {
+    final label = _label(call, name, inCode);
+    if (label == null) return null;
+    final open = RegExp(r'\s*:\s*\[').matchAsPrefix(call, label + name.length);
+    if (open == null) return null;
+    final close = SwiftPmManifestLexer.indexOfMatchingDelimiter(
+      call,
+      open.end - 1,
+    );
+    if (close < 0) return null;
+    final inner = call.substring(open.end, close);
+    if (!RegExp(r'^\s*(?:"[^"\\\n]*"\s*(?:,\s*|$))*$').hasMatch(inner)) {
+      return null;
+    }
+    return (
+      label: label,
+      open: open.end - 1,
+      close: close,
+      values: [
+        for (final match in RegExp(r'"([^"]*)"').allMatches(inner)) match[1]!,
+      ],
+    );
+  }
+
+  /// The directory of a `.target(...)` call: its literal `path:`, else
+  /// `Sources/<name>`. Null when the path is computed.
+  static String? _targetRoot(String target, String packageDir) {
+    final path = RegExp(r'\bpath\s*:').firstMatch(target);
+    if (path != null) {
+      final literal = RegExp(
+        r'^\s*"([^"\\]+)"\s*[,)]',
+      ).firstMatch(target.substring(path.end))?[1];
+      return literal == null
+          ? null
+          : p.joinAll([packageDir, ...literal.split('/')]);
+    }
+    final name = RegExp(
+      r'^\.target\s*\(\s*name\s*:\s*"([^"\\]+)"\s*[,)]',
+    ).firstMatch(target)?[1];
+    return name == null ? null : p.join(packageDir, 'Sources', name);
   }
 
   String normalizeHostManifest(String manifest) {
