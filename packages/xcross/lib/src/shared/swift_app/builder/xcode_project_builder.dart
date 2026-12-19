@@ -13,6 +13,7 @@ import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
 import 'package:xcross/src/shared/apple/build/native_target_compiler.dart';
 import 'package:xcross/src/shared/apple/bundle/apple_app_bundle_assembler.dart';
 import 'package:xcross/src/shared/apple/bundle/apple_bundle_embedder.dart';
+import 'package:xcross/src/shared/apple/bundle/apple_extension_folders.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/xcscheme_reader.dart';
@@ -443,10 +444,14 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
 
     final rootBuilt = builtByKey[rootNode.key]!;
     final appPath = paths.join(outputDir, '$rootProductName.app');
+    String extensionFolder(XcodeBuiltTarget ext) =>
+        AppleExtensionFolders.forProductType(
+          ext.node.target.string('productType'),
+        );
     final bundleEntitlements = <String, Map<String, Object?>>{
       for (final ext in builtAppExtensions)
         if (ext.entitlements.isNotEmpty)
-          paths.join('PlugIns', paths.basename(ext.bundlePath!)):
+          paths.join(extensionFolder(ext), paths.basename(ext.bundlePath!)):
               ext.entitlements,
     };
 
@@ -470,6 +475,7 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
             AppleEmbeddedBundle(
               sourcePath: ext.bundlePath!,
               bundleName: paths.basename(ext.bundlePath!),
+              folder: extensionFolder(ext),
             ),
         ],
         resourceBundles: [
