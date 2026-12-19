@@ -14,9 +14,11 @@ import 'package:xcross/src/shared/swiftpm/resource_manifest.dart';
 final class SwiftBuildManifest {
   const SwiftBuildManifest({
     this.staticLinkArguments,
+    this.archiveObjects = const [],
     this.moduleMapFiles = const [],
   });
   final List<String>? staticLinkArguments;
+  final List<String> archiveObjects;
   final List<String> moduleMapFiles;
 }
 
@@ -52,6 +54,7 @@ Future<SwiftBuildManifest> readSwiftBuildManifest(
     for (final name in promotedProducts) 'lib$name.dylib',
   };
   final links = <String, List<String>>{};
+  final archiveObjects = <String>{};
   final maps = <String>{};
   final targets = <String>{};
   var foundMain = false;
@@ -72,6 +75,16 @@ Future<SwiftBuildManifest> readSwiftBuildManifest(
       final name = p.basename(output);
       if (wanted.remove(name)) {
         links[name] = args.cast<String>();
+        // The link command lists its object inputs individually, even when
+        // the driver receives a response file with escaped paths.
+        final inputs = command['inputs'];
+        if (name == plan && inputs is List<Object?>) {
+          for (final input in inputs.whereType<String>()) {
+            if (input.endsWith('.o') && p.equals(p.dirname(input), products)) {
+              archiveObjects.add(input);
+            }
+          }
+        }
         selected = true;
       }
       if (!foundMain &&
@@ -133,6 +146,7 @@ Future<SwiftBuildManifest> readSwiftBuildManifest(
   }
   return SwiftBuildManifest(
     staticLinkArguments: flags,
+    archiveObjects: archiveObjects.toList(),
     moduleMapFiles: available..sort(),
   );
 }

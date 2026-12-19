@@ -17,6 +17,10 @@ import 'package:xcross/src/shared/swiftpm/swift_build_compatibility.dart';
 import 'package:xcross/src/shared/swiftpm/swift_build_manifest.dart';
 
 @internal
+typedef SwiftPmArchiveWriter =
+    Future<void> Function(String output, List<String> objects);
+
+@internal
 abstract interface class SwiftPmProductLayout {
   String productsDirectory(
     String scratch,
@@ -46,6 +50,7 @@ final class SwiftPmProductMetadata {
     this.linkCommands = const {},
     this.rootPackageManifest,
     this.packages = const [],
+    this.archiveObjects = const [],
     this.staticLinkArguments = const [],
     this.moduleMapFiles = const [],
   });
@@ -56,6 +61,7 @@ final class SwiftPmProductMetadata {
   final Map<String, Set<String>> linkCommands;
   final String? rootPackageManifest;
   final List<SwiftPmPackageReference> packages;
+  final List<String> archiveObjects;
   final List<String> staticLinkArguments;
   final List<String> moduleMapFiles;
 }
@@ -169,6 +175,7 @@ final class SwiftBuildProductLayout implements SwiftPmProductLayout {
     return SwiftPmProductMetadata(
       scratchPath: artifacts.scratch,
       modulesPath: hasSwiftModules ? targetOutputDir : null,
+      archiveObjects: metadata.archiveObjects,
       staticLinkArguments: metadata.staticLinkArguments ?? const [],
       moduleMapFiles: metadata.moduleMapFiles,
       packages: resourceBundlePaths.isEmpty

@@ -36,6 +36,7 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
     required String productName,
     required SwiftPmProductLayout layout,
     String? staticLinkPlanProduct,
+    SwiftPmArchiveWriter? writeArchive,
     Map<String, String> packageIdentities = const {},
     Set<String> promotedProducts = const {},
     SwiftPmBuildConfiguration? configuration,
@@ -46,12 +47,19 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
     final aggregateFile = fileSystem.file(
       p.join(targetDebugDir, aggregateName),
     );
-    if (!aggregateFile.existsSync() || await aggregateFile.length() == 0) {
+    void requireAggregate() {
+      if (aggregateFile.existsSync() && aggregateFile.lengthSync() > 0) return;
       throw SwiftPmError(
         'swift build did not produce the $productName library '
         '($aggregateName) in $targetDebugDir',
       );
     }
+
+    final needsArchive =
+        staticLinkPlanProduct != null &&
+        writeArchive != null &&
+        !aggregateFile.existsSync();
+    if (!needsArchive) requireAggregate();
     final discovered = await _discoverProducts(
       targetDebugDir,
       productName: productName,
@@ -64,6 +72,12 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
         manifestName: manifestName,
       ),
     );
+    if (needsArchive) {
+      if (discovered.archiveObjects.isNotEmpty) {
+        await writeArchive(aggregateFile.path, discovered.archiveObjects);
+      }
+      requireAggregate();
+    }
     return SwiftPmBuildResult(
       libraryPath: p.absolute(
         fileSystem.processPath(p.join(targetDebugDir, aggregateName)),
@@ -138,6 +152,7 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
   Future<
     ({
       List<String> staticLinkArguments,
+      List<String> archiveObjects,
       List<String> dylibPaths,
       List<SwiftPmDynamicProduct> dynamicProducts,
       List<String> frameworkPaths,
@@ -391,6 +406,7 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
 
     return (
       staticLinkArguments: staticLinkArguments,
+      archiveObjects: metadata.archiveObjects,
       dylibPaths: List<String>.unmodifiable(dylibPaths),
       dynamicProducts: dynamicProducts,
       frameworkPaths: List<String>.unmodifiable(frameworkPaths),

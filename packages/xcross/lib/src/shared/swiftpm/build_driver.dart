@@ -29,6 +29,7 @@ import 'package:xcross/src/shared/swiftpm/module_warmup.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
 import 'package:xcross/src/shared/swiftpm/plan_reader.dart';
 import 'package:xcross/src/shared/swiftpm/process_policy.dart';
+import 'package:xcross/src/shared/swiftpm/product_layout.dart';
 import 'package:xcross/src/shared/swiftpm/sdk_identity.dart';
 import 'package:xcross/src/shared/swiftpm/source_fallback_state.dart';
 import 'package:xcross/src/shared/swiftpm/source_repair.dart';
@@ -86,6 +87,23 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
   // layouts may still exist after an Xcode upgrade or downgrade.
   late final Future<SwiftBuildCompatibility> compatibility = buildPlan.backend
       .compatibility(buildPlan);
+
+  // SwiftPM 6.2 represents a static product as a group of targets without
+  // emitting the archive. Its sibling dynamic product links the same objects.
+  Future<SwiftPmArchiveWriter?> get archiveWriter async {
+    final xcrun = hostPolicy.xcodeSdkTool;
+    if (xcrun == null ||
+        await compatibility != SwiftBuildCompatibility.swift62) {
+      return null;
+    }
+    return (String output, List<String> objects) => runner.runChecked(xcrun, [
+      'libtool',
+      '-static',
+      '-o',
+      output,
+      ...objects,
+    ]);
+  }
 
   /// Cross-compiles the Swift package in [packageDir] for the selected SDK.
   Future<void> runSwiftBuild({

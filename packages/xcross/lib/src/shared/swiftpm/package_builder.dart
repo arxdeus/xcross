@@ -223,6 +223,7 @@ final class SwiftPmPackageBuilder<T extends PlatformHostInterface> {
       layout: engine.backend.products,
       packageIdentities: packageIdentities,
       staticLinkPlanProduct: staticLinkPlanProduct,
+      writeArchive: await engine.buildDriver.archiveWriter,
       promotedProducts: promotedProducts,
     );
     return result;
