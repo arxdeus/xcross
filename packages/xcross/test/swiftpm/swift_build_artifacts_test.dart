@@ -15,6 +15,7 @@ import 'package:xcross/src/host/shared/swiftpm/posix_artifact_filesystem.dart';
 import 'package:xcross/src/shared/swiftpm/assembly.dart';
 import 'package:xcross/src/shared/swiftpm/errors.dart';
 import 'package:xcross/src/shared/swiftpm/host_build_services.dart';
+import 'package:xcross/src/shared/swiftpm/swift_build_artifacts.dart';
 
 @internal
 final class SwiftBuildTestServices
@@ -62,6 +63,30 @@ void main() {
       hostBuildServices: services,
       fileSystem: PosixSwiftPmArtifactFileSystem(detectPlatformHost()),
     );
+  });
+
+  test('ignores malformed projects without dropping valid packages', () async {
+    final contents = {
+      'guid': 'PACKAGE:sample-id',
+      'projectName': 'Sample',
+      'projectDirectory': root.path,
+    };
+    await File(p.join(root.path, 'manifest.pif')).writeAsString(
+      jsonEncode([
+        null,
+        {'type': 'project', 'contents': false},
+        {
+          'type': 'project',
+          'contents': {...contents, 'projectName': 42},
+        },
+        {'type': 'project', 'contents': contents},
+      ]),
+    );
+    final artifacts = SwiftBuildArtifacts(
+      products,
+      PosixSwiftPmArtifactFileSystem(detectPlatformHost()),
+    );
+    expect((await artifacts.packages()).single.identity, 'sample-id');
   });
 
   test(

@@ -51,7 +51,7 @@ final class SwiftBuildArtifacts {
     } on FormatException {
       return const [];
     }
-    if (entries is! List) return const [];
+    if (entries is! List<Object?>) return const [];
     const prefix = 'PACKAGE:';
     return [
       for (final entry in entries)
