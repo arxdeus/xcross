@@ -720,6 +720,20 @@ OTHER_SWIFT_FLAGS[sdk=iphonesimulator*] = $(inherited) -D SIM_ONLY
           'Package.swift',
         ),
       ).readAsStringSync();
+      // A C library target needs its include folder, or SwiftPM refuses the
+      // wrapper package before building anything.
+      expect(
+        Directory(
+          ctx.join(
+            harness.iphoneTarget().intermediatesDirectory(root),
+            'xcode-swiftpm-deps',
+            'Sources',
+            'XcrossXcodeDeps',
+            'include',
+          ),
+        ).existsSync(),
+        isTrue,
+      );
       expect(wrapperManifest, contains('platforms: [.iOS("17.0")]'));
       expect(wrapperManifest, isNot(contains('.iOS(.v')));
       expect(wrapperManifest, contains('https://example.com/SnapKit.git'));
