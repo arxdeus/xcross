@@ -128,7 +128,8 @@ Future<int> runSwiftBuildLinker({
     }
     final flags = [
       if (swift && !args.contains('-arch')) ...['-arch', 'arm64'],
-      if (swift && !args.contains('-platform_version')) ...[
+      // Cross-host clang can emit only the legacy -iphoneos_version_min.
+      if (!args.contains('-platform_version')) ...[
         '-platform_version',
         tools['platform']!,
         tools['minimum']!,

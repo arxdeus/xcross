@@ -152,18 +152,19 @@ void main() {
             ]);
             final filtered = File(swift ? args[1].substring(1) : args[2]);
             expect(await filtered.readAsString(), rest);
-            if (swift) {
-              expect(args.where((a) => a == '-arch'), hasLength(1));
-              expect(
-                args,
-                containsAllInOrder([
-                  '-platform_version',
-                  'ios-simulator',
-                  '17.0',
-                  '26.5',
-                ]),
-              );
-            }
+            if (swift) expect(args.where((a) => a == '-arch'), hasLength(1));
+            final platform = args.indexOf('-platform_version');
+            expect(platform, greaterThan(0));
+            expect(args.sublist(platform - 1, platform + 7), [
+              '-Xlinker',
+              '-platform_version',
+              '-Xlinker',
+              'ios-simulator',
+              '-Xlinker',
+              '17.0',
+              '-Xlinker',
+              '26.5',
+            ]);
             if (pure) {
               expect(
                 await File(
