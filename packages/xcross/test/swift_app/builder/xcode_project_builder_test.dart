@@ -1242,10 +1242,32 @@ PRODUCT_NAME = BaseName
                 a.contains('XcrossXcodeDeps'),
           )) {
             final c = customHarness.paths;
-            File(c.join(scratchDir, 'debug.yaml'))
+            File(
+                c.join(
+                  scratchDir,
+                  'out',
+                  'Intermediates.noindex',
+                  'XCBuildData',
+                  'deps.xcbuilddata',
+                  'manifest.json',
+                ),
+              )
               ..parent.createSync(recursive: true)
               ..writeAsStringSync(
-                'commands:\n  C.Demo:\n    other-args: ${jsonEncode(['-fmodule-map-file=$modMapPath'])}\n',
+                jsonEncode({
+                  'commands': {
+                    'CompileC Demo': {
+                      'args': ['clang', '-fmodule-map-file=$modMapPath'],
+                    },
+                    'Ld XcrossXcodeDeps': {
+                      'args': [
+                        'clang',
+                        '-o',
+                        c.join(outDir, 'libXcrossXcodeDeps.dylib'),
+                      ],
+                    },
+                  },
+                }),
               );
           }
         },

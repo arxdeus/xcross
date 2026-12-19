@@ -8,10 +8,12 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:cli_kit/shared/process/process_models.dart';
 import 'package:image/image.dart' as img;
 import 'package:meta/meta.dart';
 import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:test/test.dart';
+import 'package:xcross/src/host/macos/swiftpm/swiftpm_host_policy.dart';
 import 'package:xcross/src/shared/apple/build/native_target_compiler.dart';
 import 'package:xcross/src/shared/apple/mach_o_code_signature.dart';
 import 'package:xcross/src/shared/artifact/app_entitlements.dart';
@@ -24,7 +26,9 @@ import 'package:xcross/src/shared/swift_app/project/swift_build_options.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_project.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_project_config.dart';
 import 'package:xcross/src/shared/swift_app/project/swiftpm_manifest_info.dart';
+import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 
+import '../../swiftpm/support/native_swiftpm_host_policy.dart';
 import 'support/swift_builder_fixtures.dart';
 
 void main() {
@@ -165,7 +169,10 @@ void main() {
 
         final target = harness.simulatorTarget();
         final toolchain = harness.resolveSyncFixtureToolchain(target);
-        final swiftPmBuilder = harness.createSwiftPmBuilder(target);
+        final swiftPmBuilder = harness.createSwiftPmBuilder(
+          target,
+          hostPolicy: const NativeSwiftPmTestPolicy(),
+        );
         final resources = SwiftBundleResources(
           fileSystem: harness.host.fileSystem,
           paths: ctx,
@@ -325,6 +332,100 @@ void main() {
   );
 
   test(
+    'macOS Swift Build uses the Xcode simulator SDK and versioned triple',
+    () async {
+      late final String sdk;
+      final harness = SwiftBuilderFixtureHarness.create(
+        onToolRun: (tool, arguments, _) {
+          if (tool != 'xcrun' || !arguments.contains('--show-sdk-path')) {
+            return null;
+          }
+          expect(arguments, containsAllInOrder(['--sdk', 'iphonesimulator']));
+          return CapturedProcess(0, '$sdk\n', '');
+        },
+      );
+      addTearDown(harness.dispose);
+      final ctx = harness.paths;
+      sdk = ctx.join(
+        harness.rootDir.path,
+        'Xcode Beta.app',
+        'iPhoneSimulator26.5.sdk',
+      );
+      Directory(sdk).createSync(recursive: true);
+      final target = harness.simulatorTarget();
+      final builder = harness.createSwiftPmBuilder(
+        target,
+        hostPolicy: const MacOSSwiftPmHostPolicy(),
+      );
+      final package = ctx.join(harness.rootDir.path, 'SimApp');
+      Directory(package).createSync();
+      File(
+        ctx.join(package, 'Package.swift'),
+      ).writeAsStringSync('// swift-tools-version: 5.9\n');
+      final workspace = builder.workspaceFor(package);
+      final deployment = IosDeploymentTarget(
+        '18.0',
+        platform: target.buildPlatform,
+      );
+      await builder.buildExecutable(
+        workspace: workspace,
+        packageDir: package,
+        productName: 'SimApp',
+        deploymentTarget: deployment,
+        allowModuleWarmup: false,
+      );
+      final call = harness.processHandler.invocations.firstWhere(
+        (i) =>
+            i.arguments.contains('SimApp') && i.arguments.contains('--product'),
+      );
+      expect(
+        call.arguments,
+        containsAllInOrder([
+          '--build-system',
+          'swiftbuild',
+          '--triple',
+          'arm64-apple-ios18.0-simulator',
+          '--sdk',
+          sdk,
+        ]),
+      );
+      expect(
+        harness.processHandler.invocations
+            .singleWhere((i) => i.arguments.contains('--show-sdk-path'))
+            .executable,
+        '/usr/bin/xcrun',
+      );
+      expect(call.arguments, isNot(contains('--toolset')));
+      expect(call.arguments, isNot(contains('-resource-dir')));
+      expect(call.arguments, isNot(contains('-arch')));
+      expect(call.arguments, contains('--disable-local-rpath'));
+      expect(
+        call.arguments,
+        containsAllInOrder([
+          '-Xlinker',
+          '-platform_version',
+          '-Xlinker',
+          'ios-simulator',
+          '-Xlinker',
+          '18.0',
+          '-Xlinker',
+          '26.5',
+          '-Xlinker',
+          '-rpath',
+          '-Xlinker',
+          '@executable_path/Frameworks',
+        ]),
+      );
+      expect(call.platformFolders, isNull);
+      expect(call.arguments, isNot(contains('--swift-sdk')));
+      expect(
+        builder.targetOutputDirectory(workspace, deployment),
+        ctx.join(workspace.scratch, 'out', 'Products', 'Debug-iphonesimulator'),
+      );
+    },
+  );
+
+  test(
     'builds vanilla executable SwiftPM app directly in release mode with allowModuleWarmup false and embeds device entitlements',
     () async {
       final harness = SwiftBuilderFixtureHarness.create();
@@ -438,6 +539,31 @@ void main() {
           swiftBuildCall.arguments,
           containsAllInOrder(['--configuration', 'release']),
         );
+        final platforms = harness.host.environment
+            .splitPathList(swiftBuildCall.platformFolders!)
+            .first;
+        expect(ctx.basename(platforms), 'Platforms');
+        expect(ctx.isWithin(harness.sdkBundleDir, platforms), isFalse);
+        final sdk = ctx.join(
+          platforms,
+          'iPhoneOS.platform',
+          'Developer',
+          'SDKs',
+          'iPhoneOS26.5.sdk',
+        );
+        expect(
+          swiftBuildCall.arguments,
+          containsAllInOrder([
+            '--build-system',
+            'swiftbuild',
+            '--triple',
+            'arm64-apple-ios17.0',
+            '--sdk',
+            sdk,
+          ]),
+        );
+        expect(swiftBuildCall.arguments, isNot(contains('--swift-sdk')));
+        expect(swiftBuildCall.arguments, isNot(contains('-include')));
 
         final plistXml = File(
           ctx.join(result.outputPath, 'Info.plist'),

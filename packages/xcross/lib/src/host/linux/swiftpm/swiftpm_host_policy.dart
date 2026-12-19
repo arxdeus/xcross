@@ -10,6 +10,8 @@ import 'package:xcross/src/shared/swiftpm/ios_linker_compatibility.dart';
 final class LinuxSwiftPmHostPolicy extends PosixSwiftPmHostPolicy {
   const LinuxSwiftPmHostPolicy();
   @override
+  bool get usesSwiftBuild => true;
+  @override
   List<String> get fingerprintArguments =>
       objectiveCSmallStubSwiftDriverArguments;
 }

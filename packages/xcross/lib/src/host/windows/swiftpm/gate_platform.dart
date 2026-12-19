@@ -18,7 +18,9 @@ import 'package:xcross/src/shared/swiftpm/gate_evidence.dart';
 import 'package:xcross/src/shared/swiftpm/gate_execution.dart';
 import 'package:xcross/src/shared/swiftpm/gate_mode.dart';
 import 'package:xcross/src/shared/swiftpm/gate_platform.dart';
+import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/shared/swiftpm/process_policy.dart';
+import 'package:xcross/src/shared/swiftpm/swift_build_destination.dart';
 import 'package:xcross/src/shared/swiftpm/swiftpm_binary_fixture.dart';
 import 'package:xcross/src/shared/swiftpm/toolchain.dart';
 import 'package:xcross/src/target/shared/swiftpm/swiftpm_target_policy.dart';
@@ -163,12 +165,29 @@ final class WindowsSwiftPmGatePlatform<T extends PlatformHostInterface>
       }
 
       stage = 'writing toolset';
+      final platform = targetPolicy.target.buildPlatform;
+      final destination = await SwiftBuildDestination.prepare(
+        filesystem: buildPlan.filesystem,
+        hostPolicy: buildPlan.hostPolicy,
+        tools: processPolicy.tools,
+        outputDir: package.path,
+        target: IosDeploymentTarget(
+          IosDeploymentTarget.fallbackVersion,
+          platform: platform,
+        ),
+        sdkBundle: sdkPath,
+        iosSdk: sdkRepository.iosSdk(sdk, target: platform),
+        linker: toolPath('ld64.lld'),
+        swiftCompiler: toolPath('swiftc'),
+        clang: toolPath('clang'),
+        archiver: toolPath('librarian'),
+      );
       final toolset = await toolchain.writeToolset(
         outputDir: package.path,
-        linkerPath: toolPath('ld64.lld'),
+        linkerPath: destination.linkAdapter,
         cCompilerPath: toolPath('clang'),
         cxxCompilerPath: toolPath('clang++'),
-        librarianPath: toolPath('librarian'),
+        librarianPath: destination.linkAdapter,
       );
       final swiftSdksPath = p.dirname(sdkPath);
       final resolve = processPolicy.swiftResolveArguments(
@@ -182,15 +201,17 @@ final class WindowsSwiftPmGatePlatform<T extends PlatformHostInterface>
         packageDir: package.path,
         scratchPath: scratch,
         swiftSdksPath: swiftSdksPath,
-        iosSdk: sdkRepository.iosSdk(
-          sdk,
-          target: targetPolicy.target.buildPlatform,
-        ),
+        destination: destination,
+        iosSdk: destination.sdk,
+        linkerPath: toolPath('ld64.lld'),
         frameworkSearchPaths: [package.path],
         toolsetPath: toolset,
         swiftSdkTriple: targetPolicy.target.buildPlatform.swiftSdkTriple,
       );
-      final environment = await processPolicy.swiftProcessEnvironment();
+      final environment = processPolicy.swiftBuildEnvironment(
+        destination.platforms,
+        await processPolicy.swiftProcessEnvironment(),
+      );
 
       if (mode == SwiftPmGateMode.swiftPmArtifact) {
         junction = await _replaceResolvedArtifactWithJunction(

@@ -62,6 +62,7 @@ import 'package:xcross/src/target/iphone/swiftpm/iphone_swiftpm_target.dart';
 import 'package:xcross/src/target/shared/swiftpm/swiftpm_target_policy.dart';
 import 'package:xcross/src/target/simulator/swiftpm/simulator_swiftpm_target.dart';
 
+import 'support/native_swiftpm_host_policy.dart';
 import 'swiftpm_test_context.dart';
 
 const int _mhArm64 = 0x0100_000C;
@@ -375,19 +376,22 @@ Future<String> _createMinimalSdkBundle(
       ..parent.createSync(recursive: true)
       ..writeAsStringSync('{}');
   }
-  for (final platform in const [
-    ('iPhoneOS', 'iPhoneOS'),
-    ('iPhoneSimulator', 'iPhoneSimulator'),
-  ]) {
+  for (final platform in ['iPhoneOS', 'iPhoneSimulator']) {
+    final platformDir = p.join(
+      bundle,
+      'Developer',
+      'Platforms',
+      '$platform.platform',
+    );
+    final sdkDir = p.join(
+      platformDir,
+      'Developer',
+      'SDKs',
+      '$platform$sdkVersion.sdk',
+    );
     File(
         p.join(
-          bundle,
-          'Developer',
-          'Platforms',
-          '${platform.$1}.platform',
-          'Developer',
-          'SDKs',
-          '${platform.$2}$sdkVersion.sdk',
+          sdkDir,
           'System',
           'Library',
           'Frameworks',
@@ -397,6 +401,16 @@ Future<String> _createMinimalSdkBundle(
       )
       ..parent.createSync(recursive: true)
       ..writeAsStringSync('--- !tapi-tbd\n');
+    final name = platform.toLowerCase();
+    File(p.join(platformDir, 'Info.plist')).writeAsStringSync(
+      '<plist version="1.0"><dict><key>Name</key><string>$name</string></dict></plist>',
+    );
+    File(p.join(sdkDir, 'SDKSettings.json')).writeAsStringSync(
+      jsonEncode({
+        'CanonicalName': name,
+        'Version': sdkVersion.isEmpty ? '26.5' : sdkVersion,
+      }),
+    );
   }
   if (createCompilerRt) {
     final darwinDir = Directory(
@@ -425,7 +439,8 @@ Future<String> _createMinimalSdkBundle(
   return bundle;
 }
 
-SwiftPmRuntime<PlatformHostInterface> _createRecordingWindowsPolicyRuntime({
+SwiftPmRuntime<PlatformHostInterface> _createRecordingRuntime({
+  required bool windowsPolicy,
   required PlatformHostInterface innerHost,
   required String sdkBundle,
   required String fakeBinDir,
@@ -461,13 +476,16 @@ SwiftPmRuntime<PlatformHostInterface> _createRecordingWindowsPolicyRuntime({
   final policy =
       targetPolicy?.call(host) ??
       IPhoneFlutterTarget<PlatformHostInterface>(IPhoneTarget(host));
+  final forwarder = File(
+    p.join(fakeBinDir, host.paths.executableName('xcross')),
+  )..writeAsStringSync('fixture');
   final tools = AppleToolShimResolver<PlatformHostInterface>(
     policy.target,
     runner,
     repository,
     toolchain,
     hostTools: FakeAppleHostTools(host),
-    executable: Platform.resolvedExecutable,
+    executable: forwarder.path,
   );
   final artifactFileSystem = PosixSwiftPmArtifactFileSystem(host);
   final parts = SwiftPmCheckoutAssemblyParts.prepare(
@@ -498,10 +516,12 @@ SwiftPmRuntime<PlatformHostInterface> _createRecordingWindowsPolicyRuntime({
   // WindowsSwiftPmHostPolicy sets warmsImplicitModules: true so tests verify
   // allowModuleWarmup: false suppresses source-tree writes even when the host
   // policy requests warmup.
-  final hostPolicy = WindowsSwiftPmHostPolicy(
-    runner,
-    swiftEnvironment: const InheritedSwiftEnvironment(),
-  );
+  final hostPolicy = windowsPolicy
+      ? WindowsSwiftPmHostPolicy(
+          runner,
+          swiftEnvironment: const InheritedSwiftEnvironment(),
+        )
+      : const NativeSwiftPmTestPolicy();
   const selectedIdentity = TestSwiftPmSdkIdentity();
   final coordinator = SwiftPmPublicationCoordinator(
     locks: FileSwiftPmPublicationLockProvider(artifactFileSystem),
@@ -821,6 +841,7 @@ void main() {
     setUp(() {
       tmp = Directory.systemTemp.createTempSync('swiftpm_exec_rel_');
       runtime = testSwiftPmRuntime(
+        hostPolicy: const NativeSwiftPmTestPolicy(),
         environment: {...Platform.environment, 'XCROSS_CACHE_DIR': tmp.path},
         currentDirectory: tmp.path,
       );
@@ -1241,7 +1262,8 @@ let package = Package(
     });
     late SwiftPmWorkspace workspace;
     const target = IosDeploymentTarget('17.0', platform: IPhoneBuildPlatform());
-    final runtime = _createRecordingWindowsPolicyRuntime(
+    final runtime = _createRecordingRuntime(
+      windowsPolicy: true,
       innerHost: innerHost,
       sdkBundle: sdkBundle,
       fakeBinDir: fakeBin.path,
@@ -1310,37 +1332,45 @@ let package = Package(
             );
           }
           if (isSwiftDriver &&
-              arguments.contains(packageDir.path) &&
-              arguments.contains('--target')) {
-            final releaseDir = p.join(
-              workspace.scratch,
-              'arm64-apple-ios',
-              'release',
-            );
-            Directory(releaseDir).createSync(recursive: true);
-            File(p.join(releaseDir, 'description.json')).writeAsStringSync(
-              jsonEncode({'swiftCommands': <String, Object>{}}),
-            );
-            File(
-              p.join(workspace.scratch, 'release.yaml'),
-            ).writeAsStringSync('client:\n  name: basic\n');
-          }
-          if (isSwiftDriver &&
               arguments.contains('UserApp') &&
               arguments.contains('--product') &&
               !arguments.contains('--target')) {
+            final platforms = innerHost.environment
+                .splitPathList(environment!['XCODE_EXTRA_PLATFORM_FOLDERS']!)
+                .first;
+            expect(p.basename(platforms), 'Platforms');
+            expect(p.isWithin(sdkBundle, platforms), isFalse);
+            final projected = p.join(
+              platforms,
+              'iPhoneOS.platform',
+              'Developer',
+              'SDKs',
+              'iPhoneOS.sdk',
+            );
+            expect(
+              File(p.join(projected, 'SDKSettings.json')).existsSync(),
+              isTrue,
+            );
+            expect(arguments, isNot(contains('--swift-sdk')));
+            expect(
+              arguments,
+              containsAllInOrder([
+                '--triple',
+                'arm64-apple-ios17.0',
+                '--sdk',
+                projected,
+              ]),
+            );
             final releaseDir = p.join(
               workspace.scratch,
-              'arm64-apple-ios',
-              'release',
+              'out',
+              'Products',
+              'Release-iphoneos',
             );
             Directory(releaseDir).createSync(recursive: true);
             File(
               p.join(releaseDir, 'UserApp'),
             ).writeAsBytesSync(testMachOBinary());
-            File(
-              p.join(workspace.scratch, 'release.yaml'),
-            ).writeAsStringSync('client:\n  name: basic\n');
           }
           return track(FakeProcess());
         },
@@ -1362,7 +1392,13 @@ let package = Package(
     expect(
       result.executablePath,
       p.absolute(
-        p.join(workspace.scratch, 'arm64-apple-ios', 'release', 'UserApp'),
+        p.join(
+          workspace.scratch,
+          'out',
+          'Products',
+          'Release-iphoneos',
+          'UserApp',
+        ),
       ),
     );
     expect(mainSwift.existsSync(), isTrue);
@@ -1393,16 +1429,16 @@ let package = Package(
       ),
       isFalse,
     );
-    final planRecordCall = swiftBuildInvocations.firstWhere(
-      (call) => call.arguments.contains('--target'),
-    );
-    expect(planRecordCall.arguments, isNot(contains('--product')));
     expect(
-      planRecordCall.arguments,
-      containsAllInOrder(['--configuration', 'release']),
+      recorder.invocations.expand((call) => call.arguments),
+      isNot(contains('__xcross_plan_only__')),
     );
-    final mainBuildCall = swiftBuildInvocations.firstWhere(
+    final mainBuildCall = swiftBuildInvocations.singleWhere(
       (call) => call.arguments.contains('--product'),
+    );
+    expect(
+      mainBuildCall.arguments,
+      containsAllInOrder(['--build-system', 'swiftbuild']),
     );
     expect(
       mainBuildCall.arguments,
@@ -1525,6 +1561,25 @@ let package = Package(
           allowModuleWarmup: false,
         );
 
+        final planRecordCall = fixture.recorder.invocations.firstWhere(
+          (call) => call.arguments.contains('__xcross_plan_only__'),
+        );
+        expect(planRecordCall.arguments, isNot(contains('--product')));
+        expect(
+          planRecordCall.arguments,
+          containsAllInOrder(['--swift-sdk', scenario.expectedTriple]),
+        );
+        expect(
+          planRecordCall.arguments,
+          containsAllInOrder([
+            '--build-system',
+            'native',
+            '--configuration',
+            'release',
+            '--target',
+            '__xcross_plan_only__',
+          ]),
+        );
         final execBuildCall = fixture.recorder.invocations.firstWhere(
           (call) =>
               call.arguments.contains('--package-path') &&
@@ -1873,7 +1928,8 @@ let package = Package(
   });
 
   SwiftPmWorkspace? workspace;
-  final runtime = _createRecordingWindowsPolicyRuntime(
+  final runtime = _createRecordingRuntime(
+    windowsPolicy: false,
     innerHost: innerHost,
     sdkBundle: sdkBundle,
     fakeBinDir: fakeBin.path,

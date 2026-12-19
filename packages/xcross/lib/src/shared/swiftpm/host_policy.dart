@@ -8,6 +8,10 @@ import 'package:xcross/src/shared/swiftpm/package_types.dart';
 
 @internal
 abstract interface class SwiftPmHostPolicy {
+  bool get usesSwiftBuild;
+
+  /// Path to the system xcrun, or null on hosts without Xcode.
+  String? get xcodeSdkTool;
   String artifactIdentity(String value);
   List<String> get packagePrefix;
   List<String> get buildPrefix;
@@ -50,8 +54,10 @@ abstract interface class SwiftPmHostPolicy {
   );
   List<String> linkerPathArguments(String path);
 
-  Future<String> installManifestCompiler(
+  Future<String> installSwiftPmTool(
     PlatformHostInterface host, {
+    required String name,
+    required String variable,
     required String directory,
     required String executable,
     required String configuration,

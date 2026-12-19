@@ -21,6 +21,10 @@ final class WindowsSwiftPmHostPolicy implements SwiftPmHostPolicy {
   final SwiftEnvironmentHostInterface swiftEnvironment;
   final WindowsSwiftPlanRepair repairs;
   @override
+  bool get usesSwiftBuild => true;
+  @override
+  String? get xcodeSdkTool => null;
+  @override
   Future<Map<String, String>> hostEnvironment() =>
       swiftEnvironment.swiftEnvironment();
   @override
@@ -139,13 +143,18 @@ final class WindowsSwiftPmHostPolicy implements SwiftPmHostPolicy {
   ];
 
   @override
-  Future<String> installManifestCompiler(
+  Future<String> installSwiftPmTool(
     PlatformHostInterface host, {
+    required String name,
+    required String variable,
     required String directory,
     required String executable,
     required String configuration,
   }) async {
-    final shim = p.windows.join(directory, '$manifestCompilerName.exe');
+    final shim = host.paths.context.join(
+      directory,
+      host.paths.executableName(name),
+    );
     await host.fileSystem
         .directory(host.paths.ioPath(directory))
         .create(recursive: true);

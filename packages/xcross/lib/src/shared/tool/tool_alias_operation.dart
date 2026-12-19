@@ -10,6 +10,8 @@ import 'package:cli_kit/shared/errors/errors.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/swiftpm/manifest_compiler.dart';
+import 'package:xcross/src/shared/swiftpm/swift_build_destination.dart';
+import 'package:xcross/src/shared/swiftpm/swift_build_linker.dart';
 import 'package:xcross/src/shared/tool/mach_o_slices.dart';
 
 @internal
@@ -43,6 +45,31 @@ final class ToolAliasOperation {
     final name = runner.host.paths.context
         .basenameWithoutExtension(path)
         .toLowerCase();
+    final variables = environment ?? runner.effectiveEnvironment;
+    final linkConfiguration = name == swiftBuildLinkerName
+        ? '$path.policy.json'
+        : runner.host.environment.lookup(variables, swiftBuildLinkerVariable);
+    if (linkConfiguration != null && linkConfiguration.isNotEmpty) {
+      final file = runner.host.fileSystem.file(
+        runner.host.paths.ioPath(linkConfiguration),
+      );
+      final mapping = (jsonDecode(await file.readAsString()) as Map)
+          .cast<String, String>();
+      final result = await runSwiftBuildLinker(
+        runner: runner,
+        arguments: arguments,
+        tools: mapping,
+        run:
+            run ??
+            ((tool, args) => _runToolAlias(
+              runner,
+              tool,
+              args,
+              environment: const {swiftBuildLinkerVariable: ''},
+            )),
+      );
+      return result;
+    }
     if (arguments case [plutilAliasMarker, ...final rest]) {
       final plutilCode = await runPlutilAlias(rest);
       return plutilCode;
@@ -51,7 +78,6 @@ final class ToolAliasOperation {
       final plutilCode = await runPlutilAlias(arguments);
       return plutilCode;
     }
-    final variables = environment ?? runner.effectiveEnvironment;
     final configuration = name == manifestCompilerName
         ? '$path.policy.json'
         : runner.host.environment.lookup(variables, manifestCompilerVariable);
@@ -84,15 +110,7 @@ final class ToolAliasOperation {
         run ??
         ((executable, arguments) =>
             _runToolAlias(runner, executable, arguments));
-    // dsymutil (unlike ld/strip/libtool/clang) is not on every LLVM
-    // distribution: the swift.org Windows LLVM installer's LLVM/bin has
-    // ld64.lld.exe and llvm-strip.exe but no dsymutil.exe (confirmed against
-    // a real CI run — Process.start fails with "The system cannot find the
-    // file specified"). Kotlin/Native's MacOSBasedLinker calls dsymutil
-    // unconditionally after every framework link and fails the whole compile
-    // on any nonzero exit, but nothing downstream in xcross reads the
-    // resulting .dSYM bundle, so a missing dsymutil should degrade to a
-    // silent no-op instead of a build failure.
+    // The optional dsymutil tool is absent from some LLVM distributions.
     if (name == 'dsymutil' &&
         !runner.host.fileSystem.file(target).existsSync()) {
       return 0;

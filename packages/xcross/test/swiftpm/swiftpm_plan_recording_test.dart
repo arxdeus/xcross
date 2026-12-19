@@ -144,17 +144,20 @@ void _moduleCacheRaceTests() {
   Future<
     ({Directory root, Directory targetBuildDir, SwiftPmBuildCommand command})
   >
-  fixtureFor(String body) async {
+  fixtureFor(String body, {bool swiftBuild = false}) async {
     final root = await Directory.systemTemp.createTemp('xcross-race-');
     addTearDown(() => root.delete(recursive: true));
     final scratch = Directory(p.join(root.path, 'scratch'))..createSync();
     final targetBuildDir = Directory(
-      p.join(scratch.path, 'arm64-apple-ios', 'debug'),
+      swiftBuild
+          ? p.join(scratch.path, 'out', 'Products', 'Debug-iphoneos')
+          : p.join(scratch.path, 'arm64-apple-ios', 'debug'),
     )..createSync(recursive: true);
     return (
       root: root,
       targetBuildDir: targetBuildDir,
       command: SwiftPmBuildCommand(
+        usesSwiftBuild: swiftBuild,
         executable: _tool(root, body),
         arguments: const ['--target', 'Layer'],
         environment: const {},
@@ -171,27 +174,44 @@ void _moduleCacheRaceTests() {
     consumerRepair: _runtime.consumerRepair,
   );
 
-  test(
-    'clears the module cache and retries a build that lost the race',
-    () async {
-      // Fails the first time only, the way the CI race does.
-      final fixture = await fixtureFor(
-        'if [ ! -f "\$(dirname "\$0")/raced" ]; then\n'
-        '  touch "\$(dirname "\$0")/raced"\n'
-        "  cat >&2 <<'MSG'\n$lostOutput\nMSG\n"
-        '  exit 1\n'
-        'fi\n'
-        'exit 0\n',
-      );
-      final stale = File(
-        p.join(fixture.targetBuildDir.path, 'ModuleCache', 'X', 'ImageIO.pcm'),
-      )..createSync(recursive: true);
-      await execution().executeCommand(fixture.command);
-      expect(_calls(fixture.root), ['--target Layer', '--target Layer']);
-      expect(stale.existsSync(), isFalse);
-    },
-    skip: Platform.isWindows,
-  );
+  for (final swiftBuild in [false, true]) {
+    test(
+      'clears only the ${swiftBuild ? 'Swift Build' : 'native'} cache and retries a race',
+      () async {
+        final fixture = await fixtureFor(
+          'if [ ! -f "\$(dirname "\$0")/raced" ]; then\n'
+          '  touch "\$(dirname "\$0")/raced"\n'
+          "  cat >&2 <<'MSG'\n$lostOutput\nMSG\n"
+          '  exit 1\n'
+          'fi\n'
+          'exit 0\n',
+          swiftBuild: swiftBuild,
+        );
+        final native = File(
+          p.join(
+            fixture.targetBuildDir.path,
+            'ModuleCache',
+            'X',
+            'ImageIO.pcm',
+          ),
+        )..createSync(recursive: true);
+        final swb = File(
+          p.join(
+            fixture.command.scratchPath,
+            'out',
+            'ModuleCache.noindex',
+            'X',
+            'ImageIO.pcm',
+          ),
+        )..createSync(recursive: true);
+        await execution().executeCommand(fixture.command);
+        expect(_calls(fixture.root), ['--target Layer', '--target Layer']);
+        expect(native.existsSync(), swiftBuild);
+        expect(swb.existsSync(), !swiftBuild);
+      },
+      skip: Platform.isWindows,
+    );
+  }
 
   test('gives up after the configured number of races', () async {
     final fixture = await fixtureFor(

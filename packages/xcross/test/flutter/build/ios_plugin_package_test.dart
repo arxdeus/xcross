@@ -4178,10 +4178,8 @@ let package = Package(
       expect(arguments.take(6), [
         '--package-path',
         'plugins',
-        // Swift 6.4 defaults to the `swiftbuild` engine, which cannot target
-        // iphoneos from a cross host; the native engine is pinned instead.
         '--build-system',
-        'native',
+        'swiftbuild',
         '--configuration',
         'debug',
       ]);

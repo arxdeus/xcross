@@ -34,6 +34,8 @@ import 'package:xcross/src/shared/swiftpm/plan_reader.dart';
 import 'package:xcross/src/shared/swiftpm/process_policy.dart';
 import 'package:xcross/src/shared/swiftpm/sdk_identity.dart';
 import 'package:xcross/src/shared/swiftpm/source_repair.dart';
+import 'package:xcross/src/shared/swiftpm/swift_build_artifacts.dart';
+import 'package:xcross/src/shared/swiftpm/swift_build_destination.dart';
 import 'package:xcross/src/shared/swiftpm/swiftpm_workspace.dart';
 import 'package:xcross/src/shared/swiftpm/toolchain.dart';
 import 'package:xcross/src/target/shared/swiftpm/swiftpm_target_policy.dart';
@@ -91,8 +93,7 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
     'ios-simulator': 'libclang_rt.iossim.a',
   };
 
-  /// Cross-compiles the Swift package in [packageDir] with
-  /// `swift build --swift-sdk <triple>`.
+  /// Cross-compiles the Swift package in [packageDir] for the selected SDK.
   Future<void> runSwiftBuild({
     required SwiftPmWorkspace workspace,
     required String packageDir,
@@ -113,45 +114,66 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
     SwiftPmDependencyReconciler? reconcileDependencies,
   }) async {
     final outputDir = workspace.packages;
-    final sdk = await _requireCompatibleSdk();
+    final xcrun = hostPolicy.xcodeSdkTool;
+    final sdk = xcrun == null ? await _requireCompatibleSdk() : null;
+    final iosSdk = sdk == null
+        ? await _xcodeSdk(xcrun!, deploymentTarget)
+        : sdkRepository.iosSdk(sdk, target: deploymentTarget.platform);
     final swiftPackage = await runner.locateTool(hostPolicy.packageTool);
     final swiftBuild = await runner.locateTool(hostPolicy.buildTool);
-    // Callers pass build-wide framework search paths here. Individual
-    // third-party package targets may import frameworks they never declare
-    // in their own Package.swift, relying on Xcode's implicit, project-wide
-    // framework search paths. A plain `swift build` has no such implicit
-    // behaviour, so it is reproduced with build-wide framework search flags:
-    // Swift targets need `-Xswiftc -F`; C and Objective-C targets need the
-    // matching `-Xcc -F` pair.
-    final linker = await toolchainResolver.resolveLd64Lld();
-    final darwinClang = await hostBuildServices.cCompiler(
-      sdkRepository.iosSdk(sdk, target: target.buildPlatform),
-    );
-    final toolsetPath = await toolchain.writeToolset(
-      outputDir: outputDir,
-      linkerPath: linker,
-      cCompilerPath: darwinClang,
-      cxxCompilerPath: await hostBuildServices.cxxCompiler(
-        sdkRepository.iosSdk(sdk, target: target.buildPlatform),
-      ),
-    );
-    final objectiveCCompatibilityHeader = await buildPlan
-        .writeObjectiveCCompatibilityHeader(outputDir);
-    final swiftSdksPath = p.dirname(sdk.swiftSdkPath);
+    final linker = sdk == null
+        ? null
+        : await toolchainResolver.resolveLd64Lld();
+    final darwinClang = sdk == null
+        ? null
+        : await hostBuildServices.cCompiler(iosSdk);
+    final destination = hostPolicy.usesSwiftBuild && sdk != null
+        ? await SwiftBuildDestination.prepare(
+            filesystem: buildPlan.filesystem,
+            hostPolicy: buildPlan.hostPolicy,
+            tools: tools,
+            outputDir: outputDir,
+            target: deploymentTarget,
+            sdkBundle: sdk.swiftSdkPath,
+            iosSdk: iosSdk,
+            linker: linker!,
+            swiftCompiler: await runner.locateTool('swiftc'),
+            clang: darwinClang ?? await runner.locateTool('clang'),
+            archiver: await tools.locateLlvmTool('llvm-ar'),
+          )
+        : null;
+    final toolsetPath = linker == null
+        ? null
+        : await toolchain.writeToolset(
+            outputDir: outputDir,
+            linkerPath: destination?.linkAdapter ?? linker,
+            librarianPath: destination?.linkAdapter,
+            cCompilerPath: darwinClang,
+            cxxCompilerPath: await hostBuildServices.cxxCompiler(iosSdk),
+          );
+    // A forced Foundation import would also apply to its own module scan.
+    final objectiveCCompatibilityHeader = hostPolicy.usesSwiftBuild
+        ? null
+        : await buildPlan.writeObjectiveCCompatibilityHeader(outputDir);
+    final swiftSdksPath = sdk == null ? null : p.dirname(sdk.swiftSdkPath);
     final initialEnvironment = await processPolicy.swiftProcessEnvironment(
       consumedProducts: consumedProducts,
     );
-    final iosSdk = sdkRepository.iosSdk(sdk, target: deploymentTarget.platform);
-    final macroServerArguments = await buildPlan.macroServerArguments(
-      cacheRoot: workspace.cacheRoot,
-      swiftBuild: swiftBuild,
-      environment: initialEnvironment,
-      sdkPath: iosSdk,
-    );
+    final macroServerArguments = sdk == null
+        ? const <String>[]
+        : await buildPlan.macroServerArguments(
+            cacheRoot: workspace.cacheRoot,
+            swiftBuild: swiftBuild,
+            environment: initialEnvironment,
+            sdkPath: iosSdk,
+          );
     SwiftPmDependencyCommand dependencyCommand(
       Map<String, String> environment,
     ) => SwiftPmDependencyCommand(
-      swiftSdkTriple: target.buildPlatform.swiftSdkTriple,
+      xcodeSdk: sdk == null ? iosSdk : null,
+      swiftSdkTriple: sdk == null
+          ? deploymentTarget.buildTriple
+          : deploymentTarget.swiftSdkTriple,
       swift: swiftPackage,
       packageDir: packageDir,
       scratchPath: scratchPath,
@@ -167,10 +189,13 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
     final resolvedExtraArguments = executableProduct
         ? SwiftPmBuildPlan.executableBuildArguments(
             productName: productName,
+            useXcodeLinker: sdk == null,
             linkerPlatform: deploymentTarget.linkerPlatform,
             minimumOsVersion: deploymentTarget.version,
             sdkVersion: darwinSdkVersion(iosSdk) ?? defaultDarwinSdkVersion,
-            compilerRtLibrary: _compilerRtLibrary(sdk, deploymentTarget),
+            compilerRtLibrary: sdk == null
+                ? null
+                : _compilerRtLibrary(sdk, deploymentTarget),
             extraLinkerArguments: extraLinkerArguments,
             extraSwiftBuildArguments: extraSwiftBuildArguments,
           )
@@ -180,12 +205,16 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
     );
     final hadPackageResolved = packageResolvedFile.existsSync();
     try {
-      final environment = await _resolveDependencies(
+      final resolvedEnvironment = await _resolveDependencies(
         dependencyCommand,
         scratchPath: scratchPath,
         consumedProducts: consumedProducts,
         environment: initialEnvironment,
         reconcileDependencies: reconcileDependencies,
+      );
+      final environment = processPolicy.swiftBuildEnvironment(
+        destination?.platforms,
+        resolvedEnvironment,
       );
       if (allowModuleWarmup && hostPolicy.warmsImplicitModules) {
         await _refreshModuleWarmup(
@@ -199,7 +228,9 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
         packageDir: packageDir,
         scratchPath: scratchPath,
         swiftSdksPath: swiftSdksPath,
-        iosSdk: iosSdk,
+        iosSdk: destination?.sdk ?? iosSdk,
+        destination: destination,
+        xcodeTarget: sdk == null ? deploymentTarget : null,
         swiftSdkTriple: deploymentTarget.swiftSdkTriple,
         configuration: configuration,
         frameworkSearchPaths: frameworkSearchPaths,
@@ -210,15 +241,25 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
         extraSwiftBuildArguments: resolvedExtraArguments,
       );
 
-      final (:targetBuildDir, :interopArguments) = await _planBuild(
-        swiftBuild: swiftBuild,
-        baseArguments: baseArguments,
-        environment: environment,
-        scratchPath: scratchPath,
-        deploymentTarget: deploymentTarget,
-        configuration: configuration,
-      );
+      final (:targetBuildDir, :interopArguments) = hostPolicy.usesSwiftBuild
+          ? (
+              targetBuildDir: SwiftBuildArtifacts.productsDirectory(
+                scratchPath,
+                deploymentTarget,
+                configuration,
+              ),
+              interopArguments: const <String>[],
+            )
+          : await _planBuild(
+              swiftBuild: swiftBuild,
+              baseArguments: baseArguments,
+              environment: environment,
+              scratchPath: scratchPath,
+              deploymentTarget: deploymentTarget,
+              configuration: configuration,
+            );
       final command = SwiftPmBuildCommand(
+        usesSwiftBuild: hostPolicy.usesSwiftBuild,
         executable: swiftBuild,
         arguments: [...baseArguments, ...interopArguments],
         environment: environment,
@@ -229,6 +270,12 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
       );
       if (allowModuleWarmup && hostPolicy.warmsImplicitModules) {
         await _warmImplicitModules(command);
+      }
+      if (hostPolicy.usesSwiftBuild) {
+        await sourceRepair.buildTranslatingSdkMismatch(
+          () => buildExecution.execute(command),
+        );
+        return;
       }
       final operation = SwiftPmBuildSession<T>(
         execution: buildExecution,
@@ -329,6 +376,7 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
     try {
       await buildExecution.execute(
         SwiftPmBuildCommand(
+          usesSwiftBuild: command.usesSwiftBuild,
           executable: command.executable,
           arguments: SwiftPmBuildPlan.argumentsForTarget(
             command.arguments,
@@ -346,6 +394,18 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
         '[module warm-up] failed, continuing without it: $error',
       );
     }
+  }
+
+  Future<String> _xcodeSdk(String xcrun, IosDeploymentTarget target) async {
+    final name = target.platform.sdkName;
+    final result = await runner.run(xcrun, ['--sdk', name, '--show-sdk-path']);
+    final path = result.stdout.trim();
+    if (result.exitCode != 0 || path.isEmpty) {
+      throw SwiftPmError(
+        'Cannot locate the Xcode $name SDK. Check xcode-select and DEVELOPER_DIR. ${result.stderr.trim()}',
+      );
+    }
+    return path;
   }
 
   Future<DarwinSdk> _requireCompatibleSdk() async {

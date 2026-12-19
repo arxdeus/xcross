@@ -54,6 +54,10 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
   @override
   Future<void> execute(SwiftPmBuildCommand command) => executeCommand(command);
   Future<void> executeCommand(SwiftPmBuildCommand command) async {
+    if (command.usesSwiftBuild) {
+      await _build(command);
+      return;
+    }
     try {
       await _build(command);
     } on Object {
@@ -91,16 +95,19 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
           'swift build lost a Clang module cache race (attempt $attempt of '
           '$moduleCacheRaceAttempts), clearing the module cache and retrying',
         );
-        await _clearModuleCache(command.targetBuildDir);
+        await _clearModuleCache(command);
       }
     }
   }
 
   /// Drops the implicit module cache so the retry rebuilds every `.pcm` from
   /// scratch instead of tripping over the half-written or duplicated one.
-  Future<void> _clearModuleCache(String targetBuildDir) async {
+  Future<void> _clearModuleCache(SwiftPmBuildCommand command) async {
+    final path = command.usesSwiftBuild
+        ? p.join(command.scratchPath, 'out', 'ModuleCache.noindex')
+        : p.join(command.targetBuildDir, 'ModuleCache');
     final cache = runner.host.fileSystem.directory(
-      p.join(targetBuildDir, 'ModuleCache'),
+      runner.host.paths.ioPath(path),
     );
     try {
       if (cache.existsSync()) await cache.delete(recursive: true);

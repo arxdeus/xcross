@@ -17,9 +17,11 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/host/windows/swiftpm/gate_platform.dart';
+import 'package:xcross/src/shared/swiftpm/apple_tool_shims.dart';
 import 'package:xcross/src/shared/swiftpm/build_plan.dart';
 import 'package:xcross/src/shared/swiftpm/gate_execution.dart';
 import 'package:xcross/src/shared/swiftpm/gate_mode.dart';
+import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/shared/swiftpm/process_policy.dart';
 import 'package:xcross/src/shared/swiftpm/swiftpm_binary_fixture.dart';
 import 'package:xcross/src/target/simulator/flutter/simulator_flutter_target.dart';
@@ -391,7 +393,12 @@ void main() {
               fileSystem: runtime.artifactFileSystem,
               sdkRepository: runtime.sdkRepository,
               toolchain: runtime.toolchain,
-              processPolicy: runtime.processPolicy,
+              processPolicy: SwiftPmProcessPolicy(
+                host: runtime.runner.host,
+                hostPolicy: runtime.hostPolicy,
+                runner: runtime.runner,
+                tools: _gateTools(root, runtime.tools),
+              ),
               buildPlan: runtime.buildPlan,
               targetPolicy: runtime.targetPolicy,
               log: runtime.runner.log,
@@ -413,9 +420,42 @@ void main() {
             );
             final triple =
                 runtime.targetPolicy.target.buildPlatform.swiftSdkTriple;
-            expect(executor.swiftArguments, isNotEmpty);
-            for (final args in executor.swiftArguments) {
-              expect(args[args.indexOf('--swift-sdk') + 1], triple);
+            expect(executor.resolves, isNotEmpty);
+            for (final args in executor.resolves) {
+              expect(
+                args,
+                containsAllInOrder(['--swift-sdk', triple, 'resolve']),
+              );
+              expect(args, isNot(contains('--triple')));
+              expect(args, isNot(contains('--sdk')));
+            }
+            final platform = simulator ? 'iPhoneSimulator' : 'iPhoneOS';
+            const version = IosDeploymentTarget.fallbackVersion;
+            expect(executor.builds, hasLength(2));
+            for (final (args, platforms) in executor.builds) {
+              expect(p.basename(platforms), 'Platforms');
+              expect(p.isWithin(sdk, platforms), isFalse);
+              expect(
+                p.isWithin(args[args.indexOf('--package-path') + 1], platforms),
+                isTrue,
+              );
+              final projected = p.join(
+                platforms,
+                '$platform.platform',
+                'Developer',
+                'SDKs',
+                '$platform.sdk',
+              );
+              expect(args, isNot(contains('--swift-sdk')));
+              expect(
+                args,
+                containsAllInOrder([
+                  '--triple',
+                  'arm64-apple-ios$version${simulator ? '-simulator' : ''}',
+                  '--sdk',
+                  projected,
+                ]),
+              );
             }
             expect(
               executor.manifests.every(
@@ -428,12 +468,6 @@ void main() {
               executor.fixtureSliceCounts.every((count) => count == 1),
               isTrue,
             );
-            final sdkName = simulator ? 'iPhoneSimulator.sdk' : 'iPhoneOS.sdk';
-            for (final args in executor.swiftArguments.where(
-              (args) => args.contains('-sdk'),
-            )) {
-              expect(args.any((arg) => arg.endsWith(sdkName)), isTrue);
-            }
             for (final plist in executor.plists) {
               expect(plist.contains('ios-arm64-simulator'), simulator);
               expect(plist.contains('<string>simulator</string>'), simulator);
@@ -473,7 +507,7 @@ void main() {
             host: runtime.runner.host,
             hostPolicy: runtime.hostPolicy,
             runner: runner,
-            tools: runtime.tools,
+            tools: _gateTools(root, runtime.tools),
           );
           final buildPlan = SwiftPmBuildPlan(
             filesystem: runtime.buildPlan.filesystem,
@@ -536,6 +570,22 @@ void main() {
   });
 }
 
+AppleToolShimResolver<WindowsHost> _gateTools(
+  Directory root,
+  AppleToolShimResolver<WindowsHost> tools,
+) {
+  final forwarder = File(p.join(root.path, 'xcross.exe'))
+    ..writeAsStringSync('fixture');
+  return AppleToolShimResolver(
+    tools.target,
+    tools.runner,
+    tools.repository,
+    tools.toolchain,
+    hostTools: tools.hostTools,
+    executable: forwarder.path,
+  );
+}
+
 @internal
 String createGateTestSdk(Directory root) {
   final sdk = p.join(root.path, 'sdk');
@@ -545,23 +595,23 @@ String createGateTestSdk(Directory root) {
     file.writeAsStringSync('{}');
   }
   for (final platform in ['iPhoneOS', 'iPhoneSimulator']) {
-    final file = File(
-      p.join(
-        sdk,
-        'Developer',
-        'Platforms',
-        '$platform.platform',
-        'Developer',
-        'SDKs',
-        '$platform.sdk',
-        'System',
-        'Library',
-        'Frameworks',
-        'fixture',
-      ),
+    final platformDir = p.join(
+      sdk,
+      'Developer',
+      'Platforms',
+      '$platform.platform',
     );
-    file.parent.createSync(recursive: true);
-    file.writeAsStringSync('fixture');
+    final sdkDir = p.join(platformDir, 'Developer', 'SDKs', '$platform.sdk');
+    File(p.join(sdkDir, 'System', 'Library', 'Frameworks', 'fixture'))
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync('fixture');
+    final name = platform.toLowerCase();
+    File(p.join(platformDir, 'Info.plist')).writeAsStringSync(
+      '<plist version="1.0"><dict><key>Name</key><string>$name</string></dict></plist>',
+    );
+    File(
+      p.join(sdkDir, 'SDKSettings.json'),
+    ).writeAsStringSync(jsonEncode({'CanonicalName': name, 'Version': '26.5'}));
   }
   for (final relative in [
     'Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/iphoneos/layouts-arm64.yaml',
@@ -610,7 +660,8 @@ final class RecordingGateTestProcess implements SwiftPmGateProcess {
   final WindowsHost host;
   final bool uncertain;
   int calls = 0;
-  final List<List<String>> swiftArguments = [];
+  final List<List<String>> resolves = [];
+  final List<(List<String>, String)> builds = [];
   final List<String> manifests = [];
   final List<String> plists = [];
   final List<int> fixtureSliceCounts = [];
@@ -631,7 +682,12 @@ final class RecordingGateTestProcess implements SwiftPmGateProcess {
       ).create(arguments[4].replaceAll(r'\', '/'));
       return ProcessResult(42, 0, '', '');
     }
-    swiftArguments.add(List.unmodifiable(arguments));
+    if (p.basename(executable) == 'swift-package') {
+      resolves.add(List.unmodifiable(arguments));
+    } else {
+      final platforms = environment!['XCODE_EXTRA_PLATFORM_FOLDERS']!;
+      builds.add((List<String>.unmodifiable(arguments), platforms));
+    }
     final package = arguments[arguments.indexOf('--package-path') + 1];
     final probe = p.dirname(package);
     manifests.add(File(p.join(package, 'Package.swift')).readAsStringSync());

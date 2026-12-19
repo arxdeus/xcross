@@ -15,6 +15,7 @@ final class SwiftPmBuildCommand {
     required this.scratchPath,
     required this.targetBuildDir,
     required Map<String, Set<String>> consumerProducts,
+    this.usesSwiftBuild = false,
     this.configuration = SwiftPmBuildConfiguration.debug,
   }) : arguments = List.unmodifiable(arguments),
        environment = Map.unmodifiable(environment),
@@ -24,6 +25,7 @@ final class SwiftPmBuildCommand {
          ),
        );
   final String executable;
+  final bool usesSwiftBuild;
   final List<String> arguments;
   final Map<String, String> environment;
   final String scratchPath;

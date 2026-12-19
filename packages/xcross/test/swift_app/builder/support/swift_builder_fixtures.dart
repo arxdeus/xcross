@@ -45,6 +45,7 @@ import 'package:xcross/src/shared/swiftpm/apple_tool_shims.dart';
 import 'package:xcross/src/shared/swiftpm/artifact_publication_coordinator.dart';
 import 'package:xcross/src/shared/swiftpm/artifact_transport.dart';
 import 'package:xcross/src/shared/swiftpm/checkout_manifest_normalizer.dart';
+import 'package:xcross/src/shared/swiftpm/host_policy.dart';
 import 'package:xcross/src/shared/swiftpm/librarian_resolver.dart';
 import 'package:xcross/src/shared/swiftpm/open_apple_macros.dart';
 import 'package:xcross/src/shared/swiftpm/package_builder.dart';
@@ -65,11 +66,13 @@ final class FixtureInvocation {
     required this.executable,
     required this.arguments,
     required this.workingDirectory,
+    required this.platformFolders,
   });
 
   final String executable;
   final List<String> arguments;
   final String? workingDirectory;
+  final String? platformFolders;
 }
 
 /// Capturing [LogOutput] for assertions on warnings and trace logs.
@@ -263,6 +266,7 @@ final class FixtureProcessHandler implements HostProcessInterface {
         executable: executable,
         arguments: List<String>.unmodifiable(arguments),
         workingDirectory: workingDirectory,
+        platformFolders: environment?['XCODE_EXTRA_PLATFORM_FOLDERS'],
       ),
     );
 
@@ -399,7 +403,14 @@ final class FixtureProcessHandler implements HostProcessInterface {
         ? arguments[tripleIdx + 1]
         : 'arm64-apple-ios';
     final tripleDir = triple.replaceAll(RegExp(r'ios\d+(\.\d+)*'), 'ios');
-    final outDir = tripleIdx >= 0
+    final swiftBuild = arguments.contains('swiftbuild');
+    final platform = triple.endsWith('-simulator')
+        ? 'iphonesimulator'
+        : 'iphoneos';
+    final configuration = config == 'release' ? 'Release' : 'Debug';
+    final outDir = swiftBuild
+        ? ctx.join(scratchDir, 'out', 'Products', '$configuration-$platform')
+        : tripleIdx >= 0
         ? ctx.join(scratchDir, tripleDir, config)
         : ctx.join(scratchDir, config);
 
@@ -437,16 +448,23 @@ final class FixtureProcessHandler implements HostProcessInterface {
         ..writeAsStringSync('macro-server-fixture');
       return FixtureChildProcess();
     }
-    Directory(
-      paths.ioPath(ctx.join(outDir, 'Modules')),
-    ).createSync(recursive: true);
-    File(paths.ioPath(ctx.join(scratchDir, '$config.yaml')))
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync('client:\n  name: basic\n');
-    File(
-      paths.ioPath(ctx.join(outDir, 'description.json')),
-    ).writeAsStringSync(jsonEncode({'swiftCommands': <String, Object>{}}));
+    void writeModule(String name) {
+      final path = swiftBuild
+          ? ctx.join(outDir, '$name.swiftmodule', '$tripleDir.swiftmodule')
+          : ctx.join(outDir, 'Modules', '$name.swiftmodule');
+      File(paths.ioPath(path))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('SWIFT_MODULE_FIXTURE');
+    }
 
+    if (!swiftBuild) {
+      File(paths.ioPath(ctx.join(scratchDir, '$config.yaml')))
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync('client:\n  name: basic\n');
+      File(
+        paths.ioPath(ctx.join(outDir, 'description.json')),
+      ).writeAsStringSync(jsonEncode({'swiftCommands': <String, Object>{}}));
+    }
     if (productName != null && productName.isNotEmpty) {
       if (productName == 'XcrossXcodeDeps') {
         File(
@@ -457,18 +475,12 @@ final class FixtureProcessHandler implements HostProcessInterface {
           paths.ioPath(ctx.join(outDir, productName)),
         ).writeAsBytesSync(linkableMachO());
       }
-      File(
-        paths.ioPath(ctx.join(outDir, 'Modules', '$productName.swiftmodule')),
-      ).writeAsStringSync('SWIFT_MODULE_FIXTURE');
+      writeModule(productName);
     } else if (ctx.basename(packagePath) == 'xcode-swiftpm-deps') {
       File(
         paths.ioPath(ctx.join(outDir, 'libXcrossXcodeDeps.dylib')),
       ).writeAsBytesSync(linkableMachODylib());
-      File(
-        paths.ioPath(
-          ctx.join(outDir, 'Modules', 'XcrossXcodeDeps.swiftmodule'),
-        ),
-      ).writeAsStringSync('SWIFT_MODULE_FIXTURE');
+      writeModule('XcrossXcodeDeps');
     }
 
     onSwiftBuild?.call(arguments, outDir, scratchDir);
@@ -569,6 +581,7 @@ final class SwiftBuilderFixtureHarness {
     );
 
     for (final tool in const [
+      'xcross',
       'git',
       'swift',
       'swiftc',
@@ -700,8 +713,9 @@ final class SwiftBuilderFixtureHarness {
   }
 
   SwiftPmPackageBuilder<PlatformHostInterface> createSwiftPmBuilder(
-    SwiftAppTarget<PlatformHostInterface> target,
-  ) {
+    SwiftAppTarget<PlatformHostInterface> target, {
+    SwiftPmHostPolicy hostPolicy = const LinuxSwiftPmHostPolicy(),
+  }) {
     final repo = DarwinSdkRepository<PlatformHostInterface>(
       host,
       log: log,
@@ -720,7 +734,7 @@ final class SwiftBuilderFixtureHarness {
       repo,
       toolchainResolver,
       hostTools: FixtureAppleHostTools(host),
-      executable: Platform.resolvedExecutable,
+      executable: paths.join(fakeBinDir, host.paths.executableName('xcross')),
     );
     final artifactFs = PosixSwiftPmArtifactFileSystem(host);
     final parts = SwiftPmCheckoutAssemblyParts.prepare(
@@ -748,7 +762,6 @@ final class SwiftBuilderFixtureHarness {
         sourceFallback: parts.sourceFallback,
       ),
     );
-    const hostPolicy = LinuxSwiftPmHostPolicy();
     const sdkIdentity = FixtureSwiftPmSdkIdentity();
     final coordinator = SwiftPmPublicationCoordinator(
       locks: FileSwiftPmPublicationLockProvider(artifactFs),
@@ -907,6 +920,14 @@ final class SwiftBuilderFixtureHarness {
       Directory(
         ctx.join(sdkDir, 'System', 'Library', 'SubFrameworks'),
       ).createSync(recursive: true);
+      final name = pair.$1.toLowerCase();
+      final platformDir = ctx.dirname(ctx.dirname(ctx.dirname(sdkDir)));
+      File(ctx.join(platformDir, 'Info.plist')).writeAsStringSync(
+        '<plist version="1.0"><dict><key>Name</key><string>$name</string></dict></plist>',
+      );
+      File(ctx.join(sdkDir, 'SDKSettings.json')).writeAsStringSync(
+        jsonEncode({'CanonicalName': name, 'Version': '26.5'}),
+      );
       Directory(
         ctx.join(sdkDir, 'usr', 'lib', 'swift'),
       ).createSync(recursive: true);
