@@ -61,11 +61,18 @@ final class SwiftBuildCommandPolicy implements SwiftPmCommandPolicy {
     required Future<bool> Function() repair,
     bool Function(Object error)? retryTransientFailure,
   }) async {
-    try {
-      await build();
-    } on Object catch (error) {
-      if (retryTransientFailure?.call(error) != true) rethrow;
-      await build();
+    // An incremental build can hit a different locked product each time.
+    // Bound the command even when every failure is new to the host.
+    const maxRetries = 4;
+    for (var retries = 0; ; retries++) {
+      try {
+        return await build();
+      } on Object catch (error) {
+        if (retries == maxRetries ||
+            retryTransientFailure?.call(error) != true) {
+          rethrow;
+        }
+      }
     }
   }
 }

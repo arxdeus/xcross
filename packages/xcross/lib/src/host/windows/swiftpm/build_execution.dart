@@ -75,9 +75,12 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
     ).hasMatch(text);
   }
 
-  static String? _transientFailure(Object error) {
+  static ({String reason, Set<String> keys})? _transientFailure(Object error) {
     if (_isSmallVectorAssertion(error)) {
-      return 'hit the LLVM SmallVector assertion';
+      return (
+        reason: 'hit the LLVM SmallVector assertion',
+        keys: {'assertion'},
+      );
     }
     if (error is! CliError ||
         !error.message.startsWith('command failed (1): ')) {
@@ -111,16 +114,14 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
     const sharingViolation =
         'The process cannot access the file because it is being used by another process.';
     final failures = errors.length - 1;
-    if (failures > 0 &&
-        errors
-            .take(failures)
-            .every(
-              (line) =>
-                  line.startsWith('error: Touch ') &&
-                  line.contains('.bundle failed with a nonzero exit code.'),
-            ) &&
-        sharingViolation.allMatches(text).length == failures) {
-      return 'could not touch a locked resource bundle';
+    if (failures > 0 && sharingViolation.allMatches(text).length == failures) {
+      final paths = <String>{};
+      for (final line in errors.take(failures)) {
+        final path = _bundleTouch.firstMatch(line)?.group(1);
+        if (path == null) return null;
+        paths.add(path.toLowerCase().replaceAll('//', '/'));
+      }
+      return (reason: 'could not touch a locked resource bundle', keys: paths);
     }
     // Clang reports failed imports inside the SDK before reporting the
     // original #import in the generated header. Reject source diagnostics.
@@ -130,10 +131,17 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
         ) &&
         errors[failures - 1].startsWith('error: CompileC ') &&
         errors.take(failures - 2).every(_sdkImportFailure.hasMatch)) {
-      return 'failed importing Foundation in a generated resource accessor';
+      return (
+        reason: 'failed importing Foundation in a generated resource accessor',
+        keys: {'accessor'},
+      );
     }
     return null;
   }
+
+  static final _bundleTouch = RegExp(
+    r'^error: Touch (.+\.bundle) failed with a nonzero exit code\.',
+  );
 
   static final _sdkImportFailure = RegExp(
     r'\.sdk/System/Library/Frameworks/[^/]+\.framework/Headers/[^:]+\.h:\d+:\d+: '
@@ -157,6 +165,7 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
     Future<void> Function() build,
   ) {
     var attempt = 1;
+    final retried = <String>{};
     return command.policy.run(
       build: () async {
         while (true) {
@@ -182,9 +191,10 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
         configuration: command.configuration,
       ),
       retryTransientFailure: (error) {
-        final reason = _transientFailure(error);
-        if (reason == null) return false;
-        runner.log.logTrace('swift-build $reason, retrying once');
+        final failure = _transientFailure(error);
+        if (failure == null || failure.keys.any(retried.contains)) return false;
+        retried.addAll(failure.keys);
+        runner.log.logTrace('swift-build ${failure.reason}, retrying');
         return true;
       },
     );

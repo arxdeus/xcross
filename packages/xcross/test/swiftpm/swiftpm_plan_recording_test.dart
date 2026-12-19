@@ -285,6 +285,58 @@ void _moduleCacheRaceTests() {
   }
 
   test(
+    'continues past different locked bundles but never retries one twice',
+    () async {
+      final other = lockedBundle.replaceFirst(
+        'AppAuth_AppAuth',
+        'Other Resource',
+      );
+      final same = lockedBundle.replaceFirst(
+        'AppAuth_AppAuth',
+        'appauth_appauth',
+      );
+      for (final last in [null, same, lockedBundles, 'error: source failure']) {
+        final fixture = await fixtureFor(
+          '',
+          policy: const SwiftBuildCommandPolicy(),
+        );
+        var calls = 0;
+        final result = execution().runWithRetries(fixture.command, () async {
+          calls++;
+          if (calls == 1) throw CliError(lockedBundle);
+          if (calls == 2) throw CliError(other);
+          if (last != null) throw CliError(last);
+        });
+        if (last == null) {
+          await result;
+        } else {
+          await expectLater(result, throwsA(isA<CliError>()));
+        }
+        expect(calls, 3);
+      }
+    },
+  );
+
+  test('bounds retries even if every bundle lock is new', () async {
+    final fixture = await fixtureFor(
+      '',
+      policy: const SwiftBuildCommandPolicy(),
+    );
+    var calls = 0;
+    await expectLater(
+      execution().runWithRetries(fixture.command, () {
+        calls++;
+        if (calls > 6) fail('unbounded retry');
+        throw CliError(
+          lockedBundle.replaceFirst('AppAuth_AppAuth', 'Product$calls'),
+        );
+      }),
+      throwsA(isA<CliError>()),
+    );
+    expect(calls, 5);
+  });
+
+  test(
     'one-shot recovery excludes native builds and unrelated failures',
     () async {
       const swb = SwiftBuildCommandPolicy();
