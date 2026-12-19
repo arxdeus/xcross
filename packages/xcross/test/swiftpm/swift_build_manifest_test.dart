@@ -45,6 +45,46 @@ void main() {
     'args': ['swiftc', ...args, '-o', output],
   };
 
+  test('links staged products rather than Swift Build eager stubs', () async {
+    final eager = p.join(
+      root.path,
+      'out',
+      'Intermediates.noindex',
+      'EagerLinkingTBDs',
+      p.basename(products),
+    );
+    final vendor = p.join(root.path, 'vendor', 'EagerLinkingTBDs');
+    graph('plan', {
+      'ld': link(p.join(products, 'libLinkPlan.dylib'), [
+        '-L$eager',
+        '-L$products',
+        '-F$eager',
+        '-F$products',
+        '-L',
+        eager,
+        '-F',
+        eager,
+        '-L',
+        vendor,
+        '-Xcc',
+        '-F$eager',
+        '-lAudio',
+      ]),
+    });
+    final result = await readSwiftBuildManifest(
+      fs,
+      products,
+      staticLinkPlanProduct: 'LinkPlan',
+    );
+    expect(result.staticLinkArguments, [
+      '-L$products',
+      '-F$products',
+      '-L',
+      vendor,
+      '-lAudio',
+    ]);
+  });
+
   test('keeps compiler and linker selection out of dependency flags', () async {
     const frameworks = 'C:/build/Flutter.xcframework/ios-arm64';
     graph('plan', {

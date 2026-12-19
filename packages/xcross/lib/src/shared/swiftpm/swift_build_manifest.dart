@@ -138,12 +138,31 @@ Future<SwiftBuildManifest> readSwiftBuildManifest(
 }
 
 List<String> _normalizeLibraries(List<String> args, String products) {
+  // Swift Build's early link stubs still advertise loose dylib install names.
+  // App links must resolve the products whose IDs now name embedded frameworks.
+  final eager = p.join(
+    p.dirname(p.dirname(products)),
+    'Intermediates.noindex',
+    'EagerLinkingTBDs',
+    p.basename(products),
+  );
   final result = <String>[];
   for (var i = 0; i < args.length; i++) {
     final arg = args[i];
     if (arg == '-o') {
       i++;
       continue;
+    }
+    if ((arg.startsWith('-L') || arg.startsWith('-F')) &&
+        (i == 0 ||
+            !const {'-Xcc', '-Xfrontend', '-Xlinker'}.contains(args[i - 1]))) {
+      if (arg.length > 2 && p.equals(arg.substring(2), eager)) continue;
+      if (arg.length == 2 &&
+          i + 1 < args.length &&
+          p.equals(args[i + 1], eager)) {
+        i++;
+        continue;
+      }
     }
     if (i > 0 &&
         arg.endsWith('.dylib') &&
