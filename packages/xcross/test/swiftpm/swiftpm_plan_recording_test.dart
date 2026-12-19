@@ -221,9 +221,17 @@ void _moduleCacheRaceTests() {
       'error: CompileC Layer.o Layer.m\r\n'
       'error: Build failed\r\n';
 
+  const lockedBundle =
+      'command failed (1): swift-build.EXE --build-system swiftbuild\r\n'
+      'The process cannot access the file because it is being used by another process.\r\n'
+      r'error: Touch C:\scratch\out\Products\Debug-iphoneos\AppAuth_AppAuth.bundle '
+      'failed with a nonzero exit code. Command line: cd C:\\scratch\r\n'
+      'error: Build failed\r\n';
+
   for (final (label, message) in [
     ('SmallVector assertion', crash),
     ('Foundation accessor', accessor),
+    ('locked resource bundle', lockedBundle),
   ]) {
     for (final persistent in [false, true]) {
       test(
@@ -267,6 +275,18 @@ void _moduleCacheRaceTests() {
       for (final (policy, message) in [
         (const NativeCommandPolicy(), crash),
         (const NativeCommandPolicy(), accessor),
+        (const NativeCommandPolicy(), lockedBundle),
+        (swb, lockedBundle.replaceFirst('Touch', 'CompileC')),
+        (swb, lockedBundle.replaceFirst('.bundle', '.dylib')),
+        (swb, lockedBundle.replaceFirst('cannot access', 'cannot find')),
+        (swb, 'error: other failure\n$lockedBundle'),
+        (
+          swb,
+          lockedBundle.replaceFirst(
+            'error: Touch',
+            'error: bad source\nerror: Touch',
+          ),
+        ),
         (swb, accessor.replaceFirst('DerivedSources', 'Sources')),
         (swb, accessor.replaceFirst('Foundation', 'UIKit')),
         (swb, accessor.replaceFirst('CompileC', 'SwiftCompile')),

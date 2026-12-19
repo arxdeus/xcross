@@ -75,12 +75,13 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
     ).hasMatch(text);
   }
 
-  // Swift Build can report only the generated accessor's Foundation import
-  // and two task summaries. Never retry a more specific compiler diagnostic.
-  static bool _isAccessorFailure(Object error) {
+  static String? _transientFailure(Object error) {
+    if (_isSmallVectorAssertion(error)) {
+      return 'hit the LLVM SmallVector assertion';
+    }
     if (error is! CliError ||
         !error.message.startsWith('command failed (1): ')) {
-      return false;
+      return null;
     }
     final text = error.message.replaceAll(r'\', '/');
     if (RegExp(
@@ -88,7 +89,7 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
       r'(?:missing|unable to find|cannot find|could not find|no such) [^\n]*sdk',
       caseSensitive: false,
     ).hasMatch(text)) {
-      return false;
+      return null;
     }
     // A word boundary ignores echoed Swift declarations like FlutterError:.
     final diagnostic = RegExp(r'\berror:', caseSensitive: false);
@@ -97,13 +98,30 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
         .where(diagnostic.hasMatch)
         .map((line) => line.trim())
         .toList();
-    return errors.length == 3 &&
+    if (errors.isEmpty ||
+        errors.last != 'error: Build failed' ||
+        errors.any((line) => diagnostic.allMatches(line).length != 1)) {
+      return null;
+    }
+    // On Windows Swift Build touches a bundle via `copy /b bundle +,,`,
+    // which also opens the files in it and can hit a sharing violation.
+    if (errors.length == 2 &&
+        errors.first.startsWith('error: Touch ') &&
+        errors.first.contains('.bundle failed with a nonzero exit code.') &&
+        text.contains(
+          'The process cannot access the file because it is being used by another process.',
+        )) {
+      return 'could not touch a locked resource bundle';
+    }
+    // Retry an isolated SDK import failure, not a source diagnostic.
+    if (errors.length == 3 &&
         errors.first.endsWith(
           "/DerivedSources/resource_bundle_accessor.h:1:9: fatal error: could not build module 'Foundation'",
         ) &&
-        errors[1].startsWith('error: CompileC ') &&
-        errors.last == 'error: Build failed' &&
-        errors.every((line) => diagnostic.allMatches(line).length == 1);
+        errors[1].startsWith('error: CompileC ')) {
+      return 'failed importing Foundation in a generated resource accessor';
+    }
+    return null;
   }
 
   Future<void> executeCommand(SwiftPmBuildCommand command) => runWithRetries(
@@ -147,17 +165,10 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
         command.targetBuildDir,
         configuration: command.configuration,
       ),
-      retryServiceCrash: (error) {
-        if (_isAccessorFailure(error)) {
-          runner.log.logTrace(
-            'swift-build failed importing Foundation in a generated resource accessor, retrying once',
-          );
-          return true;
-        }
-        if (!_isSmallVectorAssertion(error)) return false;
-        runner.log.logTrace(
-          'swift-build hit the LLVM SmallVector assertion, retrying once',
-        );
+      retryTransientFailure: (error) {
+        final reason = _transientFailure(error);
+        if (reason == null) return false;
+        runner.log.logTrace('swift-build $reason, retrying once');
         return true;
       },
     );
