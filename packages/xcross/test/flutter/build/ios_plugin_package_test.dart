@@ -4171,6 +4171,7 @@ let package = Package(
         iosSdk: 'iPhoneOS.sdk',
         frameworkSearchPaths: ['Flutter.xcframework/ios-arm64'],
         objectiveCCompatibilityHeader: 'objective-c-compatibility.h',
+        toolchainIncludeDir: 'XcodeDefault.xctoolchain/usr/include',
         toolsetPath: 'toolset.json',
         linkerPath: '/usr/bin/ld64.lld',
       );
@@ -4246,6 +4247,16 @@ let package = Package(
           '-include',
           '-Xcc',
           'objective-c-compatibility.h',
+        ]),
+      );
+      // <swift/bridging>, after the SDK's headers as Apple's clang has it.
+      expect(
+        arguments,
+        containsAllInOrder([
+          '-Xcc',
+          '-idirafter',
+          '-Xcc',
+          'XcodeDefault.xctoolchain/usr/include',
         ]),
       );
       expect(

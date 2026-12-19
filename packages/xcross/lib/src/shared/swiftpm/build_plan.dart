@@ -204,6 +204,7 @@ final class SwiftPmBuildPlan<T extends PlatformHostInterface> {
     String swiftSdkTriple = 'arm64-apple-ios',
     SwiftPmBuildConfiguration configuration = SwiftPmBuildConfiguration.debug,
     String? objectiveCCompatibilityHeader,
+    String? toolchainIncludeDir,
     String? toolsetPath,
     String? linkerPath,
     List<String> interopSearchPaths = const [],
@@ -258,6 +259,15 @@ final class SwiftPmBuildPlan<T extends PlatformHostInterface> {
       '-include',
       '-Xcc',
       objectiveCCompatibilityHeader,
+    ],
+    // `<swift/bridging>` (SWIFT_NAME, SWIFT_SHARED_REFERENCE, ...) for C++
+    // targets and for Swift's Clang importer, found where Apple's clang finds
+    // it: after the SDK's headers.
+    if (toolchainIncludeDir != null) ...[
+      '-Xcc',
+      '-idirafter',
+      '-Xcc',
+      toolchainIncludeDir,
     ],
     for (final path in frameworkSearchPaths) ...[
       '-Xswiftc',

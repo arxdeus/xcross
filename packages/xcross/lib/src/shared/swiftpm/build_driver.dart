@@ -204,6 +204,7 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
         configuration: configuration,
         frameworkSearchPaths: frameworkSearchPaths,
         objectiveCCompatibilityHeader: objectiveCCompatibilityHeader,
+        toolchainIncludeDir: darwinToolchainIncludeDir(sdk.swiftSdkPath),
         toolsetPath: toolsetPath,
         linkerPath: linker,
         macroServerArguments: macroServerArguments,
