@@ -17,8 +17,9 @@ bool touchSwiftBuildBundle(List<String> arguments) {
     final paths = WindowsPaths();
     if (!paths.context.isAbsolute(path) ||
         !path.endsWith('.bundle') ||
-        path.contains('\x00'))
+        path.contains('\x00')) {
       return false;
+    }
     final native = paths.ioPath(path);
     if (!Directory(native).existsSync()) {
       throw FileSystemException('Expected an existing bundle directory', path);

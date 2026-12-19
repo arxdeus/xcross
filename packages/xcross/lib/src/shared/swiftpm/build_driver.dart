@@ -263,6 +263,7 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
 
       final command = SwiftPmBuildCommand(
         policy: backend.commandPolicy,
+        linkAdapter: setup.linkAdapter,
         executable: swiftBuild,
         arguments: baseArguments,
         environment: environment,

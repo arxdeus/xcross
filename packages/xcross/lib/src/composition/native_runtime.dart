@@ -22,6 +22,7 @@ import 'package:xcross/src/composition/cli/runner.dart';
 import 'package:xcross/src/composition/xcross_host_context.dart';
 import 'package:xcross/src/composition/xcross_runtime.dart';
 import 'package:xcross/src/host/shared/cli/native_command_prompt.dart';
+import 'package:xcross/src/host/windows/swiftpm/swift_build_shell.dart';
 import 'package:xcross/src/shared/flutter/hot_reload/vm_service_output.dart';
 import 'package:xcross/src/shared/swiftpm/swift_build_destination.dart';
 import 'package:xcross/src/shared/tool/tool_alias_operation.dart';
@@ -108,6 +109,9 @@ Future<int> runNativeXcrossCli(List<String> args) async {
     final name = host.paths.context
         .basenameWithoutExtension(executable)
         .toLowerCase();
+    if (host is WindowsHostInterface && name == swiftBuildShellName) {
+      return runSwiftBuildShell(host, executable, args);
+    }
     if (name == swiftBuildLinkerName || name == swiftBuildIbtoolName) {
       final runner = ProcessRunner(
         host,

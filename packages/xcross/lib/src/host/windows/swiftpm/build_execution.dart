@@ -6,6 +6,7 @@ import 'package:cli_kit/shared/errors/errors.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/host/windows/swiftpm/swift_build_shell.dart';
 import 'package:xcross/src/host/windows/swiftpm/windows_swift_plan_repair.dart';
 import 'package:xcross/src/shared/swiftpm/build_execution.dart';
 import 'package:xcross/src/shared/swiftpm/interop_consumer_repair.dart';
@@ -147,16 +148,19 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
     return module;
   }
 
-  Future<void> executeCommand(SwiftPmBuildCommand command) => runWithRetries(
-    command,
-    () => runner.runChecked(
-      command.executable,
-      command.arguments,
-      environment: command.environment,
-      captureAndEcho: true,
-      label: 'swift build',
-    ),
-  );
+  Future<void> executeCommand(SwiftPmBuildCommand command) async {
+    final environment = await swiftBuildShellEnvironment(runner, command);
+    await runWithRetries(
+      command,
+      () => runner.runChecked(
+        command.executable,
+        command.arguments,
+        environment: environment,
+        captureAndEcho: true,
+        label: 'swift build',
+      ),
+    );
+  }
 
   @visibleForTesting
   Future<void> runWithRetries(

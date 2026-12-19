@@ -73,7 +73,7 @@ final class SwiftBuildDestination {
     final identity = manifestCompilerPolicyDigest({
       'sdk': iosSdk,
       'tools': configuration,
-      'schema': 2,
+      'schema': 3,
     }).substring(0, 16);
     final root = paths.join(outputDir, '.xcross', 'swb-$identity');
     final adapter = paths.join(

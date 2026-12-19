@@ -35,14 +35,14 @@ int forwardSwiftBuildShell(String originalShell) => using((arena) {
   }
 
   const startfUseStdHandles = 0x100;
-  final startup = arena<_StartupInfo>();
+  final startup = arena<WindowsStartupInfo>();
   startup.ref
-    ..cb = sizeOf<_StartupInfo>()
+    ..cb = sizeOf<WindowsStartupInfo>()
     ..flags = startfUseStdHandles
     ..input = _getStdHandle(-10)
     ..output = _getStdHandle(-11)
     ..error = _getStdHandle(-12);
-  final info = arena<_ProcessInformation>();
+  final info = arena<WindowsProcessInformation>();
   final code = arena<Uint32>();
   if (_createProcess(
         shell,
@@ -75,7 +75,8 @@ int forwardSwiftBuildShell(String originalShell) => using((arena) {
   }
 });
 
-final class _StartupInfo extends Struct {
+@internal
+final class WindowsStartupInfo extends Struct {
   @Uint32()
   external int cb;
   external Pointer<Utf16> reserved;
@@ -95,7 +96,8 @@ final class _StartupInfo extends Struct {
   external Pointer<Void> error;
 }
 
-final class _ProcessInformation extends Struct {
+@internal
+final class WindowsProcessInformation extends Struct {
   external Pointer<Void> process;
   external Pointer<Void> thread;
   @Uint32()
@@ -132,8 +134,8 @@ final _createProcess = _kernel
         Uint32,
         Pointer<Void>,
         Pointer<Utf16>,
-        Pointer<_StartupInfo>,
-        Pointer<_ProcessInformation>,
+        Pointer<WindowsStartupInfo>,
+        Pointer<WindowsProcessInformation>,
       ),
       int Function(
         Pointer<Utf16>,
@@ -144,8 +146,8 @@ final _createProcess = _kernel
         int,
         Pointer<Void>,
         Pointer<Utf16>,
-        Pointer<_StartupInfo>,
-        Pointer<_ProcessInformation>,
+        Pointer<WindowsStartupInfo>,
+        Pointer<WindowsProcessInformation>,
       )
     >('CreateProcessW');
 final _waitForSingleObject = _kernel

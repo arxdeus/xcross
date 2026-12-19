@@ -17,6 +17,7 @@ final class SwiftPmBuildCommand {
     required this.targetBuildDir,
     required Map<String, Set<String>> consumerProducts,
     required this.policy,
+    this.linkAdapter,
     this.configuration = SwiftPmBuildConfiguration.debug,
   }) : arguments = List.unmodifiable(arguments),
        environment = Map.unmodifiable(environment),
@@ -26,6 +27,7 @@ final class SwiftPmBuildCommand {
          ),
        );
   final String executable;
+  final String? linkAdapter;
   final SwiftPmCommandPolicy policy;
   final List<String> arguments;
   final Map<String, String> environment;
@@ -40,6 +42,7 @@ final class SwiftPmBuildCommand {
     SwiftPmBuildConfiguration? configuration,
   }) => SwiftPmBuildCommand(
     executable: executable,
+    linkAdapter: linkAdapter,
     arguments: arguments,
     environment: environment,
     scratchPath: scratchPath,
