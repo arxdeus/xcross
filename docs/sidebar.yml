@@ -184,10 +184,12 @@
     - slug: swiftpm
       label: SwiftPM
       children:
+        - hash: set-up-the-ios-sdk
+          label: iOS SDK setup
         - hash: binary-targets-and-xcframeworks
           label: Binary targets
-        - hash: source-fallback-and-repair
-          label: Source fallback
+        - hash: troubleshooting
+          label: Troubleshooting
     - slug: swift-macros
       label: Swift macros
 - title: Reference

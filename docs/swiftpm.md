@@ -1,217 +1,114 @@
 ---
 title: SwiftPM
-description: How xcross resolves, builds and embeds Swift packages for iOS on Linux and Windows, with no Xcode and no changes to your Package.swift.
+description: Build iOS apps with Swift packages, choose an iPhone or Simulator target and fix common dependency errors.
 ---
 
-Flutter plugins with a `Package.swift`, and the Swift packages a Compose SwiftUI host declares, are built by one shared SwiftPM engine. It runs the real `swift build` against the [Darwin SDK](darwin-sdk.md), then lays the results out the way Xcode would.
+Run the usual `xcross` command from your project directory. Swift Package Manager (SwiftPM) resolves your dependencies and Swift Build compiles them for iOS. You don't need to run `swift build` separately or change `Package.swift` to use xcross.
 
-```flow
-package | Stage | aggregate `Package.swift`
-download | Resolve | `swift package resolve`
-wrench | Fix per host | manifest compiler
-cpu | Build | `swift build` for iOS
-layers | Assemble | frameworks, bundles, stubs
-smartphone | Embed | `.app/Frameworks`
+## Build your app
+
+```sh tab="Swift"
+xcross swift doctor
+xcross swift build
 ```
 
-```cards
-check | Native resolution | SwiftPM resolves the whole graph itself. URL dependencies are not cloned or rewritten by xcross.
-lock | Your files untouched | Host fixes are applied while manifests are evaluated, never written into `Package.swift`.
-archive | Binary targets | `.xcframework` artifacts are verified, sliced and cached per device or simulator.
-shield | Xcode-shaped output | Dynamic products become frameworks, static frameworks get stubs, back-deploy dylibs are embedded.
+```sh tab="Flutter"
+xcross flutter doctor
+xcross flutter build
 ```
 
-## When it runs
-
-```matrix
- | Flutter | Compose
-What | Plugins with `Package.swift` or supported podspecs | Packages in the app target of `iosApp/*.xcodeproj`
-Built into | Runner (static plugin aggregate) | `XcrossHostPackages.framework`
-Pinned by | plugin manifests or pod constraints and applicable `ios/Podfile.lock` pins | Xcode's `Package.resolved`
-Commands | `xcross flutter build`, `xcross flutter run` | `xcross compose build`, `compose run`
+```sh tab="Compose"
+xcross compose doctor
+xcross compose build
 ```
 
-For Flutter iOS builds without `ios/Podfile` on Windows and Linux, xcross resolves [plugin pod dependencies](flutter-plugins.md#cocoapods-only-plugins) before SwiftPM runs. Compose skips packages used only by test or extension targets. Project Podfiles use [CocoaPods](requirements.md#cocoapods) separately.
+| Project | Where to manage packages |
+| --- | --- |
+| [Swift or Xcode](swift.md) | Add dependencies to `Package.swift` or to the app target in Xcode. Check that the selected product or target uses the package. |
+| [Flutter](flutter-plugins.md) | Add plugins to `pubspec.yaml`. `xcross flutter build` runs `flutter pub get` by default. If your project has an `ios/Podfile`, also install [CocoaPods](requirements.md#cocoapods). |
+| [Compose with a SwiftUI host](compose-swiftui.md#swift-packages) | Add the package to the iOS app target. Packages used only by tests or extensions aren't included in the app build. |
 
-## The workspace
+After adding or updating a native dependency, rebuild the app. Flutter hot reload can't add a plugin to an installed app.
 
-Every project gets a workspace keyed by the first 16 hex digits of the SHA-256 of its canonical path:
+## Choose a destination
 
-```text
-<cache>/xcross/swiftpm/
-  <key>/                      device builds
-  <key>-simulator/            simulator builds
-    plugins/                  staged packages + aggregate Package.swift
-    scratch/                  SwiftPM --scratch-path (checkouts, .build)
-    binary-artifacts/         per-project fallback for binary targets
-  binary-artifacts-v1/        shared, content-addressed xcframework store (device)
-  binary-artifacts-simulator-v1/
-  gate-evidence-v2/           cached build identities and capability probes
-```
-
-`<cache>/xcross` is `${XDG_CACHE_HOME:-~/.cache}/xcross` on Linux and macOS and `%LOCALAPPDATA%\xcross` on Windows. When `XCROSS_CACHE_DIR` is set, it replaces `<cache>/xcross` entirely, so workspaces land in `$XCROSS_CACHE_DIR/swiftpm/`.
+The default is a physical iPhone. To build for an Apple Silicon iOS Simulator, add `--target-platform simulator` to your build command. For example:
 
 ```sh
-xcross flutter clean     # this project's native-asset and SwiftPM build caches, device and simulator
-xcross compose clean     # Compose build output and Kotlin/Native caches
+xcross flutter build --target-platform simulator
 ```
 
-Shared caches (the binary artifact store, macro server, checkouts of other projects) survive a project clean.
+Flutter simulator builds are debug only. You can build a simulator app on any supported host, but you need macOS to run it. A simulator build won't run on an iPhone, even if both use arm64. Rebuild with `--target-platform iphone` instead of re-signing it.
 
-## How a build goes
+## Set up the iOS SDK
 
-```steps
-Stage | | An aggregate `Package.swift` groups the staged packages. Flutter uses a static library for Runner and a separate dynamic product only to derive linker flags. Compose uses a dynamic library.
-Resolve | | `swift package resolve` with non-interactive git. Transient network errors and known Windows SwiftPM crashes are retried, 3 attempts with backoff.
-Normalize checkouts | | Symlinks are materialized where the host cannot make them, CRLF checkouts are restored to repository bytes.
-Prepare binaries | | Each binary target's xcframework is validated and the one arm64 slice for the build platform is published.
-Build | | `swift build` with the Darwin Swift SDK, the deployment target, the [Apple tool shims](native-toolchain.md) and the [macro server](swift-macros.md).
-Assemble and embed | | Dylibs become frameworks, resource bundles and privacy manifests are copied, back-deployment libraries are added.
+On **macOS**, Swift packages use the iOS SDK in the selected Xcode installation. Command Line Tools alone don't include the iPhone or Simulator SDK. Check that the SDK for your destination is available:
+
+```sh
+xcode-select -p
+/usr/bin/xcrun --sdk iphoneos --show-sdk-path
+/usr/bin/xcrun --sdk iphonesimulator --show-sdk-path
 ```
 
-<details>
-<summary>The manifest compiler (host fixes without editing Package.swift)</summary>
+If you have more than one Xcode installation, set `DEVELOPER_DIR` in the terminal where you run xcross. Adjust the path to match your installation:
 
-SwiftPM compiles every `Package.swift` with the compiler named by `SWIFT_EXEC_MANIFEST`. xcross points it at a shim (`xcross-manifest-swiftc`) which applies host fixes to the manifest source in an overlay and then calls the real compiler. Fixes include:
-
-- Removing host-only guards (`#if os(macOS)`) from functions that build SwiftPM graph arrays, so iOS targets are visible on Linux and Windows.
-- Rewriting Clang-style `-Wl,<arg>` linker settings to arguments the Swift driver accepts.
-- Keeping `.package(path:)` unnamed for manifests older than swift-tools-version 5.2.
-
-The configuration travels through `XCROSS_MANIFEST_COMPILER` and `XCROSS_MANIFEST_POLICY`. You never set these yourself.
-
-</details>
-
-<details>
-<summary>Git never waits for a password</summary>
-
-Resolve runs with `GIT_TERMINAL_PROMPT=0`, empty `GIT_ASKPASS` and `SSH_ASKPASS` with `SSH_ASKPASS_REQUIRE=never`, `GCM_INTERACTIVE=never`, `GCM_PROVIDER=none` and an SSH `BatchMode=yes` command. A moved or private dependency fails with SwiftPM's own diagnostic instead of hanging on an invisible prompt. Resolve and build are not bounded by wall clock: a cold graph the size of firebase-ios-sdk is slow, not stuck.
-
-</details>
-
-## Binary targets and xcframeworks
-
-```flow
-download | Download / local zip | SwiftPM artifact
-shield | Inspect | ZIP limits, one root plist
-eye | Pick slice | arm64 iOS device or simulator
-archive | Store | content-addressed, shared
-package | Link + embed | framework or stub
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 ```
 
-The archive is checked before anything is extracted: valid ZIP, no duplicate or case-colliding paths, size and entry limits, exactly one `Info.plist` at the xcframework root, and exactly one eligible arm64 library for the platform being built. Extracted slices are published into the shared store, so a second project or a rebuild reuses them. A damaged extraction is recovered from the archive.
+On **Linux and Windows**, install Swift and the [Darwin SDK](darwin-sdk.md) before building. If xcross reports missing platform or SDK settings, reinstall the SDK from a full Xcode archive. Replace the example path with the location of your download.
 
-Static binary frameworks are embedded the way Xcode 26.6 does it. The code is linked into the app, and `Frameworks/<Name>.framework` gets a stub dylib (no symbols, only libSystem), the slice's `Info.plist` and its resources, including `PrivacyInfo.xcprivacy`. App Store Connect reads SDK privacy manifests from there (ITMS-91061). An xcframework of plain libraries (`.a` plus headers) is not embedded.
+```sh tab="Linux"
+xcross sdk install ~/Downloads/Xcode.xip
+```
 
-## Source fallback and repair
+```powershell tab="Windows"
+xcross sdk install C:\Downloads\Xcode.xip
+```
 
-Some binary products cannot be linked as shipped on a given host. On Windows, manifests resolve with `EXPERIMENTAL_SPM_BUILDS=1`, so a product such as sentry-cocoa's `Sentry` builds from its source targets plus a synthesized `_xcross_<Product>` target. xcross then:
-
-- keeps a compatibility directory under `<scratch>/checkouts/<package>/.xcross/_xcross_<Product>`,
-- adds a dependency-scoped Clang module when the fallback no longer emits a module a consumer imports,
-- injects the matching `import` lines where a package needs its Swift half beside its Objective-C module,
-- still embeds a stub `<Product>.framework` with the privacy manifest, as Xcode would for the static binary.
-
-Swift interop targets that fail mid-build are re-planned and retried with stable flags, and fallback module names stay the same across rebuilds so incremental builds stay incremental.
+If your project also needs the Darwin SDK for native assets or app compilation, follow the [SDK installation instructions](darwin-sdk.md#install) for your host. Repeat the installation after switching Swift toolchains.
 
 ## Deployment target
 
-```steps
-Project | | `IPHONEOS_DEPLOYMENT_TARGET` from the iOS Xcode project, else `MinimumOSVersion` from `ios/Flutter/AppFrameworkInfo.plist`, else `13.0`.
-Plugin floors | | The `.iOS(...)` platform versions declared in every plugin's `Package.swift`.
-Highest wins | | The build uses the highest of all of them for the target triple and the minimum-version flag.
+Check the minimum iOS version in your app and its dependencies. A package that requires a newer version of iOS can prevent the app from running on older devices.
+
+- **Swift:** Check the `platforms` declaration in `Package.swift` and the app target's deployment settings.
+- **Flutter:** Check `IPHONEOS_DEPLOYMENT_TARGET` in Runner. If it's unset, xcross uses `MinimumOSVersion` from `ios/Flutter/AppFrameworkInfo.plist`, then iOS 13.0 as a fallback. xcross raises the target for Swift package requirements and, without an `ios/Podfile`, for supported podspecs. With a Podfile, CocoaPods checks pod requirements, so you may need to raise the iOS version in both the Podfile and Runner.
+- **Compose:** The minimum is iOS 15.0 unless the app target specifies a higher version.
+
+To keep supporting an older device, choose a package version that supports its iOS version. To check the built app, run `xcross inspect` with the path printed by the build:
+
+```sh
+xcross inspect ./MyApp.app
 ```
 
-Compose follows the app target's `IPHONEOS_DEPLOYMENT_TARGET` when it is above 15.0.
+## Binary targets and xcframeworks
 
-### Swift back-deployment libraries
+If a package includes an `.xcframework`, it needs an arm64 library for the [selected destination](architecture.md#choose-an-ios-target). An iOS device library and a Simulator library are different builds. If only the device library is available, build for iPhone or choose a package release that also supports the Simulator.
 
-A Swift module built for an older iOS links some runtime features through `@rpath`. xcross embeds those libraries in `.app/Frameworks` like Xcode's "Copy Swift Standard Libraries" step, taken from the Darwin SDK and thinned to the app's own slices:
-
-| Library                           | Needed below                            | From                |
-| --------------------------------- | --------------------------------------- | ------------------- |
-| `libswiftCompatibilitySpan.dylib` | iOS 26 (`Span`, swift-collections 1.2+) | `usr/lib/swift-6.2` |
-| `libswift_Concurrency.dylib`      | iOS 15                                  | `usr/lib/swift-5.5` |
-
-> [!WARNING]
-> SDKs installed before back-deployment support lack these files. The build warns `The app links the Swift back-deployment libraries …, which the installed Darwin SDK does not carry` and the app crashes on older iOS. Re-run `xcross sdk install` once.
-
-## Products, the Xcode way
-
-- Every `lib<Product>.dylib` from `swift build` is embedded as `<Product>.framework`, because the App Store rejects loose dylibs in `Frameworks/` (ITMS-90171). Its `Info.plist` matches what Xcode 26.6 writes: `FMWK`, version 1.0 (1), the package's `MinimumOSVersion`, `UIDeviceFamily` 1 and 2.
-- Resource bundles (`<Package>_<Target>.bundle`) are copied from their sources, only for linked targets. `.xib` resources are compiled to `.nib`, `.lproj` casing is restored, and Windows checkouts keep repository line endings.
-- Objective-C plugin packages link with `-ObjC` and the lld compatibility flags that keep category and stub symbols.
-
-## Windows specifics
-
-<details>
-<summary>Clang module locks, warm-up, and junction gates</summary>
-
-Clang's implicit module lock files deadlock competing frontends on Windows, so they are disabled. Without them every parallel frontend that imports `UIKit` would build `UIKit.pcm` and its closure itself, racing on the same files (`module 'UIKit' is defined in both`). A generated warm-up target pre-builds the SDK's Clang modules in one process first, and a build that still loses a race is retried.
-
-Windows cannot always create symlinks, so xcross probes whether directory junctions work for two artifact layouts, the SwiftPM artifact directory and the package-local one (the gate modes `swiftPmArtifact` and `packageLocalArtifact`). The verdicts and build identities are cached under `gate-evidence-v2/` per toolchain, SDK and platform, and copies are used where junctions are not trusted. Deep checkouts go through git with `core.longpaths=true` so `MAX_PATH` never breaks discovery.
-
-</details>
-
-## Knobs
-
-| Setting                               | Effect                                                                                |
-| ------------------------------------- | ------------------------------------------------------------------------------------- |
-| `XCROSS_CACHE_DIR`                    | Move the whole xcross cache, including SwiftPM workspaces and the artifact store.     |
-| `IPHONEOS_DEPLOYMENT_TARGET`          | In your Xcode project. Raises the deployment target for every package.                |
-| `toolchains.llvm`, `toolchains.swift` | Which LLVM and Swift build the packages. See [Native toolchain](native-toolchain.md). |
-| `tools.OpenAppleMacrosServer`         | Alternative [Swift macro](swift-macros.md) server.                                    |
-| `xcross flutter clean`                | Drop this project's SwiftPM workspace.                                                |
+xcross includes the required frameworks, package resources and privacy manifests in the app. A static library is linked into the app, so you won't see a separate `.a` file in the bundle.
 
 ## Troubleshooting
 
-<details>
-<summary>Resolve fails after "Computed …" with no reason</summary>
+### A private package won't download
 
-SwiftPM writes the real diagnostic to stdout. xcross reports both streams, so scroll up for the first `error:`. A private or moved repository fails immediately because git prompts are disabled. Make it reachable without interaction (SSH agent or credential helper), then rebuild.
+xcross doesn't prompt for Git credentials during a build. Make sure your SSH agent or credential helper can access the repository from the terminal or CI job that runs xcross. Check the first `error:` in the build output for the failing URL and revision.
 
-</details>
+### SwiftPM reports an invalid ZIP
 
-<details>
-<summary>"SwiftPM XCFramework must contain exactly one eligible arm64 iOS … library"</summary>
+Check the binary target URL in `Package.swift`. It should return the archive, not a sign-in page or an error page. If the download was interrupted, retry the build.
 
-The package's xcframework has no arm64 slice for the platform you build (device or simulator), or has several. Update the package to a release that ships an iOS arm64 slice.
+### A Flutter plugin still fails after an update
 
-</details>
+If the build keeps using an old plugin version, or Windows repeatedly reports `could not build Objective-C module 'UIKit'`, clear the project's build caches and rebuild:
 
-<details>
-<summary>"SwiftPM binary artifact is not a valid ZIP"</summary>
-
-A download was truncated or the URL served an HTML page. Run `xcross flutter clean` and rebuild. If it persists, open the artifact URL from `Package.swift` in a browser.
-
-</details>
-
-<details>
-<summary>Windows: "could not build Objective-C module 'UIKit'"</summary>
-
-A module cache race. Rebuilds retry it automatically. If it keeps failing, run `xcross flutter clean` and build again.
-
-</details>
-
-<details>
-<summary>"Native assets require an installed Darwin SDK"</summary>
-
-Run `xcross sdk install <Xcode.xip|Xcode.app>` first. See [Darwin SDK](darwin-sdk.md).
-
-</details>
-
-<details>
-<summary>App crashes at launch on older iOS with a missing libswift dylib</summary>
-
-The Darwin SDK predates back-deployment support. Re-run `xcross sdk install` and rebuild.
-
-</details>
-
-## Related
-
-```cards
-flutter | Flutter plugins | Which plugins build through SwiftPM. | flutter-plugins.md
-layers | Compose SwiftUI | Swift packages in a SwiftUI host. | compose-swiftui.md
-code | Swift macros | SwiftUI and `#Preview` macros. | swift-macros.md
-cpu | Native toolchain | clang, `ld64.lld`, shims. | native-toolchain.md
+```sh
+xcross flutter clean
+xcross flutter build
 ```
+
+This clears the project's native asset and SwiftPM caches for both destinations. It doesn't remove the installed SDK. See [Caching](caching.md#per-project-clean) for other projects.
+
+### An older iPhone reports a missing Swift library at launch
+
+If the missing file is `libswiftCompatibilitySpan.dylib` or `libswift_Concurrency.dylib`, reinstall the [Darwin SDK](darwin-sdk.md#install) with your current Swift toolchain. Rebuild, sign and reinstall the app on the device.
