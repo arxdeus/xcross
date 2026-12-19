@@ -416,20 +416,19 @@ flutter:
   });
 
   group('flutterFrameworkManifest', () {
-    test('only folds release compatibility code in empty shared wrappers', () {
+    test('empty wrappers need no dynamic library or second engine', () {
       final empty = SwiftPmManifest.flutterFrameworkManifest(
         sharedSource: '// Generated\n  // Wrapper\n',
       );
-      expect(empty, contains('"--icf=all"], .when(configuration: .release)'));
+      expect(empty, SwiftPmManifest.flutterFrameworkManifest());
+      expect(empty, contains('.systemLibrary('));
+      expect(empty, isNot(contains('.dynamic')));
+      expect(empty, isNot(contains('.binaryTarget')));
       expect(
         SwiftPmManifest.flutterFrameworkManifest(
           sharedSource: '// Generated\nfunc identity() {}',
         ),
-        isNot(contains('--icf')),
-      );
-      expect(
-        SwiftPmManifest.flutterFrameworkManifest(),
-        isNot(contains('--icf')),
+        contains('type: .dynamic'),
       );
     });
     test('only promotes a dynamic plugin consuming FlutterFramework', () {
@@ -493,18 +492,40 @@ flutter:
         );
       },
     );
-    test('matches the exact wrapper manifest', () {
+    test('stages the system module with Flutter headers', () async {
+      final engine = Directory(p.join(tmp.path, 'Flutter.xcframework'))
+        ..createSync();
+      final framework = p.join(tmp.path, 'Packages', 'FlutterFramework');
+      await _plugins.staging.workspaceStager.writeFlutterFrameworkPackage(
+        frameworkDir: framework,
+        flutterXcframework: engine.path,
+        copyFlutterXcframework: true,
+      );
+      final headers = p.join(framework, 'System');
+      expect(
+        File(p.join(headers, 'FlutterFramework.h')).readAsStringSync(),
+        '#include <Flutter/Flutter.h>\n',
+      );
+      expect(
+        File(p.join(headers, 'module.modulemap')).readAsStringSync(),
+        'module FlutterFramework [system] { header "FlutterFramework.h" export * }\n',
+      );
+      expect(
+        File(p.join(framework, 'Package.swift')).readAsStringSync(),
+        SwiftPmManifest.flutterFrameworkManifest(),
+      );
       expect(SwiftPmManifest.flutterFrameworkManifest(), '''
 // swift-tools-version: 5.9
 import PackageDescription
 
 let package = Package(
     name: "FlutterFramework",
+    platforms: [.iOS("12.0")],
     products: [
         .library(name: "FlutterFramework", targets: ["FlutterFramework"])
     ],
     targets: [
-        .binaryTarget(name: "FlutterFramework", path: "Flutter.xcframework")
+        .systemLibrary(name: "FlutterFramework", path: "System")
     ]
 )
 ''');

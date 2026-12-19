@@ -283,8 +283,12 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
           '$flutterFrameworkPackageName.swift',
         ]),
       );
-      final sharedFrameworkSource = sharesFramework && source.existsSync()
+      final sourceText = sharesFramework && source.existsSync()
           ? await source.readAsString()
+          : null;
+      final sharedFrameworkSource =
+          SwiftPmManifest.hasFrameworkImplementation(sourceText)
+          ? sourceText
           : null;
       final promotedProducts = <String>{
         if (sharedFrameworkSource != null) flutterFrameworkPackageName,
@@ -377,6 +381,9 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         flutterFrameworkPackageName,
         'Flutter.xcframework',
       );
+      final slice = staging.flutterPolicy.selectEngineSlice(
+        stagedFlutterXcframework,
+      );
       final result = await builder.build(
         workspace: workspace,
         packageDir: pluginsDir,
@@ -384,19 +391,8 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         configuration: configuration,
         staticLinkPlanProduct: '${pluginsProductName}LinkPlan',
         extraSwiftBuildArguments: buildArguments,
-        // Real `Flutter.framework` (not our FlutterFramework binary-target
-        // wrapper). Our own aggregate target resolves `import Flutter` via
-        // that wrapper's declared package dependency, but individual
-        // third-party plugin targets often don't declare any such dependency
-        // in their own Package.swift at all; they rely on Xcode's implicit,
-        // project-wide framework search paths to make `import Flutter`
-        // resolve (verified against a real published plugin: its manifest
-        // lists zero dependencies, yet its Swift source does
-        // `import Flutter`). The slice is passed as a build-wide framework
-        // search path so `<Flutter/Flutter.h>` resolves for C targets too.
-        frameworkSearchPaths: [
-          staging.flutterPolicy.selectEngineSlice(stagedFlutterXcframework),
-        ],
+        // Plugins without a declared Flutter dependency also import its headers.
+        frameworkSearchPaths: [slice],
         deploymentTarget: deploymentTarget,
         interopTargetCandidates: interopTargetCandidates,
         interopConsumers: {

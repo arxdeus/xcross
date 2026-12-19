@@ -34,19 +34,22 @@ final class SwiftPmManifest<T extends PlatformHostInterface> {
         flutterFrameworkPackageName,
       ).contains(flutterFrameworkPackageName);
 
+  static bool hasFrameworkImplementation(String? source) =>
+      source != null &&
+      source
+          .split('\n')
+          .any(
+            (line) =>
+                line.trim().isNotEmpty && !line.trimLeft().startsWith('//'),
+          );
+
   static String flutterFrameworkManifest({String? sharedSource}) {
-    final emptyWrapper =
-        sharedSource != null &&
-        sharedSource
-            .split('\n')
-            .every(
-              (line) => line.trim().isEmpty || line.trimLeft().startsWith('//'),
-            );
-    final folding = emptyWrapper
-        ? ', .unsafeFlags(["-Xlinker", "--icf=all"], .when(configuration: .release))'
-        : '';
-    return sharedSource != null
-        ? '''
+    final shared = hasFrameworkImplementation(sharedSource);
+    final type = shared ? 'type: .dynamic, ' : '';
+    final target = shared
+        ? '.target(name: "$flutterFrameworkPackageName", linkerSettings: [.linkedFramework("Foundation")])'
+        : '.systemLibrary(name: "$flutterFrameworkPackageName", path: "System")';
+    return '''
 // swift-tools-version: 5.9
 import PackageDescription
 
@@ -54,24 +57,10 @@ let package = Package(
     name: "$flutterFrameworkPackageName",
     platforms: [.iOS("12.0")],
     products: [
-        .library(name: "$flutterFrameworkPackageName", type: .dynamic, targets: ["$flutterFrameworkPackageName"])
+        .library(name: "$flutterFrameworkPackageName", ${type}targets: ["$flutterFrameworkPackageName"])
     ],
     targets: [
-        .target(name: "$flutterFrameworkPackageName", linkerSettings: [.linkedFramework("Foundation")$folding])
-    ]
-)
-'''
-        : '''
-// swift-tools-version: 5.9
-import PackageDescription
-
-let package = Package(
-    name: "$flutterFrameworkPackageName",
-    products: [
-        .library(name: "$flutterFrameworkPackageName", targets: ["$flutterFrameworkPackageName"])
-    ],
-    targets: [
-        .binaryTarget(name: "$flutterFrameworkPackageName", path: "Flutter.xcframework")
+        $target
     ]
 )
 ''';
