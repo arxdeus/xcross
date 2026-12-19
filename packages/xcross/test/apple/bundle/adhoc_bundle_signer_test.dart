@@ -44,7 +44,7 @@ void main() {
   }
 
   test(
-    'signs app, Frameworks (.framework & .dylib), and PlugIns (.appex) bottom-up',
+    'signs app, Frameworks (.framework & .dylib), PlugIns and Extensions (.appex) bottom-up',
     () async {
       final appDir = p.join(root.path, 'Sample.app');
       final fwDir = p.join(appDir, 'Frameworks', 'DynKit.framework');
@@ -52,6 +52,9 @@ void main() {
       final dylibPath = p.join(appDir, 'Frameworks', 'libHelper.dylib');
       final pluginDir = p.join(appDir, 'PlugIns', 'ShareExt.appex');
       final pluginFwDir = p.join(pluginDir, 'Frameworks', 'ExtKit.framework');
+      // An ExtensionKit extension, which Xcode embeds in Extensions/.
+      final extensionKitDir = p.join(appDir, 'Extensions', 'ReportExt.appex');
+      Directory(extensionKitDir).createSync(recursive: true);
 
       Directory(fwDir).createSync(recursive: true);
       Directory(staticFwDir).createSync(recursive: true);
@@ -69,6 +72,7 @@ void main() {
       writeXmlPlist(fwDir, 'com.example.dynkit', 'DynKit');
       writeXmlPlist(pluginDir, 'com.example.sample.share', 'ShareExt');
       writeXmlPlist(pluginFwDir, 'com.example.extkit', 'ExtKit');
+      writeXmlPlist(extensionKitDir, 'com.example.sample.report', 'ReportExt');
 
       final appBin = p.join(appDir, 'Runner');
       final fwBin = p.join(fwDir, 'DynKit');
@@ -82,6 +86,8 @@ void main() {
       File(dylibPath).writeAsBytesSync(dylibBytes());
       File(pluginBin).writeAsBytesSync(linkableMachO());
       File(pluginFwBin).writeAsBytesSync(dylibBytes());
+      final extensionKitBin = p.join(extensionKitDir, 'ReportExt');
+      File(extensionKitBin).writeAsBytesSync(linkableMachO());
 
       final signer = AdHocBundleSigner(
         fileSystem: const NativeTestFileSystem(),
@@ -93,7 +99,14 @@ void main() {
         fallbackBundleId: 'com.example.fallback',
       );
 
-      for (final bin in [appBin, fwBin, dylibPath, pluginBin, pluginFwBin]) {
+      for (final bin in [
+        appBin,
+        fwBin,
+        dylibPath,
+        pluginBin,
+        pluginFwBin,
+        extensionKitBin,
+      ]) {
         expect(hasCodeSignature(File(bin).readAsBytesSync()), isTrue);
       }
       expect(File(staticFwBin).readAsStringSync(), '!<arch>\n');

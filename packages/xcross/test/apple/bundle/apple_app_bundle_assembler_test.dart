@@ -15,6 +15,7 @@ import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/apple/bundle/apple_app_bundle_assembler.dart';
 import 'package:xcross/src/shared/apple/bundle/apple_bundle_embedder.dart';
+import 'package:xcross/src/shared/apple/bundle/apple_extension_folders.dart';
 import 'package:xcross/src/shared/apple/bundle/staged_directory_swap.dart';
 import 'package:xcross/src/shared/apple/info_plist/info_plist_context.dart';
 import 'package:xcross/src/shared/apple/info_plist/info_plist_contributor.dart';
@@ -157,6 +158,94 @@ void main() {
           ).readAsBytesSync(),
         ),
         contains('group.com.example.demo'),
+      );
+    },
+  );
+
+  test(
+    'embeds an ExtensionKit extension in Extensions/ with its entitlements',
+    () async {
+      final execSrc = p.join(root.path, 'built', 'Demo');
+      final shareSrc = p.join(root.path, 'built', 'Share.appex');
+      final reportSrc = p.join(root.path, 'built', 'Report.appex');
+      final appDest = p.join(root.path, 'out', 'Demo.app');
+      Directory(p.dirname(execSrc)).createSync(recursive: true);
+      File(execSrc).writeAsBytesSync(linkableMachO());
+      for (final (dir, name) in [(shareSrc, 'Share'), (reportSrc, 'Report')]) {
+        Directory(dir).createSync(recursive: true);
+        File(p.join(dir, 'Info.plist')).writeAsStringSync(
+          plistXml({
+            'CFBundleExecutable': name,
+            'CFBundleIdentifier': 'com.example.demo.${name.toLowerCase()}',
+          }),
+        );
+        File(p.join(dir, name)).writeAsBytesSync(linkableMachO());
+      }
+
+      const fs = NativeTestFileSystem();
+      final assembler = AppleAppBundleAssembler(
+        fileSystem: fs,
+        paths: p.context,
+        copier: RecursiveDirectoryCopier(fileSystem: fs, paths: p.context),
+        log: fixtureLog(),
+      );
+      await assembler.assemble(
+        AppleBundleSpec(
+          destinationAppPath: appDest,
+          executableSourcePath: execSrc,
+          executableName: 'Demo',
+          sdkName: 'iphoneos18.5',
+          extensions: [
+            AppleEmbeddedBundle(
+              sourcePath: shareSrc,
+              bundleName: 'Share.appex',
+            ),
+            AppleEmbeddedBundle(
+              sourcePath: reportSrc,
+              bundleName: 'Report.appex',
+              folder: AppleExtensionFolders.forProductType(
+                'com.apple.product-type.extensionkit-extension',
+              ),
+            ),
+          ],
+          embedSwiftBackDeployLibraries: false,
+          embedsEntitlements: true,
+          relativeEntitlements: const {
+            'Extensions/Report.appex': {
+              'com.apple.developer.family-controls': true,
+            },
+          },
+          stageResourcesAndInfoPlist: (stagingDir) async {
+            File(p.join(stagingDir, 'Info.plist')).writeAsStringSync(
+              plistXml({
+                'CFBundleExecutable': 'Demo',
+                'CFBundleIdentifier': 'com.example.demo',
+              }),
+            );
+            return const {};
+          },
+        ),
+      );
+
+      expect(
+        Directory(p.join(appDest, 'PlugIns', 'Share.appex')).existsSync(),
+        isTrue,
+      );
+      expect(
+        Directory(p.join(appDest, 'Extensions', 'Report.appex')).existsSync(),
+        isTrue,
+      );
+      expect(
+        Directory(p.join(appDest, 'PlugIns', 'Report.appex')).existsSync(),
+        isFalse,
+      );
+      expect(
+        MachOCodeSignature.embeddedEntitlementsXml(
+          File(
+            p.join(appDest, 'Extensions', 'Report.appex', 'Report'),
+          ).readAsBytesSync(),
+        ),
+        contains('com.apple.developer.family-controls'),
       );
     },
   );

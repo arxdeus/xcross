@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:propertylistserialization/propertylistserialization.dart';
+import 'package:xcross/src/shared/apple/bundle/apple_extension_folders.dart';
 import 'package:xcross/src/shared/artifact/app_capabilities.dart';
 import 'package:xcross/src/shared/artifact/app_entitlements.dart';
 import 'package:xcross/src/shared/artifact/embedded_extension.dart';
@@ -32,7 +33,7 @@ final class SignedBundlePreparer {
       final relative = paths.context.relative(entity.path, from: appPath);
       final components = paths.context.split(relative);
       final isPlugInsLink =
-          components.first == 'PlugIns' &&
+          AppleExtensionFolders.all.contains(components.first) &&
           (components.length == 1 || components.last.endsWith('.appex'));
       final isMutationTarget = components.last == 'Info.plist' || isPlugInsLink;
       if (isMutationTarget) {
@@ -57,7 +58,7 @@ final class SignedBundlePreparer {
     }
   }
 
-  /// Rewrite every embedded `PlugIns/*.appex` identifier so it stays nested
+  /// Rewrite every embedded extension's (`PlugIns/*.appex`, `Extensions/*.appex`) identifier so it stays nested
   /// under the qualified host App ID, and return the new identifiers.
   ///
   /// iOS requires an extension's bundle id to be `<app id>.<suffix>`, so
@@ -69,16 +70,14 @@ final class SignedBundlePreparer {
     required String signedHostBundleId,
   }) async {
     validateContainment(appPath);
-    final plugIns = fileSystem.directory(
-      paths.context.join(appPath, 'PlugIns'),
-    );
-    if (!plugIns.existsSync()) return const [];
-
     final identifiers = <EmbeddedExtension>[];
-    for (final entity in plugIns.listSync()) {
-      if (entity is! Directory || !entity.path.endsWith('.appex')) continue;
+    for (final appexPath in AppleExtensionFolders.appexPaths(
+      fileSystem,
+      paths.context,
+      appPath,
+    )) {
       final plist = fileSystem.file(
-        paths.context.join(entity.path, 'Info.plist'),
+        paths.context.join(appexPath, 'Info.plist'),
       );
       if (!plist.existsSync()) continue;
 
@@ -90,7 +89,7 @@ final class SignedBundlePreparer {
       // Preserve the suffix the project declared beneath the app id.
       final suffix = current.startsWith('$hostBundleId.')
           ? current.substring(hostBundleId.length)
-          : '.${paths.context.basenameWithoutExtension(entity.path)}';
+          : '.${paths.context.basenameWithoutExtension(appexPath)}';
       final signed = '$signedHostBundleId$suffix';
 
       await document.write(
@@ -99,12 +98,12 @@ final class SignedBundlePreparer {
       );
       identifiers.add(
         EmbeddedExtension(
-          path: entity.path,
+          path: appexPath,
           bundleId: signed,
           appGroups: AppExtensionEntitlements(
             fileSystem: fileSystem,
             paths: paths,
-          ).appGroupsOf(entity.path),
+          ).appGroupsOf(appexPath),
         ),
       );
     }
@@ -180,14 +179,13 @@ final class SignedBundlePreparer {
 
   Iterable<File>? plugInsPlists(String appPath) {
     validateContainment(appPath);
-    final plugIns = fileSystem.directory(
-      paths.context.join(appPath, 'PlugIns'),
-    );
-    if (!plugIns.existsSync()) return null;
     return [
-      for (final entity in plugIns.listSync())
-        if (entity is Directory && entity.path.endsWith('.appex'))
-          fileSystem.file(paths.context.join(entity.path, 'Info.plist')),
+      for (final appexPath in AppleExtensionFolders.appexPaths(
+        fileSystem,
+        paths.context,
+        appPath,
+      ))
+        fileSystem.file(paths.context.join(appexPath, 'Info.plist')),
     ];
   }
 

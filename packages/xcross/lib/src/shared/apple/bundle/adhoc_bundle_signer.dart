@@ -11,6 +11,7 @@ import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/apple/bundle/apple_extension_folders.dart';
 import 'package:xcross/src/shared/apple/entitlements/entitlements_resolver.dart';
 import 'package:xcross/src/shared/apple/mach_o.dart';
 import 'package:xcross/src/shared/apple/mach_o_code_signature.dart';
@@ -19,7 +20,7 @@ import 'package:xcross/src/shared/errors/errors.dart';
 
 /// Cross-platform pure-Dart ad-hoc bundle signer for Apple `.app` bundles.
 ///
-/// Signs embedded `Frameworks/`, `PlugIns/*.appex`, and the top-level
+/// Signs embedded `Frameworks/`, `PlugIns/*.appex`, `Extensions/*.appex`, and the top-level
 /// application executable bottom-up using [AdHocSigner], avoiding any
 /// dependency on macOS `/usr/bin/codesign`.
 @internal
@@ -34,7 +35,7 @@ final class AdHocBundleSigner {
   final p.Context paths;
   final Log log;
 
-  /// Signs [appPath] bottom-up (`Frameworks/`, `PlugIns/*.appex`, then main
+  /// Signs [appPath] bottom-up (`Frameworks/`, extensions, then main
   /// bundle), optionally aligning thin arm64 `LC_SYMTAB` string tables first.
   Future<void> signAppBundle(
     String appPath, {
@@ -47,31 +48,23 @@ final class AdHocBundleSigner {
       alignLinkedit: alignLinkedit,
     );
 
-    final pluginsPath = paths.join(appPath, 'PlugIns');
-    final pluginsDir = fileSystem.directory(pluginsPath);
-    if (pluginsDir.existsSync()) {
-      final entries = pluginsDir.listSync(followLinks: false).toList()
-        ..sort(
-          (a, b) => paths.basename(a.path).compareTo(paths.basename(b.path)),
-        );
-      for (final entry in entries) {
-        final name = paths.basename(entry.path);
-        if (entry is Directory && name.endsWith('.appex')) {
-          final appexPath = paths.join(pluginsPath, name);
-          final extName = paths.basenameWithoutExtension(name);
-          await _signFrameworksDir(
-            paths.join(appexPath, 'Frameworks'),
-            parentBundleId: '$fallbackBundleId.$extName',
-            alignLinkedit: alignLinkedit,
-          );
-          await _signBundle(
-            appexPath,
-            fallbackIdentifier: '$fallbackBundleId.$extName',
-            requiredBinary: true,
-            alignLinkedit: alignLinkedit,
-          );
-        }
-      }
+    for (final appexPath in AppleExtensionFolders.appexPaths(
+      fileSystem,
+      paths,
+      appPath,
+    )) {
+      final extName = paths.basenameWithoutExtension(appexPath);
+      await _signFrameworksDir(
+        paths.join(appexPath, 'Frameworks'),
+        parentBundleId: '$fallbackBundleId.$extName',
+        alignLinkedit: alignLinkedit,
+      );
+      await _signBundle(
+        appexPath,
+        fallbackIdentifier: '$fallbackBundleId.$extName',
+        requiredBinary: true,
+        alignLinkedit: alignLinkedit,
+      );
     }
 
     await _signBundle(
