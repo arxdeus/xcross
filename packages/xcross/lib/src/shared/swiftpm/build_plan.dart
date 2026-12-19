@@ -288,6 +288,8 @@ final class SwiftPmBuildPlan<T extends PlatformHostInterface> {
         path,
       ],
       for (final path in frameworkSearchPaths) ...['-Xcc', '-F', '-Xcc', path],
+      // Swift Build schedules linking separately from Swift compilation.
+      for (final path in frameworkSearchPaths) ...['-Xlinker', '-F$path'],
       if (xcodeTarget != null) ...[
         // Only direct linker flags reach the Xcode link task.
         if (!extraSwiftBuildArguments.contains('--disable-local-rpath'))

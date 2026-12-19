@@ -618,10 +618,54 @@ void main() {
     expect(defaultRuntime.backend, isA<SwiftBuildBackend>());
     expect(nativeRuntime.backend, same(native));
     expect(nativeRuntime.buildPlan.backend, same(native));
+    expect(native.libraryArguments('Plugins', 'LinkPlan'), [
+      '--product',
+      'Plugins',
+    ]);
+    expect(
+      defaultRuntime.backend.libraryArguments('Plugins', 'LinkPlan'),
+      isEmpty,
+    );
+    const release = SwiftPmBuildConfiguration.release;
+    expect(
+      native.cacheManifest('scratch', release),
+      p.join('scratch', 'release.yaml'),
+    );
+    expect(defaultRuntime.backend.cacheManifest('scratch', release), isNull);
   });
 
   group('SwiftPmBuildPlan release and executable arguments', () {
     final runtime = testSwiftPmRuntime();
+
+    test('framework paths reach the separate Xcode link task', () {
+      const slice = '/engine cache/Flutter.xcframework/ios-arm64';
+      final arguments = runtime.buildPlan.swiftBuildArguments(
+        packageDir: '/plugins',
+        scratchPath: '/scratch',
+        setup: const SwiftPmBackendSetup(
+          sdk: '/iPhoneOS.sdk',
+          xcodeTarget: IosDeploymentTarget(
+            '17.0',
+            platform: IPhoneBuildPlatform(),
+          ),
+          arguments: [
+            '--triple',
+            'arm64-apple-ios17.0',
+            '--sdk',
+            '/iPhoneOS.sdk',
+          ],
+        ),
+        frameworkSearchPaths: const [slice],
+      );
+      expect(arguments, containsAllInOrder(['-Xcc', '-F', '-Xcc', slice]));
+      expect(
+        arguments,
+        containsAllInOrder(['-Xswiftc', '-F', '-Xswiftc', slice]),
+      );
+      final index = arguments.indexOf('-F$slice');
+      expect(index, greaterThan(0));
+      expect(arguments[index - 1], '-Xlinker');
+    });
 
     test('emits --configuration and -debug-info-format none plus extras', () {
       final debugArgs = runtime.buildPlan.swiftBuildArguments(
