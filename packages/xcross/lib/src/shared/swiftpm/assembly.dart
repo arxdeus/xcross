@@ -44,9 +44,9 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
   }) async {
     final extension = staticLinkPlanProduct == null ? 'dylib' : 'a';
     final aggregateName = 'lib$productName.$extension';
-    final aggregateFile = fileSystem.file(
-      p.join(targetDebugDir, aggregateName),
-    );
+    final aggregatePath = p.join(targetDebugDir, aggregateName);
+    final aggregateFile = fileSystem.file(aggregatePath);
+    final libraryPath = p.absolute(fileSystem.processPath(aggregatePath));
     void requireAggregate() {
       if (aggregateFile.existsSync() && aggregateFile.lengthSync() > 0) return;
       throw SwiftPmError(
@@ -74,14 +74,12 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
     );
     if (needsArchive) {
       if (discovered.archiveObjects.isNotEmpty) {
-        await writeArchive(aggregateFile.path, discovered.archiveObjects);
+        await writeArchive(libraryPath, discovered.archiveObjects);
       }
       requireAggregate();
     }
     return SwiftPmBuildResult(
-      libraryPath: p.absolute(
-        fileSystem.processPath(p.join(targetDebugDir, aggregateName)),
-      ),
+      libraryPath: libraryPath,
       staticLinkArguments: discovered.staticLinkArguments,
       dylibPaths: discovered.dylibPaths,
       dynamicProducts: discovered.dynamicProducts,
