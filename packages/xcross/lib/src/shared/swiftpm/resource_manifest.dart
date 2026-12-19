@@ -299,9 +299,10 @@ List<String> swiftPmDependencyFlags(List<String> args, p.Context paths) {
   final seen = <String>{};
   for (var i = 1; i < args.length; i++) {
     final flag = args[i];
-    if (flag == '-Fsystem' && i + 1 < args.length) {
+    // A forwarded compiler argument such as `-Xcc -F` is not a link flag.
+    if (const {'-Fsystem', '-Xcc', '-Xfrontend', '-ld-path'}.contains(flag)) {
       i++;
-    } else if (flag == '-link-objc-runtime') {
+    } else if (flag == '-link-objc-runtime' || flag.startsWith('-ld-path=')) {
       continue;
     } else if (flag == '-Xlinker' && i + 1 < args.length) {
       final option = args[++i];

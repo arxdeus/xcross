@@ -45,6 +45,38 @@ void main() {
     'args': ['swiftc', ...args, '-o', output],
   };
 
+  test('keeps compiler and linker selection out of dependency flags', () async {
+    const frameworks = 'C:/build/Flutter.xcframework/ios-arm64';
+    graph('plan', {
+      'ld': link(p.join(products, 'libLinkPlan.dylib'), [
+        '-F',
+        frameworks,
+        '-Xclang-linker',
+        '--ld-path=C:/llvm/bin/ld64.lld.exe',
+        '-Xcc',
+        '-F',
+        '-Xcc',
+        frameworks,
+        r'-ld-path=\\?\C:\build\xcross-swiftbuild-link.exe',
+        '-ldl',
+        '-framework',
+        'Flutter',
+      ]),
+    });
+    final result = await readSwiftBuildManifest(
+      fs,
+      products,
+      staticLinkPlanProduct: 'LinkPlan',
+    );
+    expect(result.staticLinkArguments, [
+      '-F',
+      frameworks,
+      '-ldl',
+      '-framework',
+      'Flutter',
+    ]);
+  });
+
   test(
     'matches plan by full output independently of archive and promoted graph',
     () async {
