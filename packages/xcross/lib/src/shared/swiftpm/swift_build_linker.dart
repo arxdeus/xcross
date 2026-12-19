@@ -10,6 +10,7 @@ import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/swiftpm/response_arguments.dart';
+import 'package:xcross/src/shared/swiftpm/swift_build_destination.dart';
 
 const _magic = '!<arch>\n';
 
@@ -120,7 +121,17 @@ Future<int> runSwiftBuildLinker({
       await empty.writeAsString(_magic);
       args.add(empty.path);
     }
-    if (!args.any((arg) => arg.startsWith('--ld-path='))) {
+    // Swift Build can select this driver wrapper as clang's linker too.
+    // Avoid feeding raw ld arguments back into clang on a second invocation.
+    const prefix = '--ld-path=';
+    for (var i = 0; i < args.length; i++) {
+      if (!args[i].startsWith(prefix)) continue;
+      final name = p.windows.basename(args[i].substring(prefix.length));
+      if (name == swiftBuildLinkerName || name == '$swiftBuildLinkerName.exe') {
+        args[i] = '$prefix${tools['linker']!}';
+      }
+    }
+    if (!args.any((arg) => arg.startsWith(prefix))) {
       args.addAll([
         if (swift) '-Xclang-linker',
         '--ld-path=${tools['linker']!}',

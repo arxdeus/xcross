@@ -35,6 +35,36 @@ void main() {
     },
     run: run,
   );
+  for (final swift in [false, true]) {
+    final mode = swift ? '-emit-library' : '-dynamiclib';
+    test(
+      '$mode redirects a recursive linker path to the real linker',
+      () async {
+        final wrapper = swift
+            ? '/tools/xcross-swiftbuild-link'
+            : r'\\?\C:\tool dir\xcross-swiftbuild-link.exe';
+        final driver = [
+          '-target',
+          'arm64-apple-ios17.0-simulator',
+          mode,
+          if (swift) '-Xclang-linker',
+        ];
+        final code = await link([...driver, '--ld-path=$wrapper'], (
+          tool,
+          args,
+        ) async {
+          expect(tool, swift ? 'swiftc' : 'clang');
+          expect(args.take(driver.length + 1), [
+            ...driver,
+            '--ld-path=ld64.lld',
+          ]);
+          expect(args.where((a) => a.startsWith('--ld-path=')), hasLength(1));
+          return 0;
+        });
+        expect(code, 0);
+      },
+    );
+  }
   for (final mode in ['-r', '-static']) {
     test(
       '$mode flattens with fresh qcsL output and emits dependency records',
