@@ -4,6 +4,7 @@
 
 import 'dart:io';
 
+import 'package:cli_kit/shared/errors/errors.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/host/windows/swiftpm/build_execution.dart';
@@ -204,6 +205,74 @@ void _moduleCacheRaceTests() {
     runner: _runtime.runner,
     repair: WindowsSwiftPlanRepair(_runtime.runner),
     consumerRepair: _runtime.consumerRepair,
+  );
+
+  const crash =
+      'command failed (-1073741795: 0xC000001D STATUS_ILLEGAL_INSTRUCTION): '
+      'C:\\Swift\\swift-build.EXE --build-system swiftbuild\r\n'
+      'warning: deprecated option\r\n'
+      'Assertion failed: idx < size(), file C:\\llvm\\include\\llvm/ADT/SmallVector.h, line 292\r\n';
+
+  for (final persistent in [false, true]) {
+    test(
+      'SmallVector assertion retries once without clearing cache (persistent: $persistent)',
+      () async {
+        final fixture = await fixtureFor(
+          '',
+          policy: const SwiftBuildCommandPolicy(),
+        );
+        final marker = File(
+          p.join(
+            fixture.command.scratchPath,
+            'out',
+            'ModuleCache.noindex',
+            'SDK.pcm',
+          ),
+        )..createSync(recursive: true);
+        var calls = 0;
+        final result = execution().runWithRetries(fixture.command, () async {
+          calls++;
+          if (calls == 1 || persistent) throw CliError(crash);
+        });
+        if (persistent) {
+          await expectLater(result, throwsA(isA<CliError>()));
+        } else {
+          await result;
+        }
+        expect(calls, 2);
+        expect(marker.existsSync(), isTrue);
+      },
+      skip: Platform.isWindows,
+    );
+  }
+
+  test(
+    'assertion recovery excludes native builds and unrelated failures',
+    () async {
+      const swb = SwiftBuildCommandPolicy();
+      for (final (policy, message) in [
+        (const NativeCommandPolicy(), crash),
+        (swb, crash.split('Assertion').first),
+        (swb, crash.replaceFirst('-1073741795', '1')),
+        (swb, crash.replaceFirst('292', '2920')),
+        (swb, crash.replaceFirst('idx', 'other')),
+        (swb, '${crash}Layer.swift:1:1: error: missing import'),
+        (swb, '${crash}swift build timed out and was killed'),
+      ]) {
+        final fixture = await fixtureFor('', policy: policy);
+        var calls = 0;
+        final failure = CliError(message);
+        await expectLater(
+          execution().runWithRetries(fixture.command, () {
+            calls++;
+            throw failure;
+          }),
+          throwsA(same(failure)),
+        );
+        expect(calls, 1, reason: message);
+      }
+    },
+    skip: Platform.isWindows,
   );
 
   for (final (label, policy, remaining) in const [

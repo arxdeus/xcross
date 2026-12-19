@@ -2,11 +2,13 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import 'package:cli_kit/shared/errors/errors.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/host/windows/swiftpm/windows_swift_plan_repair.dart';
 import 'package:xcross/src/shared/swiftpm/build_execution.dart';
+import 'package:xcross/src/shared/swiftpm/command_policy.dart';
 import 'package:xcross/src/shared/swiftpm/interop_consumer_repair.dart';
 
 @internal
@@ -62,17 +64,58 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
         ),
       );
 
-  Future<void> _build(SwiftPmBuildCommand command) async {
-    for (var attempt = 1; ; attempt++) {
+  // Match the runChecked header, not a nested command failure in the output.
+  static bool _isSmallVectorAssertion(Object error) {
+    if (error is! CliError ||
+        !error.message.startsWith(
+          'command failed (-1073741795: 0xC000001D STATUS_ILLEGAL_INSTRUCTION): ',
+        )) {
+      return false;
+    }
+    final text = error.message.replaceAll(r'\', '/');
+    if (RegExp(
+      'error:|and was killed|timed out',
+      caseSensitive: false,
+    ).hasMatch(text)) {
+      return false;
+    }
+    return RegExp(
+      r'^Assertion failed: idx < size\(\), file [^\r\n]*/llvm/ADT/SmallVector\.h, line 292\r?$',
+      multiLine: true,
+    ).hasMatch(text);
+  }
+
+  Future<void> _build(SwiftPmBuildCommand command) => runWithRetries(
+    command,
+    () => runner.runChecked(
+      command.executable,
+      command.arguments,
+      environment: command.environment,
+      captureAndEcho: true,
+      label: 'swift build',
+    ),
+  );
+
+  @visibleForTesting
+  Future<void> runWithRetries(
+    SwiftPmBuildCommand command,
+    Future<void> Function() build,
+  ) async {
+    var retriedAssertion = false;
+    var attempt = 1;
+    while (true) {
       try {
-        return await runner.runChecked(
-          command.executable,
-          command.arguments,
-          environment: command.environment,
-          captureAndEcho: true,
-          label: 'swift build',
-        );
+        return await build();
       } on Object catch (error) {
+        if (!retriedAssertion &&
+            command.policy is SwiftBuildCommandPolicy &&
+            _isSmallVectorAssertion(error)) {
+          retriedAssertion = true;
+          runner.log.logTrace(
+            'swift-build hit the LLVM SmallVector assertion, retrying once',
+          );
+          continue;
+        }
         if (attempt >= moduleCacheRaceAttempts || !isModuleCacheRace(error)) {
           rethrow;
         }
@@ -81,6 +124,7 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
           '$moduleCacheRaceAttempts), clearing the module cache and retrying',
         );
         await _clearModuleCache(command);
+        attempt++;
       }
     }
   }
