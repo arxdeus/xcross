@@ -45,16 +45,19 @@ final class SwiftPmBinaryLayout<T extends PlatformHostInterface> {
       final path = entry['path'];
       if (path is! String || !path.endsWith('.xcframework')) continue;
       final bundle = artifactFileSystem.directory(path);
+      // SwiftPM records alternate products too. Publishing their differently
+      // named modules together can make conditional umbrella imports cyclic.
+      final name = p.basenameWithoutExtension(path);
+      if (entry['targetName'] case final String target when target != name) {
+        continue;
+      }
       for (final id in libraryIdentifiers(bundle)) {
         if (id.isEmpty || id == '.' || id == '..' || p.basename(id) != id) {
           continue;
         }
         final slicePath = p.join(path, id);
-        final slice = artifactFileSystem.directory(slicePath);
-        if (!slice.existsSync()) continue;
-        if (slice.listSync().whereType<Directory>().any(
-          (item) => item.path.endsWith('.framework'),
-        )) {
+        final framework = p.join(slicePath, '$name.framework');
+        if (artifactFileSystem.directory(framework).existsSync()) {
           paths.add(artifactFileSystem.processPath(slicePath));
           break;
         }

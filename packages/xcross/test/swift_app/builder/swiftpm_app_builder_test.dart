@@ -411,6 +411,14 @@ void main() {
         );
         final slice = ctx.join(framework, 'ios-arm64_x86_64-simulator');
         final device = ctx.join(framework, 'ios-arm64');
+        final variant = ctx.join(
+          ctx.dirname(framework),
+          'Binary-Lite.xcframework',
+        );
+        final variantSlice = ctx.join(variant, 'ios-arm64_x86_64-simulator');
+        Directory(
+          ctx.join(variantSlice, 'BinaryLite.framework'),
+        ).createSync(recursive: true);
         for (final path in [slice, device]) {
           Directory(
             ctx.join(path, 'Binary.framework'),
@@ -422,8 +430,9 @@ void main() {
           jsonEncode({
             'object': {
               'artifacts': [
-                {'path': framework},
-                {'path': framework},
+                {'path': framework, 'targetName': 'Binary'},
+                {'path': framework, 'targetName': 'Binary'},
+                {'path': variant, 'targetName': 'Binary-Lite'},
                 {'path': ctx.join(workspace.scratch, 'Unresolved.xcframework')},
               ],
             },
@@ -464,6 +473,7 @@ void main() {
         expect(call.arguments, isNot(contains('-arch')));
         expect(call.arguments, contains('--disable-local-rpath'));
         expect(call.arguments, isNot(contains(device)));
+        expect(call.arguments, isNot(contains(variantSlice)));
         expect(
           call.arguments.where((arg) => arg == slice),
           hasLength(legacy ? 2 : 0),
