@@ -165,8 +165,8 @@ final class SwiftPmManifestCompiler {
       packageDir: directory,
       consumedProducts: products,
     );
-    final present = sourceNormalizer.removeMissingResources(
-      normalized,
+    final present = sourceNormalizer.excludeUnprocessedSources(
+      sourceNormalizer.removeMissingResources(normalized, directory),
       directory,
     );
     return p.basename(p.dirname(directory)) == 'checkouts'
