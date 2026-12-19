@@ -210,6 +210,77 @@ void main() {
     expect(embedded.map(p.basename), ['Fat.framework']);
   });
 
+  group('Swift Build source fallbacks', () {
+    late String productsDir;
+    late String library;
+
+    String checkout(String product, {bool marker = true}) {
+      final package = p.join(tmp.path, 'checkouts', product.toLowerCase());
+      if (marker) {
+        write(p.join(package, '.xcross', '_xcross_$product', 'stub.m'), '');
+      }
+      write(p.join(package, 'Sources', 'PrivacyInfo.xcprivacy'), product);
+      return package;
+    }
+
+    setUp(() {
+      productsDir = p.join(tmp.path, 'out', 'Products', 'Debug-iphoneos');
+      library = p.join(productsDir, 'libFlutterPluginsGenerated.dylib');
+      write(library, 'dylib');
+    });
+
+    test(
+      'recovers checkout version and privacy from a product object',
+      () async {
+        final package = checkout('Kit');
+        write(p.join(productsDir, '_xcross_Kit.o'), 'object');
+        write(p.join(tmp.path, 'workspace-state.json'), '''
+{"object": {"dependencies": [{"packageRef": {"identity": "kit", "name": "Kit"},
+ "subpath": "kit", "state": {"checkoutState": {"version": "2.3.4"}}}]}}''');
+
+        final fallback = (await stubs.discoverSourceFallbacks([
+          library,
+        ])).single;
+        expect(fallback.name, 'Kit');
+        expect(fallback.packageDir, package);
+        expect(fallback.version, '2.3.4');
+        final frameworks = p.join(tmp.path, 'Frameworks');
+        await stubs.embedLinked([library], frameworks, simulator: false);
+        final privacy = p.join(
+          frameworks,
+          'Kit.framework',
+          'PrivacyInfo.xcprivacy',
+        );
+        expect(File(privacy).readAsStringSync(), 'Kit');
+      },
+    );
+
+    test('requires both a synthetic object and its checkout marker', () async {
+      checkout('Unbuilt');
+      checkout('Unmarked', marker: false);
+      write(p.join(productsDir, '_xcross_Unmarked.o'), 'object');
+      checkout('Other');
+      write(p.join(productsDir, 'Other.o'), 'object');
+      write(p.join(productsDir, '_xcross_Other.txt'), 'unrelated');
+      expect(await stubs.discoverSourceFallbacks([library]), isEmpty);
+    });
+
+    test('combines native build directories and Swift Build objects', () async {
+      final native = p.join(tmp.path, 'arm64-apple-ios', 'debug');
+      final nativeLibrary = p.join(native, 'libNative.dylib');
+      write(nativeLibrary, 'dylib');
+      checkout('Native');
+      Directory(p.join(native, '_xcross_Native.build')).createSync();
+      checkout('Kit');
+      write(p.join(productsDir, '_xcross_Kit.o'), 'object');
+      final found = await stubs.discoverSourceFallbacks([
+        nativeLibrary,
+        library,
+      ]);
+      expect(found.map((fallback) => fallback.name), ['Kit', 'Native']);
+    });
+  });
+
   test('embeds a binary product built from source (Windows)', () async {
     // The Windows host resolves sentry-cocoa with EXPERIMENTAL_SPM_BUILDS=1:
     // `Sentry` is built from source through a synthesized `_xcross_Sentry`
