@@ -577,6 +577,25 @@ void main() {
     expect(simulator.target.buildPlatform.sdkName, 'iphonesimulator');
   });
 
+  test('Swift, Compose and Flutter select the same backend per build', () {
+    final runtime = testRuntime();
+    for (final target in ['iphone', 'simulator']) {
+      for (final (option, name) in [
+        ('native-legacy', 'native'),
+        ('swiftbuild', 'swiftbuild'),
+      ]) {
+        final features = composeBuildFeatures(
+          target,
+          runtime,
+          swiftBackend: option,
+        );
+        final backend = features.swiftPmBuilder.engine.backend;
+        expect(backend.name, name);
+        expect(features.flutterRuntime.plugins.runtime.backend, same(backend));
+      }
+    }
+  });
+
   test('Linux x64 simulator Compose and Flutter targets both resolve', () {
     final runtime = testRuntime();
     final features = composeBuildFeatures('simulator', runtime);

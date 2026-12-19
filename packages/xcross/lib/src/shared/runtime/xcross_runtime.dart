@@ -102,7 +102,7 @@ final class XcrossRuntime<T extends PlatformHostInterface> {
 
   /// The host's SwiftPM services. Flutter builds plugins through these;
   /// Compose obtains a builder for its target with
-  /// `swiftPm.builder(IPhoneSwiftPmTarget(target))`.
+  /// `swiftPm.builder(IPhoneSwiftPmTarget(target), backend: backend)`.
   final SwiftPmServices<T> swiftPm;
   final ComposeHostProvider<T> composeHostProvider;
   final String executable;

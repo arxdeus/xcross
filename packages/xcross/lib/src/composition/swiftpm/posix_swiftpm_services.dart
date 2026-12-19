@@ -18,6 +18,7 @@ import 'package:xcross/src/shared/swiftpm/artifact_copy_policy.dart';
 import 'package:xcross/src/shared/swiftpm/artifact_filesystem.dart';
 import 'package:xcross/src/shared/swiftpm/artifact_publication_coordinator.dart';
 import 'package:xcross/src/shared/swiftpm/artifact_transport.dart';
+import 'package:xcross/src/shared/swiftpm/backend.dart';
 import 'package:xcross/src/shared/swiftpm/checkout.dart';
 import 'package:xcross/src/shared/swiftpm/checkout_attributes.dart';
 import 'package:xcross/src/shared/swiftpm/checkout_manifest_normalizer.dart';
@@ -70,7 +71,10 @@ abstract class PosixSwiftPmServices<T extends PlatformHostInterface>
   SwiftPmHostBuildServices<T> hostBuildServices(IosTarget<T> target);
 
   @override
-  SwiftPmPackageBuilder<T> builder(SwiftPmTargetPolicy<T> policy) {
+  SwiftPmPackageBuilder<T> builder(
+    SwiftPmTargetPolicy<T> policy, {
+    required SwiftPmBackend backend,
+  }) {
     requireSharedSwiftPmServices(
       policy: policy,
       runner: runner,
@@ -94,6 +98,7 @@ abstract class PosixSwiftPmServices<T extends PlatformHostInterface>
       lookup: DarwinSwiftPmLlvmToolLookup(toolchain),
     );
     final foundation = prepareSwiftPmFoundation<T>(
+      backend: backend,
       policy: policy,
       runner: runner,
       sdkRepository: repository,

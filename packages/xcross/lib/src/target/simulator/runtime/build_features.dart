@@ -10,6 +10,7 @@ import 'package:xcross/src/shared/compose/toolchain/compose_toolchain_resolver.d
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/runtime/xcross_runtime.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_app_pack_operation.dart';
+import 'package:xcross/src/shared/swiftpm/backend.dart';
 import 'package:xcross/src/shared/swiftpm/package_builder.dart';
 import 'package:xcross/src/target/shared/compose/compose_target.dart';
 import 'package:xcross/src/target/shared/runtime/build_features.dart';
@@ -22,17 +23,21 @@ import 'package:xcross/src/target/simulator/swiftpm/simulator_swiftpm_target.dar
 @internal
 final class SimulatorBuildFeatures<T extends PlatformHostInterface>
     implements XcrossBuildFeatures<T> {
-  SimulatorBuildFeatures(this.runtime) : target = SimulatorTarget(runtime.host);
+  SimulatorBuildFeatures(this.runtime, {required this.swiftBackend})
+    : target = SimulatorTarget(runtime.host);
   final XcrossRuntime<T> runtime;
+  final SwiftPmBackend swiftBackend;
   @override
   final SimulatorTarget<T> target;
   @override
   late final FlutterBuildRuntime<T> flutterRuntime = runtime.flutter.build(
     SimulatorFlutterTarget(target),
+    swiftBackend: swiftBackend,
   );
   @override
   late final SwiftPmPackageBuilder<T> swiftPmBuilder = runtime.swiftPm.builder(
     SimulatorSwiftPmTarget(target),
+    backend: swiftBackend,
   );
   late final ComposeTarget<T> _composeTarget = SimulatorComposeTarget(
     target,

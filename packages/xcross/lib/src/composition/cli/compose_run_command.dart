@@ -13,6 +13,7 @@ import 'package:dart_mobile_device/shared/network/device_sockets.dart';
 import 'package:dart_mobile_device/target/iphone/device/pymd/pymd.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/composition/cli/compose_build_command.dart';
+import 'package:xcross/src/composition/cli/swift_backend_option.dart';
 import 'package:xcross/src/composition/ios_target.dart';
 import 'package:xcross/src/shared/cli/device_selection.dart';
 import 'package:xcross/src/shared/cli/internal/parsed_command.dart';
@@ -24,7 +25,6 @@ import 'package:xcross/src/shared/runtime/xcross_runtime.dart';
 import 'package:xcross/src/target/iphone/device/core_device_launch_profile.dart';
 import 'package:xcross/src/target/iphone/device/device_precheck.dart';
 import 'package:xcross/src/target/iphone/device/device_run_operation.dart';
-import 'package:xcross/src/target/shared/runtime/build_features.dart';
 
 part 'compose_run_command.g.dart';
 
@@ -84,6 +84,9 @@ final class ComposeDeviceSession {
 @internal
 @CliOptions()
 final class ComposeRunArgs {
+  @swiftBackendOption
+  late String? swiftBackend;
+
   @CliOption(abbr: 'd', help: 'Target device id or name (flutter-style).')
   late String? deviceId;
 
@@ -150,19 +153,12 @@ final class ComposeRunCommand<T extends PlatformHostInterface>
     XcrossRuntime<T> runtime,
     Pymd pymd, {
     required DeviceSockets sockets,
-  }) : this._withRuntime(
-         runtime,
-         pymd,
-         sockets,
-         composePhysicalFeatures(runtime),
-         ComposeDeviceSession(),
-       );
+  }) : this._withRuntime(runtime, pymd, sockets, ComposeDeviceSession());
 
   ComposeRunCommand._withRuntime(
     XcrossRuntime<T> runtime,
     Pymd pymd,
     DeviceSockets sockets,
-    XcrossBuildFeatures<T> features,
     ComposeDeviceSession session,
   ) : this.withSeams(
         log: runtime.log,
@@ -173,10 +169,15 @@ final class ComposeRunCommand<T extends PlatformHostInterface>
               required options,
               required requireRunnableApp,
               required targetPlatform,
-            }) => features.composeOperation.pack(
-              options: options,
-              requireRunnableApp: requireRunnableApp,
-            ),
+            }) =>
+                composeBuildFeatures(
+                  'iphone',
+                  runtime,
+                  swiftBackend: options.swiftBackend,
+                ).composeOperation.pack(
+                  options: options,
+                  requireRunnableApp: requireRunnableApp,
+                ),
         runDevice:
             ({
               required pack,
@@ -296,8 +297,9 @@ final class ComposeRunCommand<T extends PlatformHostInterface>
   Future<void> run() async {
     if (options.verbose) log.setVerbose();
     await _precheck?.call(selector: _deviceSelector, mode: _searchMode);
-    final pack = await _packOperation(
+    Future<PackResult> build() => _packOperation(
       options: ComposeBuildOptions(
+        swiftBackend: options.swiftBackend,
         bundleId: options.bundleId,
         entry: options.entry,
         iosAppDir: options.iosAppDir,
@@ -305,6 +307,7 @@ final class ComposeRunCommand<T extends PlatformHostInterface>
       requireRunnableApp: true,
       targetPlatform: 'iphone',
     );
+    final pack = await build();
     log.logInfo(
       'App',
       '${pack.bundleId} ${log.dim('native, attached via CoreDevice')}',
@@ -334,15 +337,7 @@ final class ComposeRunCommand<T extends PlatformHostInterface>
         files: files,
         iosAppDir: options.iosAppDir,
       ),
-      rebuild: () => _packOperation(
-        options: ComposeBuildOptions(
-          bundleId: options.bundleId,
-          entry: options.entry,
-          iosAppDir: options.iosAppDir,
-        ),
-        requireRunnableApp: true,
-        targetPlatform: 'iphone',
-      ),
+      rebuild: build,
       runSession: ({required pack, required onRestartRequested}) => _runDevice(
         pack: pack,
         selector: _deviceSelector,

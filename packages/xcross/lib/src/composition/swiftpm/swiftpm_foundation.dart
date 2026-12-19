@@ -55,7 +55,7 @@ SwiftPmFoundation<T> prepareSwiftPmFoundation<T extends PlatformHostInterface>({
   required SwiftPmArtifactCopyPolicy copyPolicy,
   required SwiftPmCheckoutAttributes checkoutAttributes,
   required SwiftPmFilesystem<T> filesystem,
-  SwiftPmBackend backend = const SwiftBuildBackend(),
+  required SwiftPmBackend backend,
 }) {
   if (!identical(policy.target.host, runner.host)) {
     throw ArgumentError(

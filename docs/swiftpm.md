@@ -3,7 +3,7 @@ title: SwiftPM
 description: Build iOS apps with Swift packages, choose an iPhone or Simulator target and fix common dependency errors.
 ---
 
-Run the usual `xcross` command from your project directory. Swift Package Manager (SwiftPM) resolves your dependencies and Swift Build compiles them for iOS. You don't need to run `swift build` separately or change `Package.swift` to use xcross.
+Run the usual `xcross` command from your project directory. Swift Package Manager (SwiftPM) resolves your dependencies and uses Swift Build by default to compile them for iOS. You don't need to run `swift build` separately or change `Package.swift` to use xcross.
 
 ## Build your app
 
@@ -29,6 +29,29 @@ xcross compose build
 | [Compose with a SwiftUI host](compose-swiftui.md#swift-packages) | Add the package to the iOS app target. Packages used only by tests or extensions aren't included in the app build. |
 
 After adding or updating a native dependency, rebuild the app. Flutter hot reload can't add a plugin to an installed app.
+
+## Choose a SwiftPM backend
+
+For Swift, Flutter and Compose, `--swift-backend` affects only SwiftPM package builds. Use it with `build`, `run` or `install` when building from source, not with `--app`.
+
+```sh
+xcross swift build --swift-backend native-legacy
+```
+
+`native-legacy` selects SwiftPM's `native` backend. To make it the project default, set `swift_backend` at the top level of `xcross_project.yaml`:
+
+```yaml
+swift_backend: native-legacy
+```
+
+If `xcross_project.yaml` is absent, xcross looks for `xcross_project.yml`. If neither file exists, set the option in `pubspec.yaml` instead:
+
+```yaml
+xcross:
+  swift_backend: native-legacy
+```
+
+The flag overrides the project setting. Use `--swift-backend swiftbuild` to switch back to Swift Build for one command.
 
 ## Choose a destination
 

@@ -24,6 +24,7 @@ IosAppInstallArgs _$parseIosAppInstallArgsResult(ArgResults result) =>
       ..dartDefine = result['dart-define'] as List<String>
       ..dartDefineFromFile = result['dart-define-from-file'] as List<String>
       ..pub = result['pub'] as bool
+      ..swiftBackend = result['swift-backend'] as String?
       ..app = result['app'] as String?
       ..release = result['release'] as bool
       ..profile = result['profile'] as bool
@@ -73,6 +74,12 @@ ArgParser _$populateIosAppInstallArgsParser(ArgParser parser) => parser
     'pub',
     help: 'Run the SDK pub get command before building.',
     defaultsTo: true,
+  )
+  ..addOption(
+    'swift-backend',
+    help:
+        'SwiftPM build engine. Overrides swift_backend in project settings (default: swiftbuild).',
+    allowed: ['swiftbuild', 'native-legacy'],
   )
   ..addOption(
     'app',

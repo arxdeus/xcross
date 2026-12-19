@@ -5,6 +5,7 @@
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/swiftpm/backend.dart';
 import 'package:xcross/src/shared/swiftpm/package_builder.dart';
 import 'package:xcross/src/target/shared/swiftpm/swiftpm_target_policy.dart';
 
@@ -34,5 +35,8 @@ abstract interface class SwiftPmServices<T extends PlatformHostInterface> {
 
   /// A builder whose engine is configured for [policy]. Each call wires a
   /// fresh engine; callers keep the builder for the lifetime of a build.
-  SwiftPmPackageBuilder<T> builder(SwiftPmTargetPolicy<T> policy);
+  SwiftPmPackageBuilder<T> builder(
+    SwiftPmTargetPolicy<T> policy, {
+    required SwiftPmBackend backend,
+  });
 }
