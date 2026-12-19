@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -123,9 +124,10 @@ final class GdbReplyPacket {
       stopFields.containsKey('metype') || stopReason != null;
 
   /// For [GdbReply.stdout]: hex-decoded bytes of the `O` payload.
-  Uint8List get stdoutBytes => _hexDecode(payload.substring(1));
+  Uint8List get stdoutBytes => decodeHex(payload.substring(1));
 
-  static Uint8List _hexDecode(String hex) {
+  /// Bytes of a hex reply, skipping any pair that is not hex.
+  static Uint8List decodeHex(String hex) {
     final out = <int>[];
     for (var i = 0; i + 1 < hex.length; i += 2) {
       final byte = int.tryParse(hex.substring(i, i + 2), radix: 16);
@@ -156,13 +158,27 @@ final class GdbRemoteClient {
 
   final _replyController = StreamController<GdbReplyPacket>.broadcast();
 
-  Completer<String>? _exchangeCompleter;
+  /// Requests awaiting their reply; debugserver answers in order.
+  final _pending = Queue<Completer<String>>();
 
   Stream<GdbReplyPacket> get replies => _replyController.stream;
+
+  /// Claims a stop before [replies] sees it, returning true when it handles
+  /// the stop itself (the JIT assist's own breakpoints).
+  bool Function(GdbReplyPacket stop)? interceptStop;
 
   static const _packetStart = 0x24;
   static const _packetEnd = 0x23;
   static const _checksumWidth = 2;
+
+  /// `}`: the next byte is XORed with [_escapeXor].
+  static const _escape = 0x7d;
+  static const _escapeXor = 0x20;
+
+  /// `*`: repeat the previous byte; the next byte is the count plus
+  /// [_runLengthBias].
+  static const _runLength = 0x2a;
+  static const _runLengthBias = 29;
 
   Future<void> connect() async {
     final rawHost = ProcessRunner.unbracketHost(host);
@@ -232,23 +248,41 @@ final class GdbRemoteClient {
   Future<String> _exchange(
     String payload, {
     Duration timeout = const Duration(seconds: 5),
+  }) async => (await exchange([payload], timeout: timeout)).single;
+
+  /// Sends [payloads] in one write and returns their replies in order, one
+  /// round trip for the whole batch.
+  Future<List<String>> exchange(
+    List<String> payloads, {
+    Duration timeout = const Duration(seconds: 5),
   }) async {
-    final completer = Completer<String>();
-    _exchangeCompleter = completer;
-    await _sendFramed(payload);
+    final completers = [for (final _ in payloads) Completer<String>()];
+    _pending.addAll(completers);
     try {
-      return await completer.future.timeout(timeout);
+      await _sendRaw(payloads.map(_framed).join());
+      return await Future.wait([
+        for (final c in completers) c.future,
+      ]).timeout(timeout);
     } on TimeoutException {
-      if (identical(_exchangeCompleter, completer)) _exchangeCompleter = null;
-      throw TunnelError('debugproxy: timeout waiting for response to $payload');
+      throw TunnelError(
+        'debugproxy: timeout waiting for response to ${payloads.first}',
+      );
+    } finally {
+      completers.forEach(_pending.remove);
     }
   }
 
-  Future<void> _sendFramed(String payload) async {
+  Future<void> _sendFramed(String payload) => _sendRaw(_framed(payload));
+
+  static String _framed(String payload) {
+    final escaped = payload.replaceAllMapped(
+      RegExp(r'[$#}*]'),
+      (m) => String.fromCharCodes([_escape, m[0]!.codeUnitAt(0) ^ _escapeXor]),
+    );
     final checksum = _checksum(
-      payload,
+      escaped,
     ).toRadixString(16).padLeft(_checksumWidth, '0');
-    await _sendRaw('\$$payload#$checksum');
+    return '\$$escaped#$checksum';
   }
 
   Future<void> _sendRaw(String text) async {
@@ -275,7 +309,7 @@ final class GdbRemoteClient {
       final hash = _buffer.indexOf(_packetEnd);
       if (hash < 0 || _buffer.length < hash + 3) break;
 
-      final payload = String.fromCharCodes(_buffer.sublist(1, hash));
+      final payload = _unescape(_buffer.sublist(1, hash));
       _buffer.removeRange(0, hash + 3);
 
       _dispatchPacket(payload);
@@ -283,15 +317,39 @@ final class GdbRemoteClient {
   }
 
   void _dispatchPacket(String payload) {
-    final c = _exchangeCompleter;
-    if (c != null && !c.isCompleted) {
-      _exchangeCompleter = null;
-      c.complete(payload);
+    final packet = _classify(payload);
+    // App output and exits are never replies; `OK` reads as output but is one.
+    final unsolicited = switch (packet.type) {
+      GdbReply.stdout => payload != 'OK',
+      GdbReply.exited || GdbReply.terminated => true,
+      _ => false,
+    };
+    if (!unsolicited && _pending.isNotEmpty) {
+      _pending.removeFirst().complete(payload);
       return;
     }
-    if (!_replyController.isClosed) {
-      _replyController.add(_classify(payload));
+    if (packet.type == GdbReply.stopped &&
+        (interceptStop?.call(packet) ?? false)) {
+      return;
     }
+    if (!_replyController.isClosed) _replyController.add(packet);
+  }
+
+  /// Undoes `}` escapes and `*` run-length encoding.
+  static String _unescape(List<int> bytes) {
+    final out = <int>[];
+    for (var i = 0; i < bytes.length; i++) {
+      if (bytes[i] == _escape && i + 1 < bytes.length) {
+        out.add(bytes[++i] ^ _escapeXor);
+      } else if (bytes[i] == _runLength &&
+          out.isNotEmpty &&
+          i + 1 < bytes.length) {
+        out.addAll(List.filled(bytes[++i] - _runLengthBias, out.last));
+      } else {
+        out.add(bytes[i]);
+      }
+    }
+    return String.fromCharCodes(out);
   }
 
   static GdbReplyPacket _classify(String payload) {
