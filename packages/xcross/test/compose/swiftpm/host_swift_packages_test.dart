@@ -513,9 +513,10 @@ void main() {
         '        .target(\n'
         '            name: "XcrossModuleWarmup",\n'
         '            swiftSettings: [\n'
-        '                .unsafeFlags(["-wmo", "-no-emit-module-separately-wmo"])\n',
+        '                .unsafeFlags(["-no-emit-module-separately"])\n',
       ),
     );
+    expect(warmed.packageSwift, isNot(contains('-wmo')));
     expect(warmed.sources.keys, plain.sources.keys);
   });
 
