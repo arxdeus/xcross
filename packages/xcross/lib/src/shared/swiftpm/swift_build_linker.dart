@@ -1,0 +1,176 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:cli_kit/shared/platform/platform_host.dart';
+import 'package:cli_kit/shared/process/process.dart';
+import 'package:meta/meta.dart';
+import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/swiftpm/response_arguments.dart';
+
+const _magic = '!<arch>\n';
+
+@internal
+Future<int> runSwiftBuildLinker({
+  required ProcessRunner<PlatformHostInterface> runner,
+  required List<String> arguments,
+  required Map<String, String> tools,
+  required Future<int> Function(String, List<String>) run,
+}) async {
+  if (arguments.length == 1 && arguments.single == '-V') {
+    runner.log.output.stdout('Apple Inc. version xcross-libtool-1.0');
+    return 0;
+  }
+  if (arguments.length == 1 && arguments.single == '--version') {
+    final code = await run(tools['ar']!, ['--version']);
+    return code;
+  }
+  final fs = runner.host.fileSystem;
+  File ioFile(String path) => fs.file(runner.host.paths.ioPath(path));
+  const quote = SwiftPmResponseArguments.quoteGnuArgument;
+  final args = [...arguments];
+  final swift =
+      args.contains('-emit-library') || args.contains('-emit-executable');
+  final archive =
+      !swift &&
+      (args.contains('-r') ||
+          args.contains('-static') && args.contains('-filelist'));
+  final output = _value(args, '-o');
+  final dependency = _value(args, '-dependency_info');
+  final inputs = <String>[];
+  final force = <String>{};
+  Directory? scratch;
+  Future<File> temporary(String name) async {
+    final parent = fs.file(output ?? 'a.out').parent;
+    final dir = scratch ??= await parent.createTemp('.xcross-link-');
+    return fs.file(p.join(dir.path, name));
+  }
+
+  try {
+    for (var i = 0; i < args.length; i++) {
+      final response =
+          args[i].startsWith('@') && args[i].endsWith('LinkFileList');
+      if (!response) {
+        if (args[i] != '-filelist') continue;
+        i++;
+        if (i < args.length && args[i] == '-Xlinker') i++;
+        if (i >= args.length) return 1;
+      }
+      final path = response ? args[i].substring(1) : args[i];
+      // Response files use shell quoting. File lists use one literal path per line.
+      final file = ioFile(path);
+      final lines = response
+          ? _responseWord
+                .allMatches(await file.readAsString())
+                .map((m) => m[0]!)
+          : await file.readAsLines();
+      final remaining = <String>[];
+      var changed = false;
+      for (final line in lines.where((line) => line.isNotEmpty)) {
+        final input = response ? _unquote(line) : line;
+        inputs.add(input);
+        if (!archive &&
+            input.endsWith('.o') &&
+            await _isArchive(ioFile(input))) {
+          force.add(input);
+          changed = true;
+        } else {
+          remaining.add(line);
+        }
+      }
+      if (changed) {
+        final filtered = await temporary('$i.LinkFileList');
+        await filtered.writeAsString(remaining.map((line) => '$line\n').join());
+        args[i] = '${response ? '@' : ''}${filtered.path}';
+      }
+    }
+    if (archive) {
+      if (output == null || !args.contains('-filelist')) return 1;
+      final list = await temporary('members.rsp');
+      await list.writeAsString(inputs.map(quote).join('\n'));
+      final fresh = await temporary('product.a');
+      final code = await run(tools['ar']!, [
+        'qcsL',
+        '--format=darwin',
+        '--rsp-quoting=posix',
+        fresh.path,
+        '@${list.path}',
+      ]);
+      if (code != 0) return code;
+      await fresh.rename(ioFile(output).path);
+      if (dependency != null) {
+        await ioFile(dependency).writeAsBytes([
+          0,
+          ...utf8.encode('xcross'),
+          0,
+          for (final input in inputs) ...[0x10, ...utf8.encode(input), 0],
+          0x40,
+          ...utf8.encode(output),
+          0,
+        ]);
+      }
+      return 0;
+    }
+    // swiftc needs an input even when every archive is passed via -force_load.
+    if (swift && force.isNotEmpty && inputs.every(force.contains)) {
+      final empty = await temporary('empty.o');
+      await empty.writeAsString(_magic);
+      args.add(empty.path);
+    }
+    if (!args.any((arg) => arg.startsWith('--ld-path='))) {
+      args.addAll([
+        if (swift) '-Xclang-linker',
+        '--ld-path=${tools['linker']!}',
+      ]);
+    }
+    final flags = [
+      if (swift && !args.contains('-arch')) ...['-arch', 'arm64'],
+      if (swift && !args.contains('-platform_version')) ...[
+        '-platform_version',
+        tools['platform']!,
+        tools['minimum']!,
+        tools['sdkVersion']!,
+      ],
+      for (final input in force) ...['-force_load', input],
+    ];
+    for (final flag in flags) {
+      args.addAll(['-Xlinker', flag]);
+    }
+    return await run(tools[swift ? 'swiftc' : 'clang']!, args);
+  } finally {
+    await scratch?.delete(recursive: true);
+  }
+}
+
+String? _value(List<String> args, String key) {
+  var i = args.indexOf(key) + 1;
+  if (i == 0 || i >= args.length) return null;
+  if (args[i] == '-Xlinker') i++;
+  return i < args.length ? args[i] : null;
+}
+
+final _responseWord = RegExp(
+  r'''(?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^\s"'\\])+''',
+);
+
+String _unquote(String line) {
+  if (line.length >= 2 && line.startsWith("'") && line.endsWith("'")) {
+    return line.substring(1, line.length - 1);
+  }
+  if (line.length >= 2 && line.startsWith('"') && line.endsWith('"')) {
+    return line.substring(1, line.length - 1).replaceAll(r'\"', '"');
+  }
+  return line.replaceAll(r'\ ', ' ');
+}
+
+Future<bool> _isArchive(File file) async {
+  final handle = await file.open();
+  try {
+    return String.fromCharCodes(await handle.read(_magic.length)) == _magic;
+  } finally {
+    await handle.close();
+  }
+}
