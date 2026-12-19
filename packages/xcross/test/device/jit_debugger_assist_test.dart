@@ -43,8 +43,13 @@ void main() {
 
   test('assists NOTIFY_DEBUGGER_ABOUT_RX_PAGES and hides its stops', () async {
     await connect(platform: 2);
+    final crash = 'T0bthread:1;20:${_le(0x1234)};';
+    final received = Completer<void>();
     final seen = <String>[];
-    gdb.replies.listen((packet) => seen.add(packet.payload));
+    gdb.replies.listen((packet) {
+      seen.add(packet.payload);
+      if (packet.payload == crash) received.complete();
+    });
 
     await JitDebuggerAssist(gdb, testLog()).arm('T11thread:1;');
     expect(device.breakpoints, {_main});
@@ -59,9 +64,8 @@ void main() {
     ]);
     expect(device.pc, _lr);
 
-    final crash = 'T0bthread:1;20:${_le(0x1234)};';
     device.send(crash);
-    await pumpEventQueue();
+    await received.future.timeout(const Duration(seconds: 2));
     expect(seen, [crash]);
   });
 
