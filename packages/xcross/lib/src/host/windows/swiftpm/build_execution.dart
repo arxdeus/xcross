@@ -105,12 +105,18 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
     }
     // On Windows Swift Build touches a bundle via `copy /b bundle +,,`,
     // which also opens the files in it and can hit a sharing violation.
-    if (errors.length == 2 &&
-        errors.first.startsWith('error: Touch ') &&
-        errors.first.contains('.bundle failed with a nonzero exit code.') &&
-        text.contains(
-          'The process cannot access the file because it is being used by another process.',
-        )) {
+    const sharingViolation =
+        'The process cannot access the file because it is being used by another process.';
+    final failures = errors.length - 1;
+    if (failures > 0 &&
+        errors
+            .take(failures)
+            .every(
+              (line) =>
+                  line.startsWith('error: Touch ') &&
+                  line.contains('.bundle failed with a nonzero exit code.'),
+            ) &&
+        sharingViolation.allMatches(text).length == failures) {
       return 'could not touch a locked resource bundle';
     }
     // Retry an isolated SDK import failure, not a source diagnostic.

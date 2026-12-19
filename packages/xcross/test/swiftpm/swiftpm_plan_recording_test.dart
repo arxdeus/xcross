@@ -221,17 +221,23 @@ void _moduleCacheRaceTests() {
       'error: CompileC Layer.o Layer.m\r\n'
       'error: Build failed\r\n';
 
-  const lockedBundle =
-      'command failed (1): swift-build.EXE --build-system swiftbuild\r\n'
+  const lockedTouch =
       'The process cannot access the file because it is being used by another process.\r\n'
       r'error: Touch C:\scratch\out\Products\Debug-iphoneos\AppAuth_AppAuth.bundle '
-      'failed with a nonzero exit code. Command line: cd C:\\scratch\r\n'
-      'error: Build failed\r\n';
+      'failed with a nonzero exit code. Command line: cd C:\\scratch\r\n';
+  const lockedBundle =
+      'command failed (1): swift-build.EXE --build-system swiftbuild\r\n'
+      '${lockedTouch}error: Build failed\r\n';
+  final lockedBundles = lockedBundle.replaceFirst(
+    lockedTouch,
+    lockedTouch + lockedTouch.replaceFirst('AppAuth_AppAuth', 'Other_Resource'),
+  );
 
   for (final (label, message) in [
     ('SmallVector assertion', crash),
     ('Foundation accessor', accessor),
     ('locked resource bundle', lockedBundle),
+    ('multiple locked resource bundles', lockedBundles),
   ]) {
     for (final persistent in [false, true]) {
       test(
@@ -279,6 +285,8 @@ void _moduleCacheRaceTests() {
         (swb, lockedBundle.replaceFirst('Touch', 'CompileC')),
         (swb, lockedBundle.replaceFirst('.bundle', '.dylib')),
         (swb, lockedBundle.replaceFirst('cannot access', 'cannot find')),
+        (swb, lockedBundles.replaceFirst('cannot access', 'cannot find')),
+        (swb, lockedBundles.replaceFirst('Touch', 'CompileC')),
         (swb, 'error: other failure\n$lockedBundle'),
         (
           swb,
