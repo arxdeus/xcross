@@ -229,6 +229,20 @@ void _moduleCacheRaceTests() {
         'graph: Could not write to Layer.priors, error: Permission denied.\r\n'
         '$sdkImport',
   );
+  const headers = r'C:/Developer/iPhoneOS26.5.sdk\System\Library\Frameworks';
+  const pluginHeader = r'C:\Plugin\Sources\include\App.h:8:';
+  const pluginImport =
+      'command failed (1): swift-build.EXE --build-system swiftbuild\r\n'
+      "While building module 'UIKit' imported from $pluginHeader\r\n"
+      '$headers/CoreVideo.framework/Headers/CVMetalTextureCache.h:41:9: '
+      "fatal error: could not build module 'Metal'\r\n"
+      '$headers/CoreImage.framework/Headers/CIImage.h:15:9: '
+      "fatal error: could not build module 'CoreVideo'\r\n"
+      '$headers/UIKit.framework/Headers/UIColor.h:13:9: '
+      "fatal error: could not build module 'CoreImage'\r\n"
+      "${pluginHeader}9: fatal error: could not build module 'UIKit'\r\n"
+      'error: CompileC App.o App.m\r\n'
+      'error: Build failed\r\n';
 
   const lockedTouch =
       'The process cannot access the file because it is being used by another process.\r\n'
@@ -246,6 +260,7 @@ void _moduleCacheRaceTests() {
     ('SmallVector assertion', crash),
     ('Foundation accessor', accessor),
     ('nested SDK import in a Foundation accessor', nestedImport),
+    ('nested SDK import in a plugin header', pluginImport),
     ('locked resource bundle', lockedBundle),
     ('multiple locked resource bundles', lockedBundles),
   ]) {
@@ -343,6 +358,16 @@ void _moduleCacheRaceTests() {
       for (final (policy, message) in [
         (const NativeCommandPolicy(), crash),
         (const NativeCommandPolicy(), accessor),
+        (const NativeCommandPolicy(), pluginImport),
+        (swb, pluginImport.replaceFirst('UIKit.framework', 'Other.framework')),
+        (
+          swb,
+          pluginImport.replaceFirst('CoreVideo.framework', 'App.framework'),
+        ),
+        (swb, pluginImport.replaceFirst(pluginHeader, 'App.h:9:')),
+        (swb, pluginImport.replaceFirst('.sdk', '.vendor')),
+        (swb, pluginImport.replaceFirst('CompileC', 'SwiftCompile')),
+        (swb, pluginImport.replaceFirst('fatal error:', 'error:')),
         (const NativeCommandPolicy(), lockedBundle),
         (swb, lockedBundle.replaceFirst('Touch', 'CompileC')),
         (swb, lockedBundle.replaceFirst('.bundle', '.dylib')),

@@ -123,18 +123,14 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
       }
       return (reason: 'could not touch a locked resource bundle', keys: paths);
     }
-    // Clang reports failed imports inside the SDK before reporting the
-    // original #import in the generated header. Reject source diagnostics.
-    if (failures >= 2 &&
-        errors[failures - 2].endsWith(
-          "/DerivedSources/resource_bundle_accessor.h:1:9: fatal error: could not build module 'Foundation'",
-        ) &&
-        errors[failures - 1].startsWith('error: CompileC ') &&
-        errors.take(failures - 2).every(_sdkImportFailure.hasMatch)) {
-      return (
-        reason: 'failed importing Foundation in a generated resource accessor',
-        keys: {'accessor'},
-      );
+    if (failures >= 2 && errors[failures - 1].startsWith('error: CompileC ')) {
+      final module = _failedSdkImport(text, errors.sublist(0, failures - 1));
+      if (module != null) {
+        return (
+          reason: 'failed importing SDK module $module',
+          keys: {'sdk:$module'},
+        );
+      }
     }
     return null;
   }
@@ -144,9 +140,40 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
   );
 
   static final _sdkImportFailure = RegExp(
-    r'\.sdk/System/Library/Frameworks/[^/]+\.framework/Headers/[^:]+\.h:\d+:\d+: '
-    r"fatal error: could not build module '[\w.]+'$",
+    r'\.sdk/System/Library/Frameworks/(\w+)\.framework/Headers/[^:]+\.h:\d+:\d+: '
+    r"fatal error: could not build module '([\w.]+)'$",
   );
+  static final _sourceImportFailure = RegExp(
+    r"^(.+:\d+:)\d+: fatal error: could not build module '([\w.]+)'$",
+  );
+
+  // Clang reports the innermost import first. Only retry a source import
+  // when its entire failure chain is inside the SDK and its location matches
+  // the compiler's module build trace.
+  static String? _failedSdkImport(String text, List<String> diagnostics) {
+    final source = diagnostics.last;
+    final origin = _sourceImportFailure.firstMatch(source);
+    if (origin == null) return null;
+    final module = origin[2]!;
+    var expected = module;
+    for (final line in diagnostics.reversed.skip(1)) {
+      final nested = _sdkImportFailure.firstMatch(line);
+      if (nested == null || nested[1] != expected) return null;
+      expected = nested[2]!;
+    }
+    if (source.endsWith(
+      "/DerivedSources/resource_bundle_accessor.h:1:9: fatal error: could not build module 'Foundation'",
+    )) {
+      return module;
+    }
+    if (diagnostics.length == 1 ||
+        !text.contains(
+          "While building module '$module' imported from ${origin[1]}",
+        )) {
+      return null;
+    }
+    return module;
+  }
 
   Future<void> executeCommand(SwiftPmBuildCommand command) => runWithRetries(
     command,
