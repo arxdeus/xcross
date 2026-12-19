@@ -30,6 +30,7 @@ import 'package:xcross/src/shared/swiftpm/plan_reader.dart';
 import 'package:xcross/src/shared/swiftpm/process_policy.dart';
 import 'package:xcross/src/shared/swiftpm/sdk_identity.dart';
 import 'package:xcross/src/shared/swiftpm/source_repair.dart';
+import 'package:xcross/src/shared/swiftpm/swift_build_compatibility.dart';
 import 'package:xcross/src/shared/swiftpm/swiftpm_workspace.dart';
 import 'package:xcross/src/shared/swiftpm/toolchain.dart';
 
@@ -76,6 +77,11 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
   final AppleToolShimResolver<T> tools;
   final SwiftPmBuildExecution<T> buildExecution;
   final SwiftPmDependencyPreparation<T> dependencyPreparation;
+
+  // Share one probe across cache lookup, compilation and assembly. Both
+  // layouts may still exist after an Xcode upgrade or downgrade.
+  late final Future<SwiftBuildCompatibility> compatibility = buildPlan.backend
+      .compatibility(buildPlan);
 
   static const Map<String, String> _compilerRtLibraryNames = {
     'ios': 'libclang_rt.ios.a',
@@ -166,9 +172,11 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
           packageLocalArtifactJunctionCapability,
       environment: environment,
     );
+    final mode = await compatibility;
     final resolvedExtraArguments = executableProduct
         ? SwiftPmBuildPlan.executableBuildArguments(
             productName: productName,
+            compatibility: mode,
             useXcodeLinker: sdk == null,
             linkerPlatform: deploymentTarget.linkerPlatform,
             minimumOsVersion: deploymentTarget.version,
@@ -208,6 +216,7 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
       final baseArguments = buildPlan.swiftBuildArguments(
         packageDir: packageDir,
         scratchPath: scratchPath,
+        compatibility: mode,
         setup: setup,
         configuration: configuration,
         frameworkSearchPaths: frameworkSearchPaths,
@@ -227,6 +236,7 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
           scratchPath,
           deploymentTarget,
           configuration,
+          compatibility: mode,
         ),
         consumerProducts: interopConsumers,
         configuration: configuration,

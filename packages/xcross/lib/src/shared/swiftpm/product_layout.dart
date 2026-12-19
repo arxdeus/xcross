@@ -13,6 +13,7 @@ import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
 import 'package:xcross/src/shared/swiftpm/resource_manifest.dart';
 import 'package:xcross/src/shared/swiftpm/swift_build_artifacts.dart';
+import 'package:xcross/src/shared/swiftpm/swift_build_compatibility.dart';
 import 'package:xcross/src/shared/swiftpm/swift_build_manifest.dart';
 
 @internal
@@ -20,8 +21,9 @@ abstract interface class SwiftPmProductLayout {
   String productsDirectory(
     String scratch,
     IosDeploymentTarget target,
-    SwiftPmBuildConfiguration configuration,
-  );
+    SwiftPmBuildConfiguration configuration, {
+    SwiftBuildCompatibility compatibility = SwiftBuildCompatibility.current,
+  });
   Future<SwiftPmProductMetadata> readMetadata(
     SwiftPmArtifactFileSystem fileSystem,
     String targetOutputDir, {
@@ -65,8 +67,9 @@ final class NativeProductLayout implements SwiftPmProductLayout {
   String productsDirectory(
     String scratch,
     IosDeploymentTarget target,
-    SwiftPmBuildConfiguration configuration,
-  ) => p.join(scratch, target.swiftSdkTriple, configuration.directoryName);
+    SwiftPmBuildConfiguration configuration, {
+    SwiftBuildCompatibility compatibility = SwiftBuildCompatibility.current,
+  }) => p.join(scratch, target.swiftSdkTriple, configuration.directoryName);
 
   @override
   Future<SwiftPmProductMetadata> readMetadata(
@@ -131,8 +134,14 @@ final class SwiftBuildProductLayout implements SwiftPmProductLayout {
   String productsDirectory(
     String scratch,
     IosDeploymentTarget target,
-    SwiftPmBuildConfiguration configuration,
-  ) => SwiftBuildArtifacts.productsDirectory(scratch, target, configuration);
+    SwiftPmBuildConfiguration configuration, {
+    SwiftBuildCompatibility compatibility = SwiftBuildCompatibility.current,
+  }) => SwiftBuildArtifacts.productsDirectory(
+    scratch,
+    target,
+    configuration,
+    compatibility: compatibility,
+  );
 
   @override
   Future<SwiftPmProductMetadata> readMetadata(

@@ -225,7 +225,7 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         'spmPlugins=${[for (final plugin in spmPlugins) plugin.name]}',
       );
 
-      final targetOutputDir = builder.targetOutputDirectory(
+      final targetOutputDir = await builder.targetOutputDirectory(
         workspace,
         deploymentTarget,
         configuration: configuration,

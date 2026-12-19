@@ -331,99 +331,144 @@ void main() {
     },
   );
 
-  test(
-    'macOS Swift Build uses the Xcode simulator SDK and versioned triple',
-    () async {
-      late final String sdk;
-      final harness = SwiftBuilderFixtureHarness.create(
-        onToolRun: (tool, arguments, _) {
-          if (tool != 'xcrun' || !arguments.contains('--show-sdk-path')) {
-            return null;
-          }
-          expect(arguments, containsAllInOrder(['--sdk', 'iphonesimulator']));
-          return CapturedProcess(0, '$sdk\n', '');
-        },
-      );
-      addTearDown(harness.dispose);
-      final ctx = harness.paths;
-      sdk = ctx.join(
-        harness.rootDir.path,
-        'Xcode Beta.app',
-        'iPhoneSimulator26.5.sdk',
-      );
-      Directory(sdk).createSync(recursive: true);
-      final target = harness.simulatorTarget();
-      final builder = harness.createSwiftPmBuilder(
-        target,
-        hostPolicy: const MacOSSwiftPmHostPolicy(),
-      );
-      final package = ctx.join(harness.rootDir.path, 'SimApp');
-      Directory(package).createSync();
-      File(
-        ctx.join(package, 'Package.swift'),
-      ).writeAsStringSync('// swift-tools-version: 5.9\n');
-      final workspace = builder.workspaceFor(package);
-      final deployment = IosDeploymentTarget(
-        '18.0',
-        platform: target.buildPlatform,
-      );
-      await builder.buildExecutable(
-        workspace: workspace,
-        packageDir: package,
-        productName: 'SimApp',
-        deploymentTarget: deployment,
-        allowModuleWarmup: false,
-      );
-      final call = harness.processHandler.invocations.firstWhere(
-        (i) =>
-            i.arguments.contains('SimApp') && i.arguments.contains('--product'),
-      );
-      expect(
-        call.arguments,
-        containsAllInOrder([
-          '--build-system',
-          'swiftbuild',
-          '--triple',
-          'arm64-apple-ios18.0-simulator',
-          '--sdk',
-          sdk,
-        ]),
-      );
-      expect(
-        harness.processHandler.invocations
-            .singleWhere((i) => i.arguments.contains('--show-sdk-path'))
-            .executable,
-        '/usr/bin/xcrun',
-      );
-      expect(call.arguments, isNot(contains('--toolset')));
-      expect(call.arguments, isNot(contains('-resource-dir')));
-      expect(call.arguments, isNot(contains('-arch')));
-      expect(call.arguments, contains('--disable-local-rpath'));
-      expect(
-        call.arguments,
-        containsAllInOrder([
-          '-Xlinker',
-          '-platform_version',
-          '-Xlinker',
-          'ios-simulator',
-          '-Xlinker',
+  for (final version in ['6.2.4', '6.3.3']) {
+    final legacy = version == '6.2.4';
+    test(
+      'macOS SwiftPM $version uses the Xcode simulator SDK and versioned triple',
+      () async {
+        late final String sdk;
+        var probes = 0;
+        final harness = SwiftBuilderFixtureHarness.create(
+          onToolRun: (tool, arguments, _) {
+            if (tool == 'swift' && arguments.contains('--version')) {
+              probes++;
+              return CapturedProcess(
+                0,
+                'Swift Package Manager - Swift $version\n',
+                '',
+              );
+            }
+            if (tool != 'xcrun' || !arguments.contains('--show-sdk-path')) {
+              return null;
+            }
+            expect(arguments, containsAllInOrder(['--sdk', 'iphonesimulator']));
+            return CapturedProcess(0, '$sdk\n', '');
+          },
+          onSwiftBuild: (args, out, scratch) {
+            if (!legacy || !args.contains('SimApp')) return;
+            final destination = Directory(scratch).uri.resolve(
+              'arm64-apple-ios-simulator/Products/Debug-iphonesimulator/',
+            );
+            Directory.fromUri(destination).parent.createSync(recursive: true);
+            Directory(out).renameSync(destination.toFilePath());
+          },
+        );
+        addTearDown(harness.dispose);
+        final ctx = harness.paths;
+        sdk = ctx.join(
+          harness.rootDir.path,
+          'Xcode Beta.app',
+          'iPhoneSimulator26.5.sdk',
+        );
+        Directory(sdk).createSync(recursive: true);
+        final target = harness.simulatorTarget();
+        final builder = harness.createSwiftPmBuilder(
+          target,
+          hostPolicy: const MacOSSwiftPmHostPolicy(),
+        );
+        final package = ctx.join(harness.rootDir.path, 'SimApp');
+        Directory(package).createSync();
+        File(
+          ctx.join(package, 'Package.swift'),
+        ).writeAsStringSync('// swift-tools-version: 5.9\n');
+        final workspace = builder.workspaceFor(package);
+        final deployment = IosDeploymentTarget(
           '18.0',
+          platform: target.buildPlatform,
+        );
+        final expected = ctx.join(
+          workspace.scratch,
+          legacy ? deployment.swiftSdkTriple : 'out',
+          'Products',
+          'Debug-iphonesimulator',
+        );
+        Directory(
+          ctx.join(
+            workspace.scratch,
+            legacy ? 'out' : deployment.swiftSdkTriple,
+            'Products',
+            'Debug-iphonesimulator',
+          ),
+        ).createSync(recursive: true);
+        expect(
+          await builder.targetOutputDirectory(workspace, deployment),
+          expected,
+        );
+        await builder.buildExecutable(
+          workspace: workspace,
+          packageDir: package,
+          productName: 'SimApp',
+          frameworkSearchPaths: const ['/frameworks'],
+          deploymentTarget: deployment,
+          allowModuleWarmup: false,
+        );
+        final call = harness.processHandler.invocations.firstWhere(
+          (i) =>
+              i.arguments.contains('SimApp') &&
+              i.arguments.contains('--product'),
+        );
+        expect(
+          call.arguments,
+          containsAllInOrder([
+            '--build-system',
+            'swiftbuild',
+            '--triple',
+            'arm64-apple-ios18.0-simulator',
+            '--sdk',
+            sdk,
+          ]),
+        );
+        expect(
+          harness.processHandler.invocations
+              .singleWhere((i) => i.arguments.contains('--show-sdk-path'))
+              .executable,
+          '/usr/bin/xcrun',
+        );
+        expect(call.arguments, isNot(contains('--toolset')));
+        expect(call.arguments, isNot(contains('-resource-dir')));
+        expect(call.arguments, isNot(contains('-arch')));
+        expect(call.arguments, contains('--disable-local-rpath'));
+        expect(call.arguments.sublist(call.arguments.indexOf('-Xlinker')), [
+          if (legacy) ...['-Xlinker', '-Xlinker'],
           '-Xlinker',
-          '26.5',
-          '-Xlinker',
-          '-rpath',
-          '-Xlinker',
-          '@executable_path/Frameworks',
-        ]),
-      );
-      expect(call.platformFolders, isNull);
-      expect(call.arguments, isNot(contains('--swift-sdk')));
-      expect(
-        builder.targetOutputDirectory(workspace, deployment),
-        ctx.join(workspace.scratch, 'out', 'Products', 'Debug-iphonesimulator'),
-      );
-    },
-  );
+          '-F/frameworks',
+          '--disable-local-rpath',
+          for (final value in [
+            '-ObjC',
+            '-headerpad_max_install_names',
+            '-platform_version',
+            'ios-simulator',
+            '18.0',
+            '26.5',
+          ]) ...[
+            if (legacy) ...['-Xlinker', '-Xlinker'],
+            '-Xlinker',
+            value,
+          ],
+          '--product',
+          'SimApp',
+          for (final value in ['-rpath', '@executable_path/Frameworks']) ...[
+            if (legacy) ...['-Xlinker', '-Xlinker'],
+            '-Xlinker',
+            value,
+          ],
+        ]);
+        expect(call.platformFolders, isNull);
+        expect(call.arguments, isNot(contains('--swift-sdk')));
+        expect(probes, 1);
+      },
+    );
+  }
 
   test(
     'builds vanilla executable SwiftPM app directly in release mode with allowModuleWarmup false and embeds device entitlements',

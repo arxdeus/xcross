@@ -11,6 +11,7 @@ import 'package:xcross/src/shared/swiftpm/artifact_filesystem.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
 import 'package:xcross/src/shared/swiftpm/resource_manifest.dart';
+import 'package:xcross/src/shared/swiftpm/swift_build_compatibility.dart';
 
 /// Swift Build products for one configuration and destination.
 @internal
@@ -23,14 +24,17 @@ final class SwiftBuildArtifacts {
   static String productsDirectory(
     String scratch,
     IosDeploymentTarget target,
-    SwiftPmBuildConfiguration configuration,
-  ) {
+    SwiftPmBuildConfiguration configuration, {
+    SwiftBuildCompatibility compatibility = SwiftBuildCompatibility.current,
+  }) {
     final name = configuration == SwiftPmBuildConfiguration.debug
         ? 'Debug'
         : 'Release';
     return p.join(
       scratch,
-      'out',
+      compatibility == SwiftBuildCompatibility.swift62
+          ? target.swiftSdkTriple
+          : 'out',
       'Products',
       '$name-${target.platform.sdkName}',
     );

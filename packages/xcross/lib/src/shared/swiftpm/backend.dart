@@ -18,6 +18,7 @@ import 'package:xcross/src/shared/swiftpm/objc_bundle_accessors.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
 import 'package:xcross/src/shared/swiftpm/plan_reader.dart';
 import 'package:xcross/src/shared/swiftpm/product_layout.dart';
+import 'package:xcross/src/shared/swiftpm/swift_build_compatibility.dart';
 import 'package:xcross/src/shared/swiftpm/swift_build_destination.dart';
 
 /// The package engine is independent of the operating system running SwiftPM.
@@ -26,6 +27,9 @@ abstract interface class SwiftPmBackend {
   String get name;
   SwiftPmProductLayout get products;
   SwiftPmCommandPolicy get commandPolicy;
+
+  Future<SwiftBuildCompatibility>
+  compatibility<T extends PlatformHostInterface>(SwiftPmBuildPlan<T> plan);
 
   Future<SwiftPmBackendSetup> prepare<T extends PlatformHostInterface>(
     SwiftPmCrossToolchain<T> inputs,
@@ -124,6 +128,20 @@ final class SwiftBuildBackend implements SwiftPmBackend {
   @override
   SwiftPmCommandPolicy get commandPolicy => const SwiftBuildCommandPolicy();
 
+  @override
+  Future<SwiftBuildCompatibility> compatibility<
+    T extends PlatformHostInterface
+  >(SwiftPmBuildPlan<T> plan) async {
+    final host = plan.hostPolicy;
+    if (host.xcodeSdkTool == null) return SwiftBuildCompatibility.current;
+    final swift = await plan.runner.locateTool(host.buildTool);
+    final result = await plan.runner.run(swift, [
+      ...host.buildPrefix,
+      '--version',
+    ]);
+    return SwiftBuildCompatibility.fromVersion(result.stdout);
+  }
+
   // Swift Build scans Foundation itself, so a forced import would be recursive.
   @override
   Future<SwiftPmBackendSetup> prepare<T extends PlatformHostInterface>(
@@ -193,6 +211,11 @@ final class NativeSwiftPmBackend implements SwiftPmBackend {
   SwiftPmProductLayout get products => const NativeProductLayout();
   @override
   SwiftPmCommandPolicy get commandPolicy => const NativeCommandPolicy();
+
+  @override
+  Future<SwiftBuildCompatibility> compatibility<
+    T extends PlatformHostInterface
+  >(SwiftPmBuildPlan<T> plan) async => SwiftBuildCompatibility.current;
 
   @override
   Future<SwiftPmBackendSetup> prepare<T extends PlatformHostInterface>(

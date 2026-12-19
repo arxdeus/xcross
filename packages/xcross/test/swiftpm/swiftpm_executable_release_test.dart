@@ -918,13 +918,13 @@ void main() {
 
     tearDown(() => tmp.deleteSync(recursive: true));
 
-    test('targetOutputDirectory respects configuration and platform', () {
+    test('targetOutputDirectory respects configuration and platform', () async {
       expect(
-        builder.targetOutputDirectory(workspace, target),
+        await builder.targetOutputDirectory(workspace, target),
         p.join(workspace.scratch, 'arm64-apple-ios', 'debug'),
       );
       expect(
-        builder.targetOutputDirectory(
+        await builder.targetOutputDirectory(
           workspace,
           target,
           configuration: SwiftPmBuildConfiguration.release,
@@ -932,7 +932,7 @@ void main() {
         p.join(workspace.scratch, 'arm64-apple-ios', 'release'),
       );
       expect(
-        builder.targetOutputDirectory(
+        await builder.targetOutputDirectory(
           workspace,
           simTarget,
           configuration: SwiftPmBuildConfiguration.release,
@@ -940,14 +940,14 @@ void main() {
         p.join(workspace.scratch, 'arm64-apple-ios-simulator', 'release'),
       );
       expect(
-        builder.targetDebugDirectory(workspace, target),
-        builder.targetOutputDirectory(workspace, target),
+        await builder.targetDebugDirectory(workspace, target),
+        await builder.targetOutputDirectory(workspace, target),
       );
     });
 
     test('assemble picks release directory and release.yaml', () async {
-      final debugDir = builder.targetOutputDirectory(workspace, target);
-      final releaseDir = builder.targetOutputDirectory(
+      final debugDir = await builder.targetOutputDirectory(workspace, target);
+      final releaseDir = await builder.targetOutputDirectory(
         workspace,
         target,
         configuration: SwiftPmBuildConfiguration.release,
@@ -989,7 +989,7 @@ void main() {
     test(
       'discoverExecutable fails clearly when executable is missing',
       () async {
-        final releaseDir = builder.targetOutputDirectory(
+        final releaseDir = await builder.targetOutputDirectory(
           workspace,
           target,
           configuration: SwiftPmBuildConfiguration.release,
@@ -1028,7 +1028,7 @@ void main() {
       'discoverExecutable works without product dylib, rewrites sibling '
       'dylibs & executable loads, and collects bundles/frameworks/modules',
       () async {
-        final releaseDir = builder.targetOutputDirectory(
+        final releaseDir = await builder.targetOutputDirectory(
           workspace,
           target,
           configuration: SwiftPmBuildConfiguration.release,

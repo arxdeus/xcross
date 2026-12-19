@@ -62,7 +62,10 @@ final class HostPackagesBuilder<T extends PlatformHostInterface> {
       environment: environment,
     );
     final packageDir = await stage(workspace, packages);
-    final debugDir = builder.targetOutputDirectory(workspace, deploymentTarget);
+    final debugDir = await builder.targetOutputDirectory(
+      workspace,
+      deploymentTarget,
+    );
     await pruneStaleHostPackageProducts(
       files: files,
       log: log,

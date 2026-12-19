@@ -18,6 +18,7 @@ import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/shared/swiftpm/ios_linker_compatibility.dart';
 import 'package:xcross/src/shared/swiftpm/open_apple_macros.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
+import 'package:xcross/src/shared/swiftpm/swift_build_compatibility.dart';
 
 @internal
 final class SwiftPmBuildPlan<T extends PlatformHostInterface> {
@@ -88,6 +89,7 @@ final class SwiftPmBuildPlan<T extends PlatformHostInterface> {
     String? sdkVersion,
     String? compilerRtLibrary,
     bool useXcodeLinker = false,
+    SwiftBuildCompatibility compatibility = SwiftBuildCompatibility.current,
     List<String> extraLinkerArguments = const [],
     List<String> extraSwiftBuildArguments = const [],
   }) {
@@ -115,12 +117,15 @@ final class SwiftPmBuildPlan<T extends PlatformHostInterface> {
         if (!hasCustomRpath) ...['-rpath', '@executable_path/Frameworks'],
         ...darwinLinkerArguments,
         ...extraLinkerArguments,
-      ]) ...[
-        if (!useXcodeLinker) '-Xswiftc',
-        '-Xlinker',
-        if (!useXcodeLinker) '-Xswiftc',
-        argument,
-      ],
+      ])
+        if (useXcodeLinker)
+          ...compatibility.linkerArgument(argument)
+        else ...[
+          '-Xswiftc',
+          '-Xlinker',
+          '-Xswiftc',
+          argument,
+        ],
       ...extraSwiftBuildArguments,
     ];
   }
@@ -239,6 +244,7 @@ final class SwiftPmBuildPlan<T extends PlatformHostInterface> {
     required String scratchPath,
     required SwiftPmBackendSetup setup,
     required List<String> frameworkSearchPaths,
+    SwiftBuildCompatibility compatibility = SwiftBuildCompatibility.current,
     SwiftPmBuildConfiguration configuration = SwiftPmBuildConfiguration.debug,
     String? toolsetPath,
     String? linkerPath,
@@ -289,7 +295,8 @@ final class SwiftPmBuildPlan<T extends PlatformHostInterface> {
       ],
       for (final path in frameworkSearchPaths) ...['-Xcc', '-F', '-Xcc', path],
       // Swift Build schedules linking separately from Swift compilation.
-      for (final path in frameworkSearchPaths) ...['-Xlinker', '-F$path'],
+      for (final path in frameworkSearchPaths)
+        ...compatibility.linkerArgument('-F$path'),
       if (xcodeTarget != null) ...[
         // Only direct linker flags reach the Xcode link task.
         if (!extraSwiftBuildArguments.contains('--disable-local-rpath'))
@@ -301,7 +308,8 @@ final class SwiftPmBuildPlan<T extends PlatformHostInterface> {
           xcodeTarget.linkerPlatform,
           xcodeTarget.version,
           darwinSdkVersion(iosSdk) ?? defaultDarwinSdkVersion,
-        ]) ...['-Xlinker', flag],
+        ])
+          ...compatibility.linkerArgument(flag),
       ] else ...[
         '-Xswiftc',
         '-Xclang-linker',
