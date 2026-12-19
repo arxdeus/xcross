@@ -100,6 +100,11 @@ final class SwiftPmPluginOverlay<T extends PlatformHostInterface> {
       manifestPolicy.normalizeHostManifest(manifest),
       target,
     );
+    normalizedManifest = scopePluginPublicHeaders(
+      normalizedManifest,
+      target,
+      filesystem.artifactFileSystem.typeSync,
+    );
     for (final call in SwiftPmManifestLexer.swiftCalls(
       normalizedManifest,
       '.package',
@@ -312,4 +317,108 @@ final class SwiftPmPluginOverlay<T extends PlatformHostInterface> {
       await filesystem.createDirectoryAlias(destination, resolved);
     }
   }
+}
+
+/// Keep private Objective-C imports out of SwiftPM's generated umbrella.
+/// Only rewrite the staged manifest, leaving both compiler search paths intact.
+@internal
+String scopePluginPublicHeaders(
+  String manifest,
+  String root,
+  FileSystemEntityType Function(String, {bool followLinks}) type,
+) {
+  if (!manifest.contains('.headerSearchPath')) return manifest;
+  var result = manifest;
+  final mask = SwiftPmManifestLexer.swiftCodeMask(manifest);
+  // Preserve offsets while hiding strings and comments (including parentheses).
+  final code = String.fromCharCodes([
+    for (var i = 0; i < mask.length; i++)
+      if (mask[i]) manifest.codeUnitAt(i) else 32,
+  ]);
+  for (final call in SwiftPmManifestLexer.swiftCalls(
+    code,
+    '.target',
+  ).reversed) {
+    final text = manifest.substring(call.start, call.end);
+    final labels = <String, int>{};
+    var depth = 0;
+    for (final token in RegExp(
+      r'[(){}\[\]]|\b(\w+)\s*:',
+    ).allMatches(call.text)) {
+      final label = token[1];
+      if (label != null) {
+        if (depth == 1) labels[label] = token.start;
+      } else {
+        depth += '([{'.contains(token[0]!) ? 1 : -1;
+      }
+    }
+    final settings = labels['cSettings'];
+    if (settings == null || labels.containsKey('publicHeadersPath')) continue;
+    String? literal(String key) {
+      final offset = labels[key];
+      if (offset == null) return null;
+      return RegExp(
+        r'^\w+\s*:\s*"([\w./-]+)"\s*[,)]',
+      ).firstMatch(text.substring(offset))?[1];
+    }
+
+    final name = literal('name');
+    if (name == null || name.contains('/')) continue;
+    final path = labels.containsKey('path') ? literal('path') : 'Sources/$name';
+    if (path == null) continue;
+    final open = call.text.indexOf('[', settings);
+    if (open < 0 ||
+        !RegExp(
+          r'^cSettings\s*:\s*$',
+        ).hasMatch(call.text.substring(settings, open))) {
+      continue;
+    }
+    final close = SwiftPmManifestLexer.indexOfMatchingDelimiter(
+      call.text,
+      open,
+    );
+    if (close < 0) continue;
+    final paths = <String>{
+      for (final match in RegExp(
+        r'\.headerSearchPath\s*\(\s*"(include/[\w./-]+)"\s*\)',
+      ).allMatches(text, open))
+        if (match.end <= close && mask[call.start + match.start]) match[1]!,
+    };
+    final parents = paths
+        .where((value) => value.endsWith('/Public'))
+        .map(p.posix.dirname)
+        .where((dir) => paths.contains('$dir/Private'))
+        .toSet();
+    if (parents.length != 1) continue;
+    final parent = parents.single;
+    // Reject traversal and symlink components, and respect custom module maps
+    // anywhere along the old and proposed include roots.
+    bool safeDirectory(String relative) {
+      var current = root;
+      for (final segment in relative.split('/')) {
+        if (segment.isEmpty || segment == '..') return false;
+        if (segment == '.') continue;
+        current = p.join(current, segment);
+        if (type(current, followLinks: false) !=
+                FileSystemEntityType.directory ||
+            type(p.join(current, 'module.modulemap'), followLinks: false) !=
+                FileSystemEntityType.notFound) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    if (!safeDirectory('$path/$parent/Public') ||
+        !safeDirectory('$path/$parent/Private')) {
+      continue;
+    }
+    final offset = call.start + settings;
+    result = result.replaceRange(
+      offset,
+      offset,
+      'publicHeadersPath: "$parent/Public", ',
+    );
+  }
+  return result;
 }
