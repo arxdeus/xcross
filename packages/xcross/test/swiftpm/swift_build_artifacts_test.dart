@@ -25,9 +25,10 @@ import 'package:xcross/src/shared/swiftpm/swift_build_artifacts.dart';
 
 import 'swiftpm_test_context.dart';
 
-final class _Execution<T extends PlatformHostInterface>
+@internal
+final class SwiftBuildTestExecution<T extends PlatformHostInterface>
     implements SwiftPmBuildExecution<T> {
-  _Execution(this.run);
+  SwiftBuildTestExecution(this.run);
   final void Function(SwiftPmBuildCommand) run;
 
   @override
@@ -134,7 +135,7 @@ void main() {
           plan: runtime.buildPlan,
           reader: runtime.planReader,
           consumerRepair: runtime.consumerRepair,
-          execution: _Execution((call) {
+          execution: SwiftBuildTestExecution((call) {
             calls.add(call.arguments);
             if (call.arguments.contains('--target')) {
               Directory(directory).createSync(recursive: true);
