@@ -82,9 +82,13 @@ Future<SwiftPmBuildResult?> assembleCachedFlutterPlugins({
 List<String> flutterPluginBuildArguments(
   SwiftPmBuildConfiguration configuration,
   SwiftPmHostPolicy hostPolicy,
-) => switch (configuration) {
-  SwiftPmBuildConfiguration.debug => const [],
-  SwiftPmBuildConfiguration.release => [
+) => [
+  // Match Apple Clang's warning for Objective-C pointer conversions in plugins.
+  if (hostPolicy.xcodeSdkTool == null) ...[
+    '-Xcc',
+    '-Wno-error=incompatible-pointer-types',
+  ],
+  if (configuration == SwiftPmBuildConfiguration.release) ...[
     '--disable-local-rpath',
     '-Xcc',
     '-Os',
@@ -104,7 +108,7 @@ List<String> flutterPluginBuildArguments(
     '-Xswiftc',
     '-S',
   ],
-};
+];
 
 @internal
 final class GeneratedPluginsPackage<T extends PlatformHostInterface> {

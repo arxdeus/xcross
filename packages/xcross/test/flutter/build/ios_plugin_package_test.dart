@@ -17,6 +17,7 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:test/test.dart';
+import 'package:xcross/src/host/macos/swiftpm/swiftpm_host_policy.dart';
 import 'package:xcross/src/shared/errors/build_error.dart';
 import 'package:xcross/src/shared/flutter/build/ios_plugin_package.dart';
 import 'package:xcross/src/shared/flutter/build/ios_plugins.dart';
@@ -4236,7 +4237,9 @@ let package = Package(
         _windowsRuntime.hostPolicy.buildArguments,
         isNot(contains(workaround.last)),
       );
-      expect(arguments.sublist(arguments.length - 21), [
+      expect(arguments.sublist(arguments.length - 23), [
+        '-Xcc',
+        '-Wno-error=incompatible-pointer-types',
         '--disable-local-rpath',
         '-Xcc',
         '-Os',
@@ -4264,22 +4267,26 @@ let package = Package(
         _swiftPmRuntime.hostPolicy,
       );
       expect(arguments, contains('-g'));
+      expect(arguments.take(2), [
+        '-Xcc',
+        '-Wno-error=incompatible-pointer-types',
+      ]);
       expect(arguments, isNot(contains('-disable-round-trip-debug-types')));
     });
 
-    test('Flutter Debug adds no compiler overrides', () {
+    test('Flutter Debug only adjusts pointer diagnostics outside Xcode', () {
+      const debug = SwiftPmBuildConfiguration.debug;
+      for (final policy in [
+        _windowsRuntime.hostPolicy,
+        _swiftPmRuntime.hostPolicy,
+      ]) {
+        expect(flutterPluginBuildArguments(debug, policy), [
+          '-Xcc',
+          '-Wno-error=incompatible-pointer-types',
+        ]);
+      }
       expect(
-        flutterPluginBuildArguments(
-          SwiftPmBuildConfiguration.debug,
-          _windowsRuntime.hostPolicy,
-        ),
-        isEmpty,
-      );
-      expect(
-        flutterPluginBuildArguments(
-          SwiftPmBuildConfiguration.debug,
-          _swiftPmRuntime.hostPolicy,
-        ),
+        flutterPluginBuildArguments(debug, const MacOSSwiftPmHostPolicy()),
         isEmpty,
       );
     });
