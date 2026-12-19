@@ -18,6 +18,10 @@ import 'package:xcross/src/shared/swiftpm/swift_build_sdk.dart';
 const swiftBuildLinkerName = 'xcross-swiftbuild-link';
 @internal
 const swiftBuildLinkerVariable = 'XCROSS_SWIFT_BUILD_LINKER';
+@internal
+const swiftBuildIbtoolName = 'xcross-ibtool';
+@internal
+const swiftBuildIbtoolVariable = 'XCROSS_SWIFT_BUILD_IBTOOL';
 
 /// iOS build settings for a workspace on Linux or Windows.
 @internal
@@ -68,7 +72,7 @@ final class SwiftBuildDestination {
     final identity = manifestCompilerPolicyDigest({
       'sdk': iosSdk,
       'tools': configuration,
-      'schema': 1,
+      'schema': 2,
     }).substring(0, 16);
     final root = paths.join(outputDir, '.xcross', 'swb-$identity');
     final adapter = paths.join(
@@ -76,6 +80,10 @@ final class SwiftBuildDestination {
       host.paths.executableName(swiftBuildLinkerName),
     );
     final toolPath = SwiftPmFilesystem.jsonPath(adapter);
+    final ibtool = paths.join(
+      root,
+      host.paths.executableName(swiftBuildIbtoolName),
+    );
     final projected = await prepareSwiftBuildSdk(
       host: host,
       artifactFileSystem: filesystem.artifactFileSystem,
@@ -92,6 +100,7 @@ final class SwiftBuildDestination {
         'GENERATE_INTERMEDIATE_TEXT_BASED_STUBS': 'NO',
         'COMPRESS_PNG_FILES': 'NO',
         'DEBUG_INFORMATION_FORMAT': 'dwarf',
+        'IBC_EXEC': SwiftPmFilesystem.jsonPath(ibtool),
         'LD': toolPath,
         'LDPLUSPLUS': toolPath,
         'LIBTOOL': toolPath,
@@ -104,6 +113,14 @@ final class SwiftBuildDestination {
       directory: root,
       executable: forwarder,
       configuration: jsonEncode(configuration),
+    );
+    await hostPolicy.installSwiftPmTool(
+      host,
+      name: swiftBuildIbtoolName,
+      variable: swiftBuildIbtoolVariable,
+      directory: root,
+      executable: forwarder,
+      configuration: '{}',
     );
     return SwiftBuildDestination._(
       platforms: paths.join(root, 'Platforms'),

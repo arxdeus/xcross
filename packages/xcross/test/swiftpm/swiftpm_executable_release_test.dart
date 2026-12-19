@@ -1347,10 +1347,22 @@ let package = Package(
               'SDKs',
               'iPhoneOS.sdk',
             );
-            expect(
-              File(p.join(projected, 'SDKSettings.json')).existsSync(),
-              isTrue,
+            final settings =
+                jsonDecode(
+                      File(
+                        p.join(projected, 'SDKSettings.json'),
+                      ).readAsStringSync(),
+                    )
+                    as Map<String, dynamic>;
+            final adapter = p.join(
+              p.dirname(platforms),
+              innerHost.paths.executableName('xcross-ibtool'),
             );
+            expect(File(adapter).existsSync(), isTrue);
+            for (final section in ['DefaultProperties', 'CustomProperties']) {
+              final properties = settings[section] as Map<String, dynamic>;
+              expect(properties['IBC_EXEC'], adapter.replaceAll(r'\', '/'));
+            }
             expect(arguments, isNot(contains('--swift-sdk')));
             expect(
               arguments,

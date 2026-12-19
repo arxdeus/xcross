@@ -104,9 +104,11 @@ Future<int> runNativeXcrossCli(List<String> args) async {
     final snapshot = detectPlatformHostSnapshot();
     final host = snapshot.host;
     final executable = snapshot.resolvedExecutable;
-    // The Windows linker can run without a valid stdin handle.
-    if (host.paths.context.basenameWithoutExtension(executable).toLowerCase() ==
-        swiftBuildLinkerName) {
+    // Swift Build can launch tools on Windows without a valid stdin handle.
+    final name = host.paths.context
+        .basenameWithoutExtension(executable)
+        .toLowerCase();
+    if (name == swiftBuildLinkerName || name == swiftBuildIbtoolName) {
       final runner = ProcessRunner(
         host,
         log: Log(

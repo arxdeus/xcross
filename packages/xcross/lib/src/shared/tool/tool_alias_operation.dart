@@ -11,6 +11,7 @@ import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/swiftpm/manifest_compiler.dart';
 import 'package:xcross/src/shared/swiftpm/swift_build_destination.dart';
+import 'package:xcross/src/shared/swiftpm/swift_build_ibtool.dart';
 import 'package:xcross/src/shared/swiftpm/swift_build_linker.dart';
 import 'package:xcross/src/shared/tool/mach_o_slices.dart';
 
@@ -46,6 +47,14 @@ final class ToolAliasOperation {
         .basenameWithoutExtension(path)
         .toLowerCase();
     final variables = environment ?? runner.effectiveEnvironment;
+    final ibtool = runner.host.environment.lookup(
+      variables,
+      swiftBuildIbtoolVariable,
+    );
+    if (name == swiftBuildIbtoolName || (ibtool != null && ibtool.isNotEmpty)) {
+      final code = await runSwiftBuildIbtool(runner, arguments);
+      return code;
+    }
     final linkConfiguration = name == swiftBuildLinkerName
         ? '$path.policy.json'
         : runner.host.environment.lookup(variables, swiftBuildLinkerVariable);

@@ -10,6 +10,7 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/tool/mach_o_slices.dart';
 import 'package:xcross/src/shared/tool/tool_alias_operation.dart';
@@ -18,6 +19,105 @@ import '../log_fixture.dart';
 import 'runtime_fixture.dart';
 
 void main() {
+  group('Swift Build ibtool', () {
+    const marker = {'XCROSS_SWIFT_BUILD_IBTOOL': '1'};
+    for (final (windows, probe) in const [
+      (true, ['--version']),
+      (true, ['--version', '--output-format', 'xml1']),
+      (false, ['--version', '--output-format', 'xml1']),
+    ]) {
+      final name = windows ? 'xcross-ibtool.exe' : 'xcross-ibtool';
+      test('$name $probe reports its basename in the version plist', () async {
+        final runner = windows ? windowsAliasRunner() : testRuntime().runner;
+        final code = await ToolAliasOperation(runner).run(
+          probe,
+          executablePath: windows ? r'C:\bin\xcross-ibtool.exe' : '/bin/xcross',
+          environment: windows ? const {} : marker,
+        );
+        expect(code, 0);
+        final output = runner.log.output as TestLogOutput;
+        expect(
+          PropertyListSerialization.propertyListWithString(
+            output.messages.single,
+          ),
+          {
+            'com.apple.$name.version': {
+              'bundle-version': '1',
+              'short-bundle-version': '1.0',
+            },
+          },
+        );
+      });
+    }
+
+    const options = [
+      '--module',
+      'google_mobile_ads',
+      '--minimum-deployment-target',
+      '13.0',
+    ];
+    test('rejects missing compile settings and non-XIB commands', () async {
+      for (final args in [
+        ['--compile', 'View.nib', 'View.xib'],
+        [...options, '--compile', 'View.nib', 'View.storyboard'],
+        [...options, '--compile', 'View.txt', 'View.xib'],
+      ]) {
+        final runner = testRuntime().runner;
+        expect(
+          await ToolAliasOperation(
+            runner,
+          ).run(args, executablePath: '/bin/xcross', environment: marker),
+          1,
+        );
+        expect(
+          (runner.log.output as TestLogOutput).messages.single,
+          contains('Unsupported Interface Builder command'),
+        );
+      }
+    });
+
+    test(
+      'POSIX shim compiles a byte-identical NIB and partial plist',
+      testOn: '!windows',
+      () async {
+        final temp = Directory.systemTemp.createTempSync('xcross ibtool ');
+        addTearDown(() => temp.deleteSync(recursive: true));
+        final fixture = p.join(
+          'test',
+          'apple',
+          'interface_builder',
+          'fixtures',
+          'GADTSmallTemplateView',
+        );
+        final nib = File(p.join(temp.path, 'Resources', 'View.nib'));
+        final partial = File(p.join(temp.path, 'Build', 'Partial.plist'));
+        final code = await ToolAliasOperation(testRuntime().runner).run(
+          [
+            ...options,
+            '--output-partial-info-plist',
+            partial.path,
+            '--compile',
+            nib.path,
+            '$fixture.xib',
+          ],
+          executablePath: '/bin/xcross',
+          environment: marker,
+        );
+        expect(code, 0);
+        expect(
+          nib.readAsBytesSync(),
+          orderedEquals(File('$fixture.nib').readAsBytesSync()),
+        );
+        expect(
+          PropertyListSerialization.propertyListWithString(
+            partial.readAsStringSync(),
+          ),
+          <String, Object>{},
+        );
+      },
+    );
+  });
+
   test('Mach-O slice parser rejects truncated and out-of-range data', () {
     expect(arm64SliceRange(Uint8List(3)), isNull);
     final bytes = Uint8List(28);
