@@ -16,6 +16,7 @@ import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
 import 'package:xcross/src/shared/swiftpm/apple_tool_shims.dart';
 import 'package:xcross/src/shared/swiftpm/backend.dart';
+import 'package:xcross/src/shared/swiftpm/binary_layout.dart';
 import 'package:xcross/src/shared/swiftpm/build_execution.dart';
 import 'package:xcross/src/shared/swiftpm/build_plan.dart';
 import 'package:xcross/src/shared/swiftpm/dependency_preparation.dart';
@@ -45,6 +46,7 @@ typedef SwiftPmDependencyReconciler =
 @internal
 final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
   SwiftPmBuildDriver({
+    required this.binaryLayout,
     required this.buildPlan,
     required this.hostPolicy,
     required this.hostBuildServices,
@@ -62,6 +64,7 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
     required this.buildExecution,
     required this.dependencyPreparation,
   });
+  final SwiftPmBinaryLayout<T> binaryLayout;
   final SwiftPmBuildPlan<T> buildPlan;
   final SwiftPmHostPolicy hostPolicy;
   final SwiftPmHostBuildServices<T> hostBuildServices;
@@ -218,13 +221,21 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
           iosSdk: iosSdk,
         );
       }
+      // SwiftPM 6.2 does not mark binary targets as wrapper.xcframework in
+      // the PIF, so Swift Build cannot infer their framework search paths.
+      final frameworks = mode == SwiftBuildCompatibility.swift62
+          ? {
+              ...frameworkSearchPaths,
+              ...await binaryLayout.resolvedFrameworkPaths(scratchPath),
+            }.toList()
+          : frameworkSearchPaths;
       final baseArguments = buildPlan.swiftBuildArguments(
         packageDir: packageDir,
         scratchPath: scratchPath,
         compatibility: mode,
         setup: setup,
         configuration: configuration,
-        frameworkSearchPaths: frameworkSearchPaths,
+        frameworkSearchPaths: frameworks,
         toolsetPath: toolsetPath,
         linkerPath: linker,
         macroServerArguments: macroServerArguments,

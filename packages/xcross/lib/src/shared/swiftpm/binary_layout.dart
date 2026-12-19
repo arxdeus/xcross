@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
@@ -20,6 +21,47 @@ final class SwiftPmBinaryLayout<T extends PlatformHostInterface> {
   });
   final SwiftPmArtifactFileSystem artifactFileSystem;
   final SwiftPmTargetPolicy<T> targetPolicy;
+
+  /// Framework slices in the resolved graph, excluding stale downloads and
+  /// libraries for other destinations.
+  Future<Set<String>> resolvedFrameworkPaths(String scratch) async {
+    final state = artifactFileSystem.file(
+      p.join(scratch, 'workspace-state.json'),
+    );
+    if (!state.existsSync()) return const {};
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(await state.readAsString());
+    } on FormatException {
+      return const {};
+    }
+    final artifacts = switch (decoded) {
+      {'object': {'artifacts': final List<Object?> items}} => items,
+      _ => const <Object?>[],
+    };
+    final paths = <String>{};
+    for (final entry in artifacts) {
+      if (entry is! Map<String, Object?>) continue;
+      final path = entry['path'];
+      if (path is! String || !path.endsWith('.xcframework')) continue;
+      final bundle = artifactFileSystem.directory(path);
+      for (final id in libraryIdentifiers(bundle)) {
+        if (id.isEmpty || id == '.' || id == '..' || p.basename(id) != id) {
+          continue;
+        }
+        final slice = artifactFileSystem.directory(p.join(path, id));
+        if (!slice.existsSync()) continue;
+        if (slice.listSync().whereType<Directory>().any(
+          (item) => item.path.endsWith('.framework'),
+        )) {
+          paths.add(artifactFileSystem.processPath(slice.path));
+          break;
+        }
+      }
+    }
+    return paths;
+  }
+
   Set<String> libraryIdentifiers(Directory artifact) {
     final fallback = {
       for (final id in targetPolicy.xcframeworkSliceIdentifiers)

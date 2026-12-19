@@ -404,6 +404,31 @@ void main() {
           await builder.targetOutputDirectory(workspace, deployment),
           expected,
         );
+        final framework = ctx.join(
+          workspace.scratch,
+          'artifacts',
+          'Binary.xcframework',
+        );
+        final slice = ctx.join(framework, 'ios-arm64_x86_64-simulator');
+        final device = ctx.join(framework, 'ios-arm64');
+        for (final path in [slice, device]) {
+          Directory(
+            ctx.join(path, 'Binary.framework'),
+          ).createSync(recursive: true);
+        }
+        File(
+          ctx.join(workspace.scratch, 'workspace-state.json'),
+        ).writeAsStringSync(
+          jsonEncode({
+            'object': {
+              'artifacts': [
+                {'path': framework},
+                {'path': framework},
+                {'path': ctx.join(workspace.scratch, 'Unresolved.xcframework')},
+              ],
+            },
+          }),
+        );
         await builder.buildExecutable(
           workspace: workspace,
           packageDir: package,
@@ -438,10 +463,16 @@ void main() {
         expect(call.arguments, isNot(contains('-resource-dir')));
         expect(call.arguments, isNot(contains('-arch')));
         expect(call.arguments, contains('--disable-local-rpath'));
+        expect(call.arguments, isNot(contains(device)));
+        expect(
+          call.arguments.where((arg) => arg == slice),
+          hasLength(legacy ? 2 : 0),
+        );
         expect(call.arguments.sublist(call.arguments.indexOf('-Xlinker')), [
           if (legacy) ...['-Xlinker', '-Xlinker'],
           '-Xlinker',
           '-F/frameworks',
+          if (legacy) ...['-Xlinker', '-Xlinker', '-Xlinker', '-F$slice'],
           '--disable-local-rpath',
           for (final value in [
             '-ObjC',

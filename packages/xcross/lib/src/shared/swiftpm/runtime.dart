@@ -129,6 +129,7 @@ final class SwiftPmRuntime<T extends PlatformHostInterface> {
       moduleFiles: moduleFiles,
     );
     buildDriver = SwiftPmBuildDriver<T>(
+      binaryLayout: binaryLayout,
       hostBuildServices: hostBuildServices,
       buildPlan: buildPlan,
       hostPolicy: hostPolicy,
