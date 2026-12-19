@@ -223,6 +223,33 @@ void main() {
     expect(File(_contents(remote)).readAsStringSync(), contains('Missing'));
   });
 
+  test('excludes non-source files only for on-disk packages', () async {
+    final package = Directory(p.join(root.path, 'package'))..createSync();
+    File(p.join(package.path, 'Package.swift')).writeAsStringSync('');
+    File(p.join(package.path, 'Sources', 'A', 'vendor', 'LICENSE'))
+      ..createSync(recursive: true)
+      ..writeAsStringSync('');
+    const manifest =
+        'let package = Package(targets: [.target(name: "A", '
+        'sources: ["vendor"])])\n';
+    final local = invocation(
+      manifest,
+      temp: 'one',
+      manifestPath: p.join(package.path, 'Package.swift'),
+    );
+    final remote = invocation(manifest, temp: 'two');
+    await manifestCompiler.compile(local, configuration());
+    await manifestCompiler.compile(remote, configuration());
+    expect(
+      File(_contents(local)).readAsStringSync(),
+      contains('exclude: ["vendor/LICENSE"], sources: ["vendor"]'),
+    );
+    expect(
+      File(_contents(remote)).readAsStringSync(),
+      isNot(contains('exclude')),
+    );
+  });
+
   test(
     testOn: '!windows',
     'installs a stable POSIX manifest compiler script',
