@@ -510,6 +510,7 @@ void main() {
             tools: _gateTools(root, runtime.tools),
           );
           final buildPlan = SwiftPmBuildPlan(
+            backend: runtime.backend,
             filesystem: runtime.buildPlan.filesystem,
             hostPolicy: runtime.hostPolicy,
             runner: runner,

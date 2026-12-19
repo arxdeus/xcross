@@ -8,6 +8,7 @@ import 'dart:typed_data';
 
 import 'package:cli_kit/composition/native_host.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
+import 'package:darwin_sdk_kit/target/simulator/simulator_build_platform.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
@@ -15,6 +16,9 @@ import 'package:xcross/src/host/shared/swiftpm/posix_artifact_filesystem.dart';
 import 'package:xcross/src/shared/swiftpm/assembly.dart';
 import 'package:xcross/src/shared/swiftpm/errors.dart';
 import 'package:xcross/src/shared/swiftpm/host_build_services.dart';
+import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
+import 'package:xcross/src/shared/swiftpm/package_types.dart';
+import 'package:xcross/src/shared/swiftpm/product_layout.dart';
 import 'package:xcross/src/shared/swiftpm/swift_build_artifacts.dart';
 
 @internal
@@ -64,6 +68,43 @@ void main() {
       fileSystem: PosixSwiftPmArtifactFileSystem(detectPlatformHost()),
     );
   });
+
+  test('layouts resolve simulator release products independently', () {
+    const target = IosDeploymentTarget(
+      '17.0',
+      platform: SimulatorBuildPlatform(),
+    );
+    const release = SwiftPmBuildConfiguration.release;
+    expect(
+      const NativeProductLayout().productsDirectory(root.path, target, release),
+      p.join(root.path, target.swiftSdkTriple, 'release'),
+    );
+    expect(
+      const SwiftBuildProductLayout().productsDirectory(
+        root.path,
+        target,
+        release,
+      ),
+      p.join(out, 'Products', 'Release-iphonesimulator'),
+    );
+  });
+
+  test(
+    'the native layout uses Modules and leaves unknown bundle resources unset',
+    () async {
+      await product('App').writeAsBytes(_binary(executable: true));
+      await Directory(p.join(products, 'Sample_Core.bundle')).create();
+      await Directory(p.join(products, 'Core.swiftmodule')).create();
+      final modules = await Directory(p.join(products, 'Modules')).create();
+      final result = await assembly.discoverExecutable(
+        products,
+        productName: 'App',
+        layout: const NativeProductLayout(),
+      );
+      expect(result.modulesPath, modules.path);
+      expect(result.resourceBundles.single.resources, isNull);
+    },
+  );
 
   test('ignores malformed projects without dropping valid packages', () async {
     final contents = {
@@ -116,7 +157,7 @@ void main() {
       final result = await assembly.discoverExecutable(
         products,
         productName: 'App',
-        swiftBuild: true,
+        layout: const SwiftBuildProductLayout(),
       );
       expect(result.executablePath, app.path);
       expect(result.modulesPath, products);
@@ -137,7 +178,7 @@ void main() {
       final library = await assembly.discoverAndRewriteDylibs(
         products,
         productName: 'Dyn',
-        swiftBuild: true,
+        layout: const SwiftBuildProductLayout(),
       );
       expect(library.libraryPath, dylib.path);
       expect(library.modulesDir, products);
@@ -167,7 +208,7 @@ commands:
           products,
           productName: 'Stat',
           staticLinkPlanProduct: 'Dyn',
-          swiftBuild: true,
+          layout: const SwiftBuildProductLayout(),
         ),
         throwsA(
           isA<SwiftPmError>().having(
@@ -214,7 +255,7 @@ commands:
         products,
         productName: 'Stat',
         staticLinkPlanProduct: 'Dyn',
-        swiftBuild: true,
+        layout: const SwiftBuildProductLayout(),
       );
       expect(result.libraryPath, archive.path);
       expect(result.modulesDir, isNull);
@@ -229,7 +270,7 @@ commands:
       assembly.discoverExecutable(
         products,
         productName: 'Missing',
-        swiftBuild: true,
+        layout: const SwiftBuildProductLayout(),
       ),
       throwsA(isA<SwiftPmError>()),
     );
@@ -239,7 +280,7 @@ commands:
         products,
         productName: 'Stat',
         staticLinkPlanProduct: 'Dyn',
-        swiftBuild: true,
+        layout: const SwiftBuildProductLayout(),
       ),
       throwsA(
         isA<SwiftPmError>().having(

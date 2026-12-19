@@ -44,6 +44,7 @@ import 'package:xcross/src/shared/swiftpm/apple_host_tools.dart';
 import 'package:xcross/src/shared/swiftpm/apple_tool_shims.dart';
 import 'package:xcross/src/shared/swiftpm/artifact_publication_coordinator.dart';
 import 'package:xcross/src/shared/swiftpm/artifact_transport.dart';
+import 'package:xcross/src/shared/swiftpm/backend.dart';
 import 'package:xcross/src/shared/swiftpm/checkout_manifest_normalizer.dart';
 import 'package:xcross/src/shared/swiftpm/host_policy.dart';
 import 'package:xcross/src/shared/swiftpm/librarian_resolver.dart';
@@ -714,6 +715,7 @@ final class SwiftBuilderFixtureHarness {
 
   SwiftPmPackageBuilder<PlatformHostInterface> createSwiftPmBuilder(
     SwiftAppTarget<PlatformHostInterface> target, {
+    SwiftPmBackend backend = const SwiftBuildBackend(),
     SwiftPmHostPolicy hostPolicy = const LinuxSwiftPmHostPolicy(),
   }) {
     final repo = DarwinSdkRepository<PlatformHostInterface>(
@@ -781,6 +783,7 @@ final class SwiftBuilderFixtureHarness {
           sdkIdentity: sdkIdentity,
         );
     final foundation = prepareSwiftPmFoundation(
+      backend: backend,
       hostBuildServices: hostBuildServices,
       librarianResolver: librarianResolver,
       policy: pmPolicy,

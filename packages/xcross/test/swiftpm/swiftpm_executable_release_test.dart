@@ -27,6 +27,7 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/composition/swiftpm/swiftpm_checkout.dart';
 import 'package:xcross/src/composition/swiftpm/swiftpm_foundation.dart';
+import 'package:xcross/src/host/linux/swiftpm/swiftpm_host_policy.dart';
 import 'package:xcross/src/host/shared/flutter/posix_toolchain_plugin_layout.dart';
 import 'package:xcross/src/host/shared/sdk/inherited_swift_environment.dart';
 import 'package:xcross/src/host/shared/swiftpm/artifact_publication_lock.dart';
@@ -45,6 +46,7 @@ import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
 import 'package:xcross/src/shared/swiftpm/apple_host_tools.dart';
 import 'package:xcross/src/shared/swiftpm/apple_tool_shims.dart';
 import 'package:xcross/src/shared/swiftpm/artifact_publication_coordinator.dart';
+import 'package:xcross/src/shared/swiftpm/backend.dart';
 import 'package:xcross/src/shared/swiftpm/build_plan.dart';
 import 'package:xcross/src/shared/swiftpm/checkout_manifest_normalizer.dart';
 import 'package:xcross/src/shared/swiftpm/errors.dart';
@@ -62,7 +64,6 @@ import 'package:xcross/src/target/iphone/swiftpm/iphone_swiftpm_target.dart';
 import 'package:xcross/src/target/shared/swiftpm/swiftpm_target_policy.dart';
 import 'package:xcross/src/target/simulator/swiftpm/simulator_swiftpm_target.dart';
 
-import 'support/native_swiftpm_host_policy.dart';
 import 'swiftpm_test_context.dart';
 
 const int _mhArm64 = 0x0100_000C;
@@ -447,6 +448,7 @@ SwiftPmRuntime<PlatformHostInterface> _createRecordingRuntime({
   required RecordingHostProcesses Function(HostProcessInterface) wrapProcesses,
   required Map<String, String> environment,
   required void Function(RecordingHostProcesses) attachRecorder,
+  SwiftPmBackend backend = const SwiftBuildBackend(),
   SwiftPmTargetPolicy<PlatformHostInterface> Function(PlatformHostInterface)?
   targetPolicy,
 }) {
@@ -521,7 +523,7 @@ SwiftPmRuntime<PlatformHostInterface> _createRecordingRuntime({
           runner,
           swiftEnvironment: const InheritedSwiftEnvironment(),
         )
-      : const NativeSwiftPmTestPolicy();
+      : const LinuxSwiftPmHostPolicy();
   const selectedIdentity = TestSwiftPmSdkIdentity();
   final coordinator = SwiftPmPublicationCoordinator(
     locks: FileSwiftPmPublicationLockProvider(artifactFileSystem),
@@ -553,6 +555,7 @@ SwiftPmRuntime<PlatformHostInterface> _createRecordingRuntime({
     librarianResolver: librarianResolver,
   );
   final foundation = prepareSwiftPmFoundation(
+    backend: backend,
     hostBuildServices: hostBuildServices,
     librarianResolver: librarianResolver,
     policy: policy,
@@ -603,6 +606,20 @@ void main() {
     expect(SwiftPmBuildConfiguration.release.manifestName, 'release.yaml');
   });
 
+  test('the same Linux host policy supports either backend', () {
+    const policy = LinuxSwiftPmHostPolicy();
+    const native = NativeSwiftPmBackend();
+    final defaultRuntime = testSwiftPmRuntime(hostPolicy: policy);
+    final nativeRuntime = testSwiftPmRuntime(
+      hostPolicy: policy,
+      backend: native,
+    );
+    expect(defaultRuntime.hostPolicy, same(nativeRuntime.hostPolicy));
+    expect(defaultRuntime.backend, isA<SwiftBuildBackend>());
+    expect(nativeRuntime.backend, same(native));
+    expect(nativeRuntime.buildPlan.backend, same(native));
+  });
+
   group('SwiftPmBuildPlan release and executable arguments', () {
     final runtime = testSwiftPmRuntime();
 
@@ -610,8 +627,11 @@ void main() {
       final debugArgs = runtime.buildPlan.swiftBuildArguments(
         packageDir: '/pkg',
         scratchPath: '/scratch',
-        swiftSdksPath: '/sdks',
-        iosSdk: '/ios.sdk',
+        setup: SwiftPmBackendSetup.installed(
+          sdk: '/ios.sdk',
+          swiftSdksPath: '/sdks',
+          triple: 'arm64-apple-ios',
+        ),
         frameworkSearchPaths: const [],
       );
       expect(debugArgs, containsAllInOrder(['--configuration', 'debug']));
@@ -620,8 +640,11 @@ void main() {
       final releaseArgs = runtime.buildPlan.swiftBuildArguments(
         packageDir: '/pkg',
         scratchPath: '/scratch',
-        swiftSdksPath: '/sdks',
-        iosSdk: '/ios.sdk',
+        setup: SwiftPmBackendSetup.installed(
+          sdk: '/ios.sdk',
+          swiftSdksPath: '/sdks',
+          triple: 'arm64-apple-ios',
+        ),
         frameworkSearchPaths: const ['/fw'],
         configuration: SwiftPmBuildConfiguration.release,
         extraSwiftBuildArguments: const ['--product', 'MyApp'],
@@ -841,7 +864,7 @@ void main() {
     setUp(() {
       tmp = Directory.systemTemp.createTempSync('swiftpm_exec_rel_');
       runtime = testSwiftPmRuntime(
-        hostPolicy: const NativeSwiftPmTestPolicy(),
+        backend: const NativeSwiftPmBackend(),
         environment: {...Platform.environment, 'XCROSS_CACHE_DIR': tmp.path},
         currentDirectory: tmp.path,
       );
@@ -950,6 +973,7 @@ void main() {
           () => runtime.assembly.discoverExecutable(
             releaseDir,
             productName: 'EmptyApp',
+            layout: runtime.backend.products,
           ),
           throwsA(isA<SwiftPmError>()),
         );
@@ -1942,6 +1966,7 @@ let package = Package(
   SwiftPmWorkspace? workspace;
   final runtime = _createRecordingRuntime(
     windowsPolicy: false,
+    backend: const NativeSwiftPmBackend(),
     innerHost: innerHost,
     sdkBundle: sdkBundle,
     fakeBinDir: fakeBin.path,

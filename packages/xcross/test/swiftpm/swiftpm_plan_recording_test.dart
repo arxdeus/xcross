@@ -11,6 +11,7 @@ import 'package:xcross/src/host/windows/swiftpm/windows_swift_plan_repair.dart';
 import 'package:xcross/src/shared/errors/build_error.dart';
 import 'package:xcross/src/shared/swiftpm/build_execution.dart';
 import 'package:xcross/src/shared/swiftpm/build_plan.dart';
+import 'package:xcross/src/shared/swiftpm/command_policy.dart';
 
 import 'swiftpm_test_context.dart';
 
@@ -88,6 +89,7 @@ void main() {
     );
     await execution.executeCommand(
       SwiftPmBuildCommand(
+        policy: const NativeCommandPolicy(),
         executable: tool,
         arguments: const ['--target', 'Layer'],
         environment: const {},
@@ -98,6 +100,35 @@ void main() {
     );
     expect(_calls(root), ['--target Layer']);
   }, skip: Platform.isWindows);
+
+  test(
+    'native retries after a repair and repairs again after success',
+    () async {
+      final calls = <String>[];
+      await const NativeCommandPolicy().run(
+        build: () async {
+          calls.add('build');
+          if (calls.length == 1) throw StateError('missing files');
+        },
+        repair: () async {
+          calls.add('repair');
+          return true;
+        },
+      );
+      expect(calls, ['build', 'repair', 'build', 'repair']);
+    },
+  );
+
+  test('Swift Build skips repair on success and failure', () async {
+    const policy = SwiftBuildCommandPolicy();
+    Future<bool> repair() async => fail('unexpected native repair');
+    await policy.run(build: () async {}, repair: repair);
+    final error = StateError('failed build');
+    await expectLater(
+      policy.run(build: () async => throw error, repair: repair),
+      throwsA(same(error)),
+    );
+  });
 
   group('Clang module cache race', _moduleCacheRaceTests);
 }
@@ -144,20 +175,21 @@ void _moduleCacheRaceTests() {
   Future<
     ({Directory root, Directory targetBuildDir, SwiftPmBuildCommand command})
   >
-  fixtureFor(String body, {bool swiftBuild = false}) async {
+  fixtureFor(
+    String body, {
+    SwiftPmCommandPolicy policy = const NativeCommandPolicy(),
+  }) async {
     final root = await Directory.systemTemp.createTemp('xcross-race-');
     addTearDown(() => root.delete(recursive: true));
     final scratch = Directory(p.join(root.path, 'scratch'))..createSync();
     final targetBuildDir = Directory(
-      swiftBuild
-          ? p.join(scratch.path, 'out', 'Products', 'Debug-iphoneos')
-          : p.join(scratch.path, 'arm64-apple-ios', 'debug'),
+      p.join(scratch.path, 'arm64-apple-ios', 'debug'),
     )..createSync(recursive: true);
     return (
       root: root,
       targetBuildDir: targetBuildDir,
       command: SwiftPmBuildCommand(
-        usesSwiftBuild: swiftBuild,
+        policy: policy,
         executable: _tool(root, body),
         arguments: const ['--target', 'Layer'],
         environment: const {},
@@ -174,43 +206,40 @@ void _moduleCacheRaceTests() {
     consumerRepair: _runtime.consumerRepair,
   );
 
-  for (final swiftBuild in [false, true]) {
-    test(
-      'clears only the ${swiftBuild ? 'Swift Build' : 'native'} cache and retries a race',
-      () async {
-        final fixture = await fixtureFor(
-          'if [ ! -f "\$(dirname "\$0")/raced" ]; then\n'
-          '  touch "\$(dirname "\$0")/raced"\n'
-          "  cat >&2 <<'MSG'\n$lostOutput\nMSG\n"
-          '  exit 1\n'
-          'fi\n'
-          'exit 0\n',
-          swiftBuild: swiftBuild,
-        );
-        final native = File(
-          p.join(
-            fixture.targetBuildDir.path,
-            'ModuleCache',
-            'X',
-            'ImageIO.pcm',
-          ),
-        )..createSync(recursive: true);
-        final swb = File(
-          p.join(
-            fixture.command.scratchPath,
-            'out',
-            'ModuleCache.noindex',
-            'X',
-            'ImageIO.pcm',
-          ),
-        )..createSync(recursive: true);
-        await execution().executeCommand(fixture.command);
-        expect(_calls(fixture.root), ['--target Layer', '--target Layer']);
-        expect(native.existsSync(), swiftBuild);
-        expect(swb.existsSync(), !swiftBuild);
-      },
-      skip: Platform.isWindows,
-    );
+  for (final (label, policy, remaining) in const [
+    ('native', NativeCommandPolicy(), ['Swift Build']),
+    ('Swift Build', SwiftBuildCommandPolicy(), ['native']),
+  ]) {
+    test('clears only the $label cache and retries a race', () async {
+      final fixture = await fixtureFor(
+        'if [ ! -f "\$(dirname "\$0")/raced" ]; then\n'
+        '  touch "\$(dirname "\$0")/raced"\n'
+        "  cat >&2 <<'MSG'\n$lostOutput\nMSG\n"
+        '  exit 1\n'
+        'fi\n'
+        'exit 0\n',
+        policy: policy,
+      );
+      final native = File(
+        p.join(fixture.targetBuildDir.path, 'ModuleCache', 'X', 'ImageIO.pcm'),
+      )..createSync(recursive: true);
+      final swb = File(
+        p.join(
+          fixture.command.scratchPath,
+          'out',
+          'ModuleCache.noindex',
+          'X',
+          'ImageIO.pcm',
+        ),
+      )..createSync(recursive: true);
+      final target = fixture.command.withArguments(const ['--target', 'Other']);
+      await execution().executeCommand(target);
+      expect(_calls(fixture.root), ['--target Other', '--target Other']);
+      expect([
+        if (native.existsSync()) 'native',
+        if (swb.existsSync()) 'Swift Build',
+      ], remaining);
+    }, skip: Platform.isWindows);
   }
 
   test('gives up after the configured number of races', () async {

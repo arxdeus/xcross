@@ -26,9 +26,9 @@ import 'package:xcross/src/shared/swift_app/project/swift_build_options.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_project.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_project_config.dart';
 import 'package:xcross/src/shared/swift_app/project/swiftpm_manifest_info.dart';
+import 'package:xcross/src/shared/swiftpm/backend.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 
-import '../../swiftpm/support/native_swiftpm_host_policy.dart';
 import 'support/swift_builder_fixtures.dart';
 
 void main() {
@@ -171,7 +171,7 @@ void main() {
         final toolchain = harness.resolveSyncFixtureToolchain(target);
         final swiftPmBuilder = harness.createSwiftPmBuilder(
           target,
-          hostPolicy: const NativeSwiftPmTestPolicy(),
+          backend: const NativeSwiftPmBackend(),
         );
         final resources = SwiftBundleResources(
           fileSystem: harness.host.fileSystem,

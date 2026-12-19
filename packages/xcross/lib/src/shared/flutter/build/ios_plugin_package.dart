@@ -53,7 +53,7 @@ Future<SwiftPmBuildResult?> assembleCachedFlutterPlugins({
   required SwiftPmArtifactFileSystem files,
   required String targetOutputDir,
   required Set<String> promotedProducts,
-  required String? nativeManifest,
+  required String? requiredManifest,
 }) async {
   final archive = files.file(
     p.join(targetOutputDir, 'lib$pluginsProductName.a'),
@@ -64,14 +64,14 @@ Future<SwiftPmBuildResult?> assembleCachedFlutterPlugins({
         (name) =>
             !files.file(p.join(targetOutputDir, 'lib$name.dylib')).existsSync(),
       ) ||
-      (nativeManifest != null && !files.file(nativeManifest).existsSync())) {
+      (requiredManifest != null &&
+          !files.file(requiredManifest).existsSync())) {
     return null;
   }
   try {
     return await assemble();
   } on MissingSwiftBuildLinkPlan catch (error) {
-    if (nativeManifest != null ||
-        error.product != '${pluginsProductName}LinkPlan') {
+    if (error.product != '${pluginsProductName}LinkPlan') {
       rethrow;
     }
     return null;
@@ -307,13 +307,9 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         variant = '$digest:';
       }
       final version = configuration == SwiftPmBuildConfiguration.release
-          ? 'static-v10'
-          : 'static-v3';
-      final backend = runtime.hostPolicy.usesSwiftBuild
-          ? 'swiftbuild'
-          : 'native';
-      final fingerprint =
-          '$backend:$version:${configuration.name}:$variant$inputs';
+          ? 'static-v11'
+          : 'static-v4';
+      final fingerprint = '$version:${configuration.name}:$variant$inputs';
       final fingerprintFile = runtime.artifactFileSystem.file(
         p.join(outputDir, '.xcross-build-fingerprint'),
       );
@@ -325,9 +321,10 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
           files: runtime.artifactFileSystem,
           targetOutputDir: targetOutputDir,
           promotedProducts: promotedProducts,
-          nativeManifest: runtime.hostPolicy.usesSwiftBuild
-              ? null
-              : p.join(workspace.scratch, configuration.manifestName),
+          requiredManifest: runtime.backend.cacheManifest(
+            workspace.scratch,
+            configuration,
+          ),
           assemble: () => builder.assemble(
             workspace: workspace,
             productName: pluginsProductName,

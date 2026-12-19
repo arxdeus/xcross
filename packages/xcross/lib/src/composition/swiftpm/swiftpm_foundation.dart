@@ -12,6 +12,7 @@ import 'package:xcross/src/shared/swiftpm/artifact_copy_policy.dart';
 import 'package:xcross/src/shared/swiftpm/artifact_filesystem.dart';
 import 'package:xcross/src/shared/swiftpm/artifact_publication_coordinator.dart';
 import 'package:xcross/src/shared/swiftpm/artifact_transport.dart';
+import 'package:xcross/src/shared/swiftpm/backend.dart';
 import 'package:xcross/src/shared/swiftpm/binary_layout.dart';
 import 'package:xcross/src/shared/swiftpm/binary_preparation.dart';
 import 'package:xcross/src/shared/swiftpm/binary_provenance.dart';
@@ -54,6 +55,7 @@ SwiftPmFoundation<T> prepareSwiftPmFoundation<T extends PlatformHostInterface>({
   required SwiftPmArtifactCopyPolicy copyPolicy,
   required SwiftPmCheckoutAttributes checkoutAttributes,
   required SwiftPmFilesystem<T> filesystem,
+  SwiftPmBackend backend = const SwiftBuildBackend(),
 }) {
   if (!identical(policy.target.host, runner.host)) {
     throw ArgumentError(
@@ -101,6 +103,7 @@ SwiftPmFoundation<T> prepareSwiftPmFoundation<T extends PlatformHostInterface>({
     responseFiles: SwiftPmResponseFileReader(fileSystem: artifactFileSystem),
   );
   final buildPlan = SwiftPmBuildPlan<T>(
+    backend: backend,
     filesystem: filesystem,
     hostPolicy: hostPolicy,
     runner: runner,

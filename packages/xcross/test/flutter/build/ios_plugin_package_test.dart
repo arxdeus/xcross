@@ -26,6 +26,7 @@ import 'package:xcross/src/shared/flutter/swiftpm/discovery.dart';
 import 'package:xcross/src/shared/flutter/swiftpm/manifest.dart';
 import 'package:xcross/src/shared/sdk/sdk_install_constants.dart';
 import 'package:xcross/src/shared/swiftpm/artifact_destination_publisher.dart';
+import 'package:xcross/src/shared/swiftpm/backend.dart';
 import 'package:xcross/src/shared/swiftpm/binary_provenance.dart';
 import 'package:xcross/src/shared/swiftpm/checkout.dart';
 import 'package:xcross/src/shared/swiftpm/filesystem.dart';
@@ -37,6 +38,7 @@ import 'package:xcross/src/shared/swiftpm/module_files.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
 import 'package:xcross/src/shared/swiftpm/plan_reader.dart';
 import 'package:xcross/src/shared/swiftpm/process_policy.dart';
+import 'package:xcross/src/shared/swiftpm/product_layout.dart';
 import 'package:xcross/src/shared/swiftpm/resource_manifest.dart';
 import 'package:xcross/src/shared/swiftpm/runtime.dart';
 import 'package:xcross/src/shared/swiftpm/source_fallback.dart';
@@ -126,10 +128,12 @@ void main() {
       final build = _swiftPmRuntime.buildPlan.swiftBuildArguments(
         packageDir: '/plugins',
         scratchPath: '/scratch',
-        swiftSdksPath: '/sdk',
-        iosSdk: '/simulator-sdk',
+        setup: SwiftPmBackendSetup.installed(
+          sdk: '/simulator-sdk',
+          swiftSdksPath: '/sdk',
+          triple: 'arm64-apple-ios-simulator',
+        ),
         frameworkSearchPaths: ['/ios-arm64_x86_64-simulator'],
-        swiftSdkTriple: 'arm64-apple-ios-simulator',
       );
       expect(
         build,
@@ -235,7 +239,7 @@ flutter:
             files: _swiftPmRuntime.artifactFileSystem,
             targetOutputDir: products,
             promotedProducts: const {'Shared'},
-            nativeManifest: nativeManifest,
+            requiredManifest: nativeManifest,
           ) !=
           null;
       final archive = File(p.join(products, 'libFlutterPluginsGenerated.a'))
@@ -265,12 +269,12 @@ flutter:
         files: _swiftPmRuntime.artifactFileSystem,
         targetOutputDir: products,
         promotedProducts: const {},
-        nativeManifest: null,
+        requiredManifest: null,
         assemble: () => _swiftPmRuntime.assembly.discoverAndRewriteDylibs(
           products,
           productName: product,
           staticLinkPlanProduct: plan,
-          swiftBuild: true,
+          layout: const SwiftBuildProductLayout(),
         ),
       );
       expect(await cached(), isNull);
@@ -4210,8 +4214,11 @@ let package = Package(
       final arguments = _windowsRuntime.buildPlan.swiftBuildArguments(
         packageDir: 'plugins',
         scratchPath: 'scratch',
-        swiftSdksPath: 'sdks',
-        iosSdk: 'iPhoneOS.sdk',
+        setup: SwiftPmBackendSetup.installed(
+          sdk: 'iPhoneOS.sdk',
+          swiftSdksPath: 'sdks',
+          triple: 'arm64-apple-ios',
+        ),
         frameworkSearchPaths: const [],
         configuration: configuration,
         extraSwiftBuildArguments: flutterPluginBuildArguments(
@@ -4281,10 +4288,13 @@ let package = Package(
       final arguments = _windowsRuntime.buildPlan.swiftBuildArguments(
         packageDir: 'plugins',
         scratchPath: 'scratch',
-        swiftSdksPath: 'xcross-swift-sdks',
-        iosSdk: 'iPhoneOS.sdk',
+        setup: SwiftPmBackendSetup.installed(
+          sdk: 'iPhoneOS.sdk',
+          swiftSdksPath: 'xcross-swift-sdks',
+          triple: 'arm64-apple-ios',
+          header: 'objective-c-compatibility.h',
+        ),
         frameworkSearchPaths: ['Flutter.xcframework/ios-arm64'],
-        objectiveCCompatibilityHeader: 'objective-c-compatibility.h',
         toolsetPath: 'toolset.json',
         linkerPath: '/usr/bin/ld64.lld',
       );
@@ -5224,8 +5234,11 @@ let package = Package(
         _swiftPmRuntime.buildPlan.swiftBuildArguments(
           packageDir: 'plugins',
           scratchPath: 'scratch',
-          swiftSdksPath: 'xcross-swift-sdks',
-          iosSdk: 'iPhoneOS.sdk',
+          setup: SwiftPmBackendSetup.installed(
+            sdk: 'iPhoneOS.sdk',
+            swiftSdksPath: 'xcross-swift-sdks',
+            triple: 'arm64-apple-ios',
+          ),
           frameworkSearchPaths: ['Flutter.xcframework/ios-arm64'],
 
           interopSearchPaths: ['-Xcc', '-I', '-Xcc', built],
@@ -5472,8 +5485,11 @@ module FirebaseFirestore {
           runtime.buildPlan.swiftBuildArguments(
             packageDir: 'plugins',
             scratchPath: 'scratch',
-            swiftSdksPath: 'xcross-swift-sdks',
-            iosSdk: 'iPhoneOS.sdk',
+            setup: SwiftPmBackendSetup.installed(
+              sdk: 'iPhoneOS.sdk',
+              swiftSdksPath: 'xcross-swift-sdks',
+              triple: 'arm64-apple-ios',
+            ),
             frameworkSearchPaths: ['Flutter.xcframework/ios-arm64'],
             toolsetPath: 'toolset.json',
           );
@@ -5692,8 +5708,11 @@ module FirebaseFirestore {
       final arguments = _swiftPmRuntime.buildPlan.swiftBuildArguments(
         packageDir: 'plugins',
         scratchPath: 'scratch',
-        swiftSdksPath: 'xcross-swift-sdks',
-        iosSdk: 'iPhoneOS.sdk',
+        setup: SwiftPmBackendSetup.installed(
+          sdk: 'iPhoneOS.sdk',
+          swiftSdksPath: 'xcross-swift-sdks',
+          triple: 'arm64-apple-ios',
+        ),
         frameworkSearchPaths: ['Flutter.xcframework/ios-arm64'],
         macroServerArguments: macros,
       );
@@ -5706,8 +5725,11 @@ module FirebaseFirestore {
         _swiftPmRuntime.buildPlan.swiftBuildArguments(
           packageDir: 'plugins',
           scratchPath: 'scratch',
-          swiftSdksPath: 'xcross-swift-sdks',
-          iosSdk: 'iPhoneOS.sdk',
+          setup: SwiftPmBackendSetup.installed(
+            sdk: 'iPhoneOS.sdk',
+            swiftSdksPath: 'xcross-swift-sdks',
+            triple: 'arm64-apple-ios',
+          ),
           frameworkSearchPaths: ['Flutter.xcframework/ios-arm64'],
         ),
         isNot(contains('-load-plugin-executable')),
@@ -5751,6 +5773,7 @@ module FirebaseFirestore {
       );
       final result = await _swiftPmRuntime.assembly.discoverAndRewriteDylibs(
         output.path,
+        layout: const NativeProductLayout(),
         productName: 'Plugins',
         staticLinkPlanProduct: 'PluginsLinkPlan',
       );
@@ -5778,6 +5801,7 @@ module FirebaseFirestore {
 
       final result = await _swiftPmRuntime.assembly.discoverAndRewriteDylibs(
         output.path,
+        layout: const NativeProductLayout(),
         productName: 'FlutterPluginsGenerated',
       );
 
@@ -5827,6 +5851,7 @@ module FirebaseFirestore {
 
       final result = await _swiftPmRuntime.assembly.discoverAndRewriteDylibs(
         output.path,
+        layout: const NativeProductLayout(),
         productName: 'FlutterPluginsGenerated',
       );
 
@@ -5855,6 +5880,7 @@ module FirebaseFirestore {
 
       final result = await _swiftPmRuntime.assembly.discoverAndRewriteDylibs(
         output.path,
+        layout: const NativeProductLayout(),
         productName: 'FlutterPluginsGenerated',
       );
 
@@ -5898,6 +5924,7 @@ module FirebaseFirestore {
 
       final result = await _swiftPmRuntime.assembly.discoverAndRewriteDylibs(
         output.path,
+        layout: const NativeProductLayout(),
         productName: 'FlutterPluginsGenerated',
       );
 
@@ -5950,6 +5977,7 @@ module FirebaseFirestore {
 
       final result = await _swiftPmRuntime.assembly.discoverAndRewriteDylibs(
         output.path,
+        layout: const NativeProductLayout(),
         productName: 'FlutterPluginsGenerated',
         packageIdentities: const {'flutter_soloud': 'flutter_soloud-5.1.2'},
       );
@@ -5982,6 +6010,7 @@ module FirebaseFirestore {
       // A reused build passes through again unchanged.
       final again = await _swiftPmRuntime.assembly.discoverAndRewriteDylibs(
         output.path,
+        layout: const NativeProductLayout(),
         productName: 'FlutterPluginsGenerated',
       );
       expect(again.dylibPaths, result.dylibPaths);
@@ -6043,6 +6072,7 @@ module FirebaseFirestore {
 
       final result = await _swiftPmRuntime.assembly.discoverAndRewriteDylibs(
         output.path,
+        layout: const NativeProductLayout(),
         productName: 'FlutterPluginsGenerated',
         packageIdentities: const {'file_picker': 'file_picker-1.0.4'},
       );

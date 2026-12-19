@@ -9,6 +9,8 @@ import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
+import 'package:xcross/src/shared/swiftpm/apple_tool_shims.dart';
+import 'package:xcross/src/shared/swiftpm/backend.dart';
 import 'package:xcross/src/shared/swiftpm/errors.dart';
 import 'package:xcross/src/shared/swiftpm/filesystem.dart';
 import 'package:xcross/src/shared/swiftpm/host_policy.dart';
@@ -16,16 +18,17 @@ import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/shared/swiftpm/ios_linker_compatibility.dart';
 import 'package:xcross/src/shared/swiftpm/open_apple_macros.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
-import 'package:xcross/src/shared/swiftpm/swift_build_destination.dart';
 
 @internal
 final class SwiftPmBuildPlan<T extends PlatformHostInterface> {
   SwiftPmBuildPlan({
+    required this.backend,
     required this.filesystem,
     required this.hostPolicy,
     required this.runner,
     required this.macroServer,
   });
+  final SwiftPmBackend backend;
   final SwiftPmFilesystem<T> filesystem;
   final SwiftPmHostPolicy hostPolicy;
   final ProcessRunner<T> runner;
@@ -182,6 +185,41 @@ final class SwiftPmBuildPlan<T extends PlatformHostInterface> {
     return build.swiftBuildArguments;
   }
 
+  /// Use the same tool resolution for the capability probe and real builds.
+  Future<SwiftPmBackendSetup> prepareBackend({
+    required AppleToolShimResolver<T> tools,
+    required String outputDir,
+    required IosDeploymentTarget target,
+    required String iosSdk,
+    required String? sdkBundle,
+    required String? linker,
+    required String? clang,
+    String? swiftCompiler,
+    String? archiver,
+  }) {
+    if (sdkBundle == null) {
+      return Future.value(
+        SwiftPmBackendSetup(
+          sdk: iosSdk,
+          xcodeTarget: target,
+          arguments: ['--triple', target.buildTriple, '--sdk', iosSdk],
+        ),
+      );
+    }
+    return backend.prepare<T>((
+      plan: this,
+      tools: tools,
+      outputDir: outputDir,
+      target: target,
+      iosSdk: iosSdk,
+      sdkBundle: sdkBundle,
+      linker: linker!,
+      clang: clang,
+      swiftCompiler: swiftCompiler,
+      archiver: archiver,
+    ));
+  }
+
   Future<String> writeObjectiveCCompatibilityHeader(String outputDir) async {
     final path = p.join(outputDir, '.xcross', 'objective-c-compatibility.h');
     await filesystem.artifactFileSystem
@@ -199,116 +237,87 @@ final class SwiftPmBuildPlan<T extends PlatformHostInterface> {
   List<String> swiftBuildArguments({
     required String packageDir,
     required String scratchPath,
-    required String? swiftSdksPath,
-    required String iosSdk,
+    required SwiftPmBackendSetup setup,
     required List<String> frameworkSearchPaths,
-    String swiftSdkTriple = 'arm64-apple-ios',
-    SwiftBuildDestination? destination,
-    IosDeploymentTarget? xcodeTarget,
     SwiftPmBuildConfiguration configuration = SwiftPmBuildConfiguration.debug,
-    String? objectiveCCompatibilityHeader,
     String? toolsetPath,
     String? linkerPath,
     List<String> interopSearchPaths = const [],
     List<String> macroServerArguments = const [],
     List<String> extraSwiftBuildArguments = const [],
-  }) => [
-    ...hostPolicy.buildPrefix,
-    '--package-path',
-    packageDir,
-    '--build-system',
-    if (hostPolicy.usesSwiftBuild) 'swiftbuild' else 'native',
-    '--configuration',
-    configuration.directoryName,
-    // A debug build with DWARF makes swift-driver plan a dSYM job for Darwin
-    // targets, and that job needs a `dsymutil` no cross host is guaranteed to
-    // have ("error: unableToFind(tool: \"dsymutil\")" on Linux). Nothing here
-    // consumes a dSYM — only the dylibs are collected — and the Runner is
-    // compiled without debug info too, so drop it instead of adding a tool
-    // requirement.
-    if (xcodeTarget == null) ...['-debug-info-format', 'none'],
-    if (xcodeTarget != null) ...[
-      '--triple',
-      xcodeTarget.buildTriple,
-      '--sdk',
-      iosSdk,
-    ] else if (destination != null) ...[
-      '--triple',
-      destination.triple,
-      '--sdk',
-      destination.sdk,
-      '-Xswiftc',
-      '-resource-dir',
-      '-Xswiftc',
-      destination.resources,
-      '-Xswiftc',
-      '-Xfrontend',
-      '-Xswiftc',
-      '-enable-cross-import-overlays',
-    ] else ...[
-      '--swift-sdks-path',
-      swiftSdksPath!,
-      '--swift-sdk',
-      swiftSdkTriple,
-    ],
-    if (toolsetPath != null) ...['--toolset', toolsetPath],
-    '--scratch-path',
-    scratchPath,
-    ...hostPolicy.buildArguments,
-    ...interopSearchPaths,
-    ...macroServerArguments,
-    if (xcodeTarget == null) ...[
-      '-Xswiftc',
-      '-sdk',
-      '-Xswiftc',
-      iosSdk,
-      '-Xcc',
-      '-isysroot',
-      '-Xcc',
-      iosSdk,
-    ],
-    if (objectiveCCompatibilityHeader != null) ...[
-      '-Xcc',
-      '-include',
-      '-Xcc',
-      objectiveCCompatibilityHeader,
-    ],
-    for (final path in frameworkSearchPaths) ...[
-      '-Xswiftc',
-      '-F',
-      '-Xswiftc',
-      path,
-    ],
-    for (final path in frameworkSearchPaths) ...['-Xcc', '-F', '-Xcc', path],
-    if (xcodeTarget != null) ...[
-      // Only direct linker flags reach the Xcode link task.
-      if (!extraSwiftBuildArguments.contains('--disable-local-rpath'))
-        '--disable-local-rpath',
-      for (final flag in [
-        '-ObjC',
-        '-headerpad_max_install_names',
-        '-platform_version',
-        xcodeTarget.linkerPlatform,
-        xcodeTarget.version,
-        darwinSdkVersion(iosSdk) ?? defaultDarwinSdkVersion,
-      ]) ...['-Xlinker', flag],
-    ] else ...[
-      '-Xswiftc',
-      '-Xclang-linker',
-      '-Xswiftc',
-      '-isysroot',
-      '-Xswiftc',
-      '-Xclang-linker',
-      '-Xswiftc',
-      iosSdk,
-      ...objectiveCLinkerSwiftDriverArguments,
-    ],
-    ...hostPolicy.linkerArguments,
-    // The link runs through the toolchain's own clang, which resolves
-    // `-use-ld=lld` to the `ld64.lld` sitting next to itself, the toolchain's
-    // one that refuses iOS (see [resolveLd64Lld]). `--ld-path` overrides that
-    // choice with the stock LLVM linker.
-    if (linkerPath != null) ...hostPolicy.linkerPathArguments(linkerPath),
-    ...extraSwiftBuildArguments,
-  ];
+  }) {
+    final xcodeTarget = setup.xcodeTarget;
+    final iosSdk = setup.sdk;
+    return [
+      ...hostPolicy.buildPrefix,
+      '--package-path',
+      packageDir,
+      '--build-system',
+      backend.name,
+      '--configuration',
+      configuration.directoryName,
+      // A debug build with DWARF makes swift-driver plan a dSYM job for Darwin
+      // targets, and that job needs a `dsymutil` no cross host is guaranteed to
+      // have ("error: unableToFind(tool: \"dsymutil\")" on Linux). Nothing here
+      // consumes a dSYM — only the dylibs are collected — and the Runner is
+      // compiled without debug info too, so drop it instead of adding a tool
+      // requirement.
+      if (xcodeTarget == null) ...['-debug-info-format', 'none'],
+      ...setup.arguments,
+      if (toolsetPath != null) ...['--toolset', toolsetPath],
+      '--scratch-path',
+      scratchPath,
+      ...hostPolicy.buildArguments,
+      ...interopSearchPaths,
+      ...macroServerArguments,
+      if (xcodeTarget == null) ...[
+        '-Xswiftc',
+        '-sdk',
+        '-Xswiftc',
+        iosSdk,
+        '-Xcc',
+        '-isysroot',
+        '-Xcc',
+        iosSdk,
+      ],
+      ...setup.clangArguments,
+      for (final path in frameworkSearchPaths) ...[
+        '-Xswiftc',
+        '-F',
+        '-Xswiftc',
+        path,
+      ],
+      for (final path in frameworkSearchPaths) ...['-Xcc', '-F', '-Xcc', path],
+      if (xcodeTarget != null) ...[
+        // Only direct linker flags reach the Xcode link task.
+        if (!extraSwiftBuildArguments.contains('--disable-local-rpath'))
+          '--disable-local-rpath',
+        for (final flag in [
+          '-ObjC',
+          '-headerpad_max_install_names',
+          '-platform_version',
+          xcodeTarget.linkerPlatform,
+          xcodeTarget.version,
+          darwinSdkVersion(iosSdk) ?? defaultDarwinSdkVersion,
+        ]) ...['-Xlinker', flag],
+      ] else ...[
+        '-Xswiftc',
+        '-Xclang-linker',
+        '-Xswiftc',
+        '-isysroot',
+        '-Xswiftc',
+        '-Xclang-linker',
+        '-Xswiftc',
+        iosSdk,
+        ...objectiveCLinkerSwiftDriverArguments,
+      ],
+      ...hostPolicy.linkerArguments,
+      // The link runs through the toolchain's own clang, which resolves
+      // `-use-ld=lld` to the `ld64.lld` sitting next to itself, the toolchain's
+      // one that refuses iOS (see [resolveLd64Lld]). `--ld-path` overrides that
+      // choice with the stock LLVM linker.
+      if (linkerPath != null) ...hostPolicy.linkerPathArguments(linkerPath),
+      ...extraSwiftBuildArguments,
+    ];
+  }
 }

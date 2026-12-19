@@ -5,7 +5,6 @@
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
-import 'package:path/path.dart' as p;
 import 'package:xcross/src/host/windows/swiftpm/windows_swift_plan_repair.dart';
 import 'package:xcross/src/shared/swiftpm/build_execution.dart';
 import 'package:xcross/src/shared/swiftpm/interop_consumer_repair.dart';
@@ -53,29 +52,15 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
 
   @override
   Future<void> execute(SwiftPmBuildCommand command) => executeCommand(command);
-  Future<void> executeCommand(SwiftPmBuildCommand command) async {
-    if (command.usesSwiftBuild) {
-      await _build(command);
-      return;
-    }
-    try {
-      await _build(command);
-    } on Object {
-      if (!await repair.repairWindowsGeneratedBuildFiles(
-        command.scratchPath,
-        command.targetBuildDir,
-        configuration: command.configuration,
-      )) {
-        rethrow;
-      }
-      await _build(command);
-    }
-    await repair.repairWindowsGeneratedBuildFiles(
-      command.scratchPath,
-      command.targetBuildDir,
-      configuration: command.configuration,
-    );
-  }
+  Future<void> executeCommand(SwiftPmBuildCommand command) =>
+      command.policy.run(
+        build: () => _build(command),
+        repair: () => repair.repairWindowsGeneratedBuildFiles(
+          command.scratchPath,
+          command.targetBuildDir,
+          configuration: command.configuration,
+        ),
+      );
 
   Future<void> _build(SwiftPmBuildCommand command) async {
     for (var attempt = 1; ; attempt++) {
@@ -103,9 +88,10 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
   /// Drops the implicit module cache so the retry rebuilds every `.pcm` from
   /// scratch instead of tripping over the half-written or duplicated one.
   Future<void> _clearModuleCache(SwiftPmBuildCommand command) async {
-    final path = command.usesSwiftBuild
-        ? p.join(command.scratchPath, 'out', 'ModuleCache.noindex')
-        : p.join(command.targetBuildDir, 'ModuleCache');
+    final path = command.policy.moduleCachePath(
+      scratchPath: command.scratchPath,
+      targetBuildDir: command.targetBuildDir,
+    );
     final cache = runner.host.fileSystem.directory(
       runner.host.paths.ioPath(path),
     );

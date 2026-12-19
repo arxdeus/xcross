@@ -21,8 +21,6 @@ final class WindowsSwiftPmHostPolicy implements SwiftPmHostPolicy {
   final SwiftEnvironmentHostInterface swiftEnvironment;
   final WindowsSwiftPlanRepair repairs;
   @override
-  bool get usesSwiftBuild => true;
-  @override
   String? get xcodeSdkTool => null;
   @override
   Future<Map<String, String>> hostEnvironment() =>

@@ -4,13 +4,11 @@
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
-import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/swiftpm/build_driver.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/shared/swiftpm/open_apple_macros.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
 import 'package:xcross/src/shared/swiftpm/runtime.dart';
-import 'package:xcross/src/shared/swiftpm/swift_build_artifacts.dart';
 import 'package:xcross/src/shared/swiftpm/swiftpm_workspace.dart';
 import 'package:xcross/src/target/shared/swiftpm/swiftpm_target_policy.dart';
 
@@ -47,17 +45,11 @@ final class SwiftPmPackageBuilder<T extends PlatformHostInterface> {
     SwiftPmWorkspace workspace,
     IosDeploymentTarget deploymentTarget, {
     SwiftPmBuildConfiguration configuration = SwiftPmBuildConfiguration.debug,
-  }) => engine.hostPolicy.usesSwiftBuild
-      ? SwiftBuildArtifacts.productsDirectory(
-          workspace.scratch,
-          deploymentTarget,
-          configuration,
-        )
-      : p.join(
-          workspace.scratch,
-          deploymentTarget.swiftSdkTriple,
-          configuration.directoryName,
-        );
+  }) => engine.backend.products.productsDirectory(
+    workspace.scratch,
+    deploymentTarget,
+    configuration,
+  );
 
   /// SwiftPM's debug output directory for [deploymentTarget] in [workspace].
   String targetDebugDirectory(
@@ -101,12 +93,7 @@ final class SwiftPmPackageBuilder<T extends PlatformHostInterface> {
       configuration: configuration,
       allowModuleWarmup: allowModuleWarmup,
       extraSwiftBuildArguments: [
-        // Swift Build needs both products to supply the static link flags.
-        if (staticLinkPlanProduct != null &&
-            !engine.hostPolicy.usesSwiftBuild) ...[
-          '--product',
-          productName,
-        ],
+        ...engine.backend.libraryArguments(productName, staticLinkPlanProduct),
         ...extraSwiftBuildArguments,
       ],
       interopTargetCandidates: interopTargetCandidates,
@@ -231,7 +218,7 @@ final class SwiftPmPackageBuilder<T extends PlatformHostInterface> {
     productName: productName,
     configuration: configuration,
     manifestName: configuration.manifestName,
-    swiftBuild: engine.hostPolicy.usesSwiftBuild,
+    layout: engine.backend.products,
     packageIdentities: packageIdentities,
     staticLinkPlanProduct: staticLinkPlanProduct,
     promotedProducts: promotedProducts,
@@ -256,7 +243,7 @@ final class SwiftPmPackageBuilder<T extends PlatformHostInterface> {
     executableName: executableName,
     configuration: configuration,
     manifestName: configuration.manifestName,
-    swiftBuild: engine.hostPolicy.usesSwiftBuild,
+    layout: engine.backend.products,
     packageIdentities: packageIdentities,
   );
 }

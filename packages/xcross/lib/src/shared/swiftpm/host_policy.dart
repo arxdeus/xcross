@@ -8,8 +8,6 @@ import 'package:xcross/src/shared/swiftpm/package_types.dart';
 
 @internal
 abstract interface class SwiftPmHostPolicy {
-  bool get usesSwiftBuild;
-
   /// Path to the system xcrun, or null on hosts without Xcode.
   String? get xcodeSdkTool;
   String artifactIdentity(String value);
