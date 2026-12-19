@@ -261,8 +261,6 @@ void _moduleCacheRaceTests() {
     ('Foundation accessor', accessor),
     ('nested SDK import in a Foundation accessor', nestedImport),
     ('nested SDK import in a plugin header', pluginImport),
-    ('locked resource bundle', lockedBundle),
-    ('multiple locked resource bundles', lockedBundles),
   ]) {
     for (final persistent in [false, true]) {
       test(
@@ -299,40 +297,30 @@ void _moduleCacheRaceTests() {
     }
   }
 
-  test(
-    'continues past different locked bundles but never retries one twice',
-    () async {
-      final other = lockedBundle.replaceFirst(
-        'AppAuth_AppAuth',
-        'Other Resource',
-      );
-      final same = lockedBundle.replaceFirst(
-        'AppAuth_AppAuth',
-        'appauth_appauth',
-      );
-      for (final last in [null, same, lockedBundles, 'error: source failure']) {
-        final fixture = await fixtureFor(
-          '',
-          policy: const SwiftBuildCommandPolicy(),
-        );
-        var calls = 0;
-        final result = execution().runWithRetries(fixture.command, () async {
-          calls++;
-          if (calls == 1) throw CliError(lockedBundle);
-          if (calls == 2) throw CliError(other);
-          if (last != null) throw CliError(last);
-        });
-        if (last == null) {
-          await result;
-        } else {
-          await expectLater(result, throwsA(isA<CliError>()));
-        }
-        expect(calls, 3);
-      }
-    },
-  );
+  test('retries distinct SDK modules and the assertion once each', () async {
+    final fixture = await fixtureFor(
+      '',
+      policy: const SwiftBuildCommandPolicy(),
+    );
+    final repeated = CliError(nestedImport);
+    final failures = [
+      CliError(accessor),
+      CliError(pluginImport),
+      CliError(crash),
+      repeated,
+    ];
+    var calls = 0;
+    await expectLater(
+      execution().runWithRetries(
+        fixture.command,
+        () => throw failures[calls++],
+      ),
+      throwsA(same(repeated)),
+    );
+    expect(calls, failures.length);
+  });
 
-  test('bounds retries even if every bundle lock is new', () async {
+  test('bounds retries even if every SDK module is new', () async {
     final fixture = await fixtureFor(
       '',
       policy: const SwiftBuildCommandPolicy(),
@@ -342,9 +330,7 @@ void _moduleCacheRaceTests() {
       execution().runWithRetries(fixture.command, () {
         calls++;
         if (calls > 6) fail('unbounded retry');
-        throw CliError(
-          lockedBundle.replaceFirst('AppAuth_AppAuth', 'Product$calls'),
-        );
+        throw CliError(pluginImport.replaceAll('UIKit', 'Product$calls'));
       }),
       throwsA(isA<CliError>()),
     );
@@ -369,19 +355,8 @@ void _moduleCacheRaceTests() {
         (swb, pluginImport.replaceFirst('CompileC', 'SwiftCompile')),
         (swb, pluginImport.replaceFirst('fatal error:', 'error:')),
         (const NativeCommandPolicy(), lockedBundle),
-        (swb, lockedBundle.replaceFirst('Touch', 'CompileC')),
-        (swb, lockedBundle.replaceFirst('.bundle', '.dylib')),
-        (swb, lockedBundle.replaceFirst('cannot access', 'cannot find')),
-        (swb, lockedBundles.replaceFirst('cannot access', 'cannot find')),
-        (swb, lockedBundles.replaceFirst('Touch', 'CompileC')),
-        (swb, 'error: other failure\n$lockedBundle'),
-        (
-          swb,
-          lockedBundle.replaceFirst(
-            'error: Touch',
-            'error: bad source\nerror: Touch',
-          ),
-        ),
+        (swb, lockedBundle),
+        (swb, lockedBundles),
         (swb, accessor.replaceFirst('DerivedSources', 'Sources')),
         (swb, nestedImport.replaceFirst('.sdk', '.vendor')),
         (

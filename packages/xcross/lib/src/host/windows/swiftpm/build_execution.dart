@@ -75,12 +75,9 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
     ).hasMatch(text);
   }
 
-  static ({String reason, Set<String> keys})? _transientFailure(Object error) {
+  static String? _transientFailure(Object error) {
     if (_isSmallVectorAssertion(error)) {
-      return (
-        reason: 'hit the LLVM SmallVector assertion',
-        keys: {'assertion'},
-      );
+      return 'hit the LLVM SmallVector assertion';
     }
     if (error is! CliError ||
         !error.message.startsWith('command failed (1): ')) {
@@ -104,40 +101,15 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
           (line) => !line.startsWith('warning: ') && diagnostic.hasMatch(line),
         )
         .toList();
-    if (errors.isEmpty ||
+    if (errors.length < 3 ||
         errors.last != 'error: Build failed' ||
+        !errors[errors.length - 2].startsWith('error: CompileC ') ||
         errors.any((line) => diagnostic.allMatches(line).length != 1)) {
       return null;
     }
-    // On Windows Swift Build touches a bundle via `copy /b bundle +,,`,
-    // which also opens the files in it and can hit a sharing violation.
-    const sharingViolation =
-        'The process cannot access the file because it is being used by another process.';
-    final failures = errors.length - 1;
-    if (failures > 0 && sharingViolation.allMatches(text).length == failures) {
-      final paths = <String>{};
-      for (final line in errors.take(failures)) {
-        final path = _bundleTouch.firstMatch(line)?.group(1);
-        if (path == null) return null;
-        paths.add(path.toLowerCase().replaceAll('//', '/'));
-      }
-      return (reason: 'could not touch a locked resource bundle', keys: paths);
-    }
-    if (failures >= 2 && errors[failures - 1].startsWith('error: CompileC ')) {
-      final module = _failedSdkImport(text, errors.sublist(0, failures - 1));
-      if (module != null) {
-        return (
-          reason: 'failed importing SDK module $module',
-          keys: {'sdk:$module'},
-        );
-      }
-    }
-    return null;
+    final module = _failedSdkImport(text, errors.sublist(0, errors.length - 2));
+    return module == null ? null : 'failed importing SDK module $module';
   }
-
-  static final _bundleTouch = RegExp(
-    r'^error: Touch (.+\.bundle) failed with a nonzero exit code\.',
-  );
 
   static final _sdkImportFailure = RegExp(
     r'\.sdk/System/Library/Frameworks/(\w+)\.framework/Headers/[^:]+\.h:\d+:\d+: '
@@ -219,9 +191,8 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
       ),
       retryTransientFailure: (error) {
         final failure = _transientFailure(error);
-        if (failure == null || failure.keys.any(retried.contains)) return false;
-        retried.addAll(failure.keys);
-        runner.log.logTrace('swift-build ${failure.reason}, retrying');
+        if (failure == null || !retried.add(failure)) return false;
+        runner.log.logTrace('swift-build $failure, retrying');
         return true;
       },
     );
