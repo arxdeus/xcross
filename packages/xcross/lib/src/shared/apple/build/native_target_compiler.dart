@@ -437,6 +437,13 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
     return dirs;
   }
 
+  static bool _usesCxxInterop(NativeTargetRequest request) =>
+      request.otherSwiftFlags.any(
+        (flag) =>
+            flag.startsWith('-cxx-interoperability-mode=') &&
+            flag != '-cxx-interoperability-mode=off',
+      );
+
   /// Builds `clang`/`clang++ -c` arguments for a single C/ObjC/C++/ObjC++ unit.
   static List<String> buildCUnitCompileArguments({
     required AppleNativeToolchain toolchain,
@@ -635,7 +642,12 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
         toolchain.sdkPath,
       ]);
     }
-    if (toolchain.clangBuiltinsDir case final builtins?) {
+    // With C++ interop the Clang importer must find libc++'s <stddef.h> and
+    // friends before the builtin ones (`<cstddef> tried including <stddef.h>
+    // but didn't find libc++'s <stddef.h> header`); -resource-dir already
+    // gives it the builtins in that order.
+    if (toolchain.clangBuiltinsDir case final builtins?
+        when !_usesCxxInterop(request)) {
       args.addAll(['-Xcc', '-isystem', '-Xcc', builtins]);
     }
     if (isExtension && request.appExtensionCompileFlags) {
@@ -1001,7 +1013,12 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
       '-Xcc',
       toolchain.sdkPath,
     ]);
-    if (toolchain.clangBuiltinsDir case final builtins?) {
+    // With C++ interop the Clang importer must find libc++'s <stddef.h> and
+    // friends before the builtin ones (`<cstddef> tried including <stddef.h>
+    // but didn't find libc++'s <stddef.h> header`); -resource-dir already
+    // gives it the builtins in that order.
+    if (toolchain.clangBuiltinsDir case final builtins?
+        when !_usesCxxInterop(request)) {
       args.addAll(['-Xcc', '-isystem', '-Xcc', builtins]);
     }
     if (request.productKind == NativeTargetProductKind.appExtension &&
