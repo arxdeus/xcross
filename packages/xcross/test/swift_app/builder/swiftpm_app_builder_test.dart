@@ -339,6 +339,7 @@ void main() {
         late final String sdk;
         var probes = 0;
         final harness = SwiftBuilderFixtureHarness.create(
+          swiftBuildUsesTripleDirectory: legacy,
           onToolRun: (tool, arguments, _) {
             if (tool == 'swift' && arguments.contains('--version')) {
               probes++;
@@ -353,14 +354,6 @@ void main() {
             }
             expect(arguments, containsAllInOrder(['--sdk', 'iphonesimulator']));
             return CapturedProcess(0, '$sdk\n', '');
-          },
-          onSwiftBuild: (args, out, scratch) {
-            if (!legacy || !args.contains('SimApp')) return;
-            final destination = Directory(scratch).uri.resolve(
-              'arm64-apple-ios-simulator/Products/Debug-iphonesimulator/',
-            );
-            Directory.fromUri(destination).parent.createSync(recursive: true);
-            Directory(out).renameSync(destination.toFilePath());
           },
         );
         addTearDown(harness.dispose);

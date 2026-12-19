@@ -213,6 +213,7 @@ final class FixtureProcessHandler implements HostProcessInterface {
     required this.fakeBinDir,
     required this.paths,
     required this.swiftResourceDir,
+    this.swiftBuildUsesTripleDirectory = false,
     this.onSwiftBuild,
     this.onToolRun,
   });
@@ -221,6 +222,7 @@ final class FixtureProcessHandler implements HostProcessInterface {
   final String fakeBinDir;
   final HostPathsInterface paths;
   final String swiftResourceDir;
+  final bool swiftBuildUsesTripleDirectory;
   final void Function(
     List<String> arguments,
     String outputDir,
@@ -419,7 +421,12 @@ final class FixtureProcessHandler implements HostProcessInterface {
         : 'iphoneos';
     final configuration = config == 'release' ? 'Release' : 'Debug';
     final outDir = swiftBuild
-        ? ctx.join(scratchDir, 'out', 'Products', '$configuration-$platform')
+        ? ctx.join(
+            scratchDir,
+            swiftBuildUsesTripleDirectory ? tripleDir : 'out',
+            'Products',
+            '$configuration-$platform',
+          )
         : tripleIdx >= 0
         ? ctx.join(scratchDir, tripleDir, config)
         : ctx.join(scratchDir, config);
@@ -548,6 +555,7 @@ final class SwiftBuilderFixtureHarness {
   });
 
   factory SwiftBuilderFixtureHarness.create({
+    bool swiftBuildUsesTripleDirectory = false,
     void Function(List<String> arguments, String outputDir, String scratchDir)?
     onSwiftBuild,
     CapturedProcess? Function(
@@ -623,6 +631,7 @@ final class SwiftBuilderFixtureHarness {
       fakeBinDir: fakeBinDir,
       paths: hostPaths,
       swiftResourceDir: swiftResourceDir,
+      swiftBuildUsesTripleDirectory: swiftBuildUsesTripleDirectory,
       onSwiftBuild: onSwiftBuild,
       onToolRun: onToolRun,
     );
