@@ -213,44 +213,67 @@ void _moduleCacheRaceTests() {
       'warning: deprecated option\r\n'
       'Assertion failed: idx < size(), file C:\\llvm\\include\\llvm/ADT/SmallVector.h, line 292\r\n';
 
-  for (final persistent in [false, true]) {
-    test(
-      'SmallVector assertion retries once without clearing cache (persistent: $persistent)',
-      () async {
-        final fixture = await fixtureFor(
-          '',
-          policy: const SwiftBuildCommandPolicy(),
-        );
-        final marker = File(
-          p.join(
-            fixture.command.scratchPath,
-            'out',
-            'ModuleCache.noindex',
-            'SDK.pcm',
-          ),
-        )..createSync(recursive: true);
-        var calls = 0;
-        final result = execution().runWithRetries(fixture.command, () async {
-          calls++;
-          if (calls == 1 || persistent) throw CliError(crash);
-        });
-        if (persistent) {
-          await expectLater(result, throwsA(isA<CliError>()));
-        } else {
-          await result;
-        }
-        expect(calls, 2);
-        expect(marker.existsSync(), isTrue);
-      },
-    );
+  const accessor =
+      'command failed (1): swift-build.EXE --build-system swiftbuild\r\n'
+      '11 | extension FlutterError: Error { }\r\n'
+      r'C:\scratch\out\Intermediates.noindex\Layer.build\DerivedSources\resource_bundle_accessor.h:1:9: '
+      "fatal error: could not build module 'Foundation'\r\n"
+      'error: CompileC Layer.o Layer.m\r\n'
+      'error: Build failed\r\n';
+
+  for (final (label, message) in [
+    ('SmallVector assertion', crash),
+    ('Foundation accessor', accessor),
+  ]) {
+    for (final persistent in [false, true]) {
+      test(
+        '$label retries once without clearing cache (persistent: $persistent)',
+        () async {
+          final fixture = await fixtureFor(
+            '',
+            policy: const SwiftBuildCommandPolicy(),
+          );
+          final marker = File(
+            p.join(
+              fixture.command.scratchPath,
+              'out',
+              'ModuleCache.noindex',
+              'SDK.pcm',
+            ),
+          )..createSync(recursive: true);
+          var calls = 0;
+          final secondFailure = CliError(message);
+          final result = execution().runWithRetries(fixture.command, () async {
+            calls++;
+            if (calls == 1) throw CliError(message);
+            if (persistent) throw secondFailure;
+          });
+          if (persistent) {
+            await expectLater(result, throwsA(same(secondFailure)));
+          } else {
+            await result;
+          }
+          expect(calls, 2);
+          expect(marker.existsSync(), isTrue);
+        },
+      );
+    }
   }
 
   test(
-    'assertion recovery excludes native builds and unrelated failures',
+    'one-shot recovery excludes native builds and unrelated failures',
     () async {
       const swb = SwiftBuildCommandPolicy();
       for (final (policy, message) in [
         (const NativeCommandPolicy(), crash),
+        (const NativeCommandPolicy(), accessor),
+        (swb, accessor.replaceFirst('DerivedSources', 'Sources')),
+        (swb, accessor.replaceFirst('Foundation', 'UIKit')),
+        (swb, accessor.replaceFirst('CompileC', 'SwiftCompile')),
+        (swb, accessor.replaceFirst('(1)', '(2)')),
+        (swb, '${accessor}Layer.m:3:4: error: undeclared identifier'),
+        (swb, '${accessor}warning: SDK path does not exist'),
+        (swb, '${accessor}swift build timed out and was killed'),
         (swb, crash.split('Assertion').first),
         (swb, crash.replaceFirst('-1073741795', '1')),
         (swb, crash.replaceFirst('292', '2920')),

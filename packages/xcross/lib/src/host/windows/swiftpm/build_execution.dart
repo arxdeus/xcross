@@ -75,6 +75,37 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
     ).hasMatch(text);
   }
 
+  // Swift Build can report only the generated accessor's Foundation import
+  // and two task summaries. Never retry a more specific compiler diagnostic.
+  static bool _isAccessorFailure(Object error) {
+    if (error is! CliError ||
+        !error.message.startsWith('command failed (1): ')) {
+      return false;
+    }
+    final text = error.message.replaceAll(r'\', '/');
+    if (RegExp(
+      r'and was killed|timed out|sdk[^\n]*(?:not found|does not exist|missing|unavailable)|'
+      r'(?:missing|unable to find|cannot find|could not find|no such) [^\n]*sdk',
+      caseSensitive: false,
+    ).hasMatch(text)) {
+      return false;
+    }
+    // A word boundary ignores echoed Swift declarations like FlutterError:.
+    final diagnostic = RegExp(r'\berror:', caseSensitive: false);
+    final errors = text
+        .split('\n')
+        .where(diagnostic.hasMatch)
+        .map((line) => line.trim())
+        .toList();
+    return errors.length == 3 &&
+        errors.first.endsWith(
+          "/DerivedSources/resource_bundle_accessor.h:1:9: fatal error: could not build module 'Foundation'",
+        ) &&
+        errors[1].startsWith('error: CompileC ') &&
+        errors.last == 'error: Build failed' &&
+        errors.every((line) => diagnostic.allMatches(line).length == 1);
+  }
+
   Future<void> executeCommand(SwiftPmBuildCommand command) => runWithRetries(
     command,
     () => runner.runChecked(
@@ -117,6 +148,12 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
         configuration: command.configuration,
       ),
       retryServiceCrash: (error) {
+        if (_isAccessorFailure(error)) {
+          runner.log.logTrace(
+            'swift-build failed importing Foundation in a generated resource accessor, retrying once',
+          );
+          return true;
+        }
         if (!_isSmallVectorAssertion(error)) return false;
         runner.log.logTrace(
           'swift-build hit the LLVM SmallVector assertion, retrying once',
