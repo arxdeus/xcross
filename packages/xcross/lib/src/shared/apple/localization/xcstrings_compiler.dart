@@ -197,7 +197,9 @@ final class XcstringsCompiler {
     if (version != null && version is! String) {
       throw const FormatException('String catalog "version" must be a string');
     }
-    if (version is String && version != '1.0') {
+    // Xcode bumps the minor version when a catalog uses a newer optional key
+    // (Xcode 26 writes "1.1"); the layout read here is the same across 1.x.
+    if (version is String && !RegExp(r'^1(\.\d+)?$').hasMatch(version)) {
       throw FormatException('Unsupported xcstrings version "$version"');
     }
 
