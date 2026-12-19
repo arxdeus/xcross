@@ -90,8 +90,30 @@ Future<int> runSwiftBuildLinker({
     }
     if (archive) {
       if (output == null || !args.contains('-filelist')) return 1;
+      final accessor = args.contains('-r')
+          ? _missingBundleAccessor(args, inputs, ioFile)
+          : null;
+      File? accessorObject;
+      if (accessor != null) {
+        accessorObject = await temporary('resource_bundle_accessor.o');
+        final code = await run(tools['clang']!, [
+          '-target',
+          accessor.target,
+          '-isysroot',
+          accessor.sdk,
+          '-fobjc-arc',
+          '-fno-modules',
+          '-c',
+          accessor.source,
+          '-o',
+          accessorObject.path,
+        ]);
+        if (code != 0) return code;
+      }
       final list = await temporary('members.rsp');
-      await list.writeAsString(inputs.map(quote).join('\n'));
+      await list.writeAsString(
+        [...inputs, ?accessorObject?.path].map(quote).join('\n'),
+      );
       final fresh = await temporary('product.a');
       final code = await run(tools['ar']!, [
         'qcsL',
@@ -108,6 +130,7 @@ Future<int> runSwiftBuildLinker({
           ...utf8.encode('xcross'),
           0,
           for (final input in inputs) ...[0x10, ...utf8.encode(input), 0],
+          if (accessor != null) ...[0x10, ...utf8.encode(accessor.source), 0],
           0x40,
           ...utf8.encode(output),
           0,
@@ -158,6 +181,38 @@ Future<int> runSwiftBuildLinker({
   } finally {
     await scratch?.delete(recursive: true);
   }
+}
+
+// Some Swift Build toolchains classify the generated .m as generic source.
+// Use the original implementation only for the target whose file list omits it.
+({String source, String target, String sdk})? _missingBundleAccessor(
+  List<String> args,
+  List<String> inputs,
+  File Function(String) file,
+) {
+  final list = _value(args, '-filelist');
+  final target = _value(args, '-target');
+  final sdk = _value(args, '-isysroot');
+  if (list == null ||
+      target == null ||
+      sdk == null ||
+      !list.endsWith('.LinkFileList')) {
+    return null;
+  }
+  final objects = p.dirname(p.dirname(list));
+  if (p.basename(objects) != 'Objects-normal' ||
+      inputs.any((path) => p.basename(path) == 'resource_bundle_accessor.o')) {
+    return null;
+  }
+  final base = p.join(
+    p.dirname(objects),
+    'DerivedSources',
+    'resource_bundle_accessor',
+  );
+  if (!file('$base.m').existsSync() || !file('$base.h').existsSync()) {
+    return null;
+  }
+  return (source: '$base.m', target: target, sdk: sdk);
 }
 
 String? _value(List<String> args, String key) {

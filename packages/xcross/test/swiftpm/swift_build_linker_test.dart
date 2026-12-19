@@ -150,6 +150,89 @@ void main() {
     expect(await output.readAsString(), 'old');
     expect(await root.list().length, 2);
   });
+  group('Objective-C resource accessor', () {
+    final listPath = p.join('Objects-normal', 'arm64', 'Mod.LinkFileList');
+    final source = p.join('DerivedSources', 'resource_bundle_accessor.m');
+    const target = 'arm64-apple-ios17.0-simulator';
+    List<String> command(String mode) => [
+      '-target',
+      target,
+      '-isysroot',
+      '/Darwin SDK',
+      mode,
+      '-filelist',
+      file(listPath).path,
+      '-dependency_info',
+      file('dep.dat').path,
+      '-o',
+      file('Mod.o').path,
+    ];
+    setUp(() async {
+      await file(source).create(recursive: true);
+      await file(p.setExtension(source, '.h')).create();
+      await file(listPath).create(recursive: true);
+      await file(listPath).writeAsString('source.o\n');
+    });
+    test(
+      'compiles the omitted source for the link target and tracks it',
+      () async {
+        final calls = <String>[];
+        final code = await link(command('-r'), (tool, args) async {
+          calls.add(tool);
+          if (tool == 'clang') {
+            expect(
+              args,
+              containsAllInOrder([
+                '-target',
+                target,
+                '-isysroot',
+                '/Darwin SDK',
+                '-c',
+                file(source).path,
+              ]),
+            );
+            await File(args.last).writeAsString('accessor');
+          } else {
+            final members = await File(args.last.substring(1)).readAsLines();
+            expect(members, hasLength(2));
+            expect(members.last, endsWith('resource_bundle_accessor.o"'));
+            await File(args[3]).writeAsString('archive');
+          }
+          return 0;
+        });
+        expect(code, 0);
+        expect(calls, ['clang', 'llvm-ar']);
+        final deps = utf8.decode(await file('dep.dat').readAsBytes());
+        expect(deps, contains('\x10${file(source).path}\x00'));
+        expect(deps, isNot(contains('.xcross-link-')));
+      },
+    );
+    test(
+      'does not recompile a listed accessor or add it to a product',
+      () async {
+        for (final mode in ['-static', '-r']) {
+          if (mode == '-r') {
+            await file(listPath).writeAsString('resource_bundle_accessor.o\n');
+          }
+          final code = await link(command(mode), (tool, args) async {
+            expect(tool, 'llvm-ar');
+            await File(args[3]).writeAsString('archive');
+            return 0;
+          });
+          expect(code, 0);
+        }
+      },
+    );
+    test('propagates compiler failures before replacing the product', () async {
+      await file('Mod.o').writeAsString('previous');
+      final code = await link(command('-r'), (tool, _) async {
+        expect(tool, 'clang');
+        return 9;
+      });
+      expect(code, 9);
+      expect(await file('Mod.o').readAsString(), 'previous');
+    });
+  });
   for (final mode in ['-emit-library', '-emit-executable', '-dynamiclib']) {
     test('$mode loads only archive objects once', () async {
       final swift = mode != '-dynamiclib';
