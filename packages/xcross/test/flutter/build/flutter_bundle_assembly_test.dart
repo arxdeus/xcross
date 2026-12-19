@@ -53,6 +53,28 @@ void main() {
         ..writeAsStringSync('runner');
       final library = File(p.join(project.path, 'libPlugin.dylib'))
         ..writeAsStringSync('plugin');
+      final products = p.join(
+        project.path,
+        'out',
+        'Products',
+        'Debug-iphoneos',
+      );
+      final archive = File(p.join(products, 'libPlugin.a'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('!<arch>\n');
+      File(p.join(products, '_xcross_Kit.o')).createSync();
+      final checkout = p.join(project.path, 'checkouts', 'kit');
+      Directory(
+        p.join(checkout, '.xcross', '_xcross_Kit'),
+      ).createSync(recursive: true);
+      const privacy = '''
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>NSPrivacyTracking</key><false/></dict></plist>
+''';
+      File(
+        p.join(checkout, 'PrivacyInfo.xcprivacy'),
+      ).writeAsStringSync(privacy);
       final native = Directory(p.join(project.path, 'Native.framework'))
         ..createSync();
       File(p.join(native.path, 'Native')).writeAsStringSync('native');
@@ -65,7 +87,10 @@ void main() {
       final physical = testIPhoneRuntime();
       final simulator = testSimulatorRuntime();
 
-      Future<String> assemble(FlutterBuildRuntime<LinuxHost> runtime) {
+      Future<String> assemble(
+        FlutterBuildRuntime<LinuxHost> runtime,
+        File plugin,
+      ) {
         final request = FlutterBuildRequest(
           runtime: runtime,
           projectRoot: project.path,
@@ -89,8 +114,8 @@ void main() {
                 frameworks: [native.path],
               ),
               plugins: SwiftPmBuildResult(
-                libraryPath: library.path,
-                dylibPaths: [library.path],
+                libraryPath: plugin.path,
+                dylibPaths: [if (plugin.path.endsWith('.dylib')) plugin.path],
                 frameworkPaths: [pluginFramework.path],
                 modulesDir: null,
               ),
@@ -105,7 +130,18 @@ void main() {
         );
       }
 
-      final physicalBundle = await assemble(physical);
+      final physicalBundle = await assemble(physical, archive);
+      expect(
+        File(
+          p.join(
+            physicalBundle,
+            'Frameworks',
+            'Kit.framework',
+            'PrivacyInfo.xcprivacy',
+          ),
+        ).readAsStringSync(),
+        privacy,
+      );
       expect(
         File(
           p.join(
@@ -119,7 +155,13 @@ void main() {
       );
       final preserved = File(p.join(physicalBundle, 'device-sentinel'))
         ..writeAsStringSync('untouched');
-      final simulatorBundle = await assemble(simulator);
+      final simulatorBundle = await assemble(simulator, library);
+      expect(
+        Directory(
+          p.join(simulatorBundle, 'Frameworks', 'Kit.framework'),
+        ).existsSync(),
+        isFalse,
+      );
       expect(physicalBundle, isNot(simulatorBundle));
       expect(preserved.readAsStringSync(), 'untouched');
       expect(
