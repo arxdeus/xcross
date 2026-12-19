@@ -8,7 +8,6 @@ import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/host/windows/swiftpm/windows_swift_plan_repair.dart';
 import 'package:xcross/src/shared/swiftpm/build_execution.dart';
-import 'package:xcross/src/shared/swiftpm/command_policy.dart';
 import 'package:xcross/src/shared/swiftpm/interop_consumer_repair.dart';
 
 @internal
@@ -54,15 +53,6 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
 
   @override
   Future<void> execute(SwiftPmBuildCommand command) => executeCommand(command);
-  Future<void> executeCommand(SwiftPmBuildCommand command) =>
-      command.policy.run(
-        build: () => _build(command),
-        repair: () => repair.repairWindowsGeneratedBuildFiles(
-          command.scratchPath,
-          command.targetBuildDir,
-          configuration: command.configuration,
-        ),
-      );
 
   // Match the runChecked header, not a nested command failure in the output.
   static bool _isSmallVectorAssertion(Object error) {
@@ -85,7 +75,7 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
     ).hasMatch(text);
   }
 
-  Future<void> _build(SwiftPmBuildCommand command) => runWithRetries(
+  Future<void> executeCommand(SwiftPmBuildCommand command) => runWithRetries(
     command,
     () => runner.runChecked(
       command.executable,
@@ -100,33 +90,40 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
   Future<void> runWithRetries(
     SwiftPmBuildCommand command,
     Future<void> Function() build,
-  ) async {
-    var retriedAssertion = false;
+  ) {
     var attempt = 1;
-    while (true) {
-      try {
-        return await build();
-      } on Object catch (error) {
-        if (!retriedAssertion &&
-            command.policy is SwiftBuildCommandPolicy &&
-            _isSmallVectorAssertion(error)) {
-          retriedAssertion = true;
-          runner.log.logTrace(
-            'swift-build hit the LLVM SmallVector assertion, retrying once',
-          );
-          continue;
+    return command.policy.run(
+      build: () async {
+        while (true) {
+          try {
+            return await build();
+          } on Object catch (error) {
+            if (attempt >= moduleCacheRaceAttempts ||
+                !isModuleCacheRace(error)) {
+              rethrow;
+            }
+            runner.log.logTrace(
+              'swift build lost a Clang module cache race (attempt $attempt of '
+              '$moduleCacheRaceAttempts), clearing the module cache and retrying',
+            );
+            await _clearModuleCache(command);
+            attempt++;
+          }
         }
-        if (attempt >= moduleCacheRaceAttempts || !isModuleCacheRace(error)) {
-          rethrow;
-        }
+      },
+      repair: () => repair.repairWindowsGeneratedBuildFiles(
+        command.scratchPath,
+        command.targetBuildDir,
+        configuration: command.configuration,
+      ),
+      retryServiceCrash: (error) {
+        if (!_isSmallVectorAssertion(error)) return false;
         runner.log.logTrace(
-          'swift build lost a Clang module cache race (attempt $attempt of '
-          '$moduleCacheRaceAttempts), clearing the module cache and retrying',
+          'swift-build hit the LLVM SmallVector assertion, retrying once',
         );
-        await _clearModuleCache(command);
-        attempt++;
-      }
-    }
+        return true;
+      },
+    );
   }
 
   /// Drops the implicit module cache so the retry rebuilds every `.pcm` from

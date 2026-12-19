@@ -15,6 +15,7 @@ abstract interface class SwiftPmCommandPolicy {
   Future<void> run({
     required Future<void> Function() build,
     required Future<bool> Function() repair,
+    bool Function(Object error)? retryServiceCrash,
   });
 }
 
@@ -32,6 +33,7 @@ final class NativeCommandPolicy implements SwiftPmCommandPolicy {
   Future<void> run({
     required Future<void> Function() build,
     required Future<bool> Function() repair,
+    bool Function(Object error)? retryServiceCrash,
   }) async {
     try {
       await build();
@@ -57,5 +59,13 @@ final class SwiftBuildCommandPolicy implements SwiftPmCommandPolicy {
   Future<void> run({
     required Future<void> Function() build,
     required Future<bool> Function() repair,
-  }) => build();
+    bool Function(Object error)? retryServiceCrash,
+  }) async {
+    try {
+      await build();
+    } on Object catch (error) {
+      if (retryServiceCrash?.call(error) != true) rethrow;
+      await build();
+    }
+  }
 }

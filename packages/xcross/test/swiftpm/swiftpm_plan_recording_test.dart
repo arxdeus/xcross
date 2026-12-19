@@ -191,7 +191,7 @@ void _moduleCacheRaceTests() {
       targetBuildDir: targetBuildDir,
       command: SwiftPmBuildCommand(
         policy: policy,
-        executable: _tool(root, body),
+        executable: body.isEmpty ? 'swift-build.exe' : _tool(root, body),
         arguments: const ['--target', 'Layer'],
         environment: const {},
         scratchPath: scratch.path,
@@ -242,7 +242,6 @@ void _moduleCacheRaceTests() {
         expect(calls, 2);
         expect(marker.existsSync(), isTrue);
       },
-      skip: Platform.isWindows,
     );
   }
 
@@ -272,7 +271,6 @@ void _moduleCacheRaceTests() {
         expect(calls, 1, reason: message);
       }
     },
-    skip: Platform.isWindows,
   );
 
   for (final (label, policy, remaining) in const [
