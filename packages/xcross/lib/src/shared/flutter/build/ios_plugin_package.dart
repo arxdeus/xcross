@@ -311,8 +311,8 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         variant = '$digest:';
       }
       final version = configuration == SwiftPmBuildConfiguration.release
-          ? 'static-v11'
-          : 'static-v4';
+          ? 'static-v12'
+          : 'static-v5';
       final fingerprint = '$version:${configuration.name}:$variant$inputs';
       final fingerprintFile = runtime.artifactFileSystem.file(
         p.join(outputDir, '.xcross-build-fingerprint'),

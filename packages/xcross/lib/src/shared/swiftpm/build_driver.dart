@@ -34,6 +34,7 @@ import 'package:xcross/src/shared/swiftpm/sdk_identity.dart';
 import 'package:xcross/src/shared/swiftpm/source_fallback_state.dart';
 import 'package:xcross/src/shared/swiftpm/source_repair.dart';
 import 'package:xcross/src/shared/swiftpm/swift_build_compatibility.dart';
+import 'package:xcross/src/shared/swiftpm/swift_build_manifest.dart';
 import 'package:xcross/src/shared/swiftpm/swiftpm_workspace.dart';
 import 'package:xcross/src/shared/swiftpm/toolchain.dart';
 
@@ -241,12 +242,12 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
       }
       // SwiftPM 6.2 does not mark binary targets as wrapper.xcframework in
       // the PIF, so Swift Build cannot infer their framework search paths.
-      final frameworks = mode == SwiftBuildCompatibility.swift62
-          ? {
-              ...frameworkSearchPaths,
-              ...await binaryLayout.resolvedFrameworkPaths(scratchPath),
-            }.toList()
-          : frameworkSearchPaths;
+      final binaries = mode == SwiftBuildCompatibility.swift62
+          ? await binaryLayout.resolvedFrameworkPaths(scratchPath)
+          : const <String>{};
+      final frameworks = binaries.isEmpty
+          ? frameworkSearchPaths
+          : {...frameworkSearchPaths, ...binaries}.toList();
       final baseArguments = buildPlan.swiftBuildArguments(
         packageDir: packageDir,
         scratchPath: scratchPath,
@@ -293,6 +294,37 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
           ),
         ),
       );
+      if (!executableProduct && mode == SwiftBuildCompatibility.swift62) {
+        // Swift Build's PIF can record a binary reference as "/". The package
+        // graph preserves the original reference even for static targets.
+        var graph = '{}';
+        if (binaries.isNotEmpty) {
+          final result = await runner.run(swiftPackage, [
+            ...hostPolicy.packagePrefix,
+            '--package-path',
+            packageDir,
+            '--scratch-path',
+            scratchPath,
+            '--triple',
+            deploymentTarget.buildTriple,
+            '--sdk',
+            iosSdk,
+            if (toolsetPath != null) ...['--toolset', toolsetPath],
+            '--disable-automatic-resolution',
+            'dump-pif',
+          ], environment: environment);
+          if (result.exitCode != 0) {
+            throw SwiftPmError(
+              'Cannot read SwiftPM binary dependencies: ${result.stderr.trim()}',
+            );
+          }
+          graph = swiftBuildBinaryGraph(result.stdout, binaries);
+        }
+        await buildPlan.filesystem.writeStable(
+          p.join(command.targetBuildDir, swiftBuildBinaryGraphName),
+          graph,
+        );
+      }
     } finally {
       if (!allowModuleWarmup &&
           !hadPackageResolved &&

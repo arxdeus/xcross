@@ -8,7 +8,11 @@ import 'dart:io';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/swiftpm/artifact_filesystem.dart';
+import 'package:xcross/src/shared/swiftpm/errors.dart';
 import 'package:xcross/src/shared/swiftpm/resource_manifest.dart';
+
+@internal
+const swiftBuildBinaryGraphName = '.xcross-binary-frameworks.json';
 
 @internal
 final class SwiftBuildManifest {
@@ -145,7 +149,28 @@ Future<SwiftBuildManifest> readSwiftBuildManifest(
       ? null
       : swiftPmDependencyFlags(_normalizeLibraries(args, products), p.context);
   if (flags != null && args != null) {
-    _addFrameworks(flags, args, products, frameworkInputs, archiveObjects, pif);
+    final graph = fileSystem.file(
+      p.join(targetOutputDir, swiftBuildBinaryGraphName),
+    );
+    final binaries = <String, String>{};
+    if (graph.existsSync()) {
+      final byTarget = await _readJson(graph);
+      if (byTarget is! Map<String, Object?>) return const SwiftBuildManifest();
+      for (final object in archiveObjects) {
+        final slices = byTarget[p.basenameWithoutExtension(object)];
+        if (slices == null) continue;
+        if (slices is! List<Object?>) return const SwiftBuildManifest();
+        for (final slice in slices) {
+          if (slice is! String ||
+              !p.isAbsolute(slice) ||
+              !p.dirname(slice).endsWith('.xcframework')) {
+            return const SwiftBuildManifest();
+          }
+          binaries[p.basenameWithoutExtension(p.dirname(slice))] = slice;
+        }
+      }
+    }
+    _addFrameworks(flags, args, products, frameworkInputs, binaries);
     if (links.values.any(swiftPmUsesDynamicLookup)) {
       flags.add('-no_fixup_chains');
     }
@@ -162,33 +187,13 @@ void _addFrameworks(
   List<String> args,
   String products,
   Set<String> inputs,
-  Set<String> objects,
-  Object? pif,
+  Map<String, String> frameworks,
 ) {
-  final frameworks = <String, String>{};
   for (final input in inputs.followedBy(args)) {
     if (!input.contains('.framework')) continue;
     final name = p.basename(input);
     if (p.equals(input, p.join(products, '$name.framework', name))) {
       frameworks[name] = products;
-    }
-  }
-
-  // SwiftPM 6.2 records binary dependencies of object targets as resources.
-  // Match their PIF references to the slices selected for this link command.
-  final slices = <String, String>{};
-  for (var i = 1; i < args.length; i++) {
-    if (args[i - 1] != '-Xlinker' || !args[i].startsWith('-F')) continue;
-    final slice = args[i].substring(2);
-    final bundle = p.dirname(slice);
-    if (p.isAbsolute(slice) && bundle.endsWith('.xcframework')) {
-      slices[p.normalize(bundle)] = slice;
-    }
-  }
-  if (slices.isNotEmpty && pif is List<Object?>) {
-    final names = objects.map(p.basenameWithoutExtension).toSet();
-    for (final slice in _binaryDependencies(pif, names, slices)) {
-      frameworks[p.basenameWithoutExtension(p.dirname(slice))] = slice;
     }
   }
 
@@ -216,13 +221,23 @@ void _addFrameworks(
   }
 }
 
-Iterable<String> _binaryDependencies(
-  List<Object?> pif,
-  Set<String> objects,
-  Map<String, String> slices,
-) sync* {
+/// Keep only resolved slices belonging to each target's frameworks phase.
+@internal
+String swiftBuildBinaryGraph(String source, Set<String> resolvedSlices) {
+  final Object? pif;
+  try {
+    pif = jsonDecode(source);
+  } on FormatException {
+    throw SwiftPmError('Invalid SwiftPM package graph.');
+  }
+  if (pif is! List<Object?>) {
+    throw SwiftPmError('Invalid SwiftPM package graph.');
+  }
+  final slices = {
+    for (final slice in resolvedSlices) p.normalize(p.dirname(slice)): slice,
+  };
   final files = <String, String>{};
-  final references = <Map<String, Object?>>[];
+  final graph = <String, List<String>>{};
   void visit(Object? node) {
     if (node is! Map<String, Object?>) return;
     if (node case {
@@ -240,35 +255,40 @@ Iterable<String> _binaryDependencies(
     final target = item['contents'];
     if (target is! Map<String, Object?>) continue;
     visit(target['groupTree']);
+  }
+  for (final item in pif.whereType<Map<String, Object?>>()) {
+    final target = item['contents'];
+    if (target is! Map<String, Object?>) continue;
+    final name = target['name'];
     final phases = target['buildPhases'];
-    if (!objects.contains(target['name']) || phases is! List<Object?>) continue;
+    if (name is! String || phases is! List<Object?>) continue;
     for (final phase in phases.whereType<Map<String, Object?>>()) {
       final entries = phase['buildFiles'];
-      if (phase['type'] != 'com.apple.buildphase.resources' ||
+      if (phase['type'] != 'com.apple.buildphase.frameworks' ||
           entries is! List<Object?>) {
         continue;
       }
-      references.addAll(entries.whereType<Map<String, Object?>>());
-    }
-  }
-  for (final file in references) {
-    final slice = files[file['fileReference']];
-    if (slice == null) continue;
-    final filters = file['platformFilters'];
-    if (filters is List<Object?> && filters.isNotEmpty) {
-      // XCFramework identifiers are <platform>-<architectures>[-<variant>].
-      final parts = p.basename(slice).split('-');
-      final variant = parts.length > 2 ? parts.last : null;
-      if (!filters.whereType<Map<String, Object?>>().any(
-        (filter) =>
-            filter['platform'] == parts.first &&
-            filter['environment'] == variant,
-      )) {
-        continue;
+      for (final file in entries.whereType<Map<String, Object?>>()) {
+        final slice = files[file['fileReference']];
+        if (slice == null) continue;
+        final filters = file['platformFilters'];
+        if (filters is List<Object?> && filters.isNotEmpty) {
+          // XCFramework identifiers are <platform>-<architectures>[-<variant>].
+          final parts = p.basename(slice).split('-');
+          final variant = parts.length > 2 ? parts.last : '';
+          if (!filters.whereType<Map<String, Object?>>().any(
+            (filter) =>
+                filter['platform'] == parts.first &&
+                (filter['environment'] ?? '') == variant,
+          )) {
+            continue;
+          }
+        }
+        (graph[name] ??= []).add(slice);
       }
     }
-    yield slice;
   }
+  return jsonEncode(graph);
 }
 
 List<String> _normalizeLibraries(List<String> args, String products) {

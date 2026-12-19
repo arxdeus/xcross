@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:xcross/src/shared/swiftpm/errors.dart';
 import 'package:xcross/src/shared/swiftpm/swift_build_manifest.dart';
 
 import 'swiftpm_test_context.dart';
@@ -24,6 +25,15 @@ void main() {
     );
   });
   tearDown(() => root.deleteSync(recursive: true));
+
+  test('reports invalid package graphs as SwiftPM errors', () {
+    for (final source in ['{', '{}']) {
+      expect(
+        () => swiftBuildBinaryGraph(source, const {}),
+        throwsA(isA<SwiftPmError>()),
+      );
+    }
+  });
 
   File graph(String id, Map<String, Object> commands) {
     return File(
@@ -205,45 +215,52 @@ void main() {
           },
         });
         File(p.join(root.path, 'manifest.pif')).writeAsStringSync(
-          jsonEncode([
-            for (final target in ['Wrapper', 'Other'])
-              {
-                'contents': {
-                  'name': target,
-                  'buildPhases': [
-                    {
-                      'type': 'com.apple.buildphase.resources',
-                      'buildFiles': [
-                        for (final name in names)
-                          if ((target == 'Other') == (name == 'Unused'))
-                            {
-                              'fileReference': name,
-                              'platformFilters': [
-                                if (name == 'Device') {'platform': 'ios'},
-                                if (name == 'Simulator')
-                                  {
-                                    'platform': 'ios',
-                                    'environment': 'simulator',
-                                  },
-                              ],
-                            },
-                      ],
-                    },
-                  ],
-                },
-              },
+          '[{"contents":{"groupTree":{"children":[{"guid":"Base","path":"/"}]}}}]',
+        );
+        final packageGraph = jsonEncode([
+          for (final target in ['Wrapper', 'Other'])
             {
               'contents': {
-                'groupTree': {
-                  'children': [
-                    for (final name in names)
-                      {'guid': name, 'path': bundle(name)},
-                  ],
-                },
+                'name': target,
+                'buildPhases': [
+                  {
+                    'type': 'com.apple.buildphase.frameworks',
+                    'buildFiles': [
+                      for (final name in names)
+                        if ((target == 'Other') == (name == 'Unused'))
+                          {
+                            'fileReference': name,
+                            'platformFilters': [
+                              if (name == 'Device')
+                                {'platform': 'ios', 'environment': ''},
+                              if (name == 'Simulator')
+                                {'platform': 'ios', 'environment': 'simulator'},
+                            ],
+                          },
+                    ],
+                  },
+                ],
               },
             },
-          ]),
-        );
+          {
+            'contents': {
+              'groupTree': {
+                'children': [
+                  for (final name in names)
+                    {'guid': name, 'path': bundle(name)},
+                ],
+              },
+            },
+          },
+        ]);
+        final graphFile = File(p.join(products, swiftBuildBinaryGraphName))
+          ..createSync(recursive: true)
+          ..writeAsStringSync(
+            swiftBuildBinaryGraph(
+              packageGraph,
+              names.take(4).map(slice).toSet(),
+            ),
+          );
         final result = await readSwiftBuildManifest(
           fs,
           products,
@@ -258,6 +275,13 @@ void main() {
           '-framework',
           selected,
         ]);
+        graphFile.writeAsStringSync('{');
+        final corrupt = await readSwiftBuildManifest(
+          fs,
+          products,
+          staticLinkPlanProduct: 'LinkPlan',
+        );
+        expect(corrupt.staticLinkArguments, isNull);
       },
     );
   }
