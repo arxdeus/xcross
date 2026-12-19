@@ -1,0 +1,338 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:meta/meta.dart';
+import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/swiftpm/artifact_filesystem.dart';
+import 'package:xcross/src/shared/swiftpm/resource_manifest.dart';
+
+@internal
+final class SwiftBuildManifest {
+  const SwiftBuildManifest({
+    this.staticLinkArguments,
+    this.archiveObjects = const [],
+    this.moduleMapFiles = const [],
+  });
+  final List<String>? staticLinkArguments;
+  final List<String> archiveObjects;
+  final List<String> moduleMapFiles;
+}
+
+/// Link arguments and module maps for the requested products.
+@internal
+Future<SwiftBuildManifest> readSwiftBuildManifest(
+  SwiftPmArtifactFileSystem fileSystem,
+  String targetOutputDir, {
+  String? productName,
+  String? staticLinkPlanProduct,
+  Set<String> promotedProducts = const {},
+}) async {
+  final out = p.dirname(p.dirname(targetOutputDir));
+  final data = p.join(out, 'Intermediates.noindex', 'XCBuildData');
+  final directory = fileSystem.directory(data);
+  if (!directory.existsSync()) return const SwiftBuildManifest();
+  final files = <({File file, DateTime modified})>[];
+  await for (final entry in directory.list(followLinks: false)) {
+    if (entry is! Directory || !entry.path.endsWith('.xcbuilddata')) continue;
+    final file = fileSystem.file(
+      p.join(data, p.basename(entry.path), 'manifest.json'),
+    );
+    final stat = file.statSync();
+    if (stat.type == FileSystemEntityType.file) {
+      files.add((file: file, modified: stat.modified));
+    }
+  }
+  files.sort((a, b) => b.modified.compareTo(a.modified));
+  final products = p.absolute(fileSystem.processPath(targetOutputDir));
+  final plan = 'lib$staticLinkPlanProduct.dylib';
+  final wanted = <String>{
+    if (staticLinkPlanProduct != null) plan,
+    for (final name in promotedProducts) 'lib$name.dylib',
+  };
+  final links = <String, List<String>>{};
+  final archiveObjects = <String>{};
+  final frameworkInputs = <String>{};
+  final maps = <String>{};
+  final targets = <String>{};
+  var foundMain = false;
+  for (final candidate in files) {
+    final json = await _readJson(candidate.file);
+    if (json is! Map || json['commands'] is! Map) continue;
+    final commands = json['commands'] as Map<String, Object?>;
+    var selected = false;
+    for (final command in commands.values.whereType<Map<String, Object?>>()) {
+      final args = command['args'];
+      if (args is! List || args.isEmpty || !args.every((a) => a is String)) {
+        continue;
+      }
+      final index = args.indexOf('-o');
+      if (index < 0 || index + 1 >= args.length) continue;
+      final output = args[index + 1] as String;
+      if (!p.equals(p.dirname(output), products)) continue;
+      final name = p.basename(output);
+      if (wanted.remove(name)) {
+        links[name] = args.cast<String>();
+        // The link command lists its object inputs individually, even when
+        // the driver receives a response file with escaped paths.
+        final inputs = command['inputs'];
+        if (name == plan && inputs is List<Object?>) {
+          for (final input in inputs.whereType<String>()) {
+            if (input.endsWith('.o') && p.equals(p.dirname(input), products)) {
+              archiveObjects.add(input);
+            } else if (input.contains('.framework')) {
+              frameworkInputs.add(input);
+            }
+          }
+        }
+        selected = true;
+      }
+      if (!foundMain &&
+          staticLinkPlanProduct == null &&
+          (productName == null ||
+              name == productName ||
+              name == 'lib$productName.dylib')) {
+        foundMain = true;
+        selected = true;
+      }
+    }
+    if (!selected) continue;
+    for (final entry in commands.entries) {
+      final command = entry.value;
+      if (command is! Map) continue;
+      final match = _target.firstMatch(entry.key);
+      if (match != null) targets.add(match[1]!);
+      final outputs = command['outputs'];
+      if (outputs is List) {
+        for (final path in outputs.whereType<String>()) {
+          if (path.endsWith('.modulemap') &&
+              p.basename(p.dirname(path)).startsWith('GeneratedModuleMaps')) {
+            maps.add(path);
+          }
+        }
+      }
+      final args = command['args'];
+      if (args is List) maps.addAll(_explicitMaps(args));
+    }
+    if (wanted.isEmpty && (foundMain || staticLinkPlanProduct != null)) break;
+  }
+  final pif = await _readJson(
+    fileSystem.file(p.join(p.dirname(out), 'manifest.pif')),
+  );
+  if (pif is List) {
+    for (final item in pif.whereType<Map<String, Object?>>()) {
+      final contents = item['contents'];
+      if (contents is Map && targets.contains(contents['guid'])) {
+        maps.addAll(_explicitMaps(contents['buildConfigurations']));
+      }
+    }
+  }
+  final available = <String>[];
+  for (final path in maps) {
+    final file = fileSystem.file(path);
+    if (!file.existsSync()) continue;
+    if (p.basename(p.dirname(path)).startsWith('GeneratedModuleMaps') &&
+        (await file.readAsString()).contains('-Swift.h"')) {
+      continue;
+    }
+    available.add(fileSystem.processPath(path));
+  }
+  final args = links[plan];
+  final flags = args == null
+      ? null
+      : swiftPmDependencyFlags(_normalizeLibraries(args, products), p.context);
+  if (flags != null && args != null) {
+    _addFrameworks(flags, args, products, frameworkInputs, archiveObjects, pif);
+    if (links.values.any(swiftPmUsesDynamicLookup)) {
+      flags.add('-no_fixup_chains');
+    }
+  }
+  return SwiftBuildManifest(
+    staticLinkArguments: flags,
+    archiveObjects: archiveObjects.toList(),
+    moduleMapFiles: available..sort(),
+  );
+}
+
+void _addFrameworks(
+  List<String> flags,
+  List<String> args,
+  String products,
+  Set<String> inputs,
+  Set<String> objects,
+  Object? pif,
+) {
+  final frameworks = <String, String>{};
+  for (final input in inputs.followedBy(args)) {
+    if (!input.contains('.framework')) continue;
+    final name = p.basename(input);
+    if (p.equals(input, p.join(products, '$name.framework', name))) {
+      frameworks[name] = products;
+    }
+  }
+
+  // SwiftPM 6.2 records binary dependencies of object targets as resources.
+  // Match their PIF references to the slices selected for this link command.
+  final slices = <String, String>{};
+  for (var i = 1; i < args.length; i++) {
+    if (args[i - 1] != '-Xlinker' || !args[i].startsWith('-F')) continue;
+    final slice = args[i].substring(2);
+    final bundle = p.dirname(slice);
+    if (p.isAbsolute(slice) && bundle.endsWith('.xcframework')) {
+      slices[p.normalize(bundle)] = slice;
+    }
+  }
+  if (slices.isNotEmpty && pif is List<Object?>) {
+    final names = objects.map(p.basenameWithoutExtension).toSet();
+    for (final slice in _binaryDependencies(pif, names, slices)) {
+      frameworks[p.basenameWithoutExtension(p.dirname(slice))] = slice;
+    }
+  }
+
+  // Never upgrade a weak dependency or repeat a force-loaded binary.
+  final linker = flags.where((arg) => arg != '-Xlinker').toList();
+  final searches = <String>{};
+  for (var i = 0; i < linker.length; i++) {
+    final flag = linker[i];
+    if (flag.startsWith('-F') && flag.length > 2) {
+      searches.add(flag.substring(2));
+    } else if (i + 1 < linker.length) {
+      switch (flag) {
+        case '-F':
+          searches.add(linker[++i]);
+        case '-framework' || '-weak_framework':
+          frameworks.remove(linker[++i]);
+        case '-force_load' || '-weak_library':
+          frameworks.remove(p.basename(linker[++i]));
+      }
+    }
+  }
+  for (final MapEntry(key: name, value: path) in frameworks.entries) {
+    if (searches.add(path)) flags.add('-F$path');
+    flags.addAll(['-framework', name]);
+  }
+}
+
+Iterable<String> _binaryDependencies(
+  List<Object?> pif,
+  Set<String> objects,
+  Map<String, String> slices,
+) sync* {
+  final files = <String, String>{};
+  final references = <Map<String, Object?>>[];
+  void visit(Object? node) {
+    if (node is! Map<String, Object?>) return;
+    if (node case {
+      'guid': final String id,
+      'path': final String path,
+    } when path.endsWith('.xcframework')) {
+      if (slices[p.normalize(path)] case final slice?) files[id] = slice;
+    }
+    if (node['children'] case final List<Object?> children) {
+      children.forEach(visit);
+    }
+  }
+
+  for (final item in pif.whereType<Map<String, Object?>>()) {
+    final target = item['contents'];
+    if (target is! Map<String, Object?>) continue;
+    visit(target['groupTree']);
+    final phases = target['buildPhases'];
+    if (!objects.contains(target['name']) || phases is! List<Object?>) continue;
+    for (final phase in phases.whereType<Map<String, Object?>>()) {
+      final entries = phase['buildFiles'];
+      if (phase['type'] != 'com.apple.buildphase.resources' ||
+          entries is! List<Object?>) {
+        continue;
+      }
+      references.addAll(entries.whereType<Map<String, Object?>>());
+    }
+  }
+  for (final file in references) {
+    final slice = files[file['fileReference']];
+    if (slice == null) continue;
+    final filters = file['platformFilters'];
+    if (filters is List<Object?> && filters.isNotEmpty) {
+      // XCFramework identifiers are <platform>-<architectures>[-<variant>].
+      final parts = p.basename(slice).split('-');
+      final variant = parts.length > 2 ? parts.last : null;
+      if (!filters.whereType<Map<String, Object?>>().any(
+        (filter) =>
+            filter['platform'] == parts.first &&
+            filter['environment'] == variant,
+      )) {
+        continue;
+      }
+    }
+    yield slice;
+  }
+}
+
+List<String> _normalizeLibraries(List<String> args, String products) {
+  // Swift Build's early link stubs still advertise loose dylib install names.
+  // App links must resolve the products whose IDs now name embedded frameworks.
+  final eager = p.join(
+    p.dirname(p.dirname(products)),
+    'Intermediates.noindex',
+    'EagerLinkingTBDs',
+    p.basename(products),
+  );
+  final result = <String>[];
+  for (var i = 0; i < args.length; i++) {
+    final arg = args[i];
+    if (arg == '-o') {
+      i++;
+      continue;
+    }
+    if ((arg.startsWith('-L') || arg.startsWith('-F')) &&
+        (i == 0 ||
+            !const {'-Xcc', '-Xfrontend', '-Xlinker'}.contains(args[i - 1]))) {
+      if (arg.length > 2 && p.equals(arg.substring(2), eager)) continue;
+      if (arg.length == 2 &&
+          i + 1 < args.length &&
+          p.equals(args[i + 1], eager)) {
+        i++;
+        continue;
+      }
+    }
+    if (i > 0 &&
+        arg.endsWith('.dylib') &&
+        p.basename(arg).startsWith('lib') &&
+        p.equals(p.dirname(arg), products) &&
+        args[i - 1] != '-Xlinker') {
+      result.add('-l${p.basenameWithoutExtension(arg).substring(3)}');
+    } else {
+      result.add(arg);
+    }
+  }
+  return result;
+}
+
+final _target = RegExp('-(PACKAGE-TARGET:[^:]+)-SDKROOT:');
+
+Iterable<String> _explicitMaps(Object? value) sync* {
+  const prefix = '-fmodule-map-file=';
+  if (value is String && value.startsWith(prefix)) {
+    final path = value.substring(prefix.length);
+    if (p.isAbsolute(path)) yield path;
+  } else if (value is List) {
+    for (final child in value) {
+      yield* _explicitMaps(child);
+    }
+  } else if (value is Map) {
+    yield* _explicitMaps(value.values.toList());
+  }
+}
+
+Future<Object?> _readJson(File file) async {
+  try {
+    return jsonDecode(await file.readAsString());
+  } on FileSystemException {
+    return null;
+  } on FormatException {
+    return null;
+  }
+}

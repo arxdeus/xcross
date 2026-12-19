@@ -439,6 +439,7 @@ let package = Package(
       workspace: workspace,
       packageDir: wrapperDir,
       productName: wrapperTarget,
+      allowModuleWarmup: false,
       deploymentTarget: IosDeploymentTarget(
         minimumOsVersion,
         platform: target.buildPlatform,
@@ -702,6 +703,7 @@ let package = Package(
       workspace: workspace,
       packageDir: wrapperDir,
       productName: wrapperTarget,
+      allowModuleWarmup: false,
       deploymentTarget: IosDeploymentTarget(
         minimumOsVersion,
         platform: target.buildPlatform,

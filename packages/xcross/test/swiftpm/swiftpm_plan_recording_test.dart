@@ -4,6 +4,7 @@
 
 import 'dart:io';
 
+import 'package:cli_kit/shared/errors/errors.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/host/windows/swiftpm/build_execution.dart';
@@ -11,6 +12,7 @@ import 'package:xcross/src/host/windows/swiftpm/windows_swift_plan_repair.dart';
 import 'package:xcross/src/shared/errors/build_error.dart';
 import 'package:xcross/src/shared/swiftpm/build_execution.dart';
 import 'package:xcross/src/shared/swiftpm/build_plan.dart';
+import 'package:xcross/src/shared/swiftpm/command_policy.dart';
 
 import 'swiftpm_test_context.dart';
 
@@ -88,6 +90,7 @@ void main() {
     );
     await execution.executeCommand(
       SwiftPmBuildCommand(
+        policy: const NativeCommandPolicy(),
         executable: tool,
         arguments: const ['--target', 'Layer'],
         environment: const {},
@@ -98,6 +101,35 @@ void main() {
     );
     expect(_calls(root), ['--target Layer']);
   }, skip: Platform.isWindows);
+
+  test(
+    'native retries after a repair and repairs again after success',
+    () async {
+      final calls = <String>[];
+      await const NativeCommandPolicy().run(
+        build: () async {
+          calls.add('build');
+          if (calls.length == 1) throw StateError('missing files');
+        },
+        repair: () async {
+          calls.add('repair');
+          return true;
+        },
+      );
+      expect(calls, ['build', 'repair', 'build', 'repair']);
+    },
+  );
+
+  test('Swift Build skips repair on success and failure', () async {
+    const policy = SwiftBuildCommandPolicy();
+    Future<bool> repair() async => fail('unexpected native repair');
+    await policy.run(build: () async {}, repair: repair);
+    final error = StateError('failed build');
+    await expectLater(
+      policy.run(build: () async => throw error, repair: repair),
+      throwsA(same(error)),
+    );
+  });
 
   group('Clang module cache race', _moduleCacheRaceTests);
 }
@@ -144,7 +176,10 @@ void _moduleCacheRaceTests() {
   Future<
     ({Directory root, Directory targetBuildDir, SwiftPmBuildCommand command})
   >
-  fixtureFor(String body) async {
+  fixtureFor(
+    String body, {
+    SwiftPmCommandPolicy policy = const NativeCommandPolicy(),
+  }) async {
     final root = await Directory.systemTemp.createTemp('xcross-race-');
     addTearDown(() => root.delete(recursive: true));
     final scratch = Directory(p.join(root.path, 'scratch'))..createSync();
@@ -155,7 +190,8 @@ void _moduleCacheRaceTests() {
       root: root,
       targetBuildDir: targetBuildDir,
       command: SwiftPmBuildCommand(
-        executable: _tool(root, body),
+        policy: policy,
+        executable: body.isEmpty ? 'swift-build.exe' : _tool(root, body),
         arguments: const ['--target', 'Layer'],
         environment: const {},
         scratchPath: scratch.path,
@@ -171,10 +207,128 @@ void _moduleCacheRaceTests() {
     consumerRepair: _runtime.consumerRepair,
   );
 
+  const crash =
+      'command failed (-1073741795: 0xC000001D STATUS_ILLEGAL_INSTRUCTION): '
+      'C:\\Swift\\swift-build.EXE --build-system swiftbuild\r\n'
+      'warning: deprecated option\r\n'
+      'Assertion failed: idx < size(), file C:\\llvm\\include\\llvm/ADT/SmallVector.h, line 292\r\n';
+
+  const accessor =
+      'command failed (1): swift-build.EXE --build-system swiftbuild\r\n'
+      '11 | extension FlutterError: Error { }\r\n'
+      r'C:\scratch\out\Intermediates.noindex\Layer.build\DerivedSources\resource_bundle_accessor.h:1:9: '
+      "fatal error: could not build module 'Foundation'\r\n"
+      'error: CompileC Layer.o Layer.m\r\n'
+      'error: Build failed\r\n';
+
+  const lockedTouch =
+      'The process cannot access the file because it is being used by another process.\r\n'
+      r'error: Touch C:\scratch\out\Products\Debug-iphoneos\AppAuth_AppAuth.bundle '
+      'failed with a nonzero exit code. Command line: cd C:\\scratch\r\n';
+  const lockedBundle =
+      'command failed (1): swift-build.EXE --build-system swiftbuild\r\n'
+      '${lockedTouch}error: Build failed\r\n';
+  final lockedBundles = lockedBundle.replaceFirst(
+    lockedTouch,
+    lockedTouch + lockedTouch.replaceFirst('AppAuth_AppAuth', 'Other_Resource'),
+  );
+
+  for (final (label, message) in [
+    ('SmallVector assertion', crash),
+    ('Foundation accessor', accessor),
+    ('locked resource bundle', lockedBundle),
+    ('multiple locked resource bundles', lockedBundles),
+  ]) {
+    for (final persistent in [false, true]) {
+      test(
+        '$label retries once without clearing cache (persistent: $persistent)',
+        () async {
+          final fixture = await fixtureFor(
+            '',
+            policy: const SwiftBuildCommandPolicy(),
+          );
+          final marker = File(
+            p.join(
+              fixture.command.scratchPath,
+              'out',
+              'ModuleCache.noindex',
+              'SDK.pcm',
+            ),
+          )..createSync(recursive: true);
+          var calls = 0;
+          final secondFailure = CliError(message);
+          final result = execution().runWithRetries(fixture.command, () async {
+            calls++;
+            if (calls == 1) throw CliError(message);
+            if (persistent) throw secondFailure;
+          });
+          if (persistent) {
+            await expectLater(result, throwsA(same(secondFailure)));
+          } else {
+            await result;
+          }
+          expect(calls, 2);
+          expect(marker.existsSync(), isTrue);
+        },
+      );
+    }
+  }
+
   test(
-    'clears the module cache and retries a build that lost the race',
+    'one-shot recovery excludes native builds and unrelated failures',
     () async {
-      // Fails the first time only, the way the CI race does.
+      const swb = SwiftBuildCommandPolicy();
+      for (final (policy, message) in [
+        (const NativeCommandPolicy(), crash),
+        (const NativeCommandPolicy(), accessor),
+        (const NativeCommandPolicy(), lockedBundle),
+        (swb, lockedBundle.replaceFirst('Touch', 'CompileC')),
+        (swb, lockedBundle.replaceFirst('.bundle', '.dylib')),
+        (swb, lockedBundle.replaceFirst('cannot access', 'cannot find')),
+        (swb, lockedBundles.replaceFirst('cannot access', 'cannot find')),
+        (swb, lockedBundles.replaceFirst('Touch', 'CompileC')),
+        (swb, 'error: other failure\n$lockedBundle'),
+        (
+          swb,
+          lockedBundle.replaceFirst(
+            'error: Touch',
+            'error: bad source\nerror: Touch',
+          ),
+        ),
+        (swb, accessor.replaceFirst('DerivedSources', 'Sources')),
+        (swb, accessor.replaceFirst('Foundation', 'UIKit')),
+        (swb, accessor.replaceFirst('CompileC', 'SwiftCompile')),
+        (swb, accessor.replaceFirst('(1)', '(2)')),
+        (swb, '${accessor}Layer.m:3:4: error: undeclared identifier'),
+        (swb, '${accessor}warning: SDK path does not exist'),
+        (swb, '${accessor}swift build timed out and was killed'),
+        (swb, crash.split('Assertion').first),
+        (swb, crash.replaceFirst('-1073741795', '1')),
+        (swb, crash.replaceFirst('292', '2920')),
+        (swb, crash.replaceFirst('idx', 'other')),
+        (swb, '${crash}Layer.swift:1:1: error: missing import'),
+        (swb, '${crash}swift build timed out and was killed'),
+      ]) {
+        final fixture = await fixtureFor('', policy: policy);
+        var calls = 0;
+        final failure = CliError(message);
+        await expectLater(
+          execution().runWithRetries(fixture.command, () {
+            calls++;
+            throw failure;
+          }),
+          throwsA(same(failure)),
+        );
+        expect(calls, 1, reason: message);
+      }
+    },
+  );
+
+  for (final (label, policy, remaining) in const [
+    ('native', NativeCommandPolicy(), ['Swift Build']),
+    ('Swift Build', SwiftBuildCommandPolicy(), ['native']),
+  ]) {
+    test('clears only the $label cache and retries a race', () async {
       final fixture = await fixtureFor(
         'if [ ! -f "\$(dirname "\$0")/raced" ]; then\n'
         '  touch "\$(dirname "\$0")/raced"\n'
@@ -182,16 +336,29 @@ void _moduleCacheRaceTests() {
         '  exit 1\n'
         'fi\n'
         'exit 0\n',
+        policy: policy,
       );
-      final stale = File(
+      final native = File(
         p.join(fixture.targetBuildDir.path, 'ModuleCache', 'X', 'ImageIO.pcm'),
       )..createSync(recursive: true);
-      await execution().executeCommand(fixture.command);
-      expect(_calls(fixture.root), ['--target Layer', '--target Layer']);
-      expect(stale.existsSync(), isFalse);
-    },
-    skip: Platform.isWindows,
-  );
+      final swb = File(
+        p.join(
+          fixture.command.scratchPath,
+          'out',
+          'ModuleCache.noindex',
+          'X',
+          'ImageIO.pcm',
+        ),
+      )..createSync(recursive: true);
+      final target = fixture.command.withArguments(const ['--target', 'Other']);
+      await execution().executeCommand(target);
+      expect(_calls(fixture.root), ['--target Other', '--target Other']);
+      expect([
+        if (native.existsSync()) 'native',
+        if (swb.existsSync()) 'Swift Build',
+      ], remaining);
+    }, skip: Platform.isWindows);
+  }
 
   test('gives up after the configured number of races', () async {
     final fixture = await fixtureFor(

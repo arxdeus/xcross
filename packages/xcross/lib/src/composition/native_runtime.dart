@@ -12,6 +12,7 @@ import 'package:cli_kit/shared/download/download.dart';
 import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:cli_kit/shared/logging/ndjson_events.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
+import 'package:cli_kit/shared/process/process.dart';
 import 'package:dart_mobile_device/host/shared/console/native_device_console.dart';
 import 'package:dart_mobile_device/host/shared/network/native_device_sockets.dart';
 import 'package:dart_mobile_device/shared/console/device_console.dart';
@@ -22,6 +23,8 @@ import 'package:xcross/src/composition/xcross_host_context.dart';
 import 'package:xcross/src/composition/xcross_runtime.dart';
 import 'package:xcross/src/host/shared/cli/native_command_prompt.dart';
 import 'package:xcross/src/shared/flutter/hot_reload/vm_service_output.dart';
+import 'package:xcross/src/shared/swiftpm/swift_build_destination.dart';
+import 'package:xcross/src/shared/tool/tool_alias_operation.dart';
 import 'package:xcross/src/shared/update/release_lookup.dart';
 import 'package:xcross/src/target/iphone/device/signing_http_client_factory.dart';
 
@@ -99,6 +102,39 @@ Future<int> runNativeXcrossCli(List<String> args) async {
   var applicationFinished = false;
   try {
     final snapshot = detectPlatformHostSnapshot();
+    final host = snapshot.host;
+    final executable = snapshot.resolvedExecutable;
+    // Swift Build can launch tools on Windows without a valid stdin handle.
+    final name = host.paths.context
+        .basenameWithoutExtension(executable)
+        .toLowerCase();
+    if (name == swiftBuildLinkerName || name == swiftBuildIbtoolName) {
+      final runner = ProcessRunner(
+        host,
+        log: Log(
+          output: StreamLogOutput(
+            stdout: stdout,
+            stderr: stderr,
+            supportsAnsi: false,
+            terminalColumns: () => 80,
+          ),
+        ),
+        stdinStream: const Stream.empty(),
+        stdoutSink: stdout,
+        stderrSink: stderr,
+      );
+      final result = await ToolAliasOperation(runner).run(
+        args,
+        executablePath: executable,
+        run: (tool, arguments) async {
+          final child = await runner.run(tool, arguments);
+          stdout.write(child.stdout);
+          stderr.write(child.stderr);
+          return child.exitCode;
+        },
+      );
+      return result ?? 1;
+    }
     final aliasContext = createNativeXcrossContext(snapshot: snapshot);
     final aliasCode = await aliasContext.toolAliases.run(
       args,

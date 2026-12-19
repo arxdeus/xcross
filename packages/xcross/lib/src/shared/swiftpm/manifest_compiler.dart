@@ -300,7 +300,11 @@ Future<void> writeManifestCompilerFile(
   String contents,
 ) async {
   final file = host.fileSystem.file(host.paths.ioPath(path));
-  if (file.existsSync() && await file.readAsString() == contents) return;
+  if (file.existsSync() &&
+      file.lengthSync() == utf8.encode(contents).length &&
+      await file.readAsString() == contents) {
+    return;
+  }
   final temporary = host.fileSystem.file(
     host.paths.ioPath('$path.$pid-${DateTime.now().microsecondsSinceEpoch}'),
   );

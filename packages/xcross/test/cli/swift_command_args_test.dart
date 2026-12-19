@@ -398,6 +398,8 @@ void main() {
 
         await runner.run([
           'build',
+          '--swift-backend',
+          'native-legacy',
           '--configuration',
           'release',
           '--project',
@@ -413,6 +415,7 @@ void main() {
         ]);
 
         expect(seen.single.configuration, SwiftConfiguration.release);
+        expect(seen.single.swiftBackend, 'native-legacy');
         expect(seen.single.projectPath, 'App.xcodeproj');
         expect(seen.single.scheme, 'AppScheme');
         expect(seen.single.product, 'AppTarget');
@@ -666,6 +669,7 @@ void main() {
     test('defaults to release configuration and installs on device', () async {
       await run([]);
       expect(packed.single.options.configuration, SwiftConfiguration.release);
+      expect(packed.single.options.swiftBackend, isNull);
       expect(packed.single.targetPlatform, 'iphone');
       expect(installed.single.appPath, 'build/xcross-ios/Demo.app');
       expect(installed.single.bundleId, 'dev.example.demo');
@@ -674,6 +678,8 @@ void main() {
 
     test('passes build and device options through', () async {
       await run([
+        '--swift-backend',
+        'swiftbuild',
         '--configuration',
         'debug',
         '--project',
@@ -694,6 +700,7 @@ void main() {
       ]);
 
       expect(packed.single.options.configuration, SwiftConfiguration.debug);
+      expect(packed.single.options.swiftBackend, 'swiftbuild');
       expect(packed.single.options.projectPath, 'App.xcodeproj');
       expect(packed.single.options.scheme, 'App');
       expect(packed.single.options.product, 'AppTarget');
@@ -705,6 +712,7 @@ void main() {
 
     for (final flags in [
       ['--app', 'build/Demo.app', '--configuration', 'debug'],
+      ['--app', 'build/Demo.app', '--swift-backend', 'swiftbuild'],
       ['--app', 'build/Demo.app', '--project', 'Package.swift'],
       ['--app', 'build/Demo.app', '--scheme', 'App'],
       ['--app', 'build/Demo.app', '--product', 'App'],
@@ -932,6 +940,7 @@ void main() {
           paths: host.paths.context,
           projectRoot: temp.path,
           packOperation: ({required options, required targetPlatform}) async {
+            expect(options.swiftBackend, 'native-legacy');
             builds++;
             return PackResult(
               outputPath: p.join(temp.path, 'App_$builds.app'),
@@ -957,7 +966,14 @@ void main() {
         );
         final runner = CommandRunner<void>('xcross', 'test')..addCommand(cmd);
 
-        await runner.run(['run', '--watch', '-a', '--flag']);
+        await runner.run([
+          'run',
+          '--swift-backend',
+          'native-legacy',
+          '--watch',
+          '-a',
+          '--flag',
+        ]);
 
         expect(builds, 2);
         expect(launched, [

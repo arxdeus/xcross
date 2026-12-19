@@ -229,8 +229,10 @@ void main() {
     () async {
       final directory = p.join(root.path, 'bin');
       Future<String> install() =>
-          const LinuxSwiftPmHostPolicy().installManifestCompiler(
+          const LinuxSwiftPmHostPolicy().installSwiftPmTool(
             _runtime.host,
+            name: manifestCompilerName,
+            variable: manifestCompilerVariable,
             directory: directory,
             executable: '/opt/xcross bin/xcross',
             configuration: '{"policy":"a"}',

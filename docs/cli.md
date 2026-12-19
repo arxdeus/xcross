@@ -280,6 +280,10 @@ Signs an `.ipa` file or `.app` directory with your saved Apple credentials, inst
 | `--[no-]resign` | on      | Sign with your account before installing. `--no-resign` installs the bundle as it is signed              |
 | device flags    |         | `-d`, `-u`, `--usb`, `--wifi`, `--device-connection`. See [Device selection](#device-selection)          |
 
+## SwiftPM backend
+
+For `swift`, `flutter` and `compose`, `build`, `run` and `install` accept `--swift-backend swiftbuild` (default) or `--swift-backend native-legacy` (SwiftPM's `native` backend). The flag overrides the [project setting](swiftpm.md#choose-a-swiftpm-backend) and affects only SwiftPM package builds. Don't use it with `--app`.
+
 ## flutter
 
 ```sh
@@ -474,7 +478,7 @@ xcross swift run --watch
 
 | Flag               | Default   |                                                                                                         |
 | ------------------ | --------- | ------------------------------------------------------------------------------------------------------- |
-| `--app <path.app>` |           | Install an existing `.app` bundle instead of building. Rejects `--configuration`, `--project`, `--scheme`, `--product`, `--bundle-id` and `--app-name` when set |
+| `--app <path.app>` |           | Install an existing `.app` bundle instead of building. Rejects `--configuration`, `--project`, `--scheme`, `--product`, `--bundle-id`, `--app-name` and `--swift-backend` when set |
 | `--configuration`  | `release` | `debug` or `release`                                                                                    |
 | `--project <path>` | auto      | Explicit `.xcworkspace`, `.xcodeproj`, `Package.swift`, or directory                                    |
 | `--scheme <name>`  |           | Xcode `.xcscheme` name                                                                                  |

@@ -239,16 +239,28 @@ final class SwiftPmWorkspaceStager<T extends PlatformHostInterface> {
         sharedSource: sharedFrameworkSource,
       ),
     );
-    if (sharedFrameworkSource != null) {
-      final sources = p.join(
-        frameworkDir,
-        'Sources',
-        flutterFrameworkPackageName,
-      );
-      await artifactFileSystem.directory(sources).create(recursive: true);
+    // Keep a single engine on the framework search path. A binary target would
+    // copy it to Products between Clang dependency scanning and compilation.
+    final shared = SwiftPmManifest.hasFrameworkImplementation(
+      sharedFrameworkSource,
+    );
+    final sources = shared
+        ? p.join(frameworkDir, 'Sources', flutterFrameworkPackageName)
+        : p.join(frameworkDir, 'System');
+    await artifactFileSystem.directory(sources).create(recursive: true);
+    if (shared && sharedFrameworkSource != null) {
       await filesystem.writeStable(
         p.join(sources, '$flutterFrameworkPackageName.swift'),
         sharedFrameworkSource,
+      );
+    } else {
+      await filesystem.writeStable(
+        p.join(sources, 'module.modulemap'),
+        'module $flutterFrameworkPackageName [system] { header "FlutterFramework.h" export * }\n',
+      );
+      await filesystem.writeStable(
+        p.join(sources, 'FlutterFramework.h'),
+        '#include <Flutter/Flutter.h>\n',
       );
     }
 

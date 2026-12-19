@@ -49,8 +49,10 @@ import 'package:xcross/src/shared/swiftpm/apple_tool_shims.dart';
 import 'package:xcross/src/shared/swiftpm/artifact_filesystem.dart';
 import 'package:xcross/src/shared/swiftpm/artifact_publication_coordinator.dart';
 import 'package:xcross/src/shared/swiftpm/artifact_transport.dart';
+import 'package:xcross/src/shared/swiftpm/backend.dart';
 import 'package:xcross/src/shared/swiftpm/build_execution.dart';
 import 'package:xcross/src/shared/swiftpm/checkout_manifest_normalizer.dart';
+import 'package:xcross/src/shared/swiftpm/command_policy.dart';
 import 'package:xcross/src/shared/swiftpm/host_policy.dart';
 import 'package:xcross/src/shared/swiftpm/interop_build_recovery.dart';
 import 'package:xcross/src/shared/swiftpm/librarian_resolver.dart';
@@ -75,6 +77,7 @@ HostPathsInterface nativeTestPaths(
 
 @internal
 SwiftPmRuntime<MacOSHost> testSwiftPmRuntime({
+  SwiftPmBackend backend = const SwiftBuildBackend(),
   SwiftPmHostPolicy? hostPolicy,
   FlutterTargetBuildPolicy<MacOSHost> Function(MacOSHost)? targetPolicy,
   Map<String, String>? environment,
@@ -162,6 +165,7 @@ SwiftPmRuntime<MacOSHost> testSwiftPmRuntime({
     sdkIdentity: selectedIdentity,
   );
   final foundation = prepareSwiftPmFoundation(
+    backend: backend,
     hostBuildServices: hostBuildServices,
     librarianResolver: librarianResolver,
     policy: policy,
@@ -206,6 +210,7 @@ SwiftPmRuntime<MacOSHost> testSwiftPmRuntime({
 
 @internal
 SwiftPmRuntime<WindowsHost> testWindowsSwiftPmRuntime({
+  SwiftPmBackend backend = const SwiftBuildBackend(),
   String? currentDirectory,
   Map<String, String>? environment,
   SwiftPmSdkIdentity? sdkIdentity,
@@ -311,6 +316,7 @@ SwiftPmRuntime<WindowsHost> testWindowsSwiftPmRuntime({
     librarianResolver: librarianResolver,
   );
   final foundation = prepareSwiftPmFoundation(
+    backend: backend,
     hostBuildServices: hostBuildServices,
     librarianResolver: librarianResolver,
     policy: policy,
@@ -508,6 +514,7 @@ final class RecordingSwiftPmInteropBuild implements SwiftPmInteropBuild {
        _repairConsumers = repairConsumers;
   @override
   final command = SwiftPmBuildCommand(
+    policy: const NativeCommandPolicy(),
     executable: 'fixture',
     arguments: const [],
     environment: const {},

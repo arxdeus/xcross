@@ -36,16 +36,8 @@ final class SwiftPmBuildSession<T extends PlatformHostInterface>
   @override
   Future<void> buildTarget(String target) async {
     await execution.execute(
-      SwiftPmBuildCommand(
-        executable: command.executable,
-        arguments: SwiftPmBuildPlan.argumentsForTarget(
-          command.arguments,
-          target,
-        ),
-        environment: command.environment,
-        scratchPath: command.scratchPath,
-        targetBuildDir: command.targetBuildDir,
-        consumerProducts: command.consumerProducts,
+      command.withArguments(
+        SwiftPmBuildPlan.argumentsForTarget(command.arguments, target),
         configuration: configuration,
       ),
     );

@@ -14,6 +14,8 @@ import 'package:xcross/src/shared/swiftpm/package_types.dart';
 abstract class PosixSwiftPmHostPolicy implements SwiftPmHostPolicy {
   const PosixSwiftPmHostPolicy();
   @override
+  String? get xcodeSdkTool => null;
+  @override
   String artifactIdentity(String value) => value;
 
   @override
@@ -73,19 +75,21 @@ abstract class PosixSwiftPmHostPolicy implements SwiftPmHostPolicy {
   ];
 
   @override
-  Future<String> installManifestCompiler(
+  Future<String> installSwiftPmTool(
     PlatformHostInterface host, {
+    required String name,
+    required String variable,
     required String directory,
     required String executable,
     required String configuration,
   }) async {
     final paths = host.paths.context;
-    final shim = paths.join(directory, manifestCompilerName);
+    final shim = paths.join(directory, name);
     final sidecar = '$shim.policy.json';
     final script =
         '#!/bin/sh\n'
-        '$manifestCompilerVariable=${shellQuote(sidecar)}\n'
-        'export $manifestCompilerVariable\n'
+        '$variable=${shellQuote(sidecar)}\n'
+        'export $variable\n'
         'exec ${shellQuote(executable)} "\$@"\n';
     await host.fileSystem.directory(directory).create(recursive: true);
     await writeManifestCompilerFile(host, sidecar, configuration);

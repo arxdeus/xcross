@@ -46,7 +46,9 @@ final class DapRouter {
     final fs = runner.host.fileSystem;
     var dir = p.normalize(p.absolute(start));
     while (true) {
-      if (fs.file(p.join(dir, ProjectSettings.projectFileName)).existsSync() ||
+      if (ProjectSettings.projectFileNames.any(
+            (name) => fs.file(p.join(dir, name)).existsSync(),
+          ) ||
           fs.file(p.join(dir, ProjectSettings.pubspecFileName)).existsSync()) {
         return dir;
       }

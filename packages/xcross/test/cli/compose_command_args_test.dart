@@ -73,9 +73,10 @@ void main() {
       expect(results.option('target-platform'), 'iphone');
       expect(results.option('entry'), 'auto');
       expect(results.option('ios-app-dir'), isNull);
+      expect(results.option('swift-backend'), isNull);
     });
 
-    test('passes --ios-app-dir through to the build', () async {
+    test('passes --ios-app-dir and --swift-backend to the build', () async {
       final seen = <ComposeBuildOptions>[];
       final command = ComposeBuildCommand.withSeams(
         log: testLog(),
@@ -97,9 +98,16 @@ void main() {
       );
       final runner = CommandRunner<void>('xcross', 'test')..addCommand(command);
 
-      await runner.run(['build', '--ios-app-dir', 'app/iosApp']);
+      await runner.run([
+        'build',
+        '--ios-app-dir',
+        'app/iosApp',
+        '--swift-backend',
+        'swiftbuild',
+      ]);
 
       expect(seen.single.iosAppDir, 'app/iosApp');
+      expect(seen.single.swiftBackend, 'swiftbuild');
     });
 
     test('parses --entry', () {
@@ -487,6 +495,7 @@ void main() {
       await run([]);
 
       expect(packed.single.options.configuration, ComposeConfiguration.release);
+      expect(packed.single.options.swiftBackend, isNull);
       expect(packed.single.options.entry, ComposeEntryPreference.auto);
       expect(packed.single.requireRunnableApp, isTrue);
       expect(packed.single.targetPlatform, 'iphone');
@@ -508,6 +517,8 @@ void main() {
         'swift',
         '--ios-app-dir',
         'mobile/iosApp',
+        '--swift-backend',
+        'swiftbuild',
         '-u',
         'ABCD1234',
         '--usb',
@@ -518,6 +529,7 @@ void main() {
       expect(packed.single.options.appName, 'CustomApp');
       expect(packed.single.options.entry, ComposeEntryPreference.swift);
       expect(packed.single.options.iosAppDir, 'mobile/iosApp');
+      expect(packed.single.options.swiftBackend, 'swiftbuild');
       expect(installed.single.selector, 'ABCD1234');
       expect(installed.single.mode, DeviceSearchMode.usb);
     });
@@ -555,6 +567,7 @@ void main() {
       ['--app', 'build/Demo.app', '--app-name', 'Demo'],
       ['--app', 'build/Demo.app', '--entry', 'swift'],
       ['--app', 'build/Demo.app', '--ios-app-dir', 'iosApp'],
+      ['--app', 'build/Demo.app', '--swift-backend', 'swiftbuild'],
     ]) {
       test('rejects --app combined with build-only flags $flags', () async {
         await expectLater(
@@ -884,9 +897,9 @@ void main() {
     );
   });
 
-  group('ComposeRunCommand --bundle-id', () {
-    test('passes the bundle id through to the build', () async {
-      final seen = <String?>[];
+  group('ComposeRunCommand build options', () {
+    test('passes the bundle id and Swift backend to the build', () async {
+      final seen = <ComposeBuildOptions>[];
       Future<void> run(List<String> args) {
         final command = ComposeRunCommand.withSeams(
           projectRoot: '/test/project',
@@ -898,7 +911,7 @@ void main() {
                 required requireRunnableApp,
                 required targetPlatform,
               }) async {
-                seen.add(options.bundleId);
+                seen.add(options);
                 return const PackResult(
                   outputPath: 'build/Demo.app',
                   bundleId: 'sg.example.app',
@@ -919,10 +932,17 @@ void main() {
         )..addCommand(command)).run(args);
       }
 
-      await run(['run', '--bundle-id', 'sg.example.app']);
+      await run([
+        'run',
+        '--bundle-id',
+        'sg.example.app',
+        '--swift-backend',
+        'swiftbuild',
+      ]);
       await run(['run']);
 
-      expect(seen, ['sg.example.app', null]);
+      expect(seen.map((o) => o.bundleId), ['sg.example.app', null]);
+      expect(seen.map((o) => o.swiftBackend), ['swiftbuild', null]);
     });
   });
 

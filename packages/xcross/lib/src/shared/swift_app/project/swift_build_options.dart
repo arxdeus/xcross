@@ -29,6 +29,7 @@ enum SwiftConfiguration {
 final class SwiftBuildOptions {
   const SwiftBuildOptions({
     this.configuration = SwiftConfiguration.debug,
+    this.swiftBackend,
     this.projectPath,
     this.scheme,
     this.product,
@@ -38,6 +39,9 @@ final class SwiftBuildOptions {
   });
 
   final SwiftConfiguration configuration;
+
+  /// Explicit `--swift-backend` override.
+  final String? swiftBackend;
 
   /// Explicit `--project` path override (`Package.swift`, `.xcodeproj`, or
   /// `.xcworkspace`), absolute or relative to the project root.

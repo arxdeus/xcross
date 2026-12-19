@@ -10,6 +10,7 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:dart_mobile_device/shared/device/models/device.dart';
 import 'package:dart_mobile_device/target/iphone/device/pymd/pymd.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/composition/cli/swift_backend_option.dart';
 import 'package:xcross/src/composition/cli/swift_build_command.dart';
 import 'package:xcross/src/composition/ios_target.dart';
 import 'package:xcross/src/shared/cli/device_selection.dart';
@@ -20,7 +21,6 @@ import 'package:xcross/src/shared/models/pack_result.dart';
 import 'package:xcross/src/shared/runtime/xcross_runtime.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_build_options.dart';
 import 'package:xcross/src/target/iphone/device/device_bundle_signing.dart';
-import 'package:xcross/src/target/shared/runtime/build_features.dart';
 
 part 'swift_install_command.g.dart';
 
@@ -38,6 +38,9 @@ typedef SwiftInstallDevice =
 @internal
 @CliOptions()
 final class SwiftInstallArgs {
+  @swiftBackendOption
+  late String? swiftBackend;
+
   @CliOption(
     valueHelp: 'path',
     help:
@@ -99,8 +102,7 @@ final class SwiftInstallArgs {
 final class SwiftInstallCommand<T extends PlatformHostInterface>
     extends ParsedCommand<SwiftInstallArgs, void> {
   SwiftInstallCommand(this.runtime, this.pymd)
-    : features = composePhysicalFeatures(runtime),
-      _packOverride = null,
+    : _packOverride = null,
       _installOverride = null;
 
   /// Replaces the build and device install, so tests can observe what the
@@ -111,8 +113,7 @@ final class SwiftInstallCommand<T extends PlatformHostInterface>
     this.pymd, {
     required SwiftCliPackOperation packOperation,
     required SwiftInstallDevice installDevice,
-  }) : features = composePhysicalFeatures(runtime),
-       _packOverride = packOperation,
+  }) : _packOverride = packOperation,
        _installOverride = installDevice;
 
   @override
@@ -123,7 +124,6 @@ final class SwiftInstallCommand<T extends PlatformHostInterface>
   SwiftInstallArgs parseOptions(ArgResults results) =>
       _$parseSwiftInstallArgsResult(results);
 
-  final XcrossBuildFeatures<T> features;
   final XcrossRuntime<T> runtime;
   final Pymd pymd;
   final SwiftCliPackOperation? _packOverride;
@@ -146,7 +146,11 @@ final class SwiftInstallCommand<T extends PlatformHostInterface>
 
   Future<PackResult> _pack(SwiftBuildOptions buildOptions) =>
       _packOverride?.call(options: buildOptions, targetPlatform: 'iphone') ??
-      features.swiftAppOperation.pack(options: buildOptions);
+      composeBuildFeatures(
+        'iphone',
+        runtime,
+        swiftBackend: buildOptions.swiftBackend,
+      ).swiftAppOperation.pack(options: buildOptions);
 
   Future<DeviceInstallResult> _install({
     required String appPath,
@@ -212,6 +216,7 @@ final class SwiftInstallCommand<T extends PlatformHostInterface>
 
     if (options.app case final prebuilt?) {
       final buildOnlyFlags = <String>[
+        if (argResults!.wasParsed('swift-backend')) '--swift-backend',
         if (argResults!.wasParsed('configuration')) '--configuration',
         if (argResults!.wasParsed('project')) '--project',
         if (argResults!.wasParsed('scheme')) '--scheme',
@@ -236,6 +241,7 @@ final class SwiftInstallCommand<T extends PlatformHostInterface>
       final pack = await _pack(
         SwiftBuildOptions(
           configuration: options.configuration,
+          swiftBackend: options.swiftBackend,
           projectPath: options.project,
           scheme: options.scheme,
           product: options.product,

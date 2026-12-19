@@ -2,10 +2,10 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import 'package:cli_kit/shared/errors/errors.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
-import 'package:path/path.dart' as p;
 import 'package:xcross/src/host/windows/swiftpm/windows_swift_plan_repair.dart';
 import 'package:xcross/src/shared/swiftpm/build_execution.dart';
 import 'package:xcross/src/shared/swiftpm/interop_consumer_repair.dart';
@@ -53,54 +53,142 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
 
   @override
   Future<void> execute(SwiftPmBuildCommand command) => executeCommand(command);
-  Future<void> executeCommand(SwiftPmBuildCommand command) async {
-    try {
-      await _build(command);
-    } on Object {
-      if (!await repair.repairWindowsGeneratedBuildFiles(
+
+  // Match the runChecked header, not a nested command failure in the output.
+  static bool _isSmallVectorAssertion(Object error) {
+    if (error is! CliError ||
+        !error.message.startsWith(
+          'command failed (-1073741795: 0xC000001D STATUS_ILLEGAL_INSTRUCTION): ',
+        )) {
+      return false;
+    }
+    final text = error.message.replaceAll(r'\', '/');
+    if (RegExp(
+      'error:|and was killed|timed out',
+      caseSensitive: false,
+    ).hasMatch(text)) {
+      return false;
+    }
+    return RegExp(
+      r'^Assertion failed: idx < size\(\), file [^\r\n]*/llvm/ADT/SmallVector\.h, line 292\r?$',
+      multiLine: true,
+    ).hasMatch(text);
+  }
+
+  static String? _transientFailure(Object error) {
+    if (_isSmallVectorAssertion(error)) {
+      return 'hit the LLVM SmallVector assertion';
+    }
+    if (error is! CliError ||
+        !error.message.startsWith('command failed (1): ')) {
+      return null;
+    }
+    final text = error.message.replaceAll(r'\', '/');
+    if (RegExp(
+      r'and was killed|timed out|sdk[^\n]*(?:not found|does not exist|missing|unavailable)|'
+      r'(?:missing|unable to find|cannot find|could not find|no such) [^\n]*sdk',
+      caseSensitive: false,
+    ).hasMatch(text)) {
+      return null;
+    }
+    // A word boundary ignores echoed Swift declarations like FlutterError:.
+    final diagnostic = RegExp(r'\berror:', caseSensitive: false);
+    final errors = text
+        .split('\n')
+        .where(diagnostic.hasMatch)
+        .map((line) => line.trim())
+        .toList();
+    if (errors.isEmpty ||
+        errors.last != 'error: Build failed' ||
+        errors.any((line) => diagnostic.allMatches(line).length != 1)) {
+      return null;
+    }
+    // On Windows Swift Build touches a bundle via `copy /b bundle +,,`,
+    // which also opens the files in it and can hit a sharing violation.
+    const sharingViolation =
+        'The process cannot access the file because it is being used by another process.';
+    final failures = errors.length - 1;
+    if (failures > 0 &&
+        errors
+            .take(failures)
+            .every(
+              (line) =>
+                  line.startsWith('error: Touch ') &&
+                  line.contains('.bundle failed with a nonzero exit code.'),
+            ) &&
+        sharingViolation.allMatches(text).length == failures) {
+      return 'could not touch a locked resource bundle';
+    }
+    // Retry an isolated SDK import failure, not a source diagnostic.
+    if (errors.length == 3 &&
+        errors.first.endsWith(
+          "/DerivedSources/resource_bundle_accessor.h:1:9: fatal error: could not build module 'Foundation'",
+        ) &&
+        errors[1].startsWith('error: CompileC ')) {
+      return 'failed importing Foundation in a generated resource accessor';
+    }
+    return null;
+  }
+
+  Future<void> executeCommand(SwiftPmBuildCommand command) => runWithRetries(
+    command,
+    () => runner.runChecked(
+      command.executable,
+      command.arguments,
+      environment: command.environment,
+      captureAndEcho: true,
+      label: 'swift build',
+    ),
+  );
+
+  @visibleForTesting
+  Future<void> runWithRetries(
+    SwiftPmBuildCommand command,
+    Future<void> Function() build,
+  ) {
+    var attempt = 1;
+    return command.policy.run(
+      build: () async {
+        while (true) {
+          try {
+            return await build();
+          } on Object catch (error) {
+            if (attempt >= moduleCacheRaceAttempts ||
+                !isModuleCacheRace(error)) {
+              rethrow;
+            }
+            runner.log.logTrace(
+              'swift build lost a Clang module cache race (attempt $attempt of '
+              '$moduleCacheRaceAttempts), clearing the module cache and retrying',
+            );
+            await _clearModuleCache(command);
+            attempt++;
+          }
+        }
+      },
+      repair: () => repair.repairWindowsGeneratedBuildFiles(
         command.scratchPath,
         command.targetBuildDir,
         configuration: command.configuration,
-      )) {
-        rethrow;
-      }
-      await _build(command);
-    }
-    await repair.repairWindowsGeneratedBuildFiles(
-      command.scratchPath,
-      command.targetBuildDir,
-      configuration: command.configuration,
+      ),
+      retryTransientFailure: (error) {
+        final reason = _transientFailure(error);
+        if (reason == null) return false;
+        runner.log.logTrace('swift-build $reason, retrying once');
+        return true;
+      },
     );
-  }
-
-  Future<void> _build(SwiftPmBuildCommand command) async {
-    for (var attempt = 1; ; attempt++) {
-      try {
-        return await runner.runChecked(
-          command.executable,
-          command.arguments,
-          environment: command.environment,
-          captureAndEcho: true,
-          label: 'swift build',
-        );
-      } on Object catch (error) {
-        if (attempt >= moduleCacheRaceAttempts || !isModuleCacheRace(error)) {
-          rethrow;
-        }
-        runner.log.logTrace(
-          'swift build lost a Clang module cache race (attempt $attempt of '
-          '$moduleCacheRaceAttempts), clearing the module cache and retrying',
-        );
-        await _clearModuleCache(command.targetBuildDir);
-      }
-    }
   }
 
   /// Drops the implicit module cache so the retry rebuilds every `.pcm` from
   /// scratch instead of tripping over the half-written or duplicated one.
-  Future<void> _clearModuleCache(String targetBuildDir) async {
+  Future<void> _clearModuleCache(SwiftPmBuildCommand command) async {
+    final path = command.policy.moduleCachePath(
+      scratchPath: command.scratchPath,
+      targetBuildDir: command.targetBuildDir,
+    );
     final cache = runner.host.fileSystem.directory(
-      p.join(targetBuildDir, 'ModuleCache'),
+      runner.host.paths.ioPath(path),
     );
     try {
       if (cache.existsSync()) await cache.delete(recursive: true);

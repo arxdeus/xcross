@@ -2,8 +2,10 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:darwin_sdk_kit/target/shared/ios_build_platform.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
 
 @internal
 final class IosDeploymentTarget {
@@ -23,4 +25,14 @@ final class IosDeploymentTarget {
   String get linkerPlatform => target.linkerPlatform;
 
   String get minimumVersionFlag => platform.minimumVersionFlag(version);
+
+  String? compilerRuntime(String sdkBundle, HostFileSystemInterface files) {
+    final name = switch (linkerPlatform) {
+      'ios' => 'libclang_rt.ios.a',
+      'ios-simulator' => 'libclang_rt.iossim.a',
+      _ => null,
+    };
+    if (name == null) return null;
+    return darwinCompilerRtLibrary(sdkBundle, files: files, libraryName: name);
+  }
 }

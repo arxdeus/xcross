@@ -17,6 +17,7 @@ import 'package:xcross/src/shared/flutter/build/ios_plugin_package.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/runtime/flutter_feature_services.dart';
 import 'package:xcross/src/shared/swiftpm/apple_tool_shim_renderer.dart';
+import 'package:xcross/src/shared/swiftpm/backend.dart';
 import 'package:xcross/src/shared/swiftpm/swiftpm_services.dart';
 import 'package:xcross/src/target/shared/flutter/flutter_target_build_policy.dart';
 
@@ -54,10 +55,13 @@ final class HostFlutterFeatureServices<T extends PlatformHostInterface>
   final CommandLineSpiller commandLineSpiller;
 
   @override
-  FlutterBuildRuntime<T> build(FlutterTargetBuildPolicy<T> policy) {
+  FlutterBuildRuntime<T> build(
+    FlutterTargetBuildPolicy<T> policy, {
+    required SwiftPmBackend swiftBackend,
+  }) {
     final plugins = GeneratedPluginsPackage<T>.withBuilder(
       policy,
-      swiftPm.builder(policy),
+      swiftPm.builder(policy, backend: swiftBackend),
       createHttpClient: createHttpClient,
     );
     return FlutterBuildRuntime(

@@ -26,12 +26,14 @@ final class SwiftPmDependencyCommand {
     required this.packageLocalArtifactJunctionCapability,
     required Map<String, String>? environment,
     required this.swiftSdkTriple,
+    this.xcodeSdk,
   }) : environment = environment == null ? null : Map.unmodifiable(environment);
   final String swift;
   final String packageDir;
   final String scratchPath;
-  final String swiftSdksPath;
-  final String toolsetPath;
+  final String? swiftSdksPath;
+  final String? toolsetPath;
+  final String? xcodeSdk;
   final String binaryArtifactStore;
   final String binaryArtifactFallback;
   final bool swiftPmArtifactJunctionCapability;

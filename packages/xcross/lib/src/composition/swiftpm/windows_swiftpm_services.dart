@@ -19,6 +19,7 @@ import 'package:xcross/src/shared/swiftpm/artifact_copy_policy.dart';
 import 'package:xcross/src/shared/swiftpm/artifact_filesystem.dart';
 import 'package:xcross/src/shared/swiftpm/artifact_publication_coordinator.dart';
 import 'package:xcross/src/shared/swiftpm/artifact_transport.dart';
+import 'package:xcross/src/shared/swiftpm/backend.dart';
 import 'package:xcross/src/shared/swiftpm/checkout.dart';
 import 'package:xcross/src/shared/swiftpm/checkout_attributes.dart';
 import 'package:xcross/src/shared/swiftpm/checkout_manifest_normalizer.dart';
@@ -70,7 +71,10 @@ final class WindowsSwiftPmServices<T extends WindowsHostInterface>
   final AppleToolResolution resolution;
 
   @override
-  SwiftPmPackageBuilder<T> builder(SwiftPmTargetPolicy<T> policy) {
+  SwiftPmPackageBuilder<T> builder(
+    SwiftPmTargetPolicy<T> policy, {
+    required SwiftPmBackend backend,
+  }) {
     requireSharedSwiftPmServices(
       policy: policy,
       runner: runner,
@@ -103,6 +107,7 @@ final class WindowsSwiftPmServices<T extends WindowsHostInterface>
       librarianResolver: librarianResolver,
     );
     final foundation = prepareSwiftPmFoundation<T>(
+      backend: backend,
       policy: policy,
       runner: runner,
       sdkRepository: repository,

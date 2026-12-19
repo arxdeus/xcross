@@ -10,6 +10,7 @@ import 'package:xcross/src/shared/compose/toolchain/compose_toolchain_resolver.d
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/runtime/xcross_runtime.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_app_pack_operation.dart';
+import 'package:xcross/src/shared/swiftpm/backend.dart';
 import 'package:xcross/src/shared/swiftpm/package_builder.dart';
 import 'package:xcross/src/target/iphone/compose/iphone_compose_target.dart';
 import 'package:xcross/src/target/iphone/flutter/iphone_flutter_target.dart';
@@ -22,17 +23,21 @@ import 'package:xcross/src/target/shared/swift_app/swift_app_target.dart';
 @internal
 final class IPhoneBuildFeatures<T extends PlatformHostInterface>
     implements XcrossBuildFeatures<T> {
-  IPhoneBuildFeatures(this.runtime) : target = IPhoneTarget(runtime.host);
+  IPhoneBuildFeatures(this.runtime, {required this.swiftBackend})
+    : target = IPhoneTarget(runtime.host);
   final XcrossRuntime<T> runtime;
+  final SwiftPmBackend swiftBackend;
   @override
   final IPhoneTarget<T> target;
   @override
   late final FlutterBuildRuntime<T> flutterRuntime = runtime.flutter.build(
     IPhoneFlutterTarget(target),
+    swiftBackend: swiftBackend,
   );
   @override
   late final SwiftPmPackageBuilder<T> swiftPmBuilder = runtime.swiftPm.builder(
     IPhoneSwiftPmTarget(target),
+    backend: swiftBackend,
   );
   late final ComposeTarget<T> _composeTarget = IPhoneComposeTarget(
     target,

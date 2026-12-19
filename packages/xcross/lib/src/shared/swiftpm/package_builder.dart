@@ -4,7 +4,6 @@
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
-import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/swiftpm/build_driver.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/shared/swiftpm/open_apple_macros.dart';
@@ -42,18 +41,19 @@ final class SwiftPmPackageBuilder<T extends PlatformHostInterface> {
 
   /// SwiftPM's output directory for [deploymentTarget] and [configuration]
   /// in [workspace].
-  String targetOutputDirectory(
+  Future<String> targetOutputDirectory(
     SwiftPmWorkspace workspace,
     IosDeploymentTarget deploymentTarget, {
     SwiftPmBuildConfiguration configuration = SwiftPmBuildConfiguration.debug,
-  }) => p.join(
+  }) async => engine.backend.products.productsDirectory(
     workspace.scratch,
-    deploymentTarget.swiftSdkTriple,
-    configuration.directoryName,
+    deploymentTarget,
+    configuration,
+    compatibility: await engine.buildDriver.compatibility,
   );
 
   /// SwiftPM's debug output directory for [deploymentTarget] in [workspace].
-  String targetDebugDirectory(
+  Future<String> targetDebugDirectory(
     SwiftPmWorkspace workspace,
     IosDeploymentTarget deploymentTarget,
   ) => targetOutputDirectory(workspace, deploymentTarget);
@@ -94,7 +94,7 @@ final class SwiftPmPackageBuilder<T extends PlatformHostInterface> {
       configuration: configuration,
       allowModuleWarmup: allowModuleWarmup,
       extraSwiftBuildArguments: [
-        if (staticLinkPlanProduct != null) ...['--product', productName],
+        ...engine.backend.libraryArguments(productName, staticLinkPlanProduct),
         ...extraSwiftBuildArguments,
       ],
       interopTargetCandidates: interopTargetCandidates,
@@ -210,19 +210,24 @@ final class SwiftPmPackageBuilder<T extends PlatformHostInterface> {
     Set<String> promotedProducts = const {},
     SwiftPmBuildConfiguration configuration = SwiftPmBuildConfiguration.debug,
     Map<String, String> packageIdentities = const {},
-  }) => engine.assembly.discoverAndRewriteDylibs(
-    targetOutputDirectory(
-      workspace,
-      deploymentTarget,
+  }) async {
+    final result = await engine.assembly.discoverAndRewriteDylibs(
+      await targetOutputDirectory(
+        workspace,
+        deploymentTarget,
+        configuration: configuration,
+      ),
+      productName: productName,
       configuration: configuration,
-    ),
-    productName: productName,
-    configuration: configuration,
-    manifestName: configuration.manifestName,
-    packageIdentities: packageIdentities,
-    staticLinkPlanProduct: staticLinkPlanProduct,
-    promotedProducts: promotedProducts,
-  );
+      manifestName: configuration.manifestName,
+      layout: engine.backend.products,
+      packageIdentities: packageIdentities,
+      staticLinkPlanProduct: staticLinkPlanProduct,
+      writeArchive: await engine.buildDriver.archiveWriter,
+      promotedProducts: promotedProducts,
+    );
+    return result;
+  }
 
   /// Collects the executable and artifacts of an earlier build of
   /// [productName] without rebuilding.
@@ -233,16 +238,20 @@ final class SwiftPmPackageBuilder<T extends PlatformHostInterface> {
     String? executableName,
     SwiftPmBuildConfiguration configuration = SwiftPmBuildConfiguration.debug,
     Map<String, String> packageIdentities = const {},
-  }) => engine.assembly.discoverExecutable(
-    targetOutputDirectory(
-      workspace,
-      deploymentTarget,
+  }) async {
+    final result = await engine.assembly.discoverExecutable(
+      await targetOutputDirectory(
+        workspace,
+        deploymentTarget,
+        configuration: configuration,
+      ),
+      productName: productName,
+      executableName: executableName,
       configuration: configuration,
-    ),
-    productName: productName,
-    executableName: executableName,
-    configuration: configuration,
-    manifestName: configuration.manifestName,
-    packageIdentities: packageIdentities,
-  );
+      manifestName: configuration.manifestName,
+      layout: engine.backend.products,
+      packageIdentities: packageIdentities,
+    );
+    return result;
+  }
 }

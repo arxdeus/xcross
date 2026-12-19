@@ -13,6 +13,7 @@ import 'package:cli_kit/shared/platform/file_system_inspection.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/config/project_settings.dart';
 import 'package:xcross/src/shared/models/pack_result.dart';
 
 /// Rebuilds the Swift/Xcode app when watched source, manifest, config, or
@@ -72,7 +73,7 @@ final class SwiftSourceWatcher {
     'Package.swift',
     'contents.xcworkspacedata',
     'project.pbxproj',
-    'xcross_project.yaml',
+    ...ProjectSettings.projectFileNames,
   };
 
   static final Set<String> _watchedFilenamesLower = {

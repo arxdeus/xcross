@@ -19,6 +19,7 @@ T _$enumValueHelper<T>(Map<T, String> enumValues, String source) => enumValues
 
 SwiftInstallArgs _$parseSwiftInstallArgsResult(ArgResults result) =>
     SwiftInstallArgs()
+      ..swiftBackend = result['swift-backend'] as String?
       ..app = result['app'] as String?
       ..configuration = _$enumValueHelper(
         _$SwiftConfigurationEnumMapBuildCli,
@@ -51,6 +52,12 @@ const _$DeviceConnectionEnumMapBuildCli = <DeviceConnection, String>{
 };
 
 ArgParser _$populateSwiftInstallArgsParser(ArgParser parser) => parser
+  ..addOption(
+    'swift-backend',
+    help:
+        'SwiftPM build engine. Overrides swift_backend in project settings (default: swiftbuild).',
+    allowed: ['swiftbuild', 'native-legacy'],
+  )
   ..addOption(
     'app',
     help:

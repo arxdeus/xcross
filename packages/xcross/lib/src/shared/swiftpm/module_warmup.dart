@@ -33,13 +33,9 @@ final class SwiftPmModuleWarmup {
   SwiftPmModuleWarmup({required this.fileSystem});
   final SwiftPmArtifactFileSystem fileSystem;
 
-  /// Swift settings for the warm-up target. Whole-module mode with the module
-  /// emitted in the same job keeps the target to exactly one frontend, so it
-  /// cannot race with itself.
-  static const List<String> swiftFlags = [
-    '-wmo',
-    '-no-emit-module-separately-wmo',
-  ];
+  /// Keep module emission in the compile job to avoid racing over the cache.
+  /// Swift Build must choose WMO so dependency paths match its build plan.
+  static const List<String> swiftFlags = ['-no-emit-module-separately'];
 
   /// Source directory of the warm-up target inside the package.
   static String sourcesDir(String packageDir) =>

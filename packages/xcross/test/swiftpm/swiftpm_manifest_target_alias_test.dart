@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/swiftpm/build_execution.dart';
 import 'package:xcross/src/shared/swiftpm/build_session.dart';
+import 'package:xcross/src/shared/swiftpm/command_policy.dart';
 import 'package:xcross/src/shared/swiftpm/manifest_target_alias.dart';
 
 import 'swiftpm_test_context.dart';
@@ -117,6 +118,7 @@ commands:
       final session = SwiftPmBuildSession<MacOSHost>(
         execution: execution,
         command: SwiftPmBuildCommand(
+          policy: const NativeCommandPolicy(),
           executable: 'swift',
           arguments: const ['build'],
           environment: const {},
