@@ -118,6 +118,151 @@ void main() {
   });
 
   test(
+    'recovers only framework binaries belonging to the selected link',
+    () async {
+      String binary(String name) => p.join(products, '$name.framework', name);
+      graph('plan', {
+        'ld': {
+          ...link(p.join(products, 'libLinkPlan.dylib'), [
+            '-F$products',
+            binary('First'),
+            '-Xlinker',
+            '-weak_framework',
+            '-Xlinker',
+            'Optional',
+            '-Xlinker',
+            '-force_load',
+            '-Xlinker',
+            binary('Forced'),
+            '-framework',
+            'Explicit',
+          ]),
+          'inputs': [
+            binary('First'),
+            binary('Second'),
+            binary('Explicit'),
+            binary('Optional'),
+            binary('Forced'),
+            p.join(products, 'Header.framework', 'Headers', 'Header.h'),
+            p.join(root.path, 'Other.framework', 'Other'),
+          ],
+        },
+        'promoted': link(p.join(products, 'libPlugin.dylib'), [
+          binary('Private'),
+        ]),
+      });
+      final result = await readSwiftBuildManifest(
+        fs,
+        products,
+        staticLinkPlanProduct: 'LinkPlan',
+        promotedProducts: {'Plugin'},
+      );
+      expect(result.staticLinkArguments, [
+        '-F$products',
+        '-Xlinker',
+        '-weak_framework',
+        '-Xlinker',
+        'Optional',
+        '-Xlinker',
+        '-force_load',
+        '-Xlinker',
+        binary('Forced'),
+        '-framework',
+        'Explicit',
+        '-framework',
+        'First',
+        '-framework',
+        'Second',
+      ]);
+    },
+  );
+
+  for (final simulator in [false, true]) {
+    test(
+      'links only XCFramework slices used by SwiftPM 6.2 objects (simulator: $simulator)',
+      () async {
+        if (simulator) {
+          products = p.join(p.dirname(products), 'Debug-iphonesimulator');
+        }
+        String bundle(String name) => p.join(root.path, '$name.xcframework');
+        String slice(String name) => p.join(
+          bundle(name),
+          simulator ? 'ios-arm64-simulator' : 'ios-arm64',
+        );
+        const names = ['Base', 'Device', 'Simulator', 'Unused', 'Unresolved'];
+        graph('plan', {
+          'ld': {
+            'args': [
+              'clang',
+              for (final name in names.take(4)) ...[
+                '-Xlinker',
+                '-F${slice(name)}',
+              ],
+              '-o',
+              p.join(products, 'libLinkPlan.dylib'),
+            ],
+            'inputs': [p.join(products, 'Wrapper.o')],
+          },
+        });
+        File(p.join(root.path, 'manifest.pif')).writeAsStringSync(
+          jsonEncode([
+            for (final target in ['Wrapper', 'Other'])
+              {
+                'contents': {
+                  'name': target,
+                  'buildPhases': [
+                    {
+                      'type': 'com.apple.buildphase.resources',
+                      'buildFiles': [
+                        for (final name in names)
+                          if ((target == 'Other') == (name == 'Unused'))
+                            {
+                              'fileReference': name,
+                              'platformFilters': [
+                                if (name == 'Device') {'platform': 'ios'},
+                                if (name == 'Simulator')
+                                  {
+                                    'platform': 'ios',
+                                    'environment': 'simulator',
+                                  },
+                              ],
+                            },
+                      ],
+                    },
+                  ],
+                },
+              },
+            {
+              'contents': {
+                'groupTree': {
+                  'children': [
+                    for (final name in names)
+                      {'guid': name, 'path': bundle(name)},
+                  ],
+                },
+              },
+            },
+          ]),
+        );
+        final result = await readSwiftBuildManifest(
+          fs,
+          products,
+          staticLinkPlanProduct: 'LinkPlan',
+        );
+        final selected = simulator ? 'Simulator' : 'Device';
+        expect(result.staticLinkArguments, [
+          '-F${slice('Base')}',
+          '-framework',
+          'Base',
+          '-F${slice(selected)}',
+          '-framework',
+          selected,
+        ]);
+      },
+    );
+  }
+
+  test(
     'matches plan by full output independently of archive and promoted graph',
     () async {
       final plan = p.join(products, 'libLinkPlan.dylib');

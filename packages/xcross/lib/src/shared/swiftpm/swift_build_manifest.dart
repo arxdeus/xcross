@@ -55,6 +55,7 @@ Future<SwiftBuildManifest> readSwiftBuildManifest(
   };
   final links = <String, List<String>>{};
   final archiveObjects = <String>{};
+  final frameworkInputs = <String>{};
   final maps = <String>{};
   final targets = <String>{};
   var foundMain = false;
@@ -82,6 +83,8 @@ Future<SwiftBuildManifest> readSwiftBuildManifest(
           for (final input in inputs.whereType<String>()) {
             if (input.endsWith('.o') && p.equals(p.dirname(input), products)) {
               archiveObjects.add(input);
+            } else if (input.contains('.framework')) {
+              frameworkInputs.add(input);
             }
           }
         }
@@ -141,14 +144,131 @@ Future<SwiftBuildManifest> readSwiftBuildManifest(
   final flags = args == null
       ? null
       : swiftPmDependencyFlags(_normalizeLibraries(args, products), p.context);
-  if (flags != null && links.values.any(swiftPmUsesDynamicLookup)) {
-    flags.add('-no_fixup_chains');
+  if (flags != null && args != null) {
+    _addFrameworks(flags, args, products, frameworkInputs, archiveObjects, pif);
+    if (links.values.any(swiftPmUsesDynamicLookup)) {
+      flags.add('-no_fixup_chains');
+    }
   }
   return SwiftBuildManifest(
     staticLinkArguments: flags,
     archiveObjects: archiveObjects.toList(),
     moduleMapFiles: available..sort(),
   );
+}
+
+void _addFrameworks(
+  List<String> flags,
+  List<String> args,
+  String products,
+  Set<String> inputs,
+  Set<String> objects,
+  Object? pif,
+) {
+  final frameworks = <String, String>{};
+  for (final input in inputs.followedBy(args)) {
+    if (!input.contains('.framework')) continue;
+    final name = p.basename(input);
+    if (p.equals(input, p.join(products, '$name.framework', name))) {
+      frameworks[name] = products;
+    }
+  }
+
+  // SwiftPM 6.2 records binary dependencies of object targets as resources.
+  // Match their PIF references to the slices selected for this link command.
+  final slices = <String, String>{};
+  for (var i = 1; i < args.length; i++) {
+    if (args[i - 1] != '-Xlinker' || !args[i].startsWith('-F')) continue;
+    final slice = args[i].substring(2);
+    final bundle = p.dirname(slice);
+    if (p.isAbsolute(slice) && bundle.endsWith('.xcframework')) {
+      slices[p.normalize(bundle)] = slice;
+    }
+  }
+  if (slices.isNotEmpty && pif is List<Object?>) {
+    final names = objects.map(p.basenameWithoutExtension).toSet();
+    for (final slice in _binaryDependencies(pif, names, slices)) {
+      frameworks[p.basenameWithoutExtension(p.dirname(slice))] = slice;
+    }
+  }
+
+  // Never upgrade a weak dependency or repeat a force-loaded binary.
+  final linker = flags.where((arg) => arg != '-Xlinker').toList();
+  final searches = <String>{};
+  for (var i = 0; i < linker.length; i++) {
+    final flag = linker[i];
+    if (flag.startsWith('-F') && flag.length > 2) {
+      searches.add(flag.substring(2));
+    } else if (i + 1 < linker.length) {
+      switch (flag) {
+        case '-F':
+          searches.add(linker[++i]);
+        case '-framework' || '-weak_framework':
+          frameworks.remove(linker[++i]);
+        case '-force_load' || '-weak_library':
+          frameworks.remove(p.basename(linker[++i]));
+      }
+    }
+  }
+  for (final MapEntry(key: name, value: path) in frameworks.entries) {
+    if (searches.add(path)) flags.add('-F$path');
+    flags.addAll(['-framework', name]);
+  }
+}
+
+Iterable<String> _binaryDependencies(
+  List<Object?> pif,
+  Set<String> objects,
+  Map<String, String> slices,
+) sync* {
+  final files = <String, String>{};
+  final references = <Map<String, Object?>>[];
+  void visit(Object? node) {
+    if (node is! Map<String, Object?>) return;
+    if (node case {
+      'guid': final String id,
+      'path': final String path,
+    } when path.endsWith('.xcframework')) {
+      if (slices[p.normalize(path)] case final slice?) files[id] = slice;
+    }
+    if (node['children'] case final List<Object?> children) {
+      children.forEach(visit);
+    }
+  }
+
+  for (final item in pif.whereType<Map<String, Object?>>()) {
+    final target = item['contents'];
+    if (target is! Map<String, Object?>) continue;
+    visit(target['groupTree']);
+    final phases = target['buildPhases'];
+    if (!objects.contains(target['name']) || phases is! List<Object?>) continue;
+    for (final phase in phases.whereType<Map<String, Object?>>()) {
+      final entries = phase['buildFiles'];
+      if (phase['type'] != 'com.apple.buildphase.resources' ||
+          entries is! List<Object?>) {
+        continue;
+      }
+      references.addAll(entries.whereType<Map<String, Object?>>());
+    }
+  }
+  for (final file in references) {
+    final slice = files[file['fileReference']];
+    if (slice == null) continue;
+    final filters = file['platformFilters'];
+    if (filters is List<Object?> && filters.isNotEmpty) {
+      // XCFramework identifiers are <platform>-<architectures>[-<variant>].
+      final parts = p.basename(slice).split('-');
+      final variant = parts.length > 2 ? parts.last : null;
+      if (!filters.whereType<Map<String, Object?>>().any(
+        (filter) =>
+            filter['platform'] == parts.first &&
+            filter['environment'] == variant,
+      )) {
+        continue;
+      }
+    }
+    yield slice;
+  }
 }
 
 List<String> _normalizeLibraries(List<String> args, String products) {
