@@ -27,6 +27,7 @@ import 'package:xcross/src/shared/swiftpm/checkout.dart';
 import 'package:xcross/src/shared/swiftpm/checkout_attributes.dart';
 import 'package:xcross/src/shared/swiftpm/checkout_manifest_normalizer.dart';
 import 'package:xcross/src/shared/swiftpm/dependency_preparation.dart';
+import 'package:xcross/src/shared/swiftpm/errors.dart';
 import 'package:xcross/src/shared/swiftpm/foundation.dart';
 import 'package:xcross/src/shared/swiftpm/gate_platform.dart';
 import 'package:xcross/src/shared/swiftpm/host_policy.dart';
@@ -44,6 +45,38 @@ import 'package:xcross/src/target/shared/flutter/flutter_target_build_policy.dar
 const String flutterFrameworkPackageName = 'FlutterFramework';
 @internal
 const String pluginsProductName = 'FlutterPluginsGenerated';
+
+/// Returns the cached plugins, or null if a rebuild is required.
+@internal
+Future<SwiftPmBuildResult?> assembleCachedFlutterPlugins({
+  required Future<SwiftPmBuildResult> Function() assemble,
+  required SwiftPmArtifactFileSystem files,
+  required String targetOutputDir,
+  required Set<String> promotedProducts,
+  required String? nativeManifest,
+}) async {
+  final archive = files.file(
+    p.join(targetOutputDir, 'lib$pluginsProductName.a'),
+  );
+  if (!archive.existsSync() ||
+      await archive.length() == 0 ||
+      promotedProducts.any(
+        (name) =>
+            !files.file(p.join(targetOutputDir, 'lib$name.dylib')).existsSync(),
+      ) ||
+      (nativeManifest != null && !files.file(nativeManifest).existsSync())) {
+    return null;
+  }
+  try {
+    return await assemble();
+  } on MissingSwiftBuildLinkPlan catch (error) {
+    if (nativeManifest != null ||
+        error.product != '${pluginsProductName}LinkPlan') {
+      rethrow;
+    }
+    return null;
+  }
+}
 
 @internal
 List<String> flutterPluginBuildArguments(
@@ -270,40 +303,41 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         variant = '$digest:';
       }
       final version = configuration == SwiftPmBuildConfiguration.release
-          ? 'static-v9'
-          : 'static-v2';
-      final fingerprint = '$version:${configuration.name}:$variant$inputs';
+          ? 'static-v10'
+          : 'static-v3';
+      final backend = runtime.hostPolicy.usesSwiftBuild
+          ? 'swiftbuild'
+          : 'native';
+      final fingerprint =
+          '$backend:$version:${configuration.name}:$variant$inputs';
       final fingerprintFile = runtime.artifactFileSystem.file(
         p.join(outputDir, '.xcross-build-fingerprint'),
-      );
-      final pluginsArchive = runtime.artifactFileSystem.file(
-        p.join(targetOutputDir, 'lib$pluginsProductName.a'),
       );
       final fingerprintMatches =
           fingerprintFile.existsSync() &&
           await fingerprintFile.readAsString() == fingerprint;
-      if (fingerprintMatches &&
-          pluginsArchive.existsSync() &&
-          promotedProducts.every(
-            (name) => runtime.artifactFileSystem
-                .file(p.join(targetOutputDir, 'lib$name.dylib'))
-                .existsSync(),
-          ) &&
-          await pluginsArchive.length() > 0 &&
-          runtime.artifactFileSystem
-              .file(p.join(workspace.scratch, configuration.manifestName))
-              .existsSync()) {
-        runtime.runner.log.logTrace('reusing unchanged SwiftPM plugin build');
-        final reused = await builder.assemble(
-          workspace: workspace,
-          productName: pluginsProductName,
-          configuration: configuration,
-          staticLinkPlanProduct: '${pluginsProductName}LinkPlan',
-          deploymentTarget: deploymentTarget,
-          packageIdentities: pluginIdentities,
+      if (fingerprintMatches) {
+        final reused = await assembleCachedFlutterPlugins(
+          files: runtime.artifactFileSystem,
+          targetOutputDir: targetOutputDir,
           promotedProducts: promotedProducts,
+          nativeManifest: runtime.hostPolicy.usesSwiftBuild
+              ? null
+              : p.join(workspace.scratch, configuration.manifestName),
+          assemble: () => builder.assemble(
+            workspace: workspace,
+            productName: pluginsProductName,
+            configuration: configuration,
+            staticLinkPlanProduct: '${pluginsProductName}LinkPlan',
+            deploymentTarget: deploymentTarget,
+            packageIdentities: pluginIdentities,
+            promotedProducts: promotedProducts,
+          ),
         );
-        return prepared.withResources(reused);
+        if (reused != null) {
+          runtime.runner.log.logTrace('reusing unchanged SwiftPM plugin build');
+          return prepared.withResources(reused);
+        }
       }
       final targetDirectory = runtime.artifactFileSystem.directory(
         targetOutputDir,

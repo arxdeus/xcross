@@ -226,13 +226,12 @@ $targetDependencies            ]
               '    }\n'
         : '';
 
-    // Runner links the static archive directly. The internal C thunk resolves
-    // at link time without exporting Swift API. LinkPlan only supplies flags.
+    // Runner needs an externally visible C symbol in the plugin archive.
     String thunk(String symbol, String name, String body) =>
         '''
 @MainActor
 @_cdecl("$symbol")
-internal func $name(_ registry: FlutterPluginRegistry) {
+public func $name(_ registry: FlutterPluginRegistry) {
 $diagnosticsStart$body$diagnosticsEnd}
 ''';
     const function = 'xcrossRegisterGeneratedPlugins';

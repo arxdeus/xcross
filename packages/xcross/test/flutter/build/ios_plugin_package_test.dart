@@ -215,6 +215,99 @@ flutter:
   }
 
   group('incremental build fingerprint', () {
+    test('only native cached plugin products require a YAML plan', () async {
+      final scratch = Directory.systemTemp.createTempSync('plugin-cache');
+      addTearDown(() => scratch.deleteSync(recursive: true));
+      final products = p.join(
+        scratch.path,
+        'out',
+        'Products',
+        'Debug-iphoneos',
+      );
+      final manifest = p.join(scratch.path, 'debug.yaml');
+      Future<bool> cached({String? nativeManifest}) async =>
+          await assembleCachedFlutterPlugins(
+            assemble: () async => SwiftPmBuildResult(
+              libraryPath: products,
+              dylibPaths: const [],
+              modulesDir: products,
+            ),
+            files: _swiftPmRuntime.artifactFileSystem,
+            targetOutputDir: products,
+            promotedProducts: const {'Shared'},
+            nativeManifest: nativeManifest,
+          ) !=
+          null;
+      final archive = File(p.join(products, 'libFlutterPluginsGenerated.a'))
+        ..createSync(recursive: true);
+      expect(await cached(), isFalse);
+      archive.writeAsStringSync('archive');
+      expect(await cached(), isFalse);
+      File(p.join(products, 'libShared.dylib')).createSync();
+      expect(await cached(), isTrue);
+      expect(await cached(nativeManifest: manifest), isFalse);
+      File(manifest).createSync();
+      expect(await cached(nativeManifest: manifest), isTrue);
+    });
+
+    test('Swift Build cache requires a matching static link graph', () async {
+      final scratch = Directory.systemTemp.createTempSync('plugin-graph');
+      addTearDown(() => scratch.deleteSync(recursive: true));
+      final out = p.join(scratch.path, 'out');
+      final products = p.join(out, 'Products', 'Debug-iphoneos');
+      const product = 'FlutterPluginsGenerated';
+      File(p.join(products, 'lib$product.a'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('archive');
+      File(p.join(scratch.path, 'debug.yaml')).createSync();
+      const plan = '${product}LinkPlan';
+      Future<SwiftPmBuildResult?> cached() => assembleCachedFlutterPlugins(
+        files: _swiftPmRuntime.artifactFileSystem,
+        targetOutputDir: products,
+        promotedProducts: const {},
+        nativeManifest: null,
+        assemble: () => _swiftPmRuntime.assembly.discoverAndRewriteDylibs(
+          products,
+          productName: product,
+          staticLinkPlanProduct: plan,
+          swiftBuild: true,
+        ),
+      );
+      expect(await cached(), isNull);
+      final graph =
+          File(
+              p.join(
+                out,
+                'Intermediates.noindex',
+                'XCBuildData',
+                'test.xcbuilddata',
+                'manifest.json',
+              ),
+            )
+            ..createSync(recursive: true)
+            ..writeAsStringSync('{');
+      expect(await cached(), isNull);
+      void writeGraph(String dir) => graph.writeAsStringSync(
+        jsonEncode({
+          'commands': {
+            'link': {
+              'args': [
+                'clang',
+                '-framework',
+                'UIKit',
+                '-o',
+                p.join(dir, 'lib$plan.dylib'),
+              ],
+            },
+          },
+        }),
+      );
+      writeGraph(p.join(out, 'Products', 'Release-iphoneos'));
+      expect(await cached(), isNull);
+      writeGraph(products);
+      expect((await cached())?.staticLinkArguments, contains('UIKit'));
+    });
+
     test('ignores restored file timestamps but retains content identity', () {
       Map<String, Object> identity(int timestamp, String digest) => {
         'compiler': {
@@ -2150,8 +2243,6 @@ framework module FallbackKit {
     });
 
     test(
-      // The fixture runtime is the macOS host, which looks git up through
-      // /bin/sh; Windows CI covers the real path through --expect-lf.
       testOn: '!windows',
       'restores repository bytes in a checkout made with core.autocrlf',
       () async {
@@ -2761,7 +2852,7 @@ let package = Package(targets: [
         source,
         contains(
           '@_cdecl("XcrossRegisterGeneratedPlugins")\n'
-          'internal func xcrossRegisterGeneratedPlugins(_ registry: '
+          'public func xcrossRegisterGeneratedPlugins(_ registry: '
           'FlutterPluginRegistry)',
         ),
       );
@@ -2801,7 +2892,9 @@ let package = Package(targets: [
         for (final (index, symbol) in order.symbols.indexed) {
           expect(
             (index == 1 ? swiftSource : podSource),
-            contains('@_cdecl("$symbol")'),
+            contains(
+              '@_cdecl("$symbol")\npublic func xcrossRegisterGeneratedPlugins_',
+            ),
           );
         }
         expect(podSource, isNot(contains('import ffi')));
@@ -3181,7 +3274,7 @@ API_AVAILABLE(macos(10.15), ios(17.0))
         expect(
           source,
           contains(
-            'internal func xcrossRegisterGeneratedPlugins(_ registry: '
+            'public func xcrossRegisterGeneratedPlugins(_ registry: '
             'FlutterPluginRegistry) {\n}',
           ),
         );
@@ -5446,8 +5539,6 @@ module FirebaseFirestore {
     );
 
     test('refuses interactive git credential prompts on every host', () async {
-      // A prompt no one can answer is how a CI build hangs for hours
-      // instead of failing on the dependency it could not read.
       for (final runtime in [_windowsRuntime, _swiftPmRuntime]) {
         final environment = await runtime.processPolicy
             .swiftProcessEnvironment();
