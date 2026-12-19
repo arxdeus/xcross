@@ -493,7 +493,7 @@ final class DoctorSections<T extends PlatformHostInterface> {
     if (project.projectConfigPath case final configPath?) {
       checks.add(
         DoctorCheck.success(
-          'xcross_project.yaml',
+          paths.basename(configPath),
           project.bundleId == null
               ? 'Configured (swift:)'
               : 'Configured (${project.bundleId})',

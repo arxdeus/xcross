@@ -593,8 +593,13 @@ final class SwiftProjectConfigReader {
   final bool strictUnknownKeys;
   final void Function(String message)? warn;
 
-  /// Path to `xcross_project.yaml` under [projectRoot].
+  /// Path to the project settings file under [projectRoot].
   String configPath(String projectRoot) =>
+      ProjectSettings(
+        fileSystem: fileSystem,
+        projectRoot: projectRoot,
+        paths: paths,
+      ).existingProjectPath ??
       paths.join(projectRoot, SwiftProjectConfig.fileName);
 
   /// Whether `xcross_project.yaml` in [projectRoot] defines a non-null

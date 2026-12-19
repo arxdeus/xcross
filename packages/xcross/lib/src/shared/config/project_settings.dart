@@ -11,31 +11,43 @@ import 'package:yaml_edit/yaml_edit.dart';
 
 /// Per-project xcross settings, committed alongside the project.
 ///
-/// Read from `xcross_project.yaml` when it exists, otherwise from the `xcross:`
+/// Read from `xcross_project.yaml` or `xcross_project.yml`, then the `xcross:`
 /// section of `pubspec.yaml`. Writes go to the same place, and a project with
 /// neither (a Compose app, say) gets a new `xcross_project.yaml`. Edits keep
 /// the rest of the file, comments included, as it was.
 @internal
 final class ProjectSettings {
-  ProjectSettings({required this.fileSystem, required this.projectRoot});
+  ProjectSettings({
+    required this.fileSystem,
+    required this.projectRoot,
+    p.Context? paths,
+  }) : paths = paths ?? p.context;
 
   static const projectFileName = 'xcross_project.yaml';
+  static const projectFileNames = [projectFileName, 'xcross_project.yml'];
   static const pubspecFileName = 'pubspec.yaml';
   static const pubspecSection = 'xcross';
 
   final HostFileSystemInterface fileSystem;
   final String projectRoot;
+  final p.Context paths;
 
-  String get _projectFile => p.join(projectRoot, projectFileName);
-  String get _pubspecFile => p.join(projectRoot, pubspecFileName);
+  String? get existingProjectPath {
+    for (final name in projectFileNames) {
+      final path = paths.join(projectRoot, name);
+      if (fileSystem.file(path).existsSync()) return path;
+    }
+    return null;
+  }
 
   /// Where settings live: the file plus the key path to the settings map.
   (String, List<String>) get _location {
-    if (fileSystem.file(_projectFile).existsSync()) return (_projectFile, []);
-    if (fileSystem.file(_pubspecFile).existsSync()) {
-      return (_pubspecFile, [pubspecSection]);
+    if (existingProjectPath case final project?) return (project, []);
+    final pubspec = paths.join(projectRoot, pubspecFileName);
+    if (fileSystem.file(pubspec).existsSync()) {
+      return (pubspec, [pubspecSection]);
     }
-    return (_projectFile, []);
+    return (paths.join(projectRoot, projectFileName), []);
   }
 
   /// Display path of the file settings are read from and written to.
