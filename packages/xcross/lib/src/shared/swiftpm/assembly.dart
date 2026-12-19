@@ -17,6 +17,8 @@ import 'package:xcross/src/shared/swiftpm/host_build_services.dart';
 import 'package:xcross/src/shared/swiftpm/macho_dylib_rewriter.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
 import 'package:xcross/src/shared/swiftpm/resource_manifest.dart';
+import 'package:xcross/src/shared/swiftpm/swift_build_artifacts.dart';
+import 'package:xcross/src/shared/swiftpm/swift_build_manifest.dart';
 
 @internal
 final class SwiftPmAssembly<T extends PlatformHostInterface> {
@@ -38,6 +40,7 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
     Set<String> promotedProducts = const {},
     SwiftPmBuildConfiguration? configuration,
     String manifestName = 'debug.yaml',
+    bool swiftBuild = false,
   }) async {
     final extension = staticLinkPlanProduct == null ? 'dylib' : 'a';
     final aggregateName = 'lib$productName.$extension';
@@ -52,9 +55,11 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
     }
     final discovered = await _discoverProducts(
       targetDebugDir,
+      productName: productName,
       staticLinkPlanProduct: staticLinkPlanProduct,
       promotedProducts: promotedProducts,
       packageIdentities: packageIdentities,
+      swiftBuild: swiftBuild,
       manifestName: _resolveManifestName(
         configuration: configuration,
         manifestName: manifestName,
@@ -89,6 +94,7 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
     Map<String, String> packageIdentities = const {},
     SwiftPmBuildConfiguration? configuration,
     String manifestName = 'debug.yaml',
+    bool swiftBuild = false,
   }) async {
     final binaryName = executableName ?? productName;
     final binaryPath = p.join(targetOutputDir, binaryName);
@@ -102,7 +108,9 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
     final executablePath = p.absolute(fileSystem.processPath(binaryPath));
     final discovered = await _discoverProducts(
       targetOutputDir,
+      productName: binaryName,
       packageIdentities: packageIdentities,
+      swiftBuild: swiftBuild,
       manifestName: _resolveManifestName(
         configuration: configuration,
         manifestName: manifestName,
@@ -142,8 +150,10 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
   >
   _discoverProducts(
     String targetOutputDir, {
+    required String productName,
     required Map<String, String> packageIdentities,
     required String manifestName,
+    required bool swiftBuild,
     Set<String> promotedProducts = const {},
     String? rewriteExecutablePath,
     String? staticLinkPlanProduct,
@@ -152,16 +162,28 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
     final frameworkPaths = <String>[];
     final resourceBundlePaths = <String>[];
     final targets = <String>[];
+    final artifacts = swiftBuild
+        ? SwiftBuildArtifacts(targetOutputDir, fileSystem)
+        : null;
+    var hasSwiftModules = false;
 
     await for (final entity in fileSystem.directory(targetOutputDir).list()) {
       final entityName = p.basename(entity.path);
       final entityPath = p.join(targetOutputDir, entityName);
-      if (entity is File && p.extension(entityName) == '.dylib') {
+      final extension = p.extension(entityName);
+      if (swiftBuild && extension == '.swiftmodule') {
+        hasSwiftModules = true;
+        continue;
+      }
+      if (entity is File && extension == '.dylib') {
+        if (staticLinkPlanProduct != null &&
+            entityName == 'lib$staticLinkPlanProduct.dylib') {
+          continue;
+        }
         dylibPaths.add(p.absolute(fileSystem.processPath(entityPath)));
         continue;
       }
       if (entity is! Directory) continue;
-      final extension = p.extension(entityName);
       if (extension == '.bundle') {
         resourceBundlePaths.add(p.absolute(fileSystem.processPath(entityPath)));
       } else if (extension == '.build') {
@@ -179,22 +201,30 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
     dylibPaths.sort();
     frameworkPaths.sort();
 
-    // SwiftPM emits .swiftmodule files into a sibling `Modules` directory;
-    // app-extension targets importing a plugin or library need it on their
-    // include path.
-    final modulesPath = p.join(targetOutputDir, 'Modules');
+    final modulesPath = swiftBuild
+        ? (hasSwiftModules ? targetOutputDir : null)
+        : p.join(targetOutputDir, 'Modules');
 
-    // `<scratch>/<triple>/<config>`: SwiftPM's build manifest names the
-    // source of every resource it copied into a bundle.
-    final scratchPath = p.dirname(p.dirname(targetOutputDir));
-    final manifest = fileSystem.file(p.join(scratchPath, manifestName));
+    final scratchPath =
+        artifacts?.scratch ?? p.dirname(p.dirname(targetOutputDir));
+    late final manifest = fileSystem.file(p.join(scratchPath, manifestName));
     var copies = const <String, List<SwiftPmBundleResource>>{};
     var versions = const <String, String>{};
     List<String>? staticLinkArguments;
     var linkCommands = const <String, Set<String>>{};
     var moduleMapFiles = const <String>[];
     String? rootPackageManifest;
-    if (manifest.existsSync()) {
+    if (artifacts != null) {
+      final metadata = await readSwiftBuildManifest(
+        fileSystem,
+        targetOutputDir,
+        productName: productName,
+        staticLinkPlanProduct: staticLinkPlanProduct,
+        promotedProducts: promotedProducts,
+      );
+      moduleMapFiles = metadata.moduleMapFiles;
+      staticLinkArguments = metadata.staticLinkArguments;
+    } else if (manifest.existsSync()) {
       try {
         final text = await manifest.readAsString();
         if (staticLinkPlanProduct != null) {
@@ -214,6 +244,12 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
       }
     }
     if (staticLinkPlanProduct != null && staticLinkArguments == null) {
+      if (artifacts != null) {
+        throw MissingSwiftBuildLinkPlan(
+          staticLinkPlanProduct,
+          artifacts.output,
+        );
+      }
       throw SwiftPmError(
         'Missing SwiftPM link plan for $staticLinkPlanProduct in ${manifest.path}',
       );
@@ -229,6 +265,10 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
       } on FileSystemException {
         // Unreadable: bundle identifiers fall back to the package name.
       }
+    }
+
+    if (artifacts != null && resourceBundlePaths.isNotEmpty) {
+      packages = [...packages, ...await artifacts.packages()];
     }
 
     // A bundle whose every `copy-tool` output is a dangling link (SDWebImage
@@ -288,7 +328,10 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
 
     SwiftPmResourceBundle describe(String path) {
       final name = p.basename(path);
-      final resources = copies[name];
+      // An empty list preserves the processed bundle without recompiling it.
+      final resources = swiftBuild
+          ? const <SwiftPmBundleResource>[]
+          : copies[name];
       final declared = packageOfBundle(name, packages);
       final target = declared?.target ?? targetOfBundle(name, targets);
       final stem = p.basenameWithoutExtension(name);
@@ -398,8 +441,9 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
       resourceBundles: List<SwiftPmResourceBundle>.unmodifiable([
         for (final path in resourceBundlePaths) describe(path),
       ]),
-      modulesPath: fileSystem.directory(modulesPath).existsSync()
-          ? p.absolute(modulesPath)
+      modulesPath:
+          modulesPath != null && fileSystem.directory(modulesPath).existsSync()
+          ? p.absolute(fileSystem.processPath(modulesPath))
           : null,
     );
   }

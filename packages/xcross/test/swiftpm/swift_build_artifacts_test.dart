@@ -1,0 +1,228 @@
+// Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+// xcross: https://github.com/arxdeus/xcross
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:cli_kit/composition/native_host.dart';
+import 'package:cli_kit/shared/platform/platform_host.dart';
+import 'package:meta/meta.dart';
+import 'package:path/path.dart' as p;
+import 'package:test/test.dart';
+import 'package:xcross/src/host/shared/swiftpm/posix_artifact_filesystem.dart';
+import 'package:xcross/src/shared/swiftpm/assembly.dart';
+import 'package:xcross/src/shared/swiftpm/errors.dart';
+import 'package:xcross/src/shared/swiftpm/host_build_services.dart';
+
+@internal
+final class SwiftBuildTestServices
+    implements SwiftPmHostBuildServices<PlatformHostInterface> {
+  final rewritten = <String>[];
+  @override
+  Future<void> rewriteDylib(String path, Set<String> names) async {
+    rewritten.add(path);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+Uint8List _binary({required bool executable}) {
+  final bytes = Uint8List(160);
+  ByteData.sublistView(bytes)
+    ..setUint32(0, 0xfeedfacf, Endian.little)
+    ..setUint32(12, executable ? 2 : 6, Endian.little)
+    ..setUint32(16, 1, Endian.little)
+    ..setUint32(20, 96, Endian.little)
+    ..setUint32(32, executable ? 0x0c : 0x0d, Endian.little)
+    ..setUint32(36, 96, Endian.little)
+    ..setUint32(40, 24, Endian.little);
+  bytes.setAll(56, ascii.encode('@rpath/libDyn.dylib'));
+  return bytes;
+}
+
+void main() {
+  late Directory root;
+  late String out;
+  late String products;
+  late SwiftBuildTestServices services;
+  late SwiftPmAssembly<PlatformHostInterface> assembly;
+  File product(String name) => File(p.join(products, name));
+
+  setUp(() async {
+    root = await Directory.systemTemp.createTemp('swift build ');
+    addTearDown(() => root.delete(recursive: true));
+    out = p.join(root.path, 'out');
+    products = p.join(out, 'Products', 'Debug-iphoneos');
+    await Directory(products).create(recursive: true);
+    services = SwiftBuildTestServices();
+    assembly = SwiftPmAssembly(
+      hostBuildServices: services,
+      fileSystem: PosixSwiftPmArtifactFileSystem(detectPlatformHost()),
+    );
+  });
+
+  test(
+    'stages executable and dylib beside modules and built bundles',
+    () async {
+      final app = await product('App').writeAsBytes(_binary(executable: true));
+      final dylib = await product(
+        'libDyn.dylib',
+      ).writeAsBytes(_binary(executable: false));
+      await Directory(p.join(products, 'Core.swiftmodule')).create();
+      final bundle = await Directory(
+        p.join(products, 'Sample_Core.bundle'),
+      ).create();
+      await File(p.join(bundle.path, 'note.txt')).writeAsString('built');
+      await File(p.join(root.path, 'manifest.pif')).writeAsString(
+        jsonEncode([
+          {
+            'type': 'project',
+            'contents': {
+              'guid': 'PACKAGE:sample-id',
+              'projectName': 'Sample',
+              'projectDirectory': root.path,
+            },
+          },
+        ]),
+      );
+      final result = await assembly.discoverExecutable(
+        products,
+        productName: 'App',
+        swiftBuild: true,
+      );
+      expect(result.executablePath, app.path);
+      expect(result.modulesPath, products);
+      expect(result.resourceBundlePaths, [bundle.path]);
+      expect(result.resourceBundles.single.resources, isEmpty);
+      expect(
+        result.resourceBundles.single.bundleIdentifier,
+        'sample-id.Core.resources',
+      );
+      expect(result.dylibPaths, [dylib.path]);
+      expect(services.rewritten, [dylib.path]);
+      for (final file in [app, dylib]) {
+        expect(
+          String.fromCharCodes(await file.readAsBytes()),
+          contains('@rpath/Dyn.framework/Dyn\x00'),
+        );
+      }
+      final library = await assembly.discoverAndRewriteDylibs(
+        products,
+        productName: 'Dyn',
+        swiftBuild: true,
+      );
+      expect(library.libraryPath, dylib.path);
+      expect(library.modulesDir, products);
+      expect(
+        library.dynamicProducts.single.installName,
+        '@rpath/Dyn.framework/Dyn',
+      );
+    },
+  );
+
+  test(
+    'requires a Swift Build link plan and returns archive and Clang maps',
+    () async {
+      final archive = await product('libStat.a').writeAsString('!<arch>\n');
+      final plan = product('libDyn.dylib').path;
+      await File(plan).writeAsString('not an embeddable product');
+      await File(p.join(out, 'debug.yaml')).writeAsString('''
+commands:
+  "link":
+    tool: shell
+    args: ["swiftc","-lstale","-o",${jsonEncode(plan)}]
+''');
+      await Directory(p.join(products, 'Modules')).create();
+      final discover = assembly.discoverAndRewriteDylibs;
+      await expectLater(
+        discover(
+          products,
+          productName: 'Stat',
+          staticLinkPlanProduct: 'Dyn',
+          swiftBuild: true,
+        ),
+        throwsA(
+          isA<SwiftPmError>().having(
+            (e) => e.message,
+            'message',
+            contains('Swift Build link plan'),
+          ),
+        ),
+      );
+      final intermediates = p.join(out, 'Intermediates.noindex');
+      final map = await File(
+        p.join(intermediates, 'GeneratedModuleMaps-iphoneos', 'CMod.modulemap'),
+      ).create(recursive: true);
+      await map.writeAsString('module CMod {}');
+      final manifest = await File(
+        p.join(
+          intermediates,
+          'XCBuildData',
+          'sample.xcbuilddata',
+          'manifest.json',
+        ),
+      ).create(recursive: true);
+      await manifest.writeAsString(
+        jsonEncode({
+          'commands': {
+            'Ld': {
+              'args': [
+                'clang',
+                '-dynamiclib',
+                '-framework',
+                'UIKit',
+                '-lz',
+                '-o',
+                plan,
+              ],
+            },
+            'Copy': {
+              'outputs': [map.path],
+            },
+          },
+        }),
+      );
+      final result = await discover(
+        products,
+        productName: 'Stat',
+        staticLinkPlanProduct: 'Dyn',
+        swiftBuild: true,
+      );
+      expect(result.libraryPath, archive.path);
+      expect(result.modulesDir, isNull);
+      expect(result.staticLinkArguments, ['-framework', 'UIKit', '-lz']);
+      expect(result.moduleMapFiles, [map.path]);
+      expect(result.dylibPaths, isEmpty);
+    },
+  );
+
+  test('rejects missing executable and empty archive before staging', () async {
+    await expectLater(
+      assembly.discoverExecutable(
+        products,
+        productName: 'Missing',
+        swiftBuild: true,
+      ),
+      throwsA(isA<SwiftPmError>()),
+    );
+    await product('libStat.a').create();
+    await expectLater(
+      assembly.discoverAndRewriteDylibs(
+        products,
+        productName: 'Stat',
+        staticLinkPlanProduct: 'Dyn',
+        swiftBuild: true,
+      ),
+      throwsA(
+        isA<SwiftPmError>().having(
+          (e) => e.message,
+          'message',
+          contains('libStat.a'),
+        ),
+      ),
+    );
+  });
+}
