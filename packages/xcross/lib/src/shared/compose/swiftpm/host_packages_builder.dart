@@ -62,7 +62,7 @@ final class HostPackagesBuilder<T extends PlatformHostInterface> {
       environment: environment,
     );
     final packageDir = await stage(workspace, packages);
-    final debugDir = builder.targetDebugDirectory(workspace, deploymentTarget);
+    final debugDir = builder.targetOutputDirectory(workspace, deploymentTarget);
     await pruneStaleHostPackageProducts(
       files: files,
       log: log,
@@ -76,22 +76,19 @@ final class HostPackagesBuilder<T extends PlatformHostInterface> {
       productName: productName,
       deploymentTarget: deploymentTarget,
     );
-    final debugYaml = files.file(p.join(workspace.scratch, 'debug.yaml'));
-    final moduleMaps = debugYaml.existsSync()
-        ? swiftPmModuleMapFiles(debugYaml.readAsStringSync())
-        : const <String>[];
     return HostPackageLink(
       productName: productName,
       libraryPath: result.libraryPath,
       modulesDir: result.modulesDir,
-      moduleMapFiles: moduleMaps,
+      moduleMapFiles: result.moduleMapFiles,
       frameworkSearchPaths: [debugDir],
       build: result,
       deploymentTarget: deploymentTarget.version,
       modules: swiftPmBuiltModules(
         files: files,
         debugDirectory: debugDir,
-        moduleMapFiles: moduleMaps,
+        modulesDirectory: result.modulesDir,
+        moduleMapFiles: result.moduleMapFiles,
       ),
     );
   }

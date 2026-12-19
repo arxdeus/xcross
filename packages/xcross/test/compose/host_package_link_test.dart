@@ -12,6 +12,7 @@ import 'package:test/test.dart';
 import 'package:xcross/src/shared/compose/swiftpm/host_package_link.dart';
 import 'package:xcross/src/shared/compose/swiftpm/swift_package_model.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
+import 'package:xcross/src/shared/swiftpm/resource_manifest.dart';
 
 import '../apple/support/native_test_file_system.dart';
 
@@ -54,7 +55,7 @@ void main() {
     ]);
   });
 
-  test('swiftPmModuleMapFiles reads unique maps from debug.yaml', () {
+  test('parseSwiftPmModuleMapFiles reads unique maps from debug.yaml', () {
     const yaml = '''
   "C.RealModule-arm64-apple-ios-debug.module":
     args: ["-Xcc","-fmodule-map-file=/s/checkouts/swift-numerics/Sources/_NumericsShims/include/module.modulemap","-I"]
@@ -63,10 +64,30 @@ void main() {
   "C.Other":
     args: ["-Xcc","-fmodule-map-file=/s/debug/Foo.build/module.modulemap"]
 ''';
-    expect(swiftPmModuleMapFiles(yaml), [
+    expect(parseSwiftPmModuleMapFiles(yaml), [
       '/s/checkouts/swift-numerics/Sources/_NumericsShims/include/module.modulemap',
       '/s/debug/Foo.build/module.modulemap',
     ]);
+  });
+
+  test('Swift Build imports product modules and generated Clang maps', () {
+    const products = 'out/Products/Debug-iphoneos';
+    write('$products/Core.swiftmodule/arm64-apple-ios.swiftmodule', '');
+    write('$products/Modules/Stale.swiftmodule', '');
+    final map = write(
+      'out/Intermediates.noindex/GeneratedModuleMaps-iphoneos/CMod.modulemap',
+      'module CMod {}',
+    );
+    final dir = p.join(tmp.path, products);
+    expect(
+      swiftPmBuiltModules(
+        files: files,
+        debugDirectory: dir,
+        modulesDirectory: dir,
+        moduleMapFiles: [map.path],
+      ),
+      {'Core', 'CMod'},
+    );
   });
 
   test('swiftPmBuiltModules: swiftmodules, binary frameworks and the '
@@ -90,6 +111,7 @@ void main() {
       swiftPmBuiltModules(
         files: files,
         debugDirectory: debug,
+        modulesDirectory: p.join(debug, 'Modules'),
         moduleMapFiles: [map.path],
       ),
       {'Numerics', 'RealModule', 'Tiny', '_NumericsShims'},
