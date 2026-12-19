@@ -14,12 +14,28 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/host/shared/swiftpm/posix_artifact_filesystem.dart';
 import 'package:xcross/src/shared/swiftpm/assembly.dart';
+import 'package:xcross/src/shared/swiftpm/backend.dart';
+import 'package:xcross/src/shared/swiftpm/build_execution.dart';
 import 'package:xcross/src/shared/swiftpm/errors.dart';
 import 'package:xcross/src/shared/swiftpm/host_build_services.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
 import 'package:xcross/src/shared/swiftpm/product_layout.dart';
 import 'package:xcross/src/shared/swiftpm/swift_build_artifacts.dart';
+
+import 'swiftpm_test_context.dart';
+
+final class _Execution<T extends PlatformHostInterface>
+    implements SwiftPmBuildExecution<T> {
+  _Execution(this.run);
+  final void Function(SwiftPmBuildCommand) run;
+
+  @override
+  Future<void> execute(SwiftPmBuildCommand command) async => run(command);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 @internal
 final class SwiftBuildTestServices
@@ -88,6 +104,71 @@ void main() {
       p.join(out, 'Products', 'Release-iphonesimulator'),
     );
   });
+
+  test(
+    'builds source fallback headers before scanning Swift consumers',
+    () async {
+      final runtime = testSwiftPmRuntime();
+      const target = IosDeploymentTarget(
+        '17.0',
+        platform: SimulatorBuildPlatform(),
+      );
+      final directory = p.join(
+        out,
+        'Intermediates.noindex',
+        'GeneratedModuleMaps-iphonesimulator',
+      );
+      final calls = <List<String>>[];
+      const args = ['--product', 'App'];
+      final command = SwiftPmBuildCommand(
+        executable: 'swift-build',
+        arguments: args,
+        environment: const {},
+        scratchPath: root.path,
+        targetBuildDir: p.join(out, 'Products', 'Debug-iphonesimulator'),
+        consumerProducts: const {},
+        policy: runtime.backend.commandPolicy,
+      );
+      await runtime.backend.compile(
+        SwiftPmCompilation(
+          plan: runtime.buildPlan,
+          reader: runtime.planReader,
+          consumerRepair: runtime.consumerRepair,
+          execution: _Execution((call) {
+            calls.add(call.arguments);
+            if (call.arguments.contains('--target')) {
+              Directory(directory).createSync(recursive: true);
+              for (final name in ['Bridge', 'Unrelated']) {
+                File(p.join(directory, '$name-Swift.h')).createSync();
+                File(p.join(directory, '$name.modulemap')).createSync();
+              }
+            }
+          }),
+          command: command,
+          target: target,
+          product: 'App',
+          interopTargets: const {'Unrelated'},
+          fallbackModules: const {'Bridge'},
+          warmup: (call) async => calls.add(call.arguments),
+        ),
+      );
+      expect(calls, [
+        args,
+        ['--target', 'Bridge'],
+        [
+          ...args,
+          '-Xswiftc',
+          '-Xcc',
+          '-Xswiftc',
+          '-I$directory',
+          '-Xswiftc',
+          '-Xcc',
+          '-Xswiftc',
+          '-fmodule-map-file=${p.join(directory, 'Bridge.modulemap')}',
+        ],
+      ]);
+    },
+  );
 
   test(
     'the native layout uses Modules and leaves unknown bundle resources unset',

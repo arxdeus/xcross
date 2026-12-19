@@ -29,6 +29,7 @@ import 'package:xcross/src/shared/swiftpm/package_types.dart';
 import 'package:xcross/src/shared/swiftpm/plan_reader.dart';
 import 'package:xcross/src/shared/swiftpm/process_policy.dart';
 import 'package:xcross/src/shared/swiftpm/sdk_identity.dart';
+import 'package:xcross/src/shared/swiftpm/source_fallback_state.dart';
 import 'package:xcross/src/shared/swiftpm/source_repair.dart';
 import 'package:xcross/src/shared/swiftpm/swift_build_compatibility.dart';
 import 'package:xcross/src/shared/swiftpm/swiftpm_workspace.dart';
@@ -202,6 +203,12 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
         setup.platforms,
         resolvedEnvironment,
       );
+      final fallbacks = reconcileDependencies == null
+          ? const SwiftPmSourceFallbackState()
+          : await SwiftPmSourceFallbackState.read(
+              planReader.fileSystem,
+              outputDir,
+            );
       final warmModules = allowModuleWarmup && hostPolicy.warmsImplicitModules;
       if (warmModules) {
         await _refreshModuleWarmup(
@@ -250,6 +257,9 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
             target: deploymentTarget,
             product: productName,
             interopTargets: interopTargetCandidates,
+            fallbackModules: fallbacks.swiftModules.values
+                .expand((names) => names)
+                .toSet(),
             warmup: warmModules ? _warmImplicitModules : null,
           ),
         ),

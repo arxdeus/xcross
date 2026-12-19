@@ -18,6 +18,7 @@ import 'package:xcross/src/shared/swiftpm/objc_bundle_accessors.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
 import 'package:xcross/src/shared/swiftpm/plan_reader.dart';
 import 'package:xcross/src/shared/swiftpm/product_layout.dart';
+import 'package:xcross/src/shared/swiftpm/swift_build_artifacts.dart';
 import 'package:xcross/src/shared/swiftpm/swift_build_compatibility.dart';
 import 'package:xcross/src/shared/swiftpm/swift_build_destination.dart';
 
@@ -105,6 +106,7 @@ final class SwiftPmCompilation<T extends PlatformHostInterface> {
     required this.target,
     required this.product,
     required this.interopTargets,
+    required this.fallbackModules,
     required this.warmup,
   });
   final SwiftPmBuildPlan<T> plan;
@@ -115,6 +117,7 @@ final class SwiftPmCompilation<T extends PlatformHostInterface> {
   final IosDeploymentTarget target;
   final String product;
   final Set<String> interopTargets;
+  final Set<String> fallbackModules;
   final Future<void> Function(SwiftPmBuildCommand)? warmup;
 }
 
@@ -197,8 +200,32 @@ final class SwiftBuildBackend implements SwiftPmBackend {
   Future<void> compile<T extends PlatformHostInterface>(
     SwiftPmCompilation<T> job,
   ) async {
-    await job.warmup?.call(job.command);
-    await job.execution.execute(job.command);
+    final command = job.command;
+    await job.warmup?.call(command);
+    if (job.fallbackModules.isEmpty) {
+      await job.execution.execute(command);
+      return;
+    }
+
+    // The dependency scanner must see the Swift half of a source fallback
+    // before it imports Objective-C declarations referring to those types.
+    for (final module in job.fallbackModules) {
+      await job.execution.execute(
+        command.withArguments(
+          SwiftPmBuildPlan.argumentsForTarget(command.arguments, module),
+        ),
+      );
+    }
+    final artifacts = SwiftBuildArtifacts(
+      command.targetBuildDir,
+      job.reader.fileSystem,
+    );
+    await job.execution.execute(
+      command.withArguments([
+        ...command.arguments,
+        ...artifacts.interopArguments(job.target, job.fallbackModules),
+      ]),
+    );
   }
 }
 

@@ -43,6 +43,36 @@ final class SwiftBuildArtifacts {
   String get output => p.dirname(p.dirname(products));
   String get scratch => p.dirname(output);
 
+  /// Keep the generated Objective-C headers associated with their Swift
+  /// modules. A textual import alone introduces a second copy of each type.
+  List<String> interopArguments(
+    IosDeploymentTarget target,
+    Set<String> modules,
+  ) {
+    final directory = p.join(
+      output,
+      'Intermediates.noindex',
+      'GeneratedModuleMaps-${target.platform.sdkName}',
+    );
+    final maps = [
+      for (final module in modules)
+        if (fileSystem
+                .file(p.join(directory, '$module-Swift.h'))
+                .existsSync() &&
+            fileSystem
+                .file(p.join(directory, '$module.modulemap'))
+                .existsSync())
+          p.join(directory, '$module.modulemap'),
+    ];
+    if (maps.isEmpty) return const [];
+    return [
+      for (final flag in [
+        '-I$directory',
+        for (final map in maps) '-fmodule-map-file=$map',
+      ]) ...['-Xswiftc', '-Xcc', '-Xswiftc', flag],
+    ];
+  }
+
   /// Package identities and names, including the root package.
   Future<List<SwiftPmPackageReference>> packages() async {
     final manifest = fileSystem.file(p.join(scratch, 'manifest.pif'));
