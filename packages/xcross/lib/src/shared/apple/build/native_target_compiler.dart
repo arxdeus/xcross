@@ -14,6 +14,7 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/build/apple_native_helpers.dart';
 import 'package:xcross/src/shared/apple/build/apple_native_toolchain.dart';
+import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
 import 'package:xcross/src/shared/apple/lld_linker_version.dart';
 import 'package:xcross/src/shared/apple/mach_o_validator.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
@@ -476,6 +477,9 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
       }
       args.addAll(['-fmodules', '-fmodules-cache-path=$moduleCacheDir']);
     }
+    if (toolchain.sdkBundlePath case final bundle?) {
+      args.addAll(['-idirafter', darwinToolchainIncludeDir(bundle)]);
+    }
 
     if (!useCxx && request.cLanguageStandard != null) {
       args.add(
@@ -637,6 +641,14 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
     }
     if (toolchain.clangBuiltinsDir case final builtins?) {
       args.addAll(['-Xcc', '-isystem', '-Xcc', builtins]);
+    }
+    if (toolchain.sdkBundlePath case final bundle?) {
+      args.addAll([
+        '-Xcc',
+        '-idirafter',
+        '-Xcc',
+        darwinToolchainIncludeDir(bundle),
+      ]);
     }
     if (isExtension && request.appExtensionCompileFlags) {
       args.addAll(['-Xcc', '-fapplication-extension']);
@@ -1003,6 +1015,14 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
     ]);
     if (toolchain.clangBuiltinsDir case final builtins?) {
       args.addAll(['-Xcc', '-isystem', '-Xcc', builtins]);
+    }
+    if (toolchain.sdkBundlePath case final bundle?) {
+      args.addAll([
+        '-Xcc',
+        '-idirafter',
+        '-Xcc',
+        darwinToolchainIncludeDir(bundle),
+      ]);
     }
     if (request.productKind == NativeTargetProductKind.appExtension &&
         request.appExtensionCompileFlags) {
