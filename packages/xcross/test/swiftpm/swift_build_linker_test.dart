@@ -12,6 +12,7 @@ import 'package:xcross/src/shared/swiftpm/swift_build_linker.dart';
 import 'swiftpm_test_context.dart';
 
 void main() {
+  const runtime = '/Darwin SDK/libclang_rt.iossim.a';
   late Directory root;
   File file(String name) => File(p.join(root.path, name));
   setUp(() async {
@@ -29,6 +30,7 @@ void main() {
       'clang': 'clang',
       'swiftc': 'swiftc',
       'linker': 'ld64.lld',
+      'compilerRt': runtime,
       'platform': 'ios-simulator',
       'minimum': '17.0',
       'sdkVersion': '26.5',
@@ -59,12 +61,26 @@ void main() {
             '--ld-path=ld64.lld',
           ]);
           expect(args.where((a) => a.startsWith('--ld-path=')), hasLength(1));
+          expect(args.sublist(args.length - 2), ['-Xlinker', runtime]);
           return 0;
         });
         expect(code, 0);
       },
     );
   }
+  test(
+    'an executable with a runtime argument does not link it twice',
+    () async {
+      final code = await link(['-emit-executable', '-Xlinker', runtime], (
+        _,
+        args,
+      ) async {
+        expect(args.where((a) => a == runtime), hasLength(1));
+        return 0;
+      });
+      expect(code, 0);
+    },
+  );
   for (final mode in ['-r', '-static']) {
     test(
       '$mode flattens with fresh qcsL output and emits dependency records',
@@ -91,6 +107,7 @@ void main() {
           ],
           (tool, args) async {
             expect(tool, 'llvm-ar');
+            expect(args, isNot(contains(runtime)));
             expect(args.take(3), [
               'qcsL',
               '--format=darwin',

@@ -146,6 +146,9 @@ Future<int> runSwiftBuildLinker({
         tools['minimum']!,
         tools['sdkVersion']!,
       ],
+      // The host clang lacks Darwin builtins used by @available checks.
+      if (tools['compilerRt'] case final runtime? when !args.contains(runtime))
+        runtime,
       for (final input in force) ...['-force_load', input],
     ];
     for (final flag in flags) {

@@ -83,11 +83,6 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
   late final Future<SwiftBuildCompatibility> compatibility = buildPlan.backend
       .compatibility(buildPlan);
 
-  static const Map<String, String> _compilerRtLibraryNames = {
-    'ios': 'libclang_rt.ios.a',
-    'ios-simulator': 'libclang_rt.iossim.a',
-  };
-
   /// Cross-compiles the Swift package in [packageDir] for the selected SDK.
   Future<void> runSwiftBuild({
     required SwiftPmWorkspace workspace,
@@ -183,7 +178,10 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
             sdkVersion: darwinSdkVersion(iosSdk) ?? defaultDarwinSdkVersion,
             compilerRtLibrary: sdk == null
                 ? null
-                : _compilerRtLibrary(sdk, deploymentTarget),
+                : deploymentTarget.compilerRuntime(
+                    sdk.swiftSdkPath,
+                    target.host.fileSystem,
+                  ),
             extraLinkerArguments: extraLinkerArguments,
             extraSwiftBuildArguments: extraSwiftBuildArguments,
           )
@@ -270,20 +268,6 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
         }
       }
     }
-  }
-
-  String? _compilerRtLibrary(
-    DarwinSdk sdk,
-    IosDeploymentTarget deploymentTarget,
-  ) {
-    final libraryName =
-        _compilerRtLibraryNames[deploymentTarget.linkerPlatform];
-    if (libraryName == null) return null;
-    return darwinCompilerRtLibrary(
-      sdk.swiftSdkPath,
-      files: target.host.fileSystem,
-      libraryName: libraryName,
-    );
   }
 
   /// Points the warm-up target at every SDK module the resolved plugin graph

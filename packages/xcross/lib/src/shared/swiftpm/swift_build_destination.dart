@@ -64,6 +64,7 @@ final class SwiftBuildDestination {
       'clang': clang,
       'ar': archiver,
       'linker': linker,
+      'compilerRt': ?target.compilerRuntime(sdkBundle, host.fileSystem),
       'platform': target.linkerPlatform,
       'minimum': target.version,
       'sdkVersion': darwinSdkVersion(iosSdk) ?? defaultDarwinSdkVersion,
