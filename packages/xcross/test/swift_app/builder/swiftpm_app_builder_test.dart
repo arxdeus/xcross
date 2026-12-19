@@ -172,6 +172,7 @@ void main() {
         final swiftPmBuilder = harness.createSwiftPmBuilder(
           target,
           backend: const NativeSwiftPmBackend(),
+          hostPolicy: const FixtureModuleWarmupPolicy(),
         );
         final resources = SwiftBundleResources(
           fileSystem: harness.host.fileSystem,
@@ -258,12 +259,11 @@ void main() {
           );
         }
 
-        // Warmup target runs for library wrapper when host policy enables warmup.
         expect(
           harness.processHandler.invocations.any(
             (i) => i.arguments.contains('XcrossModuleWarmup'),
           ),
-          swiftPmBuilder.engine.hostPolicy.warmsImplicitModules,
+          isFalse,
         );
 
         // Nested .bundle compiled its .xcassets and .xcstrings.

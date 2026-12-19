@@ -51,7 +51,10 @@ void main() {
       runner: harness.runner,
       target: target,
       toolchain: toolchain,
-      swiftPmBuilder: harness.createSwiftPmBuilder(target),
+      swiftPmBuilder: harness.createSwiftPmBuilder(
+        target,
+        hostPolicy: const FixtureModuleWarmupPolicy(),
+      ),
       compiler: NativeTargetCompiler(
         runner: harness.runner,
         toolchain: toolchain,
@@ -713,12 +716,27 @@ OTHER_SWIFT_FLAGS[sdk=iphonesimulator*] = $(inherited) -D SIM_ONLY
         containsAllInOrder(['--configuration', 'release']),
       );
 
-      final wrapperManifest = File(
-        ctx.join(
-          harness.iphoneTarget().intermediatesDirectory(root),
-          'xcode-swiftpm-deps',
-          'Package.swift',
+      final wrapperDir = ctx.join(
+        harness.iphoneTarget().intermediatesDirectory(root),
+        'xcode-swiftpm-deps',
+      );
+      final sources = ctx.join(wrapperDir, 'Sources');
+      expect(
+        Directory(ctx.join(sources, 'XcrossXcodeDeps', 'include')).existsSync(),
+        isTrue,
+      );
+      expect(
+        Directory(ctx.join(sources, 'XcrossModuleWarmup')).existsSync(),
+        isFalse,
+      );
+      expect(
+        harness.processHandler.invocations.any(
+          (i) => i.arguments.contains('XcrossModuleWarmup'),
         ),
+        isFalse,
+      );
+      final wrapperManifest = File(
+        ctx.join(wrapperDir, 'Package.swift'),
       ).readAsStringSync();
       expect(wrapperManifest, contains('platforms: [.iOS("17.0")]'));
       expect(wrapperManifest, isNot(contains('.iOS(.v')));

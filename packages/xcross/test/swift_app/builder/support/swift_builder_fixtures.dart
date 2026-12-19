@@ -37,6 +37,7 @@ import 'package:xcross/src/host/shared/swiftpm/posix_checkout_link_policy.dart';
 import 'package:xcross/src/host/shared/swiftpm/posix_checkout_manifest_policy.dart';
 import 'package:xcross/src/host/shared/swiftpm/posix_dependency_preparation.dart';
 import 'package:xcross/src/host/shared/swiftpm/posix_gate_platform.dart';
+import 'package:xcross/src/host/shared/swiftpm/posix_swiftpm_host_policy.dart';
 import 'package:xcross/src/shared/apple/build/command_line_spiller.dart';
 import 'package:xcross/src/shared/apple/mach_o.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_toolchain.dart';
@@ -59,6 +60,14 @@ import 'package:xcross/src/target/simulator/swift_app/simulator_swift_app_target
 import 'package:xcross/src/target/simulator/swiftpm/simulator_swiftpm_target.dart';
 
 import '../../../apple/support/linkable_macho_fixture.dart';
+
+@internal
+final class FixtureModuleWarmupPolicy extends PosixSwiftPmHostPolicy {
+  const FixtureModuleWarmupPolicy();
+
+  @override
+  bool get warmsImplicitModules => true;
+}
 
 /// Recorded invocation observed by [FixtureProcessHandler].
 @internal
