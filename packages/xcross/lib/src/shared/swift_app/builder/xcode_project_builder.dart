@@ -1103,7 +1103,12 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
 
     final wrapperDir = paths.join(intermediatesDir, 'xcode-swiftpm-deps');
     final sourcesDir = paths.join(wrapperDir, 'Sources', 'XcrossXcodeDeps');
-    fs.directory(sourcesDir).createSync(recursive: true);
+    // SwiftPM (tools 5.5+) rejects a C library target without its public
+    // headers folder: "public headers ("include") directory path for
+    // 'XcrossXcodeDeps' is invalid or not contained in the target".
+    fs
+        .directory(paths.join(sourcesDir, 'include'))
+        .createSync(recursive: true);
 
     final depLines = [
       for (final dep in productDependencies.values)
