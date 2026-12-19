@@ -16,6 +16,12 @@ abstract final class MachOConstants {
   static const mhDylib = 0x6;
   static const lcSegment64 = 0x19;
   static const lcSymtab = 0x2;
+  static const lcDyldInfo = 0x22;
+  static const lcBuildVersion = 0x32;
+  static const lcMain = 0x8000_0028;
+  static const lcDyldInfoOnly = 0x8000_0022;
+  static const lcDyldExportsTrie = 0x8000_0033;
+  static const platformIos = 2;
   static const headerSize64 = 32;
 }
 

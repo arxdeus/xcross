@@ -28,6 +28,7 @@ import 'package:xcross/src/shared/flutter/vm_service_connector.dart';
 import 'package:xcross/src/shared/runtime/constants.dart';
 import 'package:xcross/src/target/iphone/device/core_device_launch_profile.dart';
 import 'package:xcross/src/target/iphone/device/device_log.dart';
+import 'package:xcross/src/target/iphone/device/jit_debugger_assist.dart';
 import 'package:xcross/src/target/iphone/device/session_console.dart';
 
 typedef _HotReloadSetup = ({
@@ -393,14 +394,16 @@ final class CoreDeviceLauncher {
       host: endpoint.host,
       port: endpoint.port,
     );
+    final String stop;
     try {
       await gdb.connect();
       await gdb.start();
-      await gdb.attach(pid);
+      stop = await gdb.attach(pid);
     } catch (e) {
       await gdb.close();
       throw XcrossError('Debugger attach failed: $e');
     }
+    await JitDebuggerAssist(gdb, pymd.runner.log).arm(stop);
     return gdb;
   }
 
