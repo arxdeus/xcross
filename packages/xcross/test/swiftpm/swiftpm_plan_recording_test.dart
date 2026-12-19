@@ -220,6 +220,15 @@ void _moduleCacheRaceTests() {
       "fatal error: could not build module 'Foundation'\r\n"
       'error: CompileC Layer.o Layer.m\r\n'
       'error: Build failed\r\n';
+  const sdkImport =
+      r'C:/Developer/SDKs/iPhoneOS26.5.sdk\System\Library\Frameworks/Foundation.framework/Headers/NSURLCredential.h:9:9: '
+      "fatal error: could not build module 'Security'\r\n";
+  final nestedImport = accessor.replaceFirst(
+    '11 | extension FlutterError: Error { }\r\n',
+    "warning: next compile won't be incremental; could not write dependency "
+        'graph: Could not write to Layer.priors, error: Permission denied.\r\n'
+        '$sdkImport',
+  );
 
   const lockedTouch =
       'The process cannot access the file because it is being used by another process.\r\n'
@@ -236,6 +245,7 @@ void _moduleCacheRaceTests() {
   for (final (label, message) in [
     ('SmallVector assertion', crash),
     ('Foundation accessor', accessor),
+    ('nested SDK import in a Foundation accessor', nestedImport),
     ('locked resource bundle', lockedBundle),
     ('multiple locked resource bundles', lockedBundles),
   ]) {
@@ -296,6 +306,13 @@ void _moduleCacheRaceTests() {
           ),
         ),
         (swb, accessor.replaceFirst('DerivedSources', 'Sources')),
+        (swb, nestedImport.replaceFirst('.sdk', '.vendor')),
+        (
+          swb,
+          nestedImport.replaceFirst('could not build module', 'missing header'),
+        ),
+        (swb, nestedImport.replaceFirst('DerivedSources', 'Sources')),
+        (swb, nestedImport.replaceFirst('warning:', 'error:')),
         (swb, accessor.replaceFirst('Foundation', 'UIKit')),
         (swb, accessor.replaceFirst('CompileC', 'SwiftCompile')),
         (swb, accessor.replaceFirst('(1)', '(2)')),

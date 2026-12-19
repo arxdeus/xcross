@@ -95,8 +95,11 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
     final diagnostic = RegExp(r'\berror:', caseSensitive: false);
     final errors = text
         .split('\n')
-        .where(diagnostic.hasMatch)
         .map((line) => line.trim())
+        // Swift can include an underlying OS error in a nonfatal warning.
+        .where(
+          (line) => !line.startsWith('warning: ') && diagnostic.hasMatch(line),
+        )
         .toList();
     if (errors.isEmpty ||
         errors.last != 'error: Build failed' ||
@@ -119,16 +122,23 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
         sharingViolation.allMatches(text).length == failures) {
       return 'could not touch a locked resource bundle';
     }
-    // Retry an isolated SDK import failure, not a source diagnostic.
-    if (errors.length == 3 &&
-        errors.first.endsWith(
+    // Clang reports failed imports inside the SDK before reporting the
+    // original #import in the generated header. Reject source diagnostics.
+    if (failures >= 2 &&
+        errors[failures - 2].endsWith(
           "/DerivedSources/resource_bundle_accessor.h:1:9: fatal error: could not build module 'Foundation'",
         ) &&
-        errors[1].startsWith('error: CompileC ')) {
+        errors[failures - 1].startsWith('error: CompileC ') &&
+        errors.take(failures - 2).every(_sdkImportFailure.hasMatch)) {
       return 'failed importing Foundation in a generated resource accessor';
     }
     return null;
   }
+
+  static final _sdkImportFailure = RegExp(
+    r'\.sdk/System/Library/Frameworks/[^/]+\.framework/Headers/[^:]+\.h:\d+:\d+: '
+    r"fatal error: could not build module '[\w.]+'$",
+  );
 
   Future<void> executeCommand(SwiftPmBuildCommand command) => runWithRetries(
     command,
