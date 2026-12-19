@@ -49,12 +49,13 @@ final class SwiftPmBinaryLayout<T extends PlatformHostInterface> {
         if (id.isEmpty || id == '.' || id == '..' || p.basename(id) != id) {
           continue;
         }
-        final slice = artifactFileSystem.directory(p.join(path, id));
+        final slicePath = p.join(path, id);
+        final slice = artifactFileSystem.directory(slicePath);
         if (!slice.existsSync()) continue;
         if (slice.listSync().whereType<Directory>().any(
           (item) => item.path.endsWith('.framework'),
         )) {
-          paths.add(artifactFileSystem.processPath(slice.path));
+          paths.add(artifactFileSystem.processPath(slicePath));
           break;
         }
       }
