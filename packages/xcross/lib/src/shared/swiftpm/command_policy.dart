@@ -15,7 +15,6 @@ abstract interface class SwiftPmCommandPolicy {
   Future<void> run({
     required Future<void> Function() build,
     required Future<bool> Function() repair,
-    bool Function(Object error)? retryTransientFailure,
   });
 }
 
@@ -33,7 +32,6 @@ final class NativeCommandPolicy implements SwiftPmCommandPolicy {
   Future<void> run({
     required Future<void> Function() build,
     required Future<bool> Function() repair,
-    bool Function(Object error)? retryTransientFailure,
   }) async {
     try {
       await build();
@@ -59,19 +57,5 @@ final class SwiftBuildCommandPolicy implements SwiftPmCommandPolicy {
   Future<void> run({
     required Future<void> Function() build,
     required Future<bool> Function() repair,
-    bool Function(Object error)? retryTransientFailure,
-  }) async {
-    // Bound the command even when every failure is new to the host.
-    const maxRetries = 4;
-    for (var retries = 0; ; retries++) {
-      try {
-        return await build();
-      } on Object catch (error) {
-        if (retries == maxRetries ||
-            retryTransientFailure?.call(error) != true) {
-          rethrow;
-        }
-      }
-    }
-  }
+  }) async => build();
 }
