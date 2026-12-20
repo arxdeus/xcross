@@ -128,16 +128,23 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
   }) async {
     final outputDir = workspace.packages;
     final xcrun = hostPolicy.xcodeSdkTool;
-    final sdk = xcrun == null ? await _requireCompatibleSdk() : null;
-    final iosSdk = sdk == null
-        ? await _xcodeSdk(xcrun!, deploymentTarget)
-        : sdkRepository.iosSdk(sdk, target: deploymentTarget.platform);
+    final DarwinSdk? sdk;
+    final String iosSdk;
+    if (xcrun != null) {
+      sdk = null;
+      iosSdk = await _xcodeSdk(xcrun, deploymentTarget);
+    } else {
+      sdk = await _requireCompatibleSdk();
+      iosSdk = sdkRepository.iosSdk(sdk, target: deploymentTarget.platform);
+    }
+
+    final usesXcodeSdk = sdk == null;
     final swiftPackage = await runner.locateTool(hostPolicy.packageTool);
     final swiftBuild = await runner.locateTool(hostPolicy.buildTool);
-    final linker = sdk == null
+    final linker = usesXcodeSdk
         ? null
         : await toolchainResolver.resolveLd64Lld();
-    final darwinClang = sdk == null
+    final darwinClang = usesXcodeSdk
         ? null
         : await hostBuildServices.cCompiler(iosSdk);
     final backend = buildPlan.backend;
@@ -163,7 +170,7 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
     final initialEnvironment = await processPolicy.swiftProcessEnvironment(
       consumedProducts: consumedProducts,
     );
-    final macroServerArguments = sdk == null
+    final macroServerArguments = usesXcodeSdk
         ? const <String>[]
         : await buildPlan.macroServerArguments(
             cacheRoot: workspace.cacheRoot,
@@ -174,8 +181,8 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
     SwiftPmDependencyCommand dependencyCommand(
       Map<String, String> environment,
     ) => SwiftPmDependencyCommand(
-      xcodeSdk: sdk == null ? iosSdk : null,
-      swiftSdkTriple: sdk == null
+      xcodeSdk: usesXcodeSdk ? iosSdk : null,
+      swiftSdkTriple: usesXcodeSdk
           ? deploymentTarget.buildTriple
           : deploymentTarget.swiftSdkTriple,
       swift: swiftPackage,
@@ -191,11 +198,12 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
       environment: environment,
     );
     final mode = await compatibility;
+    final isSwift62 = mode == SwiftBuildCompatibility.swift62;
     final resolvedExtraArguments = executableProduct
         ? SwiftPmBuildPlan.executableBuildArguments(
             productName: productName,
             compatibility: mode,
-            useXcodeLinker: sdk == null,
+            useXcodeLinker: usesXcodeSdk,
             linkerPlatform: deploymentTarget.linkerPlatform,
             minimumOsVersion: deploymentTarget.version,
             sdkVersion: darwinSdkVersion(iosSdk) ?? defaultDarwinSdkVersion,
@@ -242,7 +250,7 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
       }
       // SwiftPM 6.2 does not mark binary targets as wrapper.xcframework in
       // the PIF, so Swift Build cannot infer their framework search paths.
-      final binaries = mode == SwiftBuildCompatibility.swift62
+      final binaries = isSwift62
           ? await binaryLayout.resolvedFrameworkPaths(scratchPath)
           : const <String>{};
       final frameworks = binaries.isEmpty
@@ -295,7 +303,8 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
           ),
         ),
       );
-      if (!executableProduct && mode == SwiftBuildCompatibility.swift62) {
+      final needsBinaryGraph = isSwift62 && !executableProduct;
+      if (needsBinaryGraph) {
         // Swift Build's PIF can record a binary reference as "/". The package
         // graph preserves the original reference even for static targets.
         var graph = '{}';
@@ -327,9 +336,11 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
         );
       }
     } finally {
-      if (!allowModuleWarmup &&
+      final removeTemporaryResolution =
+          !allowModuleWarmup &&
           !hadPackageResolved &&
-          packageResolvedFile.existsSync()) {
+          packageResolvedFile.existsSync();
+      if (removeTemporaryResolution) {
         try {
           await packageResolvedFile.delete();
         } on FileSystemException catch (error) {

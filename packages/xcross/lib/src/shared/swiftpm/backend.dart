@@ -282,9 +282,10 @@ final class NativeSwiftPmBackend implements SwiftPmBackend {
         productName: job.product,
       ),
     );
-    final accessors =
+    final needsBundleAccessors =
         command.configuration == SwiftPmBuildConfiguration.release &&
-            job.target.linkerPlatform == 'ios'
+        job.target.linkerPlatform == 'ios';
+    final accessors = needsBundleAccessors
         ? ObjcBundleAccessors(
             files: job.reader.fileSystem,
             write: job.plan.filesystem.writeStable,
@@ -305,10 +306,10 @@ final class NativeSwiftPmBackend implements SwiftPmBackend {
     );
     await accessors?.refresh(command.targetBuildDir);
     await build();
-    if (accessors != null &&
-        await accessors.refresh(command.targetBuildDir) > 0) {
-      await build();
-    }
+    if (accessors == null) return;
+
+    final updatedAccessors = await accessors.refresh(command.targetBuildDir);
+    if (updatedAccessors > 0) await build();
   }
 
   Future<SwiftPmBuildCommand> _plan<T extends PlatformHostInterface>(
@@ -341,12 +342,14 @@ final class NativeSwiftPmBackend implements SwiftPmBackend {
     ], targetBuildDir: directory);
     // llbuild replays the YAML verbatim. Re-record only when newly discovered
     // interop paths are missing from the plan.
-    if (interop.isNotEmpty &&
+    final missingInteropPaths =
+        interop.isNotEmpty &&
         !job.reader.manifestCarriesInteropSearchPaths(
           command.scratchPath,
           interop,
           configuration: command.configuration,
-        )) {
+        );
+    if (missingInteropPaths) {
       await record(planned.arguments, 'swift build plan (interop)');
       await repair();
     }

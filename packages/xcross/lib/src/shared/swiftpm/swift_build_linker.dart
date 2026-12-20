@@ -33,16 +33,16 @@ Future<int> runSwiftBuildLinker({
   File ioFile(String path) => fs.file(runner.host.paths.ioPath(path));
   const quote = SwiftPmResponseArguments.quoteGnuArgument;
   final args = [...arguments];
-  final swift =
+  final usesSwiftDriver =
       args.contains('-emit-library') || args.contains('-emit-executable');
-  final archive =
-      !swift &&
-      (args.contains('-r') ||
-          args.contains('-static') && args.contains('-filelist'));
+  final isRelocatable = args.contains('-r');
+  final hasFileList = args.contains('-filelist');
+  final isStaticArchive = args.contains('-static') && hasFileList;
+  final buildsArchive = !usesSwiftDriver && (isRelocatable || isStaticArchive);
   final output = _value(args, '-o');
   final dependency = _value(args, '-dependency_info');
   final inputs = <String>[];
-  final force = <String>{};
+  final forceLoadInputs = <String>{};
   Directory? scratch;
   Future<File> temporary(String name) async {
     final parent = fs.file(output ?? 'a.out').parent;
@@ -73,10 +73,12 @@ Future<int> runSwiftBuildLinker({
       for (final line in lines.where((line) => line.isNotEmpty)) {
         final input = response ? _unquote(line) : line;
         inputs.add(input);
-        if (!archive &&
+        final needsForceLoad =
+            !buildsArchive &&
             input.endsWith('.o') &&
-            await _isArchive(ioFile(input))) {
-          force.add(input);
+            await _isArchive(ioFile(input));
+        if (needsForceLoad) {
+          forceLoadInputs.add(input);
           changed = true;
         } else {
           remaining.add(line);
@@ -88,9 +90,9 @@ Future<int> runSwiftBuildLinker({
         args[i] = '${response ? '@' : ''}${filtered.path}';
       }
     }
-    if (archive) {
-      if (output == null || !args.contains('-filelist')) return 1;
-      final accessor = args.contains('-r')
+    if (buildsArchive) {
+      if (output == null || !hasFileList) return 1;
+      final accessor = isRelocatable
           ? _missingBundleAccessor(args, inputs, ioFile)
           : null;
       File? accessorObject;
@@ -139,29 +141,22 @@ Future<int> runSwiftBuildLinker({
       return 0;
     }
     // swiftc needs an input even when every archive is passed via -force_load.
-    if (swift && force.isNotEmpty && inputs.every(force.contains)) {
+    final needsPlaceholder =
+        usesSwiftDriver &&
+        forceLoadInputs.isNotEmpty &&
+        inputs.every(forceLoadInputs.contains);
+    if (needsPlaceholder) {
       final empty = await temporary('empty.o');
       await empty.writeAsString(_magic);
       args.add(empty.path);
     }
-    // Swift Build can select this driver wrapper as clang's linker too.
-    // Avoid feeding raw ld arguments back into clang on a second invocation.
-    const prefix = '--ld-path=';
-    for (var i = 0; i < args.length; i++) {
-      if (!args[i].startsWith(prefix)) continue;
-      final name = p.windows.basename(args[i].substring(prefix.length));
-      if (name == swiftBuildLinkerName || name == '$swiftBuildLinkerName.exe') {
-        args[i] = '$prefix${tools['linker']!}';
-      }
-    }
-    if (!args.any((arg) => arg.startsWith(prefix))) {
-      args.addAll([
-        if (swift) '-Xclang-linker',
-        '--ld-path=${tools['linker']!}',
-      ]);
-    }
+    _configureLinkerPath(
+      args,
+      tools['linker'],
+      usesSwiftDriver: usesSwiftDriver,
+    );
     final flags = [
-      if (swift && !args.contains('-arch')) ...['-arch', 'arm64'],
+      if (usesSwiftDriver && !args.contains('-arch')) ...['-arch', 'arm64'],
       // Cross-host clang can emit only the legacy -iphoneos_version_min.
       if (!args.contains('-platform_version')) ...[
         '-platform_version',
@@ -172,14 +167,36 @@ Future<int> runSwiftBuildLinker({
       // The host clang lacks Darwin builtins used by @available checks.
       if (tools['compilerRt'] case final runtime? when !args.contains(runtime))
         runtime,
-      for (final input in force) ...['-force_load', input],
+      for (final input in forceLoadInputs) ...['-force_load', input],
     ];
     for (final flag in flags) {
       args.addAll(['-Xlinker', flag]);
     }
-    return await run(tools[swift ? 'swiftc' : 'clang']!, args);
+    return await run(tools[usesSwiftDriver ? 'swiftc' : 'clang']!, args);
   } finally {
     await scratch?.delete(recursive: true);
+  }
+}
+
+// Swift Build can select this driver wrapper as clang's linker too. Replace
+// only our own wrapper, leaving an explicitly chosen linker untouched.
+void _configureLinkerPath(
+  List<String> args,
+  String? linker, {
+  required bool usesSwiftDriver,
+}) {
+  const prefix = '--ld-path=';
+  var hasLinkerPath = false;
+  for (var i = 0; i < args.length; i++) {
+    if (!args[i].startsWith(prefix)) continue;
+    hasLinkerPath = true;
+    final name = p.windows.basename(args[i].substring(prefix.length));
+    final isWrapper =
+        name == swiftBuildLinkerName || name == '$swiftBuildLinkerName.exe';
+    if (isWrapper) args[i] = '$prefix${linker!}';
+  }
+  if (!hasLinkerPath) {
+    args.addAll([if (usesSwiftDriver) '-Xclang-linker', '$prefix${linker!}']);
   }
 }
 
@@ -200,10 +217,11 @@ Future<int> runSwiftBuildLinker({
     return null;
   }
   final objects = p.dirname(p.dirname(list));
-  if (p.basename(objects) != 'Objects-normal' ||
-      inputs.any((path) => p.basename(path) == 'resource_bundle_accessor.o')) {
-    return null;
-  }
+  if (p.basename(objects) != 'Objects-normal') return null;
+  final hasAccessor = inputs.any(
+    (path) => p.basename(path) == 'resource_bundle_accessor.o',
+  );
+  if (hasAccessor) return null;
   final base = p.join(
     p.dirname(objects),
     'DerivedSources',

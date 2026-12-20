@@ -36,6 +36,7 @@ final class WindowsSwiftPmHostPolicy implements SwiftPmHostPolicy {
   String get packageTool => 'swift-package';
   @override
   String get buildTool => 'swift-build';
+
   @override
   List<String> get manifestArguments => const [
     '-Xmanifest',
@@ -47,26 +48,25 @@ final class WindowsSwiftPmHostPolicy implements SwiftPmHostPolicy {
     '-Xmanifest',
     'CRT',
   ];
+
+  // Native SwiftPM needs the same deadlock workaround for standalone Clang
+  // and for Clang invoked through the Swift importer.
+  static const _nativeClangArguments = [
+    '-Xcc',
+    '-Xclang',
+    '-Xcc',
+    '-fno-implicit-modules-use-lock',
+  ];
+
   @override
   List<String> buildArguments(SwiftPmCommandPolicy policy) => [
     ...manifestArguments,
     '--disable-automatic-resolution',
     '-Xswiftc',
     '-no-verify-emitted-module-interface',
-    // Keep the native SwiftPM deadlock workaround local to that backend.
     if (policy is NativeCommandPolicy) ...[
-      '-Xcc',
-      '-Xclang',
-      '-Xcc',
-      '-fno-implicit-modules-use-lock',
-      '-Xswiftc',
-      '-Xcc',
-      '-Xswiftc',
-      '-Xclang',
-      '-Xswiftc',
-      '-Xcc',
-      '-Xswiftc',
-      '-fno-implicit-modules-use-lock',
+      ..._nativeClangArguments,
+      for (final argument in _nativeClangArguments) ...['-Xswiftc', argument],
     ] else if (policy is SwiftBuildCommandPolicy) ...[
       // Run each dependency scan in swift-frontend rather than sharing a
       // scanner in swift-build.exe. The frontends still share the PCM cache
@@ -75,6 +75,7 @@ final class WindowsSwiftPmHostPolicy implements SwiftPmHostPolicy {
       '-nonlib-dependency-scanner',
     ],
   ];
+
   @override
   List<String> get linkerArguments => const [];
   // Swift 6.4 on Windows can assert in IRGenDebugInfo for optimized
@@ -122,14 +123,13 @@ final class WindowsSwiftPmHostPolicy implements SwiftPmHostPolicy {
     List<String> planned,
     Set<String> candidates,
     Set<String>? consumed,
-  ) => consumed == null
-      ? planned
-      : planned
-            .where(
-              (target) =>
-                  candidates.contains(target) || consumed.contains(target),
-            )
-            .toList();
+  ) {
+    if (consumed == null) return planned;
+
+    bool needsInterop(String target) =>
+        candidates.contains(target) || consumed.contains(target);
+    return planned.where(needsInterop).toList();
+  }
 
   @override
   Map<String, String> bundledToolEnvironment(
@@ -137,17 +137,16 @@ final class WindowsSwiftPmHostPolicy implements SwiftPmHostPolicy {
     Map<String, String> environment,
   ) {
     final directory = p.dirname(executable);
-    if (!runner.host.fileSystem
-        .file(p.join(directory, runner.host.paths.executableName('xcrun')))
-        .existsSync()) {
-      return const {};
-    }
-    final old = runner.host.environment.lookup(environment, 'PATH');
+    final host = runner.host;
+    final xcrun = p.join(directory, host.paths.executableName('xcrun'));
+    if (!host.fileSystem.file(xcrun).existsSync()) return const {};
+
+    final inheritedPath = host.environment.lookup(environment, 'PATH');
     return {
-      'PATH': runner.host.environment.joinPathList([
+      'PATH': host.environment.joinPathList([
         directory,
-        if (old != null && old.isNotEmpty)
-          ...runner.host.environment.splitPathList(old),
+        if (inheritedPath != null && inheritedPath.isNotEmpty)
+          ...host.environment.splitPathList(inheritedPath),
       ]),
     };
   }
