@@ -60,7 +60,7 @@ void main() {
     'stages a long Windows directory copy through a verified junction',
     () async {
       final scratch = await Directory.systemTemp.createTemp(
-        "xcross&%TEMP%'[copy]-long-",
+        "xcross &%TEMP% !TEMP! '[copy]-long-",
       );
       var source = p.join(scratch.path, 'vendor');
       while (source.length < 265) {
@@ -108,7 +108,6 @@ void main() {
       );
     },
     skip: !Platform.isWindows,
-    // PowerShell junction creation is slow on Windows ARM64 runners.
     timeout: const Timeout(Duration(minutes: 3)),
   );
 

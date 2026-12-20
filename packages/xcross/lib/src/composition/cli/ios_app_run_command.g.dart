@@ -24,6 +24,7 @@ FlutterRunArgs _$parseFlutterRunArgsResult(ArgResults result) =>
       ..dartDefine = result['dart-define'] as List<String>
       ..dartDefineFromFile = result['dart-define-from-file'] as List<String>
       ..pub = result['pub'] as bool
+      ..swiftBackend = result['swift-backend'] as String?
       ..deviceId = result['device-id'] as String?
       ..udid = result['udid'] as String?
       ..usb = result['usb'] as bool
@@ -69,6 +70,12 @@ ArgParser _$populateFlutterRunArgsParser(ArgParser parser) => parser
     'pub',
     help: 'Run the SDK pub get command before building.',
     defaultsTo: true,
+  )
+  ..addOption(
+    'swift-backend',
+    help:
+        'SwiftPM build engine. Overrides swift_backend in project settings (default: swiftbuild).',
+    allowed: ['swiftbuild', 'native-legacy'],
   )
   ..addOption(
     'device-id',

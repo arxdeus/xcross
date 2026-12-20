@@ -4,7 +4,7 @@ description: Build, sign, install and run native Xcode (.xcodeproj / .xcworkspac
 label: Swift & Xcode
 ---
 
-`xcross swift` builds, signs, installs and runs native iOS apps written in Swift, Objective-C, C and C++ from **Windows**, **Linux** or **macOS** — no Mac and no Xcode needed. It handles both native Xcode projects (`.xcodeproj` and `.xcworkspace` + `.xcscheme`, without needing extra YAML) and SwiftPM projects (`Package.swift`, with optional configuration in `xcross_project.yaml`).
+`xcross swift` builds, signs, installs and runs native iOS apps written in Swift, Objective-C, C and C++ from **Windows**, **Linux** or **macOS**. It supports Xcode projects (`.xcodeproj` and `.xcworkspace` with a scheme) and SwiftPM projects (`Package.swift`, with optional configuration in `xcross_project.yaml`). On Windows and Linux you can build without running Xcode.
 
 ```flow
 code | Xcode or SwiftPM | `.xcodeproj`, `.xcworkspace`, `Package.swift`
@@ -33,7 +33,7 @@ macOS arm64 / x64 | yes | yes (build-only) | yes
 ```
 
 ```steps
-Install Swift 6.4+ | | On Linux use [swiftly](https://www.swift.org/install/linux/). On Windows `xcross setup` installs Swift for you. On macOS use Xcode or Command Line Tools.
+Install Swift | | On Linux install Swift 6.4 or newer with [swiftly](https://www.swift.org/install/linux/). On Windows `xcross setup` installs Swift for you. On macOS install Xcode and [check the selected iOS SDK](swiftpm.md#set-up-the-ios-sdk).
 Install LLVM + pymobiledevice3 | xcross setup | Installs stock `clang` 20+, `ld64.lld` 19+, `llvm-ar` and `pymobiledevice3` (Windows also gets VS Build Tools and Python).
 Extract the Darwin SDK (once) | xcross sdk install ~/Downloads/Xcode.xip | Extracts and patches the iOS SDK against your active Swift toolchain. See [Darwin SDK](darwin-sdk.md).
 Sign in (once) | xcross auth --apple-id you@example.com | Free Apple IDs work; paid teams can use an App Store Connect API key. See [Authentication](authentication.md).

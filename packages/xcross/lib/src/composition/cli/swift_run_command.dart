@@ -13,6 +13,7 @@ import 'package:dart_mobile_device/shared/network/device_sockets.dart';
 import 'package:dart_mobile_device/target/iphone/device/pymd/pymd.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/composition/cli/swift_backend_option.dart';
 import 'package:xcross/src/composition/cli/swift_build_command.dart';
 import 'package:xcross/src/composition/ios_target.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/xcworkspace_reader.dart';
@@ -25,7 +26,6 @@ import 'package:xcross/src/shared/swift_app/project/swift_build_options.dart';
 import 'package:xcross/src/target/iphone/device/core_device_launch_profile.dart';
 import 'package:xcross/src/target/iphone/device/device_precheck.dart';
 import 'package:xcross/src/target/iphone/device/device_run_operation.dart';
-import 'package:xcross/src/target/shared/runtime/build_features.dart';
 
 part 'swift_run_command.g.dart';
 
@@ -88,6 +88,9 @@ final class SwiftDeviceSession {
 @internal
 @CliOptions()
 final class SwiftRunArgs {
+  @swiftBackendOption
+  late String? swiftBackend;
+
   @CliOption(abbr: 'd', help: 'Target device id or name (flutter-style).')
   late String? deviceId;
 
@@ -154,19 +157,12 @@ final class SwiftRunCommand<T extends PlatformHostInterface>
     XcrossRuntime<T> runtime,
     Pymd pymd, {
     required DeviceSockets sockets,
-  }) : this._withRuntime(
-         runtime,
-         pymd,
-         sockets,
-         composePhysicalFeatures(runtime),
-         SwiftDeviceSession(),
-       );
+  }) : this._withRuntime(runtime, pymd, sockets, SwiftDeviceSession());
 
   SwiftRunCommand._withRuntime(
     XcrossRuntime<T> runtime,
     Pymd pymd,
     DeviceSockets sockets,
-    XcrossBuildFeatures<T> features,
     SwiftDeviceSession session,
   ) : this.withSeams(
         log: runtime.log,
@@ -174,7 +170,11 @@ final class SwiftRunCommand<T extends PlatformHostInterface>
         paths: runtime.host.paths.context,
         projectRoot: runtime.host.paths.context.current,
         packOperation: ({required options, required targetPlatform}) =>
-            features.swiftAppOperation.pack(options: options),
+            composeBuildFeatures(
+              'iphone',
+              runtime,
+              swiftBackend: options.swiftBackend,
+            ).swiftAppOperation.pack(options: options),
         runDevice:
             ({
               required pack,
@@ -302,6 +302,7 @@ final class SwiftRunCommand<T extends PlatformHostInterface>
     await _precheck?.call(selector: _deviceSelector, mode: _searchMode);
     final buildOptions = SwiftBuildOptions(
       configuration: options.configuration,
+      swiftBackend: options.swiftBackend,
       projectPath: options.project,
       scheme: options.scheme,
       product: options.product,

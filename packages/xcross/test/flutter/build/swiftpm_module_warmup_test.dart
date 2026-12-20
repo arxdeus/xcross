@@ -163,8 +163,9 @@ import struct Foundation.URL
       expect(manifest, contains('name: "$moduleWarmupTargetName"'));
       expect(
         manifest,
-        contains('.unsafeFlags(["-wmo", "-no-emit-module-separately-wmo"])'),
+        contains('.unsafeFlags(["-no-emit-module-separately"])'),
       );
+      expect(manifest, isNot(contains('-wmo')));
       // Not part of the product, so it never links into the plugins dylib.
       expect(manifest, contains('targets: ["FlutterPluginsGenerated"])'));
     });

@@ -1103,7 +1103,8 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
 
     final wrapperDir = paths.join(intermediatesDir, 'xcode-swiftpm-deps');
     final sourcesDir = paths.join(wrapperDir, 'Sources', 'XcrossXcodeDeps');
-    fs.directory(sourcesDir).createSync(recursive: true);
+    // SwiftPM requires a public headers directory even for a C stub.
+    fs.directory(paths.join(sourcesDir, 'include')).createSync(recursive: true);
 
     final depLines = [
       for (final dep in productDependencies.values)
@@ -1166,6 +1167,7 @@ $depLines
       workspace: workspace,
       packageDir: wrapperDir,
       productName: 'XcrossXcodeDeps',
+      allowModuleWarmup: false,
       deploymentTarget: IosDeploymentTarget(
         minimumOsVersion,
         platform: target.buildPlatform,

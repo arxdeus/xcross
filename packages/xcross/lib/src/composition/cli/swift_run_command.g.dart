@@ -18,6 +18,7 @@ T _$enumValueHelper<T>(Map<T, String> enumValues, String source) => enumValues
     .key;
 
 SwiftRunArgs _$parseSwiftRunArgsResult(ArgResults result) => SwiftRunArgs()
+  ..swiftBackend = result['swift-backend'] as String?
   ..deviceId = result['device-id'] as String?
   ..udid = result['udid'] as String?
   ..usb = result['usb'] as bool
@@ -51,6 +52,12 @@ const _$SwiftConfigurationEnumMapBuildCli = <SwiftConfiguration, String>{
 };
 
 ArgParser _$populateSwiftRunArgsParser(ArgParser parser) => parser
+  ..addOption(
+    'swift-backend',
+    help:
+        'SwiftPM build engine. Overrides swift_backend in project settings (default: swiftbuild).',
+    allowed: ['swiftbuild', 'native-legacy'],
+  )
   ..addOption(
     'device-id',
     abbr: 'd',

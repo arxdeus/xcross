@@ -66,6 +66,21 @@ void main() {
     expect(settings.path, file('xcross_project.yaml').path);
   });
 
+  test('reads and updates .yml before pubspec but prefers .yaml', () async {
+    final alternate = file('xcross_project.yml');
+    final primary = file('xcross_project.yaml');
+    file('pubspec.yaml').writeAsStringSync('xcross:\n  bundle_id: original\n');
+    alternate.writeAsStringSync('bundle_id: prefixed\n');
+    expect(settings.path, alternate.path);
+    expect(settings.read('bundle_id'), 'prefixed');
+    await settings.write('bundle_id', 'changed');
+    expect(alternate.readAsStringSync(), 'bundle_id: changed\n');
+    expect(primary.existsSync(), isFalse);
+    primary.writeAsStringSync('bundle_id: primary\n');
+    expect(settings.path, primary.path);
+    expect(settings.read('bundle_id'), 'primary');
+  });
+
   test('rejects a non-string value', () {
     file('xcross_project.yaml').writeAsStringSync('bundle_id: [1]\n');
     expect(() => settings.read('bundle_id'), throwsA(isA<XcrossError>()));

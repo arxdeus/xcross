@@ -4,17 +4,20 @@
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/swiftpm/command_policy.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
 
 @internal
 abstract interface class SwiftPmHostPolicy {
+  /// Path to the system xcrun, or null on hosts without Xcode.
+  String? get xcodeSdkTool;
   String artifactIdentity(String value);
   List<String> get packagePrefix;
   List<String> get buildPrefix;
   String get packageTool;
   String get buildTool;
   List<String> get manifestArguments;
-  List<String> get buildArguments;
+  List<String> buildArguments(SwiftPmCommandPolicy policy);
 
   /// Extra SwiftPM arguments for optimized builds that explicitly request -g.
   List<String> get optimizedDebugInfoArguments;
@@ -50,8 +53,10 @@ abstract interface class SwiftPmHostPolicy {
   );
   List<String> linkerPathArguments(String path);
 
-  Future<String> installManifestCompiler(
+  Future<String> installSwiftPmTool(
     PlatformHostInterface host, {
+    required String name,
+    required String variable,
     required String directory,
     required String executable,
     required String configuration,

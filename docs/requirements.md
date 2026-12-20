@@ -1,6 +1,6 @@
 ---
 title: Requirements
-description: What your Windows or Linux host, your iPhone and your project need before building and running iOS apps with xcross.
+description: What your computer, iPhone and project need to build and run iOS apps with xcross.
 ---
 
 ## Host
@@ -48,7 +48,8 @@ xcross setup   # apt / dnf / pacman: clang, lld, usbmuxd, pipx, pymobiledevice3
 ```
 
 ```sh tab="macOS"
-# Swift comes with Xcode or Command Line Tools (or swiftly). Then:
+# For iOS Swift packages, install Xcode and check the selected SDK:
+/usr/bin/xcrun --sdk iphoneos --show-sdk-path
 xcross setup   # Homebrew: llvm, lld, pipx, pymobiledevice3
 ```
 

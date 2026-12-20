@@ -43,6 +43,7 @@ final class FlutterSwiftPmStaging<T extends PlatformHostInterface> {
       checkoutManifestNormalizer: engine.checkoutManifestNormalizer,
     );
     discovery = SwiftPmDiscovery<T>(
+      backend: engine.backend,
       hostPolicy: engine.hostPolicy,
       sdkIdentity: engine.sdkIdentity,
       sdkRepository: engine.sdkRepository,

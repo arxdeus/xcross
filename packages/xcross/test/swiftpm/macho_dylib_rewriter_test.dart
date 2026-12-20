@@ -17,6 +17,7 @@ import 'package:xcross/src/shared/swiftpm/assembly.dart';
 import 'package:xcross/src/shared/swiftpm/dynamic_product.dart';
 import 'package:xcross/src/shared/swiftpm/host_build_services.dart';
 import 'package:xcross/src/shared/swiftpm/macho_dylib_rewriter.dart';
+import 'package:xcross/src/shared/swiftpm/product_layout.dart';
 
 const _idDylib = 0x0d;
 const _loadDylib = 0x0c;
@@ -130,6 +131,7 @@ void main() {
         );
         final result = await assembly.discoverAndRewriteDylibs(
           dir.path,
+          layout: const NativeProductLayout(),
           productName: 'App',
           promotedProducts: {if (enabled) 'FlutterFramework'},
           packageIdentities: {

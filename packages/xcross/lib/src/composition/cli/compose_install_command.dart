@@ -11,6 +11,7 @@ import 'package:dart_mobile_device/shared/device/models/device.dart';
 import 'package:dart_mobile_device/target/iphone/device/pymd/pymd.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/composition/cli/compose_build_command.dart';
+import 'package:xcross/src/composition/cli/swift_backend_option.dart';
 import 'package:xcross/src/composition/ios_target.dart';
 import 'package:xcross/src/shared/artifact/plist_mutations.dart';
 import 'package:xcross/src/shared/cli/device_selection.dart';
@@ -20,7 +21,6 @@ import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/models/pack_result.dart';
 import 'package:xcross/src/shared/runtime/xcross_runtime.dart';
 import 'package:xcross/src/target/iphone/device/device_bundle_signing.dart';
-import 'package:xcross/src/target/shared/runtime/build_features.dart';
 
 part 'compose_install_command.g.dart';
 
@@ -38,6 +38,9 @@ typedef ComposeInstallDevice =
 @internal
 @CliOptions()
 final class ComposeInstallArgs {
+  @swiftBackendOption
+  late String? swiftBackend;
+
   @CliOption(
     valueHelp: 'path',
     help:
@@ -109,8 +112,7 @@ final class ComposeInstallArgs {
 final class ComposeInstallCommand<T extends PlatformHostInterface>
     extends ParsedCommand<ComposeInstallArgs, void> {
   ComposeInstallCommand(this.runtime, this.pymd)
-    : features = composePhysicalFeatures(runtime),
-      _packOverride = null,
+    : _packOverride = null,
       _installOverride = null;
 
   /// Replaces the build and device install, so tests can observe what the
@@ -122,8 +124,7 @@ final class ComposeInstallCommand<T extends PlatformHostInterface>
     this.pymd, {
     required ComposeCliPackOperation packOperation,
     required ComposeInstallDevice installDevice,
-  }) : features = composePhysicalFeatures(runtime),
-       _packOverride = packOperation,
+  }) : _packOverride = packOperation,
        _installOverride = installDevice;
 
   @override
@@ -134,7 +135,6 @@ final class ComposeInstallCommand<T extends PlatformHostInterface>
   ComposeInstallArgs parseOptions(ArgResults results) =>
       _$parseComposeInstallArgsResult(results);
 
-  final XcrossBuildFeatures<T> features;
   final XcrossRuntime<T> runtime;
   final Pymd pymd;
   final ComposeCliPackOperation? _packOverride;
@@ -162,10 +162,11 @@ final class ComposeInstallCommand<T extends PlatformHostInterface>
         requireRunnableApp: true,
         targetPlatform: 'iphone',
       ) ??
-      features.composeOperation.pack(
-        options: buildOptions,
-        requireRunnableApp: true,
-      );
+      composeBuildFeatures(
+        'iphone',
+        runtime,
+        swiftBackend: buildOptions.swiftBackend,
+      ).composeOperation.pack(options: buildOptions, requireRunnableApp: true);
 
   Future<DeviceInstallResult> _install({
     required String appPath,
@@ -231,6 +232,7 @@ final class ComposeInstallCommand<T extends PlatformHostInterface>
 
     if (options.app case final prebuilt?) {
       final buildOnlyFlags = <String>[
+        if (argResults!.wasParsed('swift-backend')) '--swift-backend',
         if (argResults!.wasParsed('configuration')) '--configuration',
         if (argResults!.wasParsed('app-name')) '--app-name',
         if (argResults!.wasParsed('entry')) '--entry',
@@ -255,6 +257,7 @@ final class ComposeInstallCommand<T extends PlatformHostInterface>
     } else {
       final pack = await _pack(
         ComposeBuildOptions(
+          swiftBackend: options.swiftBackend,
           configuration: options.configuration,
           bundleId: options.bundleId,
           appName: options.appName,

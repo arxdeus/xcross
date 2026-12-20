@@ -81,6 +81,8 @@ abstract base class DartIosAppBundle<T extends PlatformHostInterface> {
     final pods = compiled.pods;
     final pluginProducts = plugins?.dynamicProducts ?? const [];
     final pluginLibraries = [
+      // Static-only builds still have framework resources beside the archive.
+      ?plugins?.libraryPath,
       ...?plugins?.dylibPaths,
       ...?pods?.products.dynamicLibraries,
     ];

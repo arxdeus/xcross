@@ -5,9 +5,10 @@
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
-import 'package:path/path.dart' as p;
+import 'package:xcross/src/host/windows/swiftpm/swift_build_shell.dart';
 import 'package:xcross/src/host/windows/swiftpm/windows_swift_plan_repair.dart';
 import 'package:xcross/src/shared/swiftpm/build_execution.dart';
+import 'package:xcross/src/shared/swiftpm/command_policy.dart';
 import 'package:xcross/src/shared/swiftpm/interop_consumer_repair.dart';
 
 @internal
@@ -30,10 +31,8 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
   /// Whether a failed `swift build` lost a race on the shared implicit Clang
   /// module cache rather than hitting a genuine compile error.
   ///
-  /// Implicit module locks are disabled on Windows (they deadlock there, see
-  /// `SwiftPmBuildPlan.noImplicitModuleLockArguments`), so parallel frontends
-  /// build the same SDK module at once. On Windows the losing frontend then
-  /// either cannot replace the `.pcm` the winner holds open ("unable to open
+  /// Native SwiftPM frontends can build the same SDK module concurrently.
+  /// The losing frontend either cannot replace the `.pcm` the winner holds open ("unable to open
   /// output file ... operation not permitted") or sees the module twice under
   /// the same path ("module 'UIKit' is defined in both X and X"). Both were
   /// seen on windows-2022 and windows-11-arm and pass on a re-run.
@@ -53,54 +52,68 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
 
   @override
   Future<void> execute(SwiftPmBuildCommand command) => executeCommand(command);
+
   Future<void> executeCommand(SwiftPmBuildCommand command) async {
-    try {
-      await _build(command);
-    } on Object {
-      if (!await repair.repairWindowsGeneratedBuildFiles(
-        command.scratchPath,
-        command.targetBuildDir,
-        configuration: command.configuration,
-      )) {
-        rethrow;
-      }
-      await _build(command);
-    }
-    await repair.repairWindowsGeneratedBuildFiles(
-      command.scratchPath,
-      command.targetBuildDir,
-      configuration: command.configuration,
+    final environment = await swiftBuildShellEnvironment(runner, command);
+    await runWithRetries(
+      command,
+      () => runner.runChecked(
+        command.executable,
+        command.arguments,
+        environment: environment,
+        captureAndEcho: true,
+        label: 'swift build',
+      ),
     );
   }
 
-  Future<void> _build(SwiftPmBuildCommand command) async {
-    for (var attempt = 1; ; attempt++) {
-      try {
-        return await runner.runChecked(
-          command.executable,
-          command.arguments,
-          environment: command.environment,
-          captureAndEcho: true,
-          label: 'swift build',
-        );
-      } on Object catch (error) {
-        if (attempt >= moduleCacheRaceAttempts || !isModuleCacheRace(error)) {
-          rethrow;
+  @visibleForTesting
+  Future<void> runWithRetries(
+    SwiftPmBuildCommand command,
+    Future<void> Function() build,
+  ) {
+    // A rebuild after plan repair shares the same cache retry budget.
+    var attempt = 1;
+
+    Future<void> buildWithModuleCacheRetries() async {
+      while (true) {
+        try {
+          return await build();
+        } on Object catch (error) {
+          final canRetry =
+              attempt < moduleCacheRaceAttempts && isModuleCacheRace(error);
+          if (!canRetry) rethrow;
+
+          runner.log.logTrace(
+            'swift build lost a Clang module cache race (attempt $attempt of '
+            '$moduleCacheRaceAttempts), clearing the module cache and retrying',
+          );
+          await _clearModuleCache(command);
+          attempt++;
         }
-        runner.log.logTrace(
-          'swift build lost a Clang module cache race (attempt $attempt of '
-          '$moduleCacheRaceAttempts), clearing the module cache and retrying',
-        );
-        await _clearModuleCache(command.targetBuildDir);
       }
     }
+
+    final isNative = command.policy is NativeCommandPolicy;
+    return command.policy.run(
+      build: isNative ? buildWithModuleCacheRetries : build,
+      repair: () => repair.repairWindowsGeneratedBuildFiles(
+        command.scratchPath,
+        command.targetBuildDir,
+        configuration: command.configuration,
+      ),
+    );
   }
 
   /// Drops the implicit module cache so the retry rebuilds every `.pcm` from
   /// scratch instead of tripping over the half-written or duplicated one.
-  Future<void> _clearModuleCache(String targetBuildDir) async {
+  Future<void> _clearModuleCache(SwiftPmBuildCommand command) async {
+    final path = command.policy.moduleCachePath(
+      scratchPath: command.scratchPath,
+      targetBuildDir: command.targetBuildDir,
+    );
     final cache = runner.host.fileSystem.directory(
-      p.join(targetBuildDir, 'ModuleCache'),
+      runner.host.paths.ioPath(path),
     );
     try {
       if (cache.existsSync()) await cache.delete(recursive: true);

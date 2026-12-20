@@ -19,6 +19,7 @@ T _$enumValueHelper<T>(Map<T, String> enumValues, String source) => enumValues
 
 ComposeRunArgs _$parseComposeRunArgsResult(ArgResults result) =>
     ComposeRunArgs()
+      ..swiftBackend = result['swift-backend'] as String?
       ..deviceId = result['device-id'] as String?
       ..udid = result['udid'] as String?
       ..usb = result['usb'] as bool
@@ -51,6 +52,12 @@ const _$ComposeEntryPreferenceEnumMapBuildCli =
     };
 
 ArgParser _$populateComposeRunArgsParser(ArgParser parser) => parser
+  ..addOption(
+    'swift-backend',
+    help:
+        'SwiftPM build engine. Overrides swift_backend in project settings (default: swiftbuild).',
+    allowed: ['swiftbuild', 'native-legacy'],
+  )
   ..addOption(
     'device-id',
     abbr: 'd',

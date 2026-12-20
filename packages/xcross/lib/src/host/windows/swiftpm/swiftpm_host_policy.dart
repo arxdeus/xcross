@@ -8,7 +8,7 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/host/windows/swiftpm/windows_swift_plan_repair.dart';
 import 'package:xcross/src/shared/sdk/swift_environment_host.dart';
-import 'package:xcross/src/shared/swiftpm/build_plan.dart';
+import 'package:xcross/src/shared/swiftpm/command_policy.dart';
 import 'package:xcross/src/shared/swiftpm/host_policy.dart';
 import 'package:xcross/src/shared/swiftpm/manifest_compiler.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
@@ -20,6 +20,8 @@ final class WindowsSwiftPmHostPolicy implements SwiftPmHostPolicy {
   final ProcessRunner runner;
   final SwiftEnvironmentHostInterface swiftEnvironment;
   final WindowsSwiftPlanRepair repairs;
+  @override
+  String? get xcodeSdkTool => null;
   @override
   Future<Map<String, String>> hostEnvironment() =>
       swiftEnvironment.swiftEnvironment();
@@ -34,6 +36,7 @@ final class WindowsSwiftPmHostPolicy implements SwiftPmHostPolicy {
   String get packageTool => 'swift-package';
   @override
   String get buildTool => 'swift-build';
+
   @override
   List<String> get manifestArguments => const [
     '-Xmanifest',
@@ -45,14 +48,34 @@ final class WindowsSwiftPmHostPolicy implements SwiftPmHostPolicy {
     '-Xmanifest',
     'CRT',
   ];
+
+  // Native SwiftPM needs the same deadlock workaround for standalone Clang
+  // and for Clang invoked through the Swift importer.
+  static const _nativeClangArguments = [
+    '-Xcc',
+    '-Xclang',
+    '-Xcc',
+    '-fno-implicit-modules-use-lock',
+  ];
+
   @override
-  List<String> get buildArguments => [
+  List<String> buildArguments(SwiftPmCommandPolicy policy) => [
     ...manifestArguments,
     '--disable-automatic-resolution',
     '-Xswiftc',
     '-no-verify-emitted-module-interface',
-    ...SwiftPmBuildPlan.noImplicitModuleLockArguments,
+    if (policy is NativeCommandPolicy) ...[
+      ..._nativeClangArguments,
+      for (final argument in _nativeClangArguments) ...['-Xswiftc', argument],
+    ] else if (policy is SwiftBuildCommandPolicy) ...[
+      // Run each dependency scan in swift-frontend rather than sharing a
+      // scanner in swift-build.exe. The frontends still share the PCM cache
+      // with other jobs, so leave Clang's module locks enabled.
+      '-Xswiftc',
+      '-nonlib-dependency-scanner',
+    ],
   ];
+
   @override
   List<String> get linkerArguments => const [];
   // Swift 6.4 on Windows can assert in IRGenDebugInfo for optimized
@@ -80,7 +103,7 @@ final class WindowsSwiftPmHostPolicy implements SwiftPmHostPolicy {
   @override
   bool get captureBuildOutput => runner.log.isVerbose;
 
-  /// Implicit module locks are off here, so warm the module cache serially.
+  /// Prime the Swift importer before parallel compilation.
   @override
   bool get warmsImplicitModules => true;
 
@@ -100,14 +123,13 @@ final class WindowsSwiftPmHostPolicy implements SwiftPmHostPolicy {
     List<String> planned,
     Set<String> candidates,
     Set<String>? consumed,
-  ) => consumed == null
-      ? planned
-      : planned
-            .where(
-              (target) =>
-                  candidates.contains(target) || consumed.contains(target),
-            )
-            .toList();
+  ) {
+    if (consumed == null) return planned;
+
+    bool needsInterop(String target) =>
+        candidates.contains(target) || consumed.contains(target);
+    return planned.where(needsInterop).toList();
+  }
 
   @override
   Map<String, String> bundledToolEnvironment(
@@ -115,17 +137,16 @@ final class WindowsSwiftPmHostPolicy implements SwiftPmHostPolicy {
     Map<String, String> environment,
   ) {
     final directory = p.dirname(executable);
-    if (!runner.host.fileSystem
-        .file(p.join(directory, runner.host.paths.executableName('xcrun')))
-        .existsSync()) {
-      return const {};
-    }
-    final old = runner.host.environment.lookup(environment, 'PATH');
+    final host = runner.host;
+    final xcrun = p.join(directory, host.paths.executableName('xcrun'));
+    if (!host.fileSystem.file(xcrun).existsSync()) return const {};
+
+    final inheritedPath = host.environment.lookup(environment, 'PATH');
     return {
-      'PATH': runner.host.environment.joinPathList([
+      'PATH': host.environment.joinPathList([
         directory,
-        if (old != null && old.isNotEmpty)
-          ...runner.host.environment.splitPathList(old),
+        if (inheritedPath != null && inheritedPath.isNotEmpty)
+          ...host.environment.splitPathList(inheritedPath),
       ]),
     };
   }
@@ -139,13 +160,18 @@ final class WindowsSwiftPmHostPolicy implements SwiftPmHostPolicy {
   ];
 
   @override
-  Future<String> installManifestCompiler(
+  Future<String> installSwiftPmTool(
     PlatformHostInterface host, {
+    required String name,
+    required String variable,
     required String directory,
     required String executable,
     required String configuration,
   }) async {
-    final shim = p.windows.join(directory, '$manifestCompilerName.exe');
+    final shim = host.paths.context.join(
+      directory,
+      host.paths.executableName(name),
+    );
     await host.fileSystem
         .directory(host.paths.ioPath(directory))
         .create(recursive: true);

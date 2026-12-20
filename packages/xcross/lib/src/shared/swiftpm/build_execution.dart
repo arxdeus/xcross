@@ -4,6 +4,7 @@
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/swiftpm/command_policy.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
 
 @internal
@@ -15,6 +16,8 @@ final class SwiftPmBuildCommand {
     required this.scratchPath,
     required this.targetBuildDir,
     required Map<String, Set<String>> consumerProducts,
+    required this.policy,
+    this.linkAdapter,
     this.configuration = SwiftPmBuildConfiguration.debug,
   }) : arguments = List.unmodifiable(arguments),
        environment = Map.unmodifiable(environment),
@@ -24,12 +27,30 @@ final class SwiftPmBuildCommand {
          ),
        );
   final String executable;
+  final String? linkAdapter;
+  final SwiftPmCommandPolicy policy;
   final List<String> arguments;
   final Map<String, String> environment;
   final String scratchPath;
   final String targetBuildDir;
   final Map<String, Set<String>> consumerProducts;
   final SwiftPmBuildConfiguration configuration;
+
+  SwiftPmBuildCommand withArguments(
+    List<String> arguments, {
+    String? targetBuildDir,
+    SwiftPmBuildConfiguration? configuration,
+  }) => SwiftPmBuildCommand(
+    executable: executable,
+    linkAdapter: linkAdapter,
+    arguments: arguments,
+    environment: environment,
+    scratchPath: scratchPath,
+    targetBuildDir: targetBuildDir ?? this.targetBuildDir,
+    consumerProducts: consumerProducts,
+    policy: policy,
+    configuration: configuration ?? this.configuration,
+  );
 }
 
 @internal

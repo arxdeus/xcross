@@ -153,21 +153,21 @@ final class StaticFrameworkStubs {
     '.xcross',
   };
 
-  /// The binary products SwiftPM built from source instead of linking their
-  /// static xcframework. The Windows host resolves manifests with
-  /// `EXPERIMENTAL_SPM_BUILDS=1`, so sentry-cocoa's `Sentry` product becomes
-  /// its source targets plus a synthesized `_xcross_Sentry`; no
-  /// `Sentry.framework` reaches the products directory, yet Xcode (linking
-  /// the static binary) embeds one carrying the privacy manifest. Each has a
-  /// `_xcross_<Product>.build` next to [pluginLibraries] and a compatibility
-  /// directory `<scratch>/checkouts/<package>/.xcross/_xcross_<Product>`.
+  /// A source-built replacement needs both a compiled target beside the
+  /// plugin libraries and a matching compatibility directory in its checkout.
+  /// Swift Build places target objects in `<scratch>/<output>/Products/<config>`;
+  /// native SwiftPM places build directories in `<scratch>/<triple>/<config>`.
   Future<List<StaticSourceFallback>> discoverSourceFallbacks(
     Iterable<String> pluginLibraries,
   ) async {
     final found = <String, StaticSourceFallback>{};
     for (final directory in {...pluginLibraries.map(paths.dirname)}) {
       if (!fileSystem.directory(directory).existsSync()) continue;
-      final scratch = paths.dirname(paths.dirname(directory));
+      final parent = paths.dirname(directory);
+      final inProducts = paths.basename(parent) == 'Products';
+      final scratch = paths.dirname(
+        inProducts ? paths.dirname(parent) : parent,
+      );
       final checkouts = fileSystem.directory(paths.join(scratch, 'checkouts'));
       if (!checkouts.existsSync()) continue;
       final packages = [
@@ -176,11 +176,11 @@ final class StaticFrameworkStubs {
       ]..sort();
       await for (final entity in fileSystem.directory(directory).list()) {
         final base = paths.basename(entity.path);
-        if (entity is! Directory ||
-            !base.startsWith(sourceFallbackPrefix) ||
-            paths.extension(base) != '.build') {
-          continue;
-        }
+        if (!base.startsWith(sourceFallbackPrefix)) continue;
+        final compiled = inProducts
+            ? entity is File && base.endsWith('.o')
+            : entity is Directory && base.endsWith('.build');
+        if (!compiled) continue;
         final synthetic = paths.basenameWithoutExtension(base);
         final name = synthetic.substring(sourceFallbackPrefix.length);
         if (name.isEmpty || found.containsKey(name)) continue;

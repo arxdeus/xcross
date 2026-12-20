@@ -74,15 +74,7 @@ final class SwiftPmResourceBundle {
     return RegExp('^[0-9]').hasMatch(name) ? '_$name' : name;
   }
 
-  /// Whether [resource] is a `.copy(...)` resource, which Xcode ships as-is,
-  /// rather than one processed by rule (`.process(...)` or a default rule),
-  /// which Xcode compiles (`.xib` to `.nib`).
-  ///
-  /// SwiftPM's build manifest cannot tell: both are a `copy-tool` command
-  /// from the source file (measured with `.process("Res")` and
-  /// `.copy("Copied.xib")`). The package manifest can: a `.copy` resource
-  /// lands at the basename of its declared path, and its source ends with
-  /// that path. Without a readable manifest, a resource counts as processed.
+  /// Whether the target explicitly copies [resource] without processing it.
   bool isCopiedVerbatim(SwiftPmBundleResource resource, p.Context paths) {
     final rules = copyRules;
     if (rules == null) return false;
@@ -100,11 +92,7 @@ final class SwiftPmResourceBundle {
     return false;
   }
 
-  /// Xcode's `CFBundleIdentifier` for the bundle,
-  /// `<package identity>.<target>.resources`, with every character outside
-  /// `[A-Za-z0-9.-]` replaced by `-` (measured: `file_picker_darwin-1.0.4`
-  /// and target `file_picker_darwin` give
-  /// `file-picker-darwin-1.0.4.file-picker-darwin.resources`).
+  /// The resource bundle identifier with unsupported characters replaced by hyphens.
   String? get bundleIdentifier {
     final identity = packageIdentity;
     final target = targetName;
@@ -294,43 +282,8 @@ List<String>? parseSwiftPmStaticLinkArguments(
         paths.basename(args[output + 1]) != binary) {
       continue;
     }
-    final flags = <String>[];
-    final seen = <String>{};
-    for (var i = 1; i < args.length; i++) {
-      final flag = args[i];
-      if (flag == '-Xlinker' && i + 1 < args.length) {
-        final option = args[++i];
-        if (const {
-              '-weak_framework',
-              '-framework',
-              '-force_load',
-              '-weak_library',
-            }.contains(option) &&
-            i + 2 < args.length &&
-            args[i + 1] == '-Xlinker') {
-          flags.addAll([flag, option, flag, args[i + 2]]);
-          i += 2;
-        } else if (option.startsWith('-l') && !option.startsWith('-load')) {
-          flags.addAll([flag, option]);
-        }
-      } else if (const {
-            '-framework',
-            '-weak_framework',
-            '-F',
-            '-L',
-            '-l',
-          }.contains(flag) &&
-          i + 1 < args.length) {
-        final value = args[++i];
-        if (seen.add('$flag\u0000$value')) flags.addAll([flag, value]);
-      } else if ((flag.startsWith('-l') && !flag.startsWith('-load')) ||
-          flag.startsWith('-F') ||
-          flag.startsWith('-L') ||
-          (paths.isAbsolute(flag) && paths.extension(flag) == '.a')) {
-        if (seen.add(flag)) flags.add(flag);
-      }
-    }
-    if (_usesDynamicLookup(args) ||
+    final flags = swiftPmDependencyFlags(args, paths);
+    if (swiftPmUsesDynamicLookup(args) ||
         _linkedLibraryUsesDynamicLookup(manifest, flags, paths)) {
       flags.add('-no_fixup_chains');
     }
@@ -339,7 +292,55 @@ List<String>? parseSwiftPmStaticLinkArguments(
   return null;
 }
 
-bool _usesDynamicLookup(List<String> arguments) {
+/// Linker arguments required by package dependencies.
+@internal
+List<String> swiftPmDependencyFlags(List<String> args, p.Context paths) {
+  final flags = <String>[];
+  final seen = <String>{};
+  for (var i = 1; i < args.length; i++) {
+    final flag = args[i];
+    // A forwarded compiler argument such as `-Xcc -F` is not a link flag.
+    if (const {'-Fsystem', '-Xcc', '-Xfrontend', '-ld-path'}.contains(flag)) {
+      i++;
+    } else if (flag == '-link-objc-runtime' || flag.startsWith('-ld-path=')) {
+      continue;
+    } else if (flag == '-Xlinker' && i + 1 < args.length) {
+      final option = args[++i];
+      if (const {
+            '-weak_framework',
+            '-framework',
+            '-force_load',
+            '-weak_library',
+          }.contains(option) &&
+          i + 2 < args.length &&
+          args[i + 1] == '-Xlinker') {
+        flags.addAll([flag, option, flag, args[i + 2]]);
+        i += 2;
+      } else if (option.startsWith('-l') && !option.startsWith('-load')) {
+        flags.addAll([flag, option]);
+      }
+    } else if (const {
+          '-framework',
+          '-weak_framework',
+          '-F',
+          '-L',
+          '-l',
+        }.contains(flag) &&
+        i + 1 < args.length) {
+      final value = args[++i];
+      if (seen.add('$flag\u0000$value')) flags.addAll([flag, value]);
+    } else if ((flag.startsWith('-l') && !flag.startsWith('-load')) ||
+        flag.startsWith('-F') ||
+        flag.startsWith('-L') ||
+        (paths.isAbsolute(flag) && paths.extension(flag) == '.a')) {
+      if (seen.add(flag)) flags.add(flag);
+    }
+  }
+  return flags;
+}
+
+@internal
+bool swiftPmUsesDynamicLookup(List<String> arguments) {
   for (var i = 0; i + 3 < arguments.length; i++) {
     if (arguments[i] == '-Xlinker' &&
         arguments[i + 1] == '-undefined' &&
@@ -377,7 +378,7 @@ bool _linkedLibraryUsesDynamicLookup(
     if (output >= 0 &&
         output + 1 < args.length &&
         libraries.contains(paths.basename(args[output + 1])) &&
-        _usesDynamicLookup(args)) {
+        swiftPmUsesDynamicLookup(args)) {
       return true;
     }
   }
@@ -658,10 +659,7 @@ List<String> swiftPmTargetCopyRules(String manifest, String target) {
   return result;
 }
 
-/// The oldest iOS Xcode 26.6 deploys a SwiftPM package to: the default of
-/// a package declaring no iOS platform, and the floor of one declaring an
-/// older one (measured: SDWebImage `.iOS(.v9)` and leveldb, declaring none,
-/// both get `MinimumOSVersion` 12.0).
+/// Minimum iOS version for package resource bundles.
 @internal
 const String swiftPmOldestIosVersion = '12.0';
 
@@ -689,16 +687,7 @@ int _compareVersions(String left, String right) {
   return 0;
 }
 
-/// The SwiftPM identity Xcode gives each Flutter plugin package, keyed by
-/// plugin name: flutter_tools links every plugin into
-/// `ephemeral/Packages/.packages` under its pub package directory basename
-/// (`file_picker_darwin-1.0.4`, carrying the version) and rewrites a
-/// plugin's `"../<dependency>"` path to that versioned basename too, so the
-/// identity is the lowercased basename (measured: `firebase_core-4.15.0`,
-/// `webview_flutter_wkwebview-3.26.1`, a path plugin `flutter_chrome_cast`).
-/// Mirrors `_dependenciesForPlugins` and `_getPluginDependencies` in
-/// flutter_tools' `swift_package_manager.dart`. [plugins] holds each
-/// plugin's package directory basename.
+/// Maps each Flutter plugin to its lowercase package directory name.
 @internal
 Map<String, String> flutterPluginSwiftPmIdentities(
   Map<String, String> plugins,
@@ -769,13 +758,7 @@ List<String> missingSwiftPmResourceBundles(
   ]..sort();
 }
 
-/// The `Info.plist` Xcode generates for a SwiftPM resource bundle, before
-/// the platform and toolchain (`DT*`) keys are stamped in, measured against
-/// Xcode 26.6: development region `en`, `<identity>.<target>.resources`
-/// identifier, `BNDL` package type, the target's own `MinimumOSVersion`
-/// (falling back to [deploymentTarget]), [developmentRegion] (the
-/// package's `defaultLocalization`, else `en`), `UIDeviceFamily` 1 and 2, and
-/// `UIRequiredDeviceCapabilities` `arm64` for device builds only.
+/// Resource bundle metadata for the selected deployment target and device.
 @internal
 String swiftPmResourceBundleInfoPlist(
   SwiftPmResourceBundle bundle, {

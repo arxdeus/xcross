@@ -24,7 +24,6 @@ import 'package:xcross/src/shared/runtime/xcross_runtime.dart';
 import 'package:xcross/src/target/iphone/device/core_device_launch_profile.dart';
 import 'package:xcross/src/target/iphone/device/device_precheck.dart';
 import 'package:xcross/src/target/iphone/device/device_run_operation.dart';
-import 'package:xcross/src/target/shared/runtime/build_features.dart';
 
 part 'ios_app_run_command.g.dart';
 
@@ -100,8 +99,7 @@ final class FlutterRunArgs extends CommonFlutterArgs {
 abstract base class IosAppRunCommand<T extends PlatformHostInterface>
     extends ParsedCommand<FlutterRunArgs, void> {
   IosAppRunCommand(this.runtime, this.pymd, {required this.sockets})
-    : features = composePhysicalFeatures(runtime),
-      _packOverride = null,
+    : _packOverride = null,
       _runDeviceOverride = null,
       _precheckOverride = null,
       _deviceOperationOverride = null;
@@ -117,8 +115,7 @@ abstract base class IosAppRunCommand<T extends PlatformHostInterface>
     FlutterRunDevice? runDevice,
     FlutterRunPrecheck? precheck,
     Future<DeviceRunOperation> Function()? deviceOperation,
-  }) : features = composePhysicalFeatures(runtime),
-       _packOverride = pack,
+  }) : _packOverride = pack,
        _runDeviceOverride = runDevice,
        _precheckOverride =
            precheck ?? (deviceOperation == null ? _noPrecheck : null),
@@ -134,8 +131,6 @@ abstract base class IosAppRunCommand<T extends PlatformHostInterface>
   @override
   FlutterRunArgs parseOptions(ArgResults results) =>
       _$parseFlutterRunArgsResult(results);
-
-  final XcrossBuildFeatures<T> features;
 
   final XcrossRuntime<T> runtime;
   final Pymd pymd;
@@ -237,7 +232,11 @@ abstract base class IosAppRunCommand<T extends PlatformHostInterface>
       release: options.release,
       usageException: usageException,
     );
-    final buildRuntime = features.flutterRuntime;
+    final buildRuntime = composeBuildFeatures(
+      'iphone',
+      runtime,
+      swiftBackend: options.swiftBackend,
+    ).flutterRuntime;
     final buildOptions = await buildRuntime.options.resolve(
       target: options.target,
       dartDefine: options.dartDefine,

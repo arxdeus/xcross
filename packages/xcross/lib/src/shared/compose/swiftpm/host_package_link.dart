@@ -120,20 +120,12 @@ String hostPackagesDeploymentTarget(HostSwiftPackages declared) {
       : composeMinimumIosVersion;
 }
 
-/// Absolute module map paths passed as `-fmodule-map-file=` in SwiftPM's
-/// build manifest ([debugYaml] is the text of `<scratch>/debug.yaml`),
-/// unique, in first-seen order.
-@internal
-List<String> swiftPmModuleMapFiles(String debugYaml) =>
-    parseSwiftPmModuleMapFiles(debugYaml);
-
-/// The modules a SwiftPM build in [debugDirectory] makes importable:
-/// `Modules/*.swiftmodule`, binary frameworks `*.framework` in the debug
-/// directory, and the top-level modules of [moduleMapFiles].
+/// Modules available to the SwiftUI host from packages and frameworks.
 @internal
 Set<String> swiftPmBuiltModules({
   required HostFileSystemInterface files,
   required String debugDirectory,
+  required String? modulesDirectory,
   required List<String> moduleMapFiles,
 }) {
   final modules = <String>{};
@@ -147,10 +139,12 @@ Set<String> swiftPmBuiltModules({
     }
   }
 
-  for (final entry in list(p.join(debugDirectory, 'Modules'))) {
-    final name = p.basename(entry.path);
-    if (name.endsWith('.swiftmodule')) {
-      modules.add(p.basenameWithoutExtension(name));
+  if (modulesDirectory != null) {
+    for (final entry in list(modulesDirectory)) {
+      final name = p.basename(entry.path);
+      if (name.endsWith('.swiftmodule')) {
+        modules.add(p.basenameWithoutExtension(name));
+      }
     }
   }
   for (final entry in list(debugDirectory)) {

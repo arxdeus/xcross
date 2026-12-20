@@ -16,6 +16,7 @@ import 'package:xcross/src/shared/swiftpm/artifact_identity.dart';
 import 'package:xcross/src/shared/swiftpm/artifact_publication_coordinator.dart';
 import 'package:xcross/src/shared/swiftpm/artifact_transport.dart';
 import 'package:xcross/src/shared/swiftpm/assembly.dart';
+import 'package:xcross/src/shared/swiftpm/backend.dart';
 import 'package:xcross/src/shared/swiftpm/binary_layout.dart';
 import 'package:xcross/src/shared/swiftpm/binary_preparation.dart';
 import 'package:xcross/src/shared/swiftpm/binary_provenance.dart';
@@ -128,6 +129,7 @@ final class SwiftPmRuntime<T extends PlatformHostInterface> {
       moduleFiles: moduleFiles,
     );
     buildDriver = SwiftPmBuildDriver<T>(
+      binaryLayout: binaryLayout,
       hostBuildServices: hostBuildServices,
       buildPlan: buildPlan,
       hostPolicy: hostPolicy,
@@ -139,13 +141,11 @@ final class SwiftPmRuntime<T extends PlatformHostInterface> {
       sdkRepository: sdkRepository,
       sourceRepair: sourceRepair,
       target: target,
-      targetPolicy: targetPolicy,
       toolchain: toolchain,
       toolchainResolver: toolchainResolver,
       tools: tools,
       buildExecution: buildExecution,
       dependencyPreparation: dependencyPreparation,
-      checkout: checkout,
     );
     assembly = SwiftPmAssembly<T>(
       hostBuildServices: hostBuildServices,
@@ -210,6 +210,7 @@ final class SwiftPmRuntime<T extends PlatformHostInterface> {
   late final SwiftPmBinaryLayout<T> binaryLayout;
   late final SwiftPmBinaryRecovery<T> binaryRecovery;
   late final OpenAppleMacrosServer<T> macroServer;
+  SwiftPmBackend get backend => buildPlan.backend;
   late final SwiftPmBuildPlan<T> buildPlan;
   late final SwiftPmProcessPolicy<T> processPolicy;
 }

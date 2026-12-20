@@ -41,6 +41,7 @@ import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/swiftpm/apple_tool_shims.dart';
 import 'package:xcross/src/shared/swiftpm/artifact_publication_coordinator.dart';
 import 'package:xcross/src/shared/swiftpm/artifact_transport.dart';
+import 'package:xcross/src/shared/swiftpm/backend.dart';
 import 'package:xcross/src/shared/swiftpm/checkout_manifest_normalizer.dart';
 import 'package:xcross/src/shared/swiftpm/librarian_resolver.dart';
 import 'package:xcross/src/shared/swiftpm/sdk_identity.dart';
@@ -59,6 +60,7 @@ FlutterBuildRuntime<LinuxHost> testIPhoneRuntime({
   List<String>? llvmToolDirectories,
   Log? log,
   IosAotCompilerLocator? aotCompilers,
+  SwiftPmBackend backend = const SwiftBuildBackend(),
   CommandLineSpiller? commandLineSpiller,
 }) {
   final host = LinuxHost(
@@ -69,6 +71,7 @@ FlutterBuildRuntime<LinuxHost> testIPhoneRuntime({
   );
   return testFlutterRuntime(
     IPhoneFlutterTarget(IPhoneTarget(host)),
+    backend: backend,
     resolution: resolution,
     sdkHostPolicy: sdkHostPolicy,
     llvmToolDirectories: llvmToolDirectories,
@@ -82,6 +85,7 @@ FlutterBuildRuntime<LinuxHost> testIPhoneRuntime({
 FlutterBuildRuntime<LinuxHost> testSimulatorRuntime({
   FlutterResolutionConfiguration resolution =
       const FlutterResolutionConfiguration(executable: '/xcross'),
+  SwiftPmBackend backend = const SwiftBuildBackend(),
   CommandLineSpiller? commandLineSpiller,
 }) {
   final host = LinuxHost(
@@ -91,6 +95,7 @@ FlutterBuildRuntime<LinuxHost> testSimulatorRuntime({
   );
   return testFlutterRuntime(
     SimulatorFlutterTarget(SimulatorTarget(host)),
+    backend: backend,
     resolution: resolution,
     commandLineSpiller: commandLineSpiller,
   );
@@ -105,6 +110,7 @@ FlutterBuildRuntime<LinuxHost> testFlutterRuntime(
   List<String>? llvmToolDirectories,
   Log? log,
   IosAotCompilerLocator? aotCompilers,
+  SwiftPmBackend backend = const SwiftBuildBackend(),
   CommandLineSpiller? commandLineSpiller,
 }) {
   final host = policy.target.host;
@@ -177,6 +183,7 @@ FlutterBuildRuntime<LinuxHost> testFlutterRuntime(
     sdkIdentity: sdkIdentity,
   );
   final foundation = prepareSwiftPmFoundation(
+    backend: backend,
     hostBuildServices: hostBuildServices,
     librarianResolver: librarianResolver,
     policy: policy,

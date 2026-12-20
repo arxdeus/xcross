@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/apple/interface_builder/xib_compiler.dart';
+import 'package:xcross/src/shared/apple/launch_screen/storyboardc/binary_plist.dart';
 import 'package:xcross/src/shared/swiftpm/product_embedder.dart';
 import 'package:xcross/src/shared/swiftpm/recursive_directory_copy.dart';
 import 'package:xcross/src/shared/swiftpm/resource_manifest.dart';
@@ -18,6 +19,40 @@ void main() {
   late Directory tmp;
   setUp(() => tmp = Directory.systemTemp.createTempSync('xcross-bundles-'));
   tearDown(() => tmp.deleteSync(recursive: true));
+
+  test('embeds processed Swift Build resources with a binary plist', () async {
+    const fileSystem = NativeTestFileSystem();
+    final embedder = SwiftPmProductEmbedder(
+      fileSystem,
+      p.context,
+      copier: RecursiveDirectoryCopier(
+        fileSystem: fileSystem,
+        paths: p.context,
+      ),
+    );
+    final source = p.join(tmp.path, 'Sample_Core.bundle');
+    File(p.join(source, '_CodeSignature', 'CodeResources'))
+      ..createSync(recursive: true)
+      ..writeAsStringSync('old signature');
+    File(p.join(source, 'Info.plist')).writeAsBytesSync(
+      BinaryPlist.writeInfo({'CFBundleDevelopmentRegion': 'fr'}),
+    );
+    File(p.join(source, 'Raw.xib')).writeAsStringSync('verbatim');
+    final app = p.join(tmp.path, 'Runner.app');
+    await embedder.copyResourceBundles(
+      [SwiftPmResourceBundle(bundlePath: source, resources: const [])],
+      app,
+      infoPlist: (_, region) => 'generated: $region',
+      warn: fail,
+    );
+    final dest = p.join(app, 'Sample_Core.bundle');
+    expect(
+      File(p.join(dest, 'Info.plist')).readAsStringSync(),
+      'generated: fr',
+    );
+    expect(File(p.join(dest, 'Raw.xib')).readAsStringSync(), 'verbatim');
+    expect(Directory(p.join(dest, '_CodeSignature')).existsSync(), isFalse);
+  });
 
   test('copies SwiftPM resource bundles into the app root', () async {
     const fileSystem = NativeTestFileSystem();

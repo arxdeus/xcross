@@ -19,6 +19,7 @@ T _$enumValueHelper<T>(Map<T, String> enumValues, String source) => enumValues
 
 SwiftBuildArgs _$parseSwiftBuildArgsResult(ArgResults result) =>
     SwiftBuildArgs()
+      ..swiftBackend = result['swift-backend'] as String?
       ..configuration = _$enumValueHelper(
         _$SwiftConfigurationEnumMapBuildCli,
         result['configuration'] as String,
@@ -42,6 +43,12 @@ const _$SwiftConfigurationEnumMapBuildCli = <SwiftConfiguration, String>{
 };
 
 ArgParser _$populateSwiftBuildArgsParser(ArgParser parser) => parser
+  ..addOption(
+    'swift-backend',
+    help:
+        'SwiftPM build engine. Overrides swift_backend in project settings (default: swiftbuild).',
+    allowed: ['swiftbuild', 'native-legacy'],
+  )
   ..addOption(
     'configuration',
     help: 'Build configuration: debug or release.',

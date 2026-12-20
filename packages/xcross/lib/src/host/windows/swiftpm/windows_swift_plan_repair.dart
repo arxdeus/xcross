@@ -435,17 +435,27 @@ final class WindowsSwiftPlanRepair {
     final aliasDirectory = runner.host.fileSystem.directory(alias);
     if (!_entryExists(alias)) {
       await aliasDirectory.parent.create(recursive: true);
-      // PowerShell receives the paths as quoted literals, unlike cmd /c
-      // mklink, which expands %NAME% and interprets & in user directory names.
-      // New-Item treats brackets in the target as wildcard syntax.
-      String literal(String path) => "'${path.replaceAll("'", "''")}'";
-      final literalTarget = target.replaceAll('[', '`[').replaceAll(']', '`]');
-      final result = await runner.run(await runner.locateTool('powershell.exe'), [
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        'New-Item -ItemType Junction -Path ${literal(alias)} -Target ${literal(literalTarget)} | Out-Null',
-      ]);
+      // mklink needs the extended target when Windows long paths are off.
+      // Use one expansion of quoted values so %, ! and & in paths stay literal.
+      if (alias.contains('"') || target.contains('"')) {
+        throw SwiftPmError('Invalid SwiftPM directory copy path');
+      }
+      final result = await runner.run(
+        await runner.locateTool('cmd.exe'),
+        [
+          '/d',
+          '/v:off',
+          '/c',
+          'mklink',
+          '/J',
+          '%XCROSS_ALIAS%',
+          '%XCROSS_SOURCE%',
+        ],
+        environment: {
+          'XCROSS_ALIAS': '"$alias"',
+          'XCROSS_SOURCE': '"$_extendedPathPrefix$target"',
+        },
+      );
       if (result.exitCode != 0 && !_entryExists(alias)) {
         throw SwiftPmError(
           'Could not stage long SwiftPM directory copy: ${result.stderr}',

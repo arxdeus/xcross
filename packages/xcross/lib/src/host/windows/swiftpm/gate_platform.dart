@@ -18,6 +18,7 @@ import 'package:xcross/src/shared/swiftpm/gate_evidence.dart';
 import 'package:xcross/src/shared/swiftpm/gate_execution.dart';
 import 'package:xcross/src/shared/swiftpm/gate_mode.dart';
 import 'package:xcross/src/shared/swiftpm/gate_platform.dart';
+import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/shared/swiftpm/process_policy.dart';
 import 'package:xcross/src/shared/swiftpm/swiftpm_binary_fixture.dart';
 import 'package:xcross/src/shared/swiftpm/toolchain.dart';
@@ -163,12 +164,29 @@ final class WindowsSwiftPmGatePlatform<T extends PlatformHostInterface>
       }
 
       stage = 'writing toolset';
+      final platform = targetPolicy.target.buildPlatform;
+      final iosSdk = sdkRepository.iosSdk(sdk, target: platform);
+      final linker = toolPath('ld64.lld');
+      final setup = await buildPlan.prepareBackend(
+        tools: processPolicy.tools,
+        outputDir: package.path,
+        target: IosDeploymentTarget(
+          IosDeploymentTarget.fallbackVersion,
+          platform: platform,
+        ),
+        sdkBundle: sdkPath,
+        iosSdk: iosSdk,
+        linker: linker,
+        swiftCompiler: toolPath('swiftc'),
+        clang: toolPath('clang'),
+        archiver: toolPath('librarian'),
+      );
       final toolset = await toolchain.writeToolset(
         outputDir: package.path,
-        linkerPath: toolPath('ld64.lld'),
+        linkerPath: setup.linkAdapter ?? linker,
         cCompilerPath: toolPath('clang'),
         cxxCompilerPath: toolPath('clang++'),
-        librarianPath: toolPath('librarian'),
+        librarianPath: setup.linkAdapter,
       );
       final swiftSdksPath = p.dirname(sdkPath);
       final resolve = processPolicy.swiftResolveArguments(
@@ -181,16 +199,15 @@ final class WindowsSwiftPmGatePlatform<T extends PlatformHostInterface>
       final build = buildPlan.swiftBuildArguments(
         packageDir: package.path,
         scratchPath: scratch,
-        swiftSdksPath: swiftSdksPath,
-        iosSdk: sdkRepository.iosSdk(
-          sdk,
-          target: targetPolicy.target.buildPlatform,
-        ),
+        setup: setup,
+        linkerPath: linker,
         frameworkSearchPaths: [package.path],
         toolsetPath: toolset,
-        swiftSdkTriple: targetPolicy.target.buildPlatform.swiftSdkTriple,
       );
-      final environment = await processPolicy.swiftProcessEnvironment();
+      final environment = processPolicy.swiftBuildEnvironment(
+        setup.platforms,
+        await processPolicy.swiftProcessEnvironment(),
+      );
 
       if (mode == SwiftPmGateMode.swiftPmArtifact) {
         junction = await _replaceResolvedArtifactWithJunction(

@@ -33,6 +33,7 @@ final class ComposeBuildOptions {
     this.frameworkOnly = false,
     this.entry = ComposeEntryPreference.auto,
     this.iosAppDir,
+    this.swiftBackend,
   });
   final ComposeConfiguration configuration;
   final String? bundleId;
@@ -54,4 +55,7 @@ final class ComposeBuildOptions {
   /// project and the SwiftUI host), absolute or relative to the project root.
   /// Null detects it.
   final String? iosAppDir;
+
+  /// Explicit `--swift-backend` override for the iOS host's Swift packages.
+  final String? swiftBackend;
 }

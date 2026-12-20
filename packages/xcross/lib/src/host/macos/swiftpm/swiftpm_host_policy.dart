@@ -8,4 +8,8 @@ import 'package:xcross/src/host/shared/swiftpm/posix_swiftpm_host_policy.dart';
 @internal
 final class MacOSSwiftPmHostPolicy extends PosixSwiftPmHostPolicy {
   const MacOSSwiftPmHostPolicy();
+  @override
+  String get xcodeSdkTool => '/usr/bin/xcrun';
+  @override
+  List<String> get linkerArguments => const [];
 }

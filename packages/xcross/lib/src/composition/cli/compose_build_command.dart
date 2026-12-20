@@ -11,6 +11,7 @@ import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:dart_mobile_device/target/iphone/device/pymd/pymd.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/composition/cli/swift_backend_option.dart';
 import 'package:xcross/src/composition/ios_target.dart';
 import 'package:xcross/src/shared/cli/internal/parsed_command.dart';
 import 'package:xcross/src/shared/cli/shared/ipa_packager.dart';
@@ -53,6 +54,9 @@ typedef ComposeLogDone = void Function(String message);
 @internal
 @CliOptions()
 final class ComposeBuildArgs {
+  @swiftBackendOption
+  late String? swiftBackend;
+
   @CliOption(
     defaultsTo: ComposeConfiguration.debug,
     help: 'Build configuration: debug or release.',
@@ -175,6 +179,7 @@ final class ComposeBuildCommand<T extends PlatformHostInterface>
                 composeBuildFeatures(
                   targetPlatform,
                   runtime,
+                  swiftBackend: options.swiftBackend,
                   ipa: options.ipa,
                 ).composeOperation.pack(
                   options: options,
@@ -264,6 +269,7 @@ final class ComposeBuildCommand<T extends PlatformHostInterface>
       );
     }
     final buildOptions = ComposeBuildOptions(
+      swiftBackend: options.swiftBackend,
       configuration: options.configuration,
       bundleId: options.bundleId,
       appName: options.appName,

@@ -10,6 +10,7 @@ import 'package:build_cli_annotations/build_cli_annotations.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:dart_mobile_device/target/iphone/device/pymd/pymd.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/composition/cli/swift_backend_option.dart';
 import 'package:xcross/src/composition/ios_target.dart';
 import 'package:xcross/src/shared/cli/internal/parsed_command.dart';
 import 'package:xcross/src/shared/cli/shared/ipa_packager.dart';
@@ -51,7 +52,7 @@ const unexpectedAppArguments =
     'Unexpected arguments. Use --target to select the entry point.';
 
 /// Shared build, run and install options: entry-point target, flavor,
-/// dart-defines, and `--pub`.
+/// dart-defines, `--pub`, and the Swift backend.
 @internal
 class CommonFlutterArgs {
   @CliOption(
@@ -75,6 +76,9 @@ class CommonFlutterArgs {
     defaultsTo: true,
   )
   late bool pub;
+
+  @swiftBackendOption
+  late String? swiftBackend;
 }
 
 /// The single build mode selected by `--debug`/`--profile`/`--release`.
@@ -275,6 +279,7 @@ abstract base class IosAppBuildCommand<T extends PlatformHostInterface>
     final features = composeBuildFeatures(
       options.targetPlatform,
       runtime,
+      swiftBackend: options.swiftBackend,
       ipa: options.ipa,
     );
     final buildRuntime = features.flutterRuntime;

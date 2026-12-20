@@ -25,28 +25,27 @@ final class SwiftPmProcessPolicy<T extends PlatformHostInterface> {
   final ProcessRunner<T> runner;
   final AppleToolShimResolver<T> tools;
 
-  /// Environment that makes Git — and anything spawning it, including
-  /// SwiftPM's own dependency resolution — fail instead of waiting on a
-  /// human.
-  ///
-  /// Nothing is attached to this build's stdin: our runners pipe it and
-  /// SwiftPM pipes its children too. So when a dependency's
-  /// repository has moved, gone private, or started rate-limiting, Git's
-  /// default answer — prompt for credentials — is a prompt no one can see
-  /// or answer, and the child waits forever. On Windows, Git Credential
-  /// Manager escalates that to an invisible GUI dialog. That is how a CI
-  /// job sits for hours inside `Building Flutter plugins` printing nothing.
-  ///
-  /// * `GIT_TERMINAL_PROMPT=0` refuses username/password prompts on a tty.
-  /// * Empty `GIT_ASKPASS`/`SSH_ASKPASS` with `SSH_ASKPASS_REQUIRE=never`
-  ///   disables the graphical fallbacks Git uses when there is no tty.
-  /// * `GCM_INTERACTIVE=never` and `GCM_PROVIDER=none` keep Git Credential
-  ///   Manager from opening a window of its own.
-  /// * `GIT_SSH_COMMAND` with `BatchMode=yes` fails an SSH remote outright
-  ///   instead of asking for a passphrase or host-key confirmation.
-  ///
-  /// Each one turns a silent hang into an ordinary clone failure whose
-  /// message names the repository that could not be read.
+  /// Environment for iOS package builds, excluding host tools.
+  Map<String, String> swiftBuildEnvironment(
+    String? platforms,
+    Map<String, String> environment,
+  ) {
+    if (platforms == null) return environment;
+    const key = 'XCODE_EXTRA_PLATFORM_FOLDERS';
+    final inherited = host.environment.lookup(
+      host.environment.overlay(runner.effectiveEnvironment, environment),
+      key,
+    );
+    return host.environment.overlay(environment, {
+      key: host.environment.joinPathList({
+        platforms,
+        if (inherited != null && inherited.isNotEmpty)
+          ...host.environment.splitPathList(inherited),
+      }),
+    });
+  }
+
+  /// Disables interactive Git prompts during package resolution.
   static const Map<String, String> nonInteractiveGitEnvironment = {
     'GIT_TERMINAL_PROMPT': '0',
     'GIT_ASKPASS': '',
@@ -185,8 +184,10 @@ final class SwiftPmProcessPolicy<T extends PlatformHostInterface> {
     required SwiftPmManifestCompilerConfiguration configuration,
   }) async {
     try {
-      final shim = await hostPolicy.installManifestCompiler(
+      final shim = await hostPolicy.installSwiftPmTool(
         host,
+        name: manifestCompilerName,
+        variable: manifestCompilerVariable,
         directory: host.paths.context.join(
           configuration.cacheRoot,
           'manifest-compiler',
@@ -286,8 +287,9 @@ final class SwiftPmProcessPolicy<T extends PlatformHostInterface> {
   List<String> swiftResolveArguments({
     required String packageDir,
     required String scratchPath,
-    required String swiftSdksPath,
-    required String toolsetPath,
+    required String? swiftSdksPath,
+    required String? toolsetPath,
+    String? xcodeSdk,
     String swiftSdkTriple = 'arm64-apple-ios',
   }) => [
     ...hostPolicy.packagePrefix,
@@ -296,12 +298,19 @@ final class SwiftPmProcessPolicy<T extends PlatformHostInterface> {
     packageDir,
     '--scratch-path',
     scratchPath,
-    '--swift-sdks-path',
-    swiftSdksPath,
-    '--swift-sdk',
-    swiftSdkTriple,
-    '--toolset',
-    toolsetPath,
+    if (xcodeSdk != null) ...[
+      '--triple',
+      swiftSdkTriple,
+      '--sdk',
+      xcodeSdk,
+    ] else ...[
+      '--swift-sdks-path',
+      swiftSdksPath!,
+      '--swift-sdk',
+      swiftSdkTriple,
+      '--toolset',
+      toolsetPath!,
+    ],
     'resolve',
   ];
 

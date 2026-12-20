@@ -8,6 +8,7 @@
 // `Command.argParser` seam from package:args — no private state.
 import 'package:args/command_runner.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
+import 'package:meta/meta.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/composition/cli/flutter_build_command.dart';
 import 'package:xcross/src/composition/cli/flutter_install_command.dart';
@@ -17,6 +18,7 @@ import 'package:xcross/src/composition/cli/runner.dart';
 import 'package:xcross/src/shared/cli/basic/auth_command.dart';
 import 'package:xcross/src/shared/errors/build_error.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
+import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
 import 'package:xcross/src/shared/models/pack_result.dart';
@@ -26,7 +28,69 @@ import '../log_fixture.dart';
 import 'ios_app_install_contract.dart';
 import 'runtime_fixture.dart';
 
+@internal
+final class FlutterBackendProbe<T extends PlatformHostInterface>
+    extends IosAppBuildCommand<T> {
+  FlutterBackendProbe(super.runtime, super.pymd);
+
+  late final String backend;
+
+  @override
+  String get description => 'Observe the Flutter plugin build engine.';
+
+  @override
+  Future<PackResult> packApp(
+    FlutterBuildRuntime<T> buildRuntime,
+    String projectRoot,
+    FlutterBuildOptions buildOptions,
+  ) async {
+    backend = buildRuntime.plugins.runtime.backend.name;
+    return const PackResult(
+      outputPath: 'Runner.app',
+      bundleId: 'dev.example.app',
+    );
+  }
+}
+
 void main() {
+  for (final (option, engine) in [
+    ('native-legacy', 'native'),
+    ('swiftbuild', 'swiftbuild'),
+  ]) {
+    test('flutter build selects $option for the plugin engine', () async {
+      final app = testApplication();
+      final probe = FlutterBackendProbe(app.runtime, app.pymd);
+      final runner = CommandRunner<void>('xcross', 'test')..addCommand(probe);
+      await runner.run(['build', '--swift-backend', option]);
+      expect(probe.backend, engine);
+    });
+  }
+
+  test(
+    'flutter install rejects --swift-backend with --app before reading it',
+    () async {
+      final app = testApplication();
+      final runner = CommandRunner<void>('xcross', 'test')
+        ..addCommand(FlutterInstallCommand(app.runtime, app.pymd));
+      await expectLater(
+        runner.run([
+          'install',
+          '--app',
+          'missing.app',
+          '--swift-backend',
+          'swiftbuild',
+        ]),
+        throwsA(
+          isA<UsageException>().having(
+            (error) => error.message,
+            'message',
+            '--swift-backend cannot be used with --app.',
+          ),
+        ),
+      );
+    },
+  );
+
   group('flutterBuildModeOf', () {
     Never usage(String message) => throw UsageException(message, '');
     FlutterBuildMode modeOf({

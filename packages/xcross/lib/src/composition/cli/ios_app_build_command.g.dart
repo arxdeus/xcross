@@ -13,6 +13,7 @@ FlutterBuildArgs _$parseFlutterBuildArgsResult(ArgResults result) =>
       ..dartDefine = result['dart-define'] as List<String>
       ..dartDefineFromFile = result['dart-define-from-file'] as List<String>
       ..pub = result['pub'] as bool
+      ..swiftBackend = result['swift-backend'] as String?
       ..targetPlatform = result['target-platform'] as String
       ..debug = result['debug'] as bool
       ..profile = result['profile'] as bool
@@ -52,6 +53,12 @@ ArgParser _$populateFlutterBuildArgsParser(ArgParser parser) => parser
     'pub',
     help: 'Run the SDK pub get command before building.',
     defaultsTo: true,
+  )
+  ..addOption(
+    'swift-backend',
+    help:
+        'SwiftPM build engine. Overrides swift_backend in project settings (default: swiftbuild).',
+    allowed: ['swiftbuild', 'native-legacy'],
   )
   ..addOption(
     'target-platform',

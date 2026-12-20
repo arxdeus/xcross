@@ -31,6 +31,7 @@ final class PosixSwiftPmDependencyPreparation<T extends PlatformHostInterface>
                 scratchPath: command.scratchPath,
                 swiftSdksPath: command.swiftSdksPath,
                 toolsetPath: command.toolsetPath,
+                xcodeSdk: command.xcodeSdk,
                 swiftSdkTriple: command.swiftSdkTriple,
               )
               .toList(),

@@ -22,7 +22,6 @@ import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.d
 import 'package:xcross/src/shared/models/pack_result.dart';
 import 'package:xcross/src/shared/runtime/xcross_runtime.dart';
 import 'package:xcross/src/target/iphone/device/device_bundle_signing.dart';
-import 'package:xcross/src/target/shared/runtime/build_features.dart';
 
 part 'ios_app_install_command.g.dart';
 
@@ -122,8 +121,7 @@ final class IosAppInstallArgs extends CommonFlutterArgs {
 abstract base class IosAppInstallCommand<T extends PlatformHostInterface>
     extends ParsedCommand<IosAppInstallArgs, void> {
   IosAppInstallCommand(this.runtime, this.pymd)
-    : features = composePhysicalFeatures(runtime),
-      _packOverride = null,
+    : _packOverride = null,
       _installOverride = null;
 
   @protected
@@ -132,8 +130,7 @@ abstract base class IosAppInstallCommand<T extends PlatformHostInterface>
     this.pymd, {
     required FlutterBuildPack pack,
     required IosAppInstallDevice installDevice,
-  }) : features = composePhysicalFeatures(runtime),
-       _packOverride = pack,
+  }) : _packOverride = pack,
        _installOverride = installDevice;
 
   @override
@@ -144,7 +141,6 @@ abstract base class IosAppInstallCommand<T extends PlatformHostInterface>
   IosAppInstallArgs parseOptions(ArgResults results) =>
       _$parseIosAppInstallArgsResult(results);
 
-  final XcrossBuildFeatures<T> features;
   final XcrossRuntime<T> runtime;
   final Pymd pymd;
   final FlutterBuildPack? _packOverride;
@@ -240,6 +236,9 @@ abstract base class IosAppInstallCommand<T extends PlatformHostInterface>
           '--debug, --profile, and --release cannot be used with --app.',
         );
       }
+      if (options.swiftBackend != null) {
+        usageException('--swift-backend cannot be used with --app.');
+      }
       app = await _resolvePrebuiltApp(prebuilt, projectRoot);
       runtime.log.logInfo(
         'App',
@@ -260,7 +259,11 @@ abstract base class IosAppInstallCommand<T extends PlatformHostInterface>
           'standalone app.',
         );
       }
-      final buildRuntime = features.flutterRuntime;
+      final buildRuntime = composeBuildFeatures(
+        'iphone',
+        runtime,
+        swiftBackend: options.swiftBackend,
+      ).flutterRuntime;
       final buildOptions = await buildRuntime.options.resolve(
         target: options.target,
         dartDefine: options.dartDefine,

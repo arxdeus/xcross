@@ -11,6 +11,7 @@ import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:dart_mobile_device/target/iphone/device/pymd/pymd.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/composition/cli/swift_backend_option.dart';
 import 'package:xcross/src/composition/ios_target.dart';
 import 'package:xcross/src/shared/cli/internal/parsed_command.dart';
 import 'package:xcross/src/shared/cli/shared/ipa_packager.dart';
@@ -56,6 +57,9 @@ typedef SwiftLogDone = void Function(String message);
 @internal
 @CliOptions()
 final class SwiftBuildArgs {
+  @swiftBackendOption
+  late String? swiftBackend;
+
   @CliOption(
     defaultsTo: SwiftConfiguration.debug,
     help: 'Build configuration: debug or release.',
@@ -158,6 +162,7 @@ final class SwiftBuildCommand<T extends PlatformHostInterface>
             composeBuildFeatures(
               targetPlatform,
               runtime,
+              swiftBackend: options.swiftBackend,
               ipa: options.ipa,
             ).swiftAppOperation.pack(options: options),
         signDistribution:
@@ -238,6 +243,7 @@ final class SwiftBuildCommand<T extends PlatformHostInterface>
 
     final buildOptions = SwiftBuildOptions(
       configuration: options.configuration,
+      swiftBackend: options.swiftBackend,
       projectPath: options.project,
       scheme: options.scheme,
       product: options.product,

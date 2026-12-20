@@ -17,6 +17,7 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:test/test.dart';
+import 'package:xcross/src/host/macos/swiftpm/swiftpm_host_policy.dart';
 import 'package:xcross/src/shared/errors/build_error.dart';
 import 'package:xcross/src/shared/flutter/build/ios_plugin_package.dart';
 import 'package:xcross/src/shared/flutter/build/ios_plugins.dart';
@@ -26,9 +27,11 @@ import 'package:xcross/src/shared/flutter/swiftpm/discovery.dart';
 import 'package:xcross/src/shared/flutter/swiftpm/manifest.dart';
 import 'package:xcross/src/shared/sdk/sdk_install_constants.dart';
 import 'package:xcross/src/shared/swiftpm/artifact_destination_publisher.dart';
+import 'package:xcross/src/shared/swiftpm/backend.dart';
 import 'package:xcross/src/shared/swiftpm/binary_provenance.dart';
 import 'package:xcross/src/shared/swiftpm/checkout.dart';
 import 'package:xcross/src/shared/swiftpm/filesystem.dart';
+import 'package:xcross/src/shared/swiftpm/host_policy.dart';
 import 'package:xcross/src/shared/swiftpm/host_source_normalizer.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/shared/swiftpm/manifest_compiler.dart';
@@ -37,6 +40,7 @@ import 'package:xcross/src/shared/swiftpm/module_files.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
 import 'package:xcross/src/shared/swiftpm/plan_reader.dart';
 import 'package:xcross/src/shared/swiftpm/process_policy.dart';
+import 'package:xcross/src/shared/swiftpm/product_layout.dart';
 import 'package:xcross/src/shared/swiftpm/resource_manifest.dart';
 import 'package:xcross/src/shared/swiftpm/runtime.dart';
 import 'package:xcross/src/shared/swiftpm/source_fallback.dart';
@@ -126,10 +130,12 @@ void main() {
       final build = _swiftPmRuntime.buildPlan.swiftBuildArguments(
         packageDir: '/plugins',
         scratchPath: '/scratch',
-        swiftSdksPath: '/sdk',
-        iosSdk: '/simulator-sdk',
+        setup: SwiftPmBackendSetup.installed(
+          sdk: '/simulator-sdk',
+          swiftSdksPath: '/sdk',
+          triple: 'arm64-apple-ios-simulator',
+        ),
         frameworkSearchPaths: ['/ios-arm64_x86_64-simulator'],
-        swiftSdkTriple: 'arm64-apple-ios-simulator',
       );
       expect(
         build,
@@ -215,6 +221,99 @@ flutter:
   }
 
   group('incremental build fingerprint', () {
+    test('only native cached plugin products require a YAML plan', () async {
+      final scratch = Directory.systemTemp.createTempSync('plugin-cache');
+      addTearDown(() => scratch.deleteSync(recursive: true));
+      final products = p.join(
+        scratch.path,
+        'out',
+        'Products',
+        'Debug-iphoneos',
+      );
+      final manifest = p.join(scratch.path, 'debug.yaml');
+      Future<bool> cached({String? nativeManifest}) async =>
+          await assembleCachedFlutterPlugins(
+            assemble: () async => SwiftPmBuildResult(
+              libraryPath: products,
+              dylibPaths: const [],
+              modulesDir: products,
+            ),
+            files: _swiftPmRuntime.artifactFileSystem,
+            targetOutputDir: products,
+            promotedProducts: const {'Shared'},
+            requiredManifest: nativeManifest,
+          ) !=
+          null;
+      final archive = File(p.join(products, 'libFlutterPluginsGenerated.a'))
+        ..createSync(recursive: true);
+      expect(await cached(), isFalse);
+      archive.writeAsStringSync('archive');
+      expect(await cached(), isFalse);
+      File(p.join(products, 'libShared.dylib')).createSync();
+      expect(await cached(), isTrue);
+      expect(await cached(nativeManifest: manifest), isFalse);
+      File(manifest).createSync();
+      expect(await cached(nativeManifest: manifest), isTrue);
+    });
+
+    test('Swift Build cache requires a matching static link graph', () async {
+      final scratch = Directory.systemTemp.createTempSync('plugin-graph');
+      addTearDown(() => scratch.deleteSync(recursive: true));
+      final out = p.join(scratch.path, 'out');
+      final products = p.join(out, 'Products', 'Debug-iphoneos');
+      const product = 'FlutterPluginsGenerated';
+      File(p.join(products, 'lib$product.a'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('archive');
+      File(p.join(scratch.path, 'debug.yaml')).createSync();
+      const plan = '${product}LinkPlan';
+      Future<SwiftPmBuildResult?> cached() => assembleCachedFlutterPlugins(
+        files: _swiftPmRuntime.artifactFileSystem,
+        targetOutputDir: products,
+        promotedProducts: const {},
+        requiredManifest: null,
+        assemble: () => _swiftPmRuntime.assembly.discoverAndRewriteDylibs(
+          products,
+          productName: product,
+          staticLinkPlanProduct: plan,
+          layout: const SwiftBuildProductLayout(),
+        ),
+      );
+      expect(await cached(), isNull);
+      final graph =
+          File(
+              p.join(
+                out,
+                'Intermediates.noindex',
+                'XCBuildData',
+                'test.xcbuilddata',
+                'manifest.json',
+              ),
+            )
+            ..createSync(recursive: true)
+            ..writeAsStringSync('{');
+      expect(await cached(), isNull);
+      void writeGraph(String dir) => graph.writeAsStringSync(
+        jsonEncode({
+          'commands': {
+            'link': {
+              'args': [
+                'clang',
+                '-framework',
+                'UIKit',
+                '-o',
+                p.join(dir, 'lib$plan.dylib'),
+              ],
+            },
+          },
+        }),
+      );
+      writeGraph(p.join(out, 'Products', 'Release-iphoneos'));
+      expect(await cached(), isNull);
+      writeGraph(products);
+      expect((await cached())?.staticLinkArguments, contains('UIKit'));
+    });
+
     test('ignores restored file timestamps but retains content identity', () {
       Map<String, Object> identity(int timestamp, String digest) => {
         'compiler': {
@@ -290,18 +389,20 @@ flutter:
       Future<String> fingerprint({
         required bool verbose,
         List<String> arguments = const [],
-      }) => _plugins.staging.discovery.incrementalBuildFingerprint(
-        extraSwiftBuildArguments: arguments,
-        plugins: [plugin],
-        flutterXcframework: framework.path,
-        deploymentTarget: const IosDeploymentTarget(
-          '15.0',
-          platform: IPhoneBuildPlatform(),
-        ),
-        verbose: verbose,
-        toolchainIdentity: 'swift',
-        sdkIdentity: 'sdk',
-      );
+        SwiftPmDiscovery<MacOSHost>? discovery,
+      }) =>
+          (discovery ?? _plugins.staging.discovery).incrementalBuildFingerprint(
+            extraSwiftBuildArguments: arguments,
+            plugins: [plugin],
+            flutterXcframework: framework.path,
+            deploymentTarget: const IosDeploymentTarget(
+              '15.0',
+              platform: IPhoneBuildPlatform(),
+            ),
+            verbose: verbose,
+            toolchainIdentity: 'swift',
+            sdkIdentity: 'sdk',
+          );
 
       expect(
         await fingerprint(verbose: true),
@@ -319,24 +420,46 @@ flutter:
         await fingerprint(verbose: false, arguments: windows),
         isNot(await fingerprint(verbose: false, arguments: release)),
       );
+      // Both hosts have empty fingerprintArguments. The compiler arguments
+      // themselves must invalidate a plugin built with a different lock policy.
+      final current = _plugins.staging.discovery;
+      SwiftPmDiscovery<MacOSHost> withHost(SwiftPmHostPolicy host) =>
+          SwiftPmDiscovery(
+            backend: current.backend,
+            hostPolicy: host,
+            sdkIdentity: current.sdkIdentity,
+            sdkRepository: current.sdkRepository,
+            toolchain: current.toolchain,
+          );
+      expect(
+        await fingerprint(
+          verbose: false,
+          discovery: withHost(_windowsRuntime.hostPolicy),
+        ),
+        isNot(
+          await fingerprint(
+            verbose: false,
+            discovery: withHost(const MacOSSwiftPmHostPolicy()),
+          ),
+        ),
+      );
     });
   });
 
   group('flutterFrameworkManifest', () {
-    test('only folds release compatibility code in empty shared wrappers', () {
+    test('empty wrappers need no dynamic library or second engine', () {
       final empty = SwiftPmManifest.flutterFrameworkManifest(
         sharedSource: '// Generated\n  // Wrapper\n',
       );
-      expect(empty, contains('"--icf=all"], .when(configuration: .release)'));
+      expect(empty, SwiftPmManifest.flutterFrameworkManifest());
+      expect(empty, contains('.systemLibrary('));
+      expect(empty, isNot(contains('.dynamic')));
+      expect(empty, isNot(contains('.binaryTarget')));
       expect(
         SwiftPmManifest.flutterFrameworkManifest(
           sharedSource: '// Generated\nfunc identity() {}',
         ),
-        isNot(contains('--icf')),
-      );
-      expect(
-        SwiftPmManifest.flutterFrameworkManifest(),
-        isNot(contains('--icf')),
+        contains('type: .dynamic'),
       );
     });
     test('only promotes a dynamic plugin consuming FlutterFramework', () {
@@ -400,18 +523,40 @@ flutter:
         );
       },
     );
-    test('matches the exact wrapper manifest', () {
+    test('stages the system module with Flutter headers', () async {
+      final engine = Directory(p.join(tmp.path, 'Flutter.xcframework'))
+        ..createSync();
+      final framework = p.join(tmp.path, 'Packages', 'FlutterFramework');
+      await _plugins.staging.workspaceStager.writeFlutterFrameworkPackage(
+        frameworkDir: framework,
+        flutterXcframework: engine.path,
+        copyFlutterXcframework: true,
+      );
+      final headers = p.join(framework, 'System');
+      expect(
+        File(p.join(headers, 'FlutterFramework.h')).readAsStringSync(),
+        '#include <Flutter/Flutter.h>\n',
+      );
+      expect(
+        File(p.join(headers, 'module.modulemap')).readAsStringSync(),
+        'module FlutterFramework [system] { header "FlutterFramework.h" export * }\n',
+      );
+      expect(
+        File(p.join(framework, 'Package.swift')).readAsStringSync(),
+        SwiftPmManifest.flutterFrameworkManifest(),
+      );
       expect(SwiftPmManifest.flutterFrameworkManifest(), '''
 // swift-tools-version: 5.9
 import PackageDescription
 
 let package = Package(
     name: "FlutterFramework",
+    platforms: [.iOS("12.0")],
     products: [
         .library(name: "FlutterFramework", targets: ["FlutterFramework"])
     ],
     targets: [
-        .binaryTarget(name: "FlutterFramework", path: "Flutter.xcframework")
+        .systemLibrary(name: "FlutterFramework", path: "System")
     ]
 )
 ''');
@@ -2150,8 +2295,6 @@ framework module FallbackKit {
     });
 
     test(
-      // The fixture runtime is the macOS host, which looks git up through
-      // /bin/sh; Windows CI covers the real path through --expect-lf.
       testOn: '!windows',
       'restores repository bytes in a checkout made with core.autocrlf',
       () async {
@@ -2761,7 +2904,7 @@ let package = Package(targets: [
         source,
         contains(
           '@_cdecl("XcrossRegisterGeneratedPlugins")\n'
-          'internal func xcrossRegisterGeneratedPlugins(_ registry: '
+          'public func xcrossRegisterGeneratedPlugins(_ registry: '
           'FlutterPluginRegistry)',
         ),
       );
@@ -2801,7 +2944,9 @@ let package = Package(targets: [
         for (final (index, symbol) in order.symbols.indexed) {
           expect(
             (index == 1 ? swiftSource : podSource),
-            contains('@_cdecl("$symbol")'),
+            contains(
+              '@_cdecl("$symbol")\npublic func xcrossRegisterGeneratedPlugins_',
+            ),
           );
         }
         expect(podSource, isNot(contains('import ffi')));
@@ -3181,7 +3326,7 @@ API_AVAILABLE(macos(10.15), ios(17.0))
         expect(
           source,
           contains(
-            'internal func xcrossRegisterGeneratedPlugins(_ registry: '
+            'public func xcrossRegisterGeneratedPlugins(_ registry: '
             'FlutterPluginRegistry) {\n}',
           ),
         );
@@ -4096,8 +4241,11 @@ let package = Package(
       final arguments = _windowsRuntime.buildPlan.swiftBuildArguments(
         packageDir: 'plugins',
         scratchPath: 'scratch',
-        swiftSdksPath: 'sdks',
-        iosSdk: 'iPhoneOS.sdk',
+        setup: SwiftPmBackendSetup.installed(
+          sdk: 'iPhoneOS.sdk',
+          swiftSdksPath: 'sdks',
+          triple: 'arm64-apple-ios',
+        ),
         frameworkSearchPaths: const [],
         configuration: configuration,
         extraSwiftBuildArguments: flutterPluginBuildArguments(
@@ -4112,10 +4260,14 @@ let package = Package(
         '-disable-round-trip-debug-types',
       ];
       expect(
-        _windowsRuntime.hostPolicy.buildArguments,
+        _windowsRuntime.hostPolicy.buildArguments(
+          _windowsRuntime.buildPlan.backend.commandPolicy,
+        ),
         isNot(contains(workaround.last)),
       );
-      expect(arguments.sublist(arguments.length - 21), [
+      expect(arguments.sublist(arguments.length - 23), [
+        '-Xcc',
+        '-Wno-error=incompatible-pointer-types',
         '--disable-local-rpath',
         '-Xcc',
         '-Os',
@@ -4143,22 +4295,26 @@ let package = Package(
         _swiftPmRuntime.hostPolicy,
       );
       expect(arguments, contains('-g'));
+      expect(arguments.take(2), [
+        '-Xcc',
+        '-Wno-error=incompatible-pointer-types',
+      ]);
       expect(arguments, isNot(contains('-disable-round-trip-debug-types')));
     });
 
-    test('Flutter Debug adds no compiler overrides', () {
+    test('Flutter Debug only adjusts pointer diagnostics outside Xcode', () {
+      const debug = SwiftPmBuildConfiguration.debug;
+      for (final policy in [
+        _windowsRuntime.hostPolicy,
+        _swiftPmRuntime.hostPolicy,
+      ]) {
+        expect(flutterPluginBuildArguments(debug, policy), [
+          '-Xcc',
+          '-Wno-error=incompatible-pointer-types',
+        ]);
+      }
       expect(
-        flutterPluginBuildArguments(
-          SwiftPmBuildConfiguration.debug,
-          _windowsRuntime.hostPolicy,
-        ),
-        isEmpty,
-      );
-      expect(
-        flutterPluginBuildArguments(
-          SwiftPmBuildConfiguration.debug,
-          _swiftPmRuntime.hostPolicy,
-        ),
+        flutterPluginBuildArguments(debug, const MacOSSwiftPmHostPolicy()),
         isEmpty,
       );
     });
@@ -4167,10 +4323,13 @@ let package = Package(
       final arguments = _windowsRuntime.buildPlan.swiftBuildArguments(
         packageDir: 'plugins',
         scratchPath: 'scratch',
-        swiftSdksPath: 'xcross-swift-sdks',
-        iosSdk: 'iPhoneOS.sdk',
+        setup: SwiftPmBackendSetup.installed(
+          sdk: 'iPhoneOS.sdk',
+          swiftSdksPath: 'xcross-swift-sdks',
+          triple: 'arm64-apple-ios',
+          header: 'objective-c-compatibility.h',
+        ),
         frameworkSearchPaths: ['Flutter.xcframework/ios-arm64'],
-        objectiveCCompatibilityHeader: 'objective-c-compatibility.h',
         toolsetPath: 'toolset.json',
         linkerPath: '/usr/bin/ld64.lld',
       );
@@ -4178,10 +4337,8 @@ let package = Package(
       expect(arguments.take(6), [
         '--package-path',
         'plugins',
-        // Swift 6.4 defaults to the `swiftbuild` engine, which cannot target
-        // iphoneos from a cross host; the native engine is pinned instead.
         '--build-system',
-        'native',
+        'swiftbuild',
         '--configuration',
         'debug',
       ]);
@@ -5112,8 +5269,11 @@ let package = Package(
         _swiftPmRuntime.buildPlan.swiftBuildArguments(
           packageDir: 'plugins',
           scratchPath: 'scratch',
-          swiftSdksPath: 'xcross-swift-sdks',
-          iosSdk: 'iPhoneOS.sdk',
+          setup: SwiftPmBackendSetup.installed(
+            sdk: 'iPhoneOS.sdk',
+            swiftSdksPath: 'xcross-swift-sdks',
+            triple: 'arm64-apple-ios',
+          ),
           frameworkSearchPaths: ['Flutter.xcframework/ios-arm64'],
 
           interopSearchPaths: ['-Xcc', '-I', '-Xcc', built],
@@ -5355,26 +5515,39 @@ module FirebaseFirestore {
       },
     );
 
-    test('drops Clang implicit module locks only on Windows', () {
-      List<String> argumentsFor(SwiftPmRuntime runtime) =>
-          runtime.buildPlan.swiftBuildArguments(
-            packageDir: 'plugins',
-            scratchPath: 'scratch',
-            swiftSdksPath: 'xcross-swift-sdks',
-            iosSdk: 'iPhoneOS.sdk',
-            frameworkSearchPaths: ['Flutter.xcframework/ios-arm64'],
-            toolsetPath: 'toolset.json',
-          );
+    test(
+      'Windows Swift Build keeps Clang locks and uses external scanning',
+      () {
+        List<String> argumentsFor(SwiftPmRuntime runtime) =>
+            runtime.buildPlan.swiftBuildArguments(
+              packageDir: 'plugins',
+              scratchPath: 'scratch',
+              setup: SwiftPmBackendSetup.installed(
+                sdk: 'iPhoneOS.sdk',
+                swiftSdksPath: 'xcross-swift-sdks',
+                triple: 'arm64-apple-ios',
+              ),
+              frameworkSearchPaths: ['Flutter.xcframework/ios-arm64'],
+              toolsetPath: 'toolset.json',
+            );
 
-      // Clang's lock protocol hangs competing frontends on Windows, so
-      // the C/Objective-C targets and Swift's own frontend both opt out.
-      expect(
-        argumentsFor(_windowsRuntime),
-        containsAllInOrder([
-          '-Xcc',
-          '-Xclang',
-          '-Xcc',
-          '-fno-implicit-modules-use-lock',
+        const noLock = '-fno-implicit-modules-use-lock';
+        const scanner = '-nonlib-dependency-scanner';
+        final swiftBuild = argumentsFor(_windowsRuntime);
+        expect(swiftBuild, isNot(contains(noLock)));
+        expect(swiftBuild.where((arg) => arg == scanner), hasLength(1));
+        final scannerIndex = swiftBuild.indexOf(scanner);
+        expect(scannerIndex, greaterThan(0));
+        expect(swiftBuild[scannerIndex - 1], '-Xswiftc');
+
+        const native = NativeSwiftPmBackend();
+        final nativeArgs = argumentsFor(
+          testWindowsSwiftPmRuntime(backend: native),
+        );
+        expect(nativeArgs, isNot(contains(scanner)));
+        expect(nativeArgs.where((arg) => arg == noLock), hasLength(2));
+        const clang = ['-Xcc', '-Xclang', '-Xcc', noLock];
+        const importer = [
           '-Xswiftc',
           '-Xcc',
           '-Xswiftc',
@@ -5382,15 +5555,26 @@ module FirebaseFirestore {
           '-Xswiftc',
           '-Xcc',
           '-Xswiftc',
-          '-fno-implicit-modules-use-lock',
-        ]),
-      );
-      // POSIX hosts keep the lock so parallel builds still share work.
-      expect(
-        argumentsFor(_swiftPmRuntime),
-        isNot(contains('-fno-implicit-modules-use-lock')),
-      );
-    });
+          noLock,
+        ];
+        final clangEnd = nativeArgs.indexOf(noLock) + 1;
+        final importerEnd = nativeArgs.lastIndexOf(noLock) + 1;
+        expect(nativeArgs.sublist(clangEnd - clang.length, clangEnd), clang);
+        expect(
+          nativeArgs.sublist(importerEnd - importer.length, importerEnd),
+          importer,
+        );
+
+        for (final runtime in [
+          _swiftPmRuntime,
+          testSwiftPmRuntime(backend: native),
+        ]) {
+          final args = argumentsFor(runtime);
+          expect(args, isNot(contains(noLock)));
+          expect(args, isNot(contains(scanner)));
+        }
+      },
+    );
 
     test(
       'resolves with package options before the resolve subcommand',
@@ -5418,7 +5602,8 @@ module FirebaseFirestore {
             'resolve',
           ],
         );
-        expect(await _windowsRuntime.processPolicy.swiftProcessEnvironment(), {
+        final windows = testWindowsSwiftPmRuntime(environment: const {});
+        expect(await windows.processPolicy.swiftProcessEnvironment(), {
           ...SwiftPmProcessPolicy.nonInteractiveGitEnvironment,
           'GIT_CONFIG_COUNT': '8',
           'GIT_CONFIG_KEY_0': 'credential.helper',
@@ -5448,8 +5633,6 @@ module FirebaseFirestore {
     );
 
     test('refuses interactive git credential prompts on every host', () async {
-      // A prompt no one can answer is how a CI build hangs for hours
-      // instead of failing on the dependency it could not read.
       for (final runtime in [_windowsRuntime, _swiftPmRuntime]) {
         final environment = await runtime.processPolicy
             .swiftProcessEnvironment();
@@ -5582,8 +5765,11 @@ module FirebaseFirestore {
       final arguments = _swiftPmRuntime.buildPlan.swiftBuildArguments(
         packageDir: 'plugins',
         scratchPath: 'scratch',
-        swiftSdksPath: 'xcross-swift-sdks',
-        iosSdk: 'iPhoneOS.sdk',
+        setup: SwiftPmBackendSetup.installed(
+          sdk: 'iPhoneOS.sdk',
+          swiftSdksPath: 'xcross-swift-sdks',
+          triple: 'arm64-apple-ios',
+        ),
         frameworkSearchPaths: ['Flutter.xcframework/ios-arm64'],
         macroServerArguments: macros,
       );
@@ -5596,8 +5782,11 @@ module FirebaseFirestore {
         _swiftPmRuntime.buildPlan.swiftBuildArguments(
           packageDir: 'plugins',
           scratchPath: 'scratch',
-          swiftSdksPath: 'xcross-swift-sdks',
-          iosSdk: 'iPhoneOS.sdk',
+          setup: SwiftPmBackendSetup.installed(
+            sdk: 'iPhoneOS.sdk',
+            swiftSdksPath: 'xcross-swift-sdks',
+            triple: 'arm64-apple-ios',
+          ),
           frameworkSearchPaths: ['Flutter.xcframework/ios-arm64'],
         ),
         isNot(contains('-load-plugin-executable')),
@@ -5641,6 +5830,7 @@ module FirebaseFirestore {
       );
       final result = await _swiftPmRuntime.assembly.discoverAndRewriteDylibs(
         output.path,
+        layout: const NativeProductLayout(),
         productName: 'Plugins',
         staticLinkPlanProduct: 'PluginsLinkPlan',
       );
@@ -5668,6 +5858,7 @@ module FirebaseFirestore {
 
       final result = await _swiftPmRuntime.assembly.discoverAndRewriteDylibs(
         output.path,
+        layout: const NativeProductLayout(),
         productName: 'FlutterPluginsGenerated',
       );
 
@@ -5717,6 +5908,7 @@ module FirebaseFirestore {
 
       final result = await _swiftPmRuntime.assembly.discoverAndRewriteDylibs(
         output.path,
+        layout: const NativeProductLayout(),
         productName: 'FlutterPluginsGenerated',
       );
 
@@ -5745,6 +5937,7 @@ module FirebaseFirestore {
 
       final result = await _swiftPmRuntime.assembly.discoverAndRewriteDylibs(
         output.path,
+        layout: const NativeProductLayout(),
         productName: 'FlutterPluginsGenerated',
       );
 
@@ -5788,6 +5981,7 @@ module FirebaseFirestore {
 
       final result = await _swiftPmRuntime.assembly.discoverAndRewriteDylibs(
         output.path,
+        layout: const NativeProductLayout(),
         productName: 'FlutterPluginsGenerated',
       );
 
@@ -5840,6 +6034,7 @@ module FirebaseFirestore {
 
       final result = await _swiftPmRuntime.assembly.discoverAndRewriteDylibs(
         output.path,
+        layout: const NativeProductLayout(),
         productName: 'FlutterPluginsGenerated',
         packageIdentities: const {'flutter_soloud': 'flutter_soloud-5.1.2'},
       );
@@ -5872,6 +6067,7 @@ module FirebaseFirestore {
       // A reused build passes through again unchanged.
       final again = await _swiftPmRuntime.assembly.discoverAndRewriteDylibs(
         output.path,
+        layout: const NativeProductLayout(),
         productName: 'FlutterPluginsGenerated',
       );
       expect(again.dylibPaths, result.dylibPaths);
@@ -5933,6 +6129,7 @@ module FirebaseFirestore {
 
       final result = await _swiftPmRuntime.assembly.discoverAndRewriteDylibs(
         output.path,
+        layout: const NativeProductLayout(),
         productName: 'FlutterPluginsGenerated',
         packageIdentities: const {'file_picker': 'file_picker-1.0.4'},
       );

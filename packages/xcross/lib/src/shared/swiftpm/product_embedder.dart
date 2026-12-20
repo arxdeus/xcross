@@ -11,6 +11,7 @@ import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
 import 'package:xcross/src/shared/apple/interface_builder/xib_compiler.dart';
 import 'package:xcross/src/shared/apple/localization/xcstrings_compiler.dart';
+import 'package:xcross/src/shared/inspect/plist_reader.dart';
 import 'package:xcross/src/shared/swiftpm/dynamic_product.dart';
 import 'package:xcross/src/shared/swiftpm/recursive_directory_copy.dart';
 import 'package:xcross/src/shared/swiftpm/resource_manifest.dart';
@@ -118,12 +119,7 @@ final class SwiftPmProductEmbedder {
     'Modules',
   };
 
-  /// Removes [embeddedHeaderDirectories] from [framework], as Xcode 26.6
-  /// does for every SwiftPM binary framework it embeds (the native
-  /// `GoogleCast.framework` ships without `Headers/` and `Modules/`).
-  /// `Flutter.framework` is left alone: Flutter's own embed step copies it
-  /// whole, and the native app keeps its `Headers/` and `Modules/`.
-  /// `_CodeSignature` is not touched; it is resealed at signing.
+  /// Removes headers and module maps from embedded frameworks except Flutter.
   Future<void> stripEmbeddedHeaders(String framework) async {
     if (paths.basename(framework) == 'Flutter.framework') return;
     for (final name in embeddedHeaderDirectories) {
@@ -136,52 +132,8 @@ final class SwiftPmProductEmbedder {
     }
   }
 
-  /// Copies SwiftPM resource bundles (`<Package>_<Target>.bundle`) into the
-  /// application root, where Xcode places them and where SwiftPM's generated
-  /// `Bundle.module` accessor looks (`Bundle.main.bundleURL`). Must run
-  /// before signing so the bundles are sealed into the app's resources.
-  ///
-  /// Measured with Xcode 26.6: Xcode copies every declared resource from its
-  /// source with `builtin-copy -exclude .DS_Store -exclude CVS -exclude .svn
-  /// -exclude .git -exclude .hg -resolve-src-symlinks`. A resource that is
-  /// itself a link (`.copy` or `.process`) becomes a real copy of its
-  /// target. A resource directory is copied with its contents as they are:
-  /// a link inside it stays a link, which works when it points inside the
-  /// bundle and dangles when it escapes it.
-  ///
-  /// `swift build` instead copies the link itself, and its relative target
-  /// is relative to the source, so every linked resource dangles in the
-  /// built bundle. SDWebImage's `.copy("Resources/PrivacyInfo.xcprivacy")`
-  /// is such a link (to `../../WebImage/PrivacyInfo.xcprivacy`); package
-  /// checkouts keep their links (see `checkout_links.dart`).
-  ///
-  /// So, when SwiftPM's build manifest names the resources of a bundle
-  /// ([SwiftPmResourceBundle.resources]), each one is copied from its source
-  /// the way Xcode does, and the files SwiftPM generated itself (such as
-  /// `Info.plist`) are copied from the built bundle. One deliberate
-  /// difference: a link inside a resource directory that escapes the bundle
-  /// is copied as its target (resolved from the source), because codesign
-  /// and installd reject dangling links, and is skipped with a warning when
-  /// that target does not exist. Without a manifest the built bundle is
-  /// copied, resolving the links that resolve and warning about the rest.
-  ///
-  /// Xcode also writes an `Info.plist` into every SwiftPM resource bundle
-  /// (`ProcessInfoPlistFile` with product type
-  /// `com.apple.product-type.bundle`); `swift build` on Linux and Windows
-  /// does not, except for a package that declares `defaultLocalization`,
-  /// where SwiftPM writes a partial one holding only
-  /// `CFBundleDevelopmentRegion`. Every bundle gets [infoPlist]'s, given that
-  /// region (from SwiftPM's partial plist when present, else `en`), so the
-  /// partial plist never ships.
-  ///
-  /// Like Xcode, a `.xib` processed by rule (`.process(...)` or a default
-  /// rule) ships as the `.nib` [compileXib] makes of it, at the same
-  /// relative path; a `.copy(...)` one ships as-is
-  /// ([SwiftPmResourceBundle.isCopiedVerbatim], and a copied directory is
-  /// always verbatim). SwiftPM itself never compiles a `.xib`, so without a
-  /// manifest every `.xib` of the built bundle is compiled. A `.xib` the
-  /// compiler cannot reproduce ships unchanged with a warning, and a
-  /// `.storyboard` ships uncompiled with a warning.
+  /// Copies package resources to the app root before signing.
+  /// Preserves the bundle language and resolves links to source resources.
   Future<List<String>> copyResourceBundles(
     Iterable<SwiftPmResourceBundle> bundles,
     String bundleDir, {
@@ -199,6 +151,12 @@ final class SwiftPmProductEmbedder {
       );
       if (fileSystem.directory(destination).existsSync()) continue;
       final plan = planResourceBundle(resourceBundle, warn: warn);
+      if (infoPlist != null) {
+        // The signature no longer matches the replacement Info.plist.
+        plan.removeWhere(
+          (path, _) => paths.split(path).first == '_CodeSignature',
+        );
+      }
       await fileSystem.directory(destination).create(recursive: true);
       await _execute(
         plan,
@@ -211,14 +169,16 @@ final class SwiftPmProductEmbedder {
       );
       if (infoPlist != null) {
         final generated = plan['Info.plist'];
-        final region = generated is BundleFile
-            ? swiftPmDevelopmentRegion(
-                fileSystem.file(generated.source).readAsStringSync(),
-              )
+        final plist = generated is BundleFile
+            ? readPlist(fileSystem.file(generated.source).readAsBytesSync())
             : null;
+        final value = plist?.dictionary?['CFBundleDevelopmentRegion'];
+        final region = value is String && value.trim().isNotEmpty
+            ? value.trim()
+            : 'en';
         await fileSystem
             .file(paths.join(destination, 'Info.plist'))
-            .writeAsString(infoPlist(resourceBundle, region ?? 'en'));
+            .writeAsString(infoPlist(resourceBundle, region));
       }
       copied.add(destination);
     }
