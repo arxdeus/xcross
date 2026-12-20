@@ -29,6 +29,7 @@ import 'package:xcross/src/shared/swift_app/builder/swift_pods.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_toolchain.dart';
 import 'package:xcross/src/shared/swift_app/builder/xcframework_resolver.dart';
 import 'package:xcross/src/shared/swift_app/builder/xcode_build_settings.dart';
+import 'package:xcross/src/shared/swift_app/builder/xcode_swift_settings.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_build_options.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_project.dart';
 import 'package:xcross/src/shared/swift_app/project/swiftpm_manifest_info.dart';
@@ -1645,7 +1646,10 @@ $depLines
       }
     }
 
-    final extraSwiftFlags = List<String>.of(settings.list('OTHER_SWIFT_FLAGS'));
+    final extraSwiftFlags = [
+      ...XcodeSwiftSettings.flags(settings),
+      ...settings.list('OTHER_SWIFT_FLAGS'),
+    ];
     final extraCFlags = List<String>.of(settings.list('OTHER_CFLAGS'));
     final targetSwiftPmDeps = project.swiftPackageProductDependencies(
       targetObj.id,

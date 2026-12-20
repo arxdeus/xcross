@@ -254,6 +254,66 @@ void main() {
   );
 
   test(
+    'leaves the clang builtins to -resource-dir when Swift imports C++',
+    () async {
+      final ctx = harness.paths;
+      final target = harness.simulatorTarget();
+      final toolchain = harness.resolveSyncFixtureToolchain(target);
+      final compiler = NativeTargetCompiler(
+        runner: harness.runner,
+        toolchain: toolchain,
+      );
+      final srcRoot = ctx.join(harness.rootDir.path, 'CxxKit');
+      Directory(srcRoot).createSync(recursive: true);
+      final swift = ctx.join(srcRoot, 'Api.swift');
+      File(swift).writeAsStringSync('public let v = 1\n');
+
+      Future<List<String>> swiftArguments(List<String> otherSwiftFlags) async {
+        harness.processHandler.invocations.clear();
+        final intermediates = ctx.join(
+          harness.rootDir.path,
+          'inter-${otherSwiftFlags.length}',
+        );
+        await compiler.compileAndLink(
+          NativeTargetRequest(
+            targetName: 'CxxKit',
+            productName: 'CxxKit',
+            moduleName: 'CxxKit',
+            productKind: NativeTargetProductKind.framework,
+            minimumOsVersion: '16.0',
+            intermediatesDir: intermediates,
+            outputBinaryPath: ctx.join(intermediates, 'CxxKit'),
+            moduleOutputDir: ctx.join(intermediates, 'modules'),
+            swiftFiles: [swift],
+            otherSwiftFlags: otherSwiftFlags,
+          ),
+        );
+        return harness.processHandler.invocations
+            .firstWhere(
+              (i) =>
+                  ctx.basenameWithoutExtension(i.executable) == 'swiftc' &&
+                  i.arguments.contains('-c'),
+            )
+            .arguments;
+      }
+
+      final builtins = [
+        '-Xcc',
+        '-isystem',
+        '-Xcc',
+        toolchain.clangBuiltinsDir!,
+      ];
+      expect(await swiftArguments(const []), containsAllInOrder(builtins));
+      // libc++'s <stddef.h> must come before the builtin one, which an
+      // explicit -isystem would put first.
+      expect(
+        await swiftArguments(const ['-cxx-interoperability-mode=default']),
+        isNot(contains(toolchain.clangBuiltinsDir)),
+      );
+    },
+  );
+
+  test(
     'archives static library with llvm-ar rcs and omits -parse-as-library when main.swift exists',
     () async {
       final ctx = harness.paths;
