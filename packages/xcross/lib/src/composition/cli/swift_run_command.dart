@@ -333,14 +333,14 @@ final class SwiftRunCommand<T extends PlatformHostInterface>
     );
     if (simulatorId != null) {
       await _simctl!(['install', simulatorId, pack.appPath]);
-      await _simctl([
+      final launch = await _simctl([
         'launch',
         '--terminate-running-process',
         simulatorId,
         pack.bundleId,
         ...options.appArgument,
       ]);
-      log.logDone('Launched ${pack.bundleId} on simulator $simulatorId');
+      log.logStatus(launch.trimRight());
       return;
     }
     log.logInfo(

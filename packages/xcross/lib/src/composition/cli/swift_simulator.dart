@@ -21,7 +21,8 @@ Simctl simulatorTool(
   if (runner.host is! MacOSHostInterface) {
     throw XcrossError('Simulator deployment requires macOS and Xcode simctl.');
   }
-  final result = await runner.run('xcrun', ['simctl', ...args]);
+  // Bypass the cross-toolchain xcrun shim on PATH.
+  final result = await runner.run('/usr/bin/xcrun', ['simctl', ...args]);
   if (result.exitCode != 0) {
     throw XcrossError('simctl ${args.first} failed: ${result.stderr.trim()}');
   }
