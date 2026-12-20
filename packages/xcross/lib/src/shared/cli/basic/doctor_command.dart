@@ -23,7 +23,16 @@ final class DoctorCommand extends Command<void> {
     required this.sections,
     required this.log,
     DoctorWriteLine? writeLine,
-  }) : _writeLine = writeLine ?? log.logStatus;
+  }) : _writeLine = writeLine ?? log.logStatus {
+    if (framework == 'Swift') {
+      argParser.addFlag(
+        'build-only',
+        negatable: false,
+        help:
+            'Skip deployment checks for device tools, credentials and devices.',
+      );
+    }
+  }
 
   /// Human name of the framework whose requirements are checked.
   final String framework;
@@ -42,7 +51,9 @@ final class DoctorCommand extends Command<void> {
   @override
   Future<void> run() async {
     final all = <DoctorCheck>[];
-    for (final (index, section) in sections.indexed) {
+    final buildOnly = framework == 'Swift' && argResults!.flag('build-only');
+    final selected = sections.where((s) => !buildOnly || !s.deploymentOnly);
+    for (final (index, section) in selected.indexed) {
       final checks = await _examine(section);
       all.addAll(checks);
       for (final check in checks) {

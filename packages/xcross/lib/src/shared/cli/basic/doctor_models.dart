@@ -31,7 +31,9 @@ typedef DoctorExamine = Future<List<DoctorCheck>> Function();
 /// one status header the way `flutter doctor` groups its categories.
 @internal
 final class DoctorSection {
-  const DoctorSection(this.title, this.examine);
+  const DoctorSection(this.title, this.examine, {this.deploymentOnly = false});
+
+  final bool deploymentOnly;
 
   final String title;
   final DoctorExamine examine;
