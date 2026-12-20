@@ -1598,9 +1598,7 @@ final class PbxProject {
     return PbxLocalSwiftPackage(
       id: obj.id,
       relativePath: rel,
-      resolvedPath: pathContext.normalize(
-        pathContext.joinAll([projectDirectory, ..._splitPosixSegments(rel)]),
-      ),
+      resolvedPath: localPackagePath(rel, pathContext),
     );
   }
 
@@ -1693,6 +1691,21 @@ final class PbxProject {
       return dir == '.' ? null : dir;
     }
     return parentPath;
+  }
+
+  /// The folder an `XCLocalSwiftPackageReference` names. Its `relativePath`
+  /// is relative to the project's folder, or absolute: Xcode accepts both,
+  /// and XcodeGen writes an absolute one for a package given by absolute path.
+  String localPackagePath(String relativePath, p.Context pathContext) {
+    if (relativePath.startsWith('/') || pathContext.isAbsolute(relativePath)) {
+      return pathContext.normalize(relativePath);
+    }
+    return pathContext.normalize(
+      pathContext.joinAll([
+        projectDirectory,
+        ..._splitPosixSegments(relativePath),
+      ]),
+    );
   }
 
   static List<String> _splitPosixSegments(String path) =>

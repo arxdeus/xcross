@@ -1288,12 +1288,7 @@ $depLines
         if (obj.isa == 'XCLocalSwiftPackageReference') {
           final rel = obj.string('relativePath') ?? obj.string('path');
           if (rel != null && rel.isNotEmpty) {
-            final resolved = paths.normalize(
-              paths.joinAll([
-                pbx.projectDirectory,
-                ...SwiftBuildHelpers.splitMixedPath(rel),
-              ]),
-            );
+            final resolved = pbx.localPackagePath(rel, paths);
             return (
               identity: _packageIdentityFromPath(resolved, paths),
               declaration: '.package(path: "${_escapeSwift(resolved)}")',

@@ -449,6 +449,49 @@ void main() {
       expect(deps[1].localPackage?.resolvedPath, '/repo/Packages/SharedUI');
     });
 
+    test('local Swift package with an absolute relativePath', () {
+      // XcodeGen writes the path as given, so a package named by absolute
+      // path (`packages: Kit: path: /abs/Kit`) gets an absolute relativePath.
+      const pbxproj = r'''
+// !$*UTF8*$!
+{
+  rootObject = ROOT;
+  objects = {
+    ROOT = {
+      isa = PBXProject;
+      targets = (APP);
+      packageReferences = (LOCAL_1);
+    };
+    APP = {
+      isa = PBXNativeTarget;
+      name = MyApp;
+      packageProductDependencies = (DEP_1);
+    };
+    LOCAL_1 = {
+      isa = XCLocalSwiftPackageReference;
+      relativePath = "/opt/vendor/Kit";
+    };
+    DEP_1 = {
+      isa = XCSwiftPackageProductDependency;
+      package = LOCAL_1;
+      productName = Kit;
+    };
+  };
+}
+''';
+
+      final project = PbxProject.parse(pbxproj, projectDirectory: '/repo/App');
+
+      final locals = project.localSwiftPackagesWith(paths: p.posix);
+      expect(locals.single.relativePath, '/opt/vendor/Kit');
+      expect(locals.single.resolvedPath, '/opt/vendor/Kit');
+      final deps = project.swiftPackageProductDependencies(
+        'APP',
+        paths: p.posix,
+      );
+      expect(deps.single.localPackage?.resolvedPath, '/opt/vendor/Kit');
+    });
+
     test(
       'resolveFileReference supports SDKROOT, BUILT_PRODUCTS_DIR, SOURCE_ROOT, '
       'and PROJECT_DIR without breaking omitted-arg behavior',
