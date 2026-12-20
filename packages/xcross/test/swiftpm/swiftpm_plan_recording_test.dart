@@ -244,6 +244,25 @@ void _moduleCacheRaceTests() {
       'error: CompileC App.o App.m\r\n'
       'error: Build failed\r\n';
 
+  const sentry = r'C:\scratch\checkouts\sentry-cocoa\Sources\Sentry';
+  const outerHeader = '$sentry\\include\\UIViewController+Sentry.h:1:';
+  const innerHeader = '$sentry\\Public\\SentryDefines.h:1:';
+  const outerImport =
+      "While building module 'SentryHeaders' imported from $outerHeader\r\n";
+  const dependencyImport =
+      'command failed (1): swift-build.EXE --build-system swiftbuild\r\n'
+      '$headers/CoreFoundation.framework/Headers/CoreFoundation.h:31:10: '
+      "fatal error: could not build module '_DarwinFoundation3'\r\n"
+      '$outerImport'
+      "While building module 'Foundation' imported from $innerHeader\r\n"
+      '$headers/Foundation.framework/Headers/Foundation.h:6:10: '
+      "fatal error: could not build module 'CoreFoundation'\r\n"
+      '$outerImport'
+      "${innerHeader}9: fatal error: could not build module 'Foundation'\r\n"
+      "${outerHeader}9: fatal error: could not build module 'SentryHeaders'\r\n"
+      'error: CompileC UIViewController+Sentry.o UIViewController+Sentry.m\r\n'
+      'error: Build failed\r\n';
+
   const lockedTouch =
       'The process cannot access the file because it is being used by another process.\r\n'
       r'error: Touch C:\scratch\out\Products\Debug-iphoneos\AppAuth_AppAuth.bundle '
@@ -261,6 +280,7 @@ void _moduleCacheRaceTests() {
     ('Foundation accessor', accessor),
     ('nested SDK import in a Foundation accessor', nestedImport),
     ('nested SDK import in a plugin header', pluginImport),
+    ('SDK failure through a dependency module', dependencyImport),
   ]) {
     for (final persistent in [false, true]) {
       test(
@@ -345,6 +365,13 @@ void _moduleCacheRaceTests() {
         (const NativeCommandPolicy(), crash),
         (const NativeCommandPolicy(), accessor),
         (const NativeCommandPolicy(), pluginImport),
+        (
+          swb,
+          dependencyImport.replaceFirst(
+            "build module 'SentryHeaders'",
+            "build module 'Other'",
+          ),
+        ),
         (swb, pluginImport.replaceFirst('UIKit.framework', 'Other.framework')),
         (
           swb,
