@@ -62,7 +62,7 @@ Future<SwiftBuildManifest> readSwiftBuildManifest(
   final frameworkInputs = <String>{};
   final maps = <String>{};
   final targets = <String>{};
-  var foundMain = false;
+  var needsMainProduct = staticLinkPlanProduct == null;
   for (final candidate in files) {
     final json = await _readJson(candidate.file);
     if (json is! Map || json['commands'] is! Map) continue;
@@ -94,12 +94,11 @@ Future<SwiftBuildManifest> readSwiftBuildManifest(
         }
         selected = true;
       }
-      if (!foundMain &&
-          staticLinkPlanProduct == null &&
+      if (needsMainProduct &&
           (productName == null ||
               name == productName ||
               name == 'lib$productName.dylib')) {
-        foundMain = true;
+        needsMainProduct = false;
         selected = true;
       }
     }
@@ -121,7 +120,7 @@ Future<SwiftBuildManifest> readSwiftBuildManifest(
       final args = command['args'];
       if (args is List) maps.addAll(_explicitMaps(args));
     }
-    if (wanted.isEmpty && (foundMain || staticLinkPlanProduct != null)) break;
+    if (wanted.isEmpty && !needsMainProduct) break;
   }
   final pif = await _readJson(
     fileSystem.file(p.join(p.dirname(out), 'manifest.pif')),
@@ -270,25 +269,27 @@ String swiftBuildBinaryGraph(String source, Set<String> resolvedSlices) {
       }
       for (final file in entries.whereType<Map<String, Object?>>()) {
         final slice = files[file['fileReference']];
-        if (slice == null) continue;
-        final filters = file['platformFilters'];
-        if (filters is List<Object?> && filters.isNotEmpty) {
-          // XCFramework identifiers are <platform>-<architectures>[-<variant>].
-          final parts = p.basename(slice).split('-');
-          final variant = parts.length > 2 ? parts.last : '';
-          if (!filters.whereType<Map<String, Object?>>().any(
-            (filter) =>
-                filter['platform'] == parts.first &&
-                (filter['environment'] ?? '') == variant,
-          )) {
-            continue;
-          }
+        if (slice == null ||
+            !_matchesPlatformFilters(slice, file['platformFilters'])) {
+          continue;
         }
         (graph[name] ??= []).add(slice);
       }
     }
   }
   return jsonEncode(graph);
+}
+
+bool _matchesPlatformFilters(String slice, Object? filters) {
+  if (filters is! List<Object?> || filters.isEmpty) return true;
+  // XCFramework identifiers are <platform>-<architectures>[-<variant>].
+  final parts = p.basename(slice).split('-');
+  final variant = parts.length > 2 ? parts.last : '';
+  return filters.whereType<Map<String, Object?>>().any(
+    (filter) =>
+        filter['platform'] == parts.first &&
+        (filter['environment'] ?? '') == variant,
+  );
 }
 
 List<String> _normalizeLibraries(List<String> args, String products) {
