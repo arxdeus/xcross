@@ -78,7 +78,7 @@ final class DoctorSections<T extends PlatformHostInterface> {
   List<DoctorSection> get _hostChecks => [
     if (environment.hostPolicy.showOptionalCocoaPodsTools)
       DoctorSection('Optional CocoaPods tools', environment.cocoaPods),
-    DoctorSection('Deployment', environment.deployment),
+    DoctorSection('Deployment', environment.deployment, deploymentOnly: true),
   ];
 
   bool _exists(String name) => runtime.host.fileSystem

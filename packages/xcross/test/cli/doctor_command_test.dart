@@ -146,6 +146,35 @@ void main() {
     );
   });
 
+  test('Swift build-only skips deployment but retains SDK failures', () async {
+    final calls = <String>[];
+    final runner = CommandRunner<void>('xcross', 'test')
+      ..addCommand(
+        DoctorCommand(
+          framework: 'Swift',
+          log: testLog(),
+          sections: [
+            DoctorSection('Toolchain', () async {
+              calls.add('SDK');
+              return const [DoctorCheck.failure('Darwin SDK', 'Missing')];
+            }),
+            DoctorSection('Deployment', () async {
+              calls.add('Device');
+              return [];
+            }, deploymentOnly: true),
+          ],
+        ),
+      );
+    await expectLater(
+      runner.run(['doctor', '--build-only']),
+      throwsA(isA<XcrossError>()),
+    );
+    expect(calls, ['SDK']);
+    calls.clear();
+    await expectLater(runner.run(['doctor']), throwsA(isA<XcrossError>()));
+    expect(calls, ['SDK', 'Device']);
+  });
+
   test('warnings do not fail doctor', () async {
     final lines = <String>[];
     final runner = doctorRunner(lines, [
