@@ -120,32 +120,46 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
     r"^(.+:\d+:)\d+: fatal error: could not build module '([\w.]+)'$",
   );
 
-  // Clang reports the innermost import first. Only retry a source import
-  // when its entire failure chain is inside the SDK and its location matches
-  // the compiler's module build trace.
+  // Clang reports the innermost import first. A dependency module may wrap
+  // the SDK import. Require both locations in the same Clang import stack,
+  // and key recovery by the SDK module, not by the wrapper.
   static String? _failedSdkImport(String text, List<String> diagnostics) {
-    final source = diagnostics.last;
+    final last = diagnostics.length - 1;
+    final wrapped =
+        last > 1 && !_sdkImportFailure.hasMatch(diagnostics[last - 1]);
+    final sourceIndex = wrapped ? last - 1 : last;
+    final source = diagnostics[sourceIndex];
     final origin = _sourceImportFailure.firstMatch(source);
     if (origin == null) return null;
     final module = origin[2]!;
     var expected = module;
-    for (final line in diagnostics.reversed.skip(1)) {
-      final nested = _sdkImportFailure.firstMatch(line);
+    for (var i = sourceIndex - 1; i >= 0; i--) {
+      final nested = _sdkImportFailure.firstMatch(diagnostics[i]);
       if (nested == null || nested[1] != expected) return null;
       expected = nested[2]!;
     }
-    if (source.endsWith(
-      "/DerivedSources/resource_bundle_accessor.h:1:9: fatal error: could not build module 'Foundation'",
-    )) {
+    if (!wrapped &&
+        source.endsWith(
+          "/DerivedSources/resource_bundle_accessor.h:1:9: fatal error: could not build module 'Foundation'",
+        )) {
       return module;
     }
-    if (diagnostics.length == 1 ||
-        !text.contains(
-          "While building module '$module' imported from ${origin[1]}",
-        )) {
-      return null;
+    if (sourceIndex == 0) return null;
+    String trace(Match match) =>
+        "While building module '${match[2]}' imported from ${match[1]}";
+    if (wrapped) {
+      final outer = _sourceImportFailure.firstMatch(diagnostics.last);
+      if (outer == null ||
+          source.contains('.sdk/') ||
+          diagnostics.last.contains('.sdk/')) {
+        return null;
+      }
+      final stack = RegExp(
+        '${RegExp.escape(trace(outer))}\\s+${RegExp.escape(trace(origin))}',
+      );
+      return stack.hasMatch(text) ? module : null;
     }
-    return module;
+    return text.contains(trace(origin)) ? module : null;
   }
 
   Future<void> executeCommand(SwiftPmBuildCommand command) async {

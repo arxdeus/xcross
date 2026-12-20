@@ -322,7 +322,7 @@ void _moduleCacheRaceTests() {
       '',
       policy: const SwiftBuildCommandPolicy(),
     );
-    final repeated = CliError(nestedImport);
+    final repeated = CliError(dependencyImport);
     final failures = [
       CliError(accessor),
       CliError(pluginImport),
@@ -365,6 +365,16 @@ void _moduleCacheRaceTests() {
         (const NativeCommandPolicy(), crash),
         (const NativeCommandPolicy(), accessor),
         (const NativeCommandPolicy(), pluginImport),
+        (const NativeCommandPolicy(), dependencyImport),
+        (swb, dependencyImport.replaceFirst(innerHeader, 'Wrong.h:1:')),
+        (swb, dependencyImport.replaceFirst(outerImport, '')),
+        (
+          swb,
+          dependencyImport.replaceFirst(
+            'CoreFoundation.framework',
+            'Other.framework',
+          ),
+        ),
         (
           swb,
           dependencyImport.replaceFirst(
