@@ -1585,14 +1585,14 @@ jobs:
           retention-days: 7
 
   swift-example-simulator:
-    name: SwiftUICxx simulator (Xcode reference)
+    name: Swift CLI and SwiftUICxx ARM64 iOS Simulator
     concurrency:
       group: integration-${{ github.run_id }}-mac-simulator
       queue: max
     needs: gate
     if: needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' && (needs.gate.outputs.flutter == 'true' || needs.gate.outputs.compose == 'true')
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -1608,29 +1608,70 @@ jobs:
         with:
           minimum-sdk: '26.0'
 
-      # Use the untouched project as the reference while xcross support for this
-      # fixture is tracked in #303 and #305.
-      - name: Build SwiftUICxx for the ARM64 iOS simulator
+      - name: Install native Dart
+        uses: dart-lang/setup-dart@65eb853c7ba17dde3be364c3d2858773e7144260
+        with:
+          sdk: stable
+          architecture: arm64
+
+      - name: Build and configure this checkout's xcross CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          dart pub get
+          (cd packages/xcross && dart run tool/build_xcross.dart)
+          shopt -s nullglob
+          bundles=(packages/xcross/build/cli/*/bundle)
+          test "${#bundles[@]}" -eq 1
+          cp -R "${bundles[0]}" "$RUNNER_TEMP/xcross-bundle"
+          cli="$RUNNER_TEMP/xcross-bundle/bin/xcross"
+          /usr/bin/xcrun lipo "$cli" -verify_arch arm64
+          echo "$RUNNER_TEMP/xcross-bundle/bin" >> "$GITHUB_PATH"
+          setup_config="$RUNNER_TEMP/xcross-setup-config.yaml"
+          printf "setup_managers: '%s'\n" "$GITHUB_WORKSPACE/setup/managers.yaml" > "$setup_config"
+          XCROSS_CONFIG="$setup_config" "$cli" setup --yes --manager brew
+          python3 .github/scripts/setup_llvm_dirs.py "$setup_config" >> "$GITHUB_PATH"
+          echo "$DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/bin" >> "$GITHUB_PATH"
+
+      - name: Install the simulator SDK and smoke-test swift new
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcross sdk install "$XCODE_APP"
+          xcross swift new SwiftSmoke --directory "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/SwiftSmoke"
+          xcross swift build --target-platform simulator
+          test -x build/xcross-ios/simulator/SwiftSmoke.app/SwiftSmoke
+
+      - name: Diagnose and build SwiftUICxx with xcross
         shell: bash
         working-directory: examples/swiftui_cxx_package_example
         run: |
           set -euo pipefail
-          logs="$RUNNER_TEMP/ios-simulator-smoke"
-          mkdir -p "$logs"
-          xcodebuild -project SwiftUICxx.xcodeproj -scheme SwiftUICxx \
-            -configuration Debug -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$RUNNER_TEMP/swiftuicxx-derived-data" ARCHS=arm64 build \
-            2>&1 | tee "$logs/build.log"
+          xcross swift doctor --build-only
+          xcross --verbose swift build --project SwiftUICxx.xcodeproj --scheme SwiftUICxx \
+            --target-platform simulator 2>&1 | tee "$RUNNER_TEMP/ios-simulator-smoke/build.log"
 
-      - name: Verify the bundle and launch SwiftUICxx headlessly
+      - name: Verify the bundle and exercise swift install and run
         shell: bash
+        working-directory: examples/swiftui_cxx_package_example
         run: |
           set -euo pipefail
-          app="$RUNNER_TEMP/swiftuicxx-derived-data/Build/Products/Debug-iphonesimulator/SwiftUICxx.app"
+          app=build/xcross-ios/simulator/SwiftUICxx.app
           test -x "$app/Extensions/Report.appex/Report" || { echo '::error::Missing ExtensionKit executable'; exit 1; }
-          test -s "$app/de.lproj/Localizable.strings" || { echo '::error::Missing compiled German string catalog'; exit 1; }
-          python3 .github/scripts/simulator_smoke.py "$app" \
+          test "$(plutil -extract Hello raw "$app/de.lproj/Localizable.strings")" = Hallo
+          python3 "$GITHUB_WORKSPACE/.github/scripts/simulator_smoke.py" "$app" --xcross-swift \
             --output "$RUNNER_TEMP/ios-simulator-smoke/swiftuicxx" --require-scene-lifecycle
+
+      - name: Verify swift clean removes the app but preserves the project
+        shell: bash
+        working-directory: examples/swiftui_cxx_package_example
+        run: |
+          set -euo pipefail
+          xcross swift clean
+          test ! -e build/xcross-ios
+          test -s SwiftUICxx.xcodeproj/project.pbxproj
+          git diff --exit-code HEAD -- .
 
       - name: Stage simulator screenshots for the report
         if: success()
