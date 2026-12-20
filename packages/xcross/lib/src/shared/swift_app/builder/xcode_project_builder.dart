@@ -352,7 +352,8 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
         : const <String>[];
 
     final builtByKey = <String, XcodeBuiltTarget>{};
-    final builtAppExtensions = <XcodeBuiltTarget>[];
+    final builtAppExtensions = <AppleEmbeddedBundle>[];
+    final bundleEntitlements = <String, Map<String, Object?>>{};
     final builtBundles = <XcodeBuiltTarget>[];
     final embeddedDynamicFrameworks = <String>{};
     final embeddedDynamicLibraries = <String>{};
@@ -426,7 +427,21 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
             );
           }
           if (built.productType == PbxProductType.appExtension) {
-            builtAppExtensions.add(built);
+            final directory = AppleExtensionDirectory.forProductType(
+              node.target.string('productType'),
+            );
+            final name = paths.basename(bundlePath);
+            builtAppExtensions.add(
+              AppleEmbeddedBundle(
+                sourcePath: bundlePath,
+                bundleName: name,
+                extensionDirectory: directory,
+              ),
+            );
+            if (built.entitlements.isNotEmpty) {
+              bundleEntitlements[paths.join(directory.folder, name)] =
+                  built.entitlements;
+            }
           } else if (built.productType == PbxProductType.bundle) {
             builtBundles.add(built);
           } else if (built.productType == PbxProductType.framework &&
@@ -444,12 +459,6 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
 
     final rootBuilt = builtByKey[rootNode.key]!;
     final appPath = paths.join(outputDir, '$rootProductName.app');
-    final bundleEntitlements = <String, Map<String, Object?>>{
-      for (final ext in builtAppExtensions)
-        if (ext.entitlements.isNotEmpty)
-          paths.join('PlugIns', paths.basename(ext.bundlePath!)):
-              ext.entitlements,
-    };
 
     final appAssembler = AppleAppBundleAssembler(
       fileSystem: fs,
@@ -466,13 +475,7 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
         sdkPath: toolchain.sdkPath,
         dynamicFrameworks: embeddedDynamicFrameworks.toList(),
         dynamicLibraries: embeddedDynamicLibraries.toList(),
-        extensions: [
-          for (final ext in builtAppExtensions)
-            AppleEmbeddedBundle(
-              sourcePath: ext.bundlePath!,
-              bundleName: paths.basename(ext.bundlePath!),
-            ),
-        ],
+        extensions: builtAppExtensions,
         resourceBundles: [
           for (final bundle in builtBundles)
             AppleEmbeddedBundle(
