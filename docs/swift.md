@@ -29,7 +29,7 @@ Unlike Compose Multiplatform, `xcross swift` does not depend on Kotlin/Native, s
 Host | Device builds (`.app` / `.ipa`) | Simulator builds (`.app`) | Run on physical iPhone (iOS 17+)
 Windows x64 / ARM64 | yes | yes (build-only) | yes
 Linux x64 / aarch64 | yes | yes (build-only) | yes
-macOS arm64 / x64 | yes | yes (build-only) | yes
+macOS arm64 / x64 | yes | yes (install and run on compatible arm64 simulators) | yes
 ```
 
 ```steps
