@@ -123,6 +123,9 @@ void main() {
     'PlugIns',
     'PlugIns/E.appex',
     'PlugIns/E.appex/Info.plist',
+    'Extensions',
+    'Extensions/R.appex',
+    'Extensions/R.appex/Info.plist',
   ]) {
     test('rejects linked $target before changing outside bytes', () async {
       final app = Directory(p.join(fixture.path, 'Test.app'))..createSync();
@@ -166,6 +169,45 @@ void main() {
       contains('XCR-B.com.test'),
     );
     expect(File(p.join(app.path, 'alias.txt')).readAsStringSync(), 'resource');
+  });
+
+  test('nests PlugIns and ExtensionKit extension ids under the app', () async {
+    final app = Directory(p.join(fixture.path, 'Ext.app'))..createSync();
+    for (final (folder, name, id) in [
+      ('PlugIns', 'Share', 'com.test.share'),
+      ('Extensions', 'Report', 'com.test.report'),
+    ]) {
+      final bundle = Directory(p.join(app.path, folder, '$name.appex'))
+        ..createSync(recursive: true);
+      File(p.join(bundle.path, 'Info.plist')).writeAsStringSync(
+        '<plist><dict><key>CFBundleIdentifier</key><string>$id</string></dict></plist>',
+      );
+    }
+    final extensions =
+        await SignedBundlePreparer(
+          fileSystem: host.fileSystem,
+          paths: host.paths,
+        ).rewriteExtensionIdentifiers(
+          app.path,
+          hostBundleId: 'com.test',
+          signedHostBundleId: 'XCR-B.com.test',
+        );
+    expect(
+      [
+        for (final extension in extensions)
+          (p.relative(extension.path!, from: app.path), extension.bundleId),
+      ],
+      [
+        (p.join('Extensions', 'Report.appex'), 'XCR-B.com.test.report'),
+        (p.join('PlugIns', 'Share.appex'), 'XCR-B.com.test.share'),
+      ],
+    );
+    expect(
+      File(
+        p.join(app.path, 'Extensions', 'Report.appex', 'Info.plist'),
+      ).readAsStringSync(),
+      contains('XCR-B.com.test.report'),
+    );
   });
 
   test(
