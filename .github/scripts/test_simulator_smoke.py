@@ -291,6 +291,8 @@ class SmokeTests(unittest.TestCase):
             stdout = json.dumps(data)
         elif "create" in args:
             stdout = DEVICE + "\n"
+        elif args[:3] == ["xcross", "swift", "run"]:
+            stdout = "Built simulator app\n" + self.launch
         elif "launch" in args:
             stdout = self.launch
             if self.app_stderr is not None:
@@ -330,6 +332,29 @@ class SmokeTests(unittest.TestCase):
         self.assertEqual(boot["timeout"], 7)
         lipo = next(args for args, _ in self.calls if "lipo" in args)
         self.assertEqual(lipo, ["/usr/bin/xcrun", "lipo", str(self.app / "Runner"), "-verify_arch", "arm64"])
+        self.assert_scoped_cleanup()
+
+    def test_swift_install_and_run_are_independently_verified(self):
+        self.smoke.xcross_swift = True
+        self.smoke.run()
+        target = ["--target-platform", "simulator", "--udid", DEVICE]
+        self.assertEqual([args for args, _ in self.calls if args[0] == "xcross" or
+                          args[2:3] in (["get_app_container"], ["uninstall"], ["install"], ["launch"])], [
+            ["xcross", "swift", "install", *target, "--app", str(self.app)],
+            ["/usr/bin/xcrun", "simctl", "get_app_container", DEVICE, "dev.xcross.smoke", "app"],
+            ["/usr/bin/xcrun", "simctl", "uninstall", DEVICE, "dev.xcross.smoke"],
+            ["xcross", "swift", "run", *target],
+        ])
+        self.assertGreater(self.process_calls, 1)
+        self.assertEqual(self.result()["pid"], 1234)
+        self.assert_scoped_cleanup()
+
+    def test_swift_install_missing_app_fails_before_run(self):
+        self.smoke.xcross_swift = True
+        self.nonzero = "get_app_container"
+        with self.assertRaisesRegex(RuntimeError, "get_app_container"):
+            self.smoke.run()
+        self.assertFalse(any("run" in args for args, _ in self.calls))
         self.assert_scoped_cleanup()
 
     def test_first_launch_waits_within_boot_budget(self):

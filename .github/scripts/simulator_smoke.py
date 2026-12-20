@@ -125,7 +125,7 @@ def app_metadata(app):
 class Smoke:
     def __init__(self, app, output, boot_timeout=180, observe_seconds=20, ready_marker=None,
                  grace_seconds=5, crash_report_wait=60, require_scene_lifecycle=False,
-                 minimum_runtime=None):
+                 minimum_runtime=None, xcross_swift=False):
         self.app = app.resolve()
         self.output = output.resolve()
         self.output.mkdir(parents=True, exist_ok=True)
@@ -155,6 +155,7 @@ class Smoke:
         self.diagnostic_timeouts = []
         self.require_scene_lifecycle = require_scene_lifecycle
         self.minimum_runtime = minimum_runtime
+        self.xcross_swift = xcross_swift
         self.scene_lifecycle_warnings = []
 
     def command(self, args, name, timeout=60, check=True):
@@ -259,6 +260,17 @@ class Smoke:
             f"--stderr={self.output / 'app-stderr.log'}",
             self.device, self.identifier, name="launch.log", timeout=self.boot_timeout,
         )
+
+    def install_and_run_swift(self):
+        target = ["--target-platform", "simulator", "--udid", self.device]
+        self.command(
+            ["xcross", "swift", "install", *target, "--app", str(self.app)],
+            "install.log", timeout=install_timeout(app_size(self.app)),
+        )
+        # Prove install worked independently, then force run to install its own build.
+        self.simctl("get_app_container", self.device, self.identifier, "app", name="installed.log")
+        self.simctl("uninstall", self.device, self.identifier, name="uninstall.log")
+        return self.command(["xcross", "swift", "run", *target], "launch.log", timeout=600)
 
     def launch_with_retry(self, attempts=3):
         for attempt in range(1, attempts + 1):
@@ -493,11 +505,14 @@ class Smoke:
             self.simctl("boot", self.device, name="boot.log")
             self.simctl("bootstatus", self.device, "-b", name="bootstatus.log", timeout=self.boot_timeout)
             self.wait_for_home_screen("bootstatus.log")
-            self.install_with_retry()
-            result = self.launch_with_retry()
+            if self.xcross_swift:
+                result = self.install_and_run_swift()
+            else:
+                self.install_with_retry()
+                result = self.launch_with_retry()
             match = re.search(rf"^{re.escape(identifier)}: ([1-9][0-9]*)$", result.stdout, re.MULTILINE)
             if not match:
-                raise RuntimeError("simctl launch did not return an app PID")
+                raise RuntimeError("App launch did not return an app PID")
             self.pid = int(match.group(1))
             self.observe()
             self.recheck_after_grace()
@@ -567,6 +582,8 @@ def main():
     parser.add_argument("--grace-seconds", type=int, default=5)
     parser.add_argument("--require-scene-lifecycle", action="store_true")
     parser.add_argument("--minimum-runtime")
+    parser.add_argument("--xcross-swift", action="store_true",
+                        help="Use xcross swift install and run from the current Swift project")
     args = parser.parse_args()
     if args.boot_timeout < 1 or args.observe_seconds < 20 or args.grace_seconds < 1:
         parser.error("Boot timeout and grace must be positive and observation must last at least 20 seconds")
@@ -582,7 +599,7 @@ def main():
     Smoke(
         args.app, args.output, args.boot_timeout, args.observe_seconds, args.ready_marker,
         args.grace_seconds, require_scene_lifecycle=args.require_scene_lifecycle,
-        minimum_runtime=args.minimum_runtime,
+        minimum_runtime=args.minimum_runtime, xcross_swift=args.xcross_swift,
     ).run()
 
 

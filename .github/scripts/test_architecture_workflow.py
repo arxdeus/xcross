@@ -161,6 +161,29 @@ class ArchitectureWorkflowTests(unittest.TestCase):
             with self.subTest(job=job):
                 self.check_simulator_uploads(simulator_workflow(), job, artifact, staged)
 
+    def test_swift_example_is_built_and_deployed_by_this_checkout(self):
+        job = workflow_jobs(simulator_workflow())['swift-example-simulator']
+        steps = workflow_steps(job)
+        scripts = ['\n'.join(step['script']) for step in steps.values() if step['script']]
+        script = '\n'.join(scripts)
+        self.assertNotIn('xcodebuild', script)
+        self.assertIn('dart run tool/build_xcross.dart', script)
+        self.assertIn('xcross swift new SwiftSmoke', script)
+        project = [step for step in steps.values()
+                   if step.get('working-directory') == 'examples/swiftui_cxx_package_example']
+        self.assertEqual(len(project), 3)
+        for step in project:
+            self.assertNotIn('continue-on-error', step)
+            self.assertIn('set -euo pipefail', step['script'])
+        build, launch, clean = ['\n'.join(step['script']) for step in project]
+        self.assertIn('xcross swift doctor --build-only', build)
+        self.assertIn('xcross --verbose swift build --project SwiftUICxx.xcodeproj --scheme SwiftUICxx', build)
+        self.assertIn('--target-platform simulator', build)
+        self.assertIn('build/xcross-ios/simulator/SwiftUICxx.app', launch)
+        self.assertIn('--xcross-swift', launch)
+        self.assertIn('xcross swift clean', clean)
+        self.assertIn('test ! -e build/xcross-ios', clean)
+
     def test_one_report_job_shows_every_simulator_screenshot(self):
         self.check_simulator_report(
             (ROOT / '.github/workflows/integration.yml').read_text(),
