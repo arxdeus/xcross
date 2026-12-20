@@ -8,7 +8,7 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/host/windows/swiftpm/windows_swift_plan_repair.dart';
 import 'package:xcross/src/shared/sdk/swift_environment_host.dart';
-import 'package:xcross/src/shared/swiftpm/build_plan.dart';
+import 'package:xcross/src/shared/swiftpm/command_policy.dart';
 import 'package:xcross/src/shared/swiftpm/host_policy.dart';
 import 'package:xcross/src/shared/swiftpm/manifest_compiler.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
@@ -48,12 +48,22 @@ final class WindowsSwiftPmHostPolicy implements SwiftPmHostPolicy {
     'CRT',
   ];
   @override
-  List<String> get buildArguments => [
+  List<String> buildArguments(SwiftPmCommandPolicy policy) => [
     ...manifestArguments,
     '--disable-automatic-resolution',
     '-Xswiftc',
     '-no-verify-emitted-module-interface',
-    ...SwiftPmBuildPlan.noImplicitModuleLockArguments,
+    // Swift Build's parallel CompileC tasks must coordinate writes to the
+    // same PCM. Keep the native SwiftPM lock workaround off that path.
+    if (policy is NativeCommandPolicy) ...[
+      '-Xcc',
+      '-Xclang',
+      '-Xcc',
+      '-fno-implicit-modules-use-lock',
+    ],
+    // Swift's Clang importer still needs the Windows deadlock workaround.
+    '-Xswiftc', '-Xcc', '-Xswiftc', '-Xclang',
+    '-Xswiftc', '-Xcc', '-Xswiftc', '-fno-implicit-modules-use-lock',
   ];
   @override
   List<String> get linkerArguments => const [];
@@ -82,7 +92,7 @@ final class WindowsSwiftPmHostPolicy implements SwiftPmHostPolicy {
   @override
   bool get captureBuildOutput => runner.log.isVerbose;
 
-  /// Implicit module locks are off here, so warm the module cache serially.
+  /// Warm the Swift importer's implicit modules in a single frontend.
   @override
   bool get warmsImplicitModules => true;
 

@@ -5,6 +5,7 @@
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/host/shared/swiftpm/apple_tool_shim_templates_posix.dart';
+import 'package:xcross/src/shared/swiftpm/command_policy.dart';
 import 'package:xcross/src/shared/swiftpm/host_policy.dart';
 import 'package:xcross/src/shared/swiftpm/ios_linker_compatibility.dart';
 import 'package:xcross/src/shared/swiftpm/manifest_compiler.dart';
@@ -29,7 +30,7 @@ abstract class PosixSwiftPmHostPolicy implements SwiftPmHostPolicy {
   @override
   List<String> get manifestArguments => const [];
   @override
-  List<String> get buildArguments => const [];
+  List<String> buildArguments(SwiftPmCommandPolicy policy) => const [];
   @override
   List<String> get optimizedDebugInfoArguments => const [];
   @override

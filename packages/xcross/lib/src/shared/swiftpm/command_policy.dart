@@ -57,5 +57,5 @@ final class SwiftBuildCommandPolicy implements SwiftPmCommandPolicy {
   Future<void> run({
     required Future<void> Function() build,
     required Future<bool> Function() repair,
-  }) async => build();
+  }) => build();
 }

@@ -15,19 +15,9 @@ const String moduleWarmupTargetName = 'XcrossModuleWarmup';
 
 /// Pre-builds the SDK's implicit Clang modules in a single compiler process.
 ///
-/// Windows builds run without Clang's implicit module locks, which deadlock
-/// there (see `SwiftPmBuildPlan.noImplicitModuleLockArguments`). Without the
-/// lock, every parallel frontend that imports `UIKit` builds `UIKit.pcm` and
-/// its whole closure (`CoreImage`, `ImageIO`, ...) itself, into the same
-/// module cache. On Windows the loser of that race cannot replace a `.pcm`
-/// the winner still holds open ("unable to open output file ... .pcm:
-/// operation not permitted"), or sees the same module twice ("module 'UIKit'
-/// is defined in both X and X").
-///
-/// Building one target that imports every SDK module the plugins use, before
-/// the parallel build starts, leaves each `.pcm` already in the cache. The
-/// parallel frontends then only read them, so there is nothing left to race
-/// on.
+/// On Windows the Swift importer runs without implicit module locks. Import
+/// SDK frameworks once before parallel Swift compilation. Standalone Clang
+/// tasks can use different module contexts and cannot rely on this warm-up.
 @internal
 final class SwiftPmModuleWarmup {
   SwiftPmModuleWarmup({required this.fileSystem});

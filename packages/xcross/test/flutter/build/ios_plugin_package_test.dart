@@ -31,6 +31,7 @@ import 'package:xcross/src/shared/swiftpm/backend.dart';
 import 'package:xcross/src/shared/swiftpm/binary_provenance.dart';
 import 'package:xcross/src/shared/swiftpm/checkout.dart';
 import 'package:xcross/src/shared/swiftpm/filesystem.dart';
+import 'package:xcross/src/shared/swiftpm/host_policy.dart';
 import 'package:xcross/src/shared/swiftpm/host_source_normalizer.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/shared/swiftpm/manifest_compiler.dart';
@@ -388,18 +389,20 @@ flutter:
       Future<String> fingerprint({
         required bool verbose,
         List<String> arguments = const [],
-      }) => _plugins.staging.discovery.incrementalBuildFingerprint(
-        extraSwiftBuildArguments: arguments,
-        plugins: [plugin],
-        flutterXcframework: framework.path,
-        deploymentTarget: const IosDeploymentTarget(
-          '15.0',
-          platform: IPhoneBuildPlatform(),
-        ),
-        verbose: verbose,
-        toolchainIdentity: 'swift',
-        sdkIdentity: 'sdk',
-      );
+        SwiftPmDiscovery<MacOSHost>? discovery,
+      }) =>
+          (discovery ?? _plugins.staging.discovery).incrementalBuildFingerprint(
+            extraSwiftBuildArguments: arguments,
+            plugins: [plugin],
+            flutterXcframework: framework.path,
+            deploymentTarget: const IosDeploymentTarget(
+              '15.0',
+              platform: IPhoneBuildPlatform(),
+            ),
+            verbose: verbose,
+            toolchainIdentity: 'swift',
+            sdkIdentity: 'sdk',
+          );
 
       expect(
         await fingerprint(verbose: true),
@@ -416,6 +419,29 @@ flutter:
       expect(
         await fingerprint(verbose: false, arguments: windows),
         isNot(await fingerprint(verbose: false, arguments: release)),
+      );
+      // Both hosts have empty fingerprintArguments. The compiler arguments
+      // themselves must invalidate a plugin built with a different lock policy.
+      final current = _plugins.staging.discovery;
+      SwiftPmDiscovery<MacOSHost> withHost(SwiftPmHostPolicy host) =>
+          SwiftPmDiscovery(
+            backend: current.backend,
+            hostPolicy: host,
+            sdkIdentity: current.sdkIdentity,
+            sdkRepository: current.sdkRepository,
+            toolchain: current.toolchain,
+          );
+      expect(
+        await fingerprint(
+          verbose: false,
+          discovery: withHost(_windowsRuntime.hostPolicy),
+        ),
+        isNot(
+          await fingerprint(
+            verbose: false,
+            discovery: withHost(const MacOSSwiftPmHostPolicy()),
+          ),
+        ),
       );
     });
   });
@@ -4234,7 +4260,9 @@ let package = Package(
         '-disable-round-trip-debug-types',
       ];
       expect(
-        _windowsRuntime.hostPolicy.buildArguments,
+        _windowsRuntime.hostPolicy.buildArguments(
+          _windowsRuntime.buildPlan.backend.commandPolicy,
+        ),
         isNot(contains(workaround.last)),
       );
       expect(arguments.sublist(arguments.length - 23), [
@@ -5487,7 +5515,7 @@ module FirebaseFirestore {
       },
     );
 
-    test('drops Clang implicit module locks only on Windows', () {
+    test('Swift Build keeps standalone Clang module locking on Windows', () {
       List<String> argumentsFor(SwiftPmRuntime runtime) =>
           runtime.buildPlan.swiftBuildArguments(
             packageDir: 'plugins',
@@ -5501,29 +5529,34 @@ module FirebaseFirestore {
             toolsetPath: 'toolset.json',
           );
 
-      // Clang's lock protocol hangs competing frontends on Windows, so
-      // the C/Objective-C targets and Swift's own frontend both opt out.
-      expect(
-        argumentsFor(_windowsRuntime),
-        containsAllInOrder([
-          '-Xcc',
-          '-Xclang',
-          '-Xcc',
-          '-fno-implicit-modules-use-lock',
-          '-Xswiftc',
-          '-Xcc',
-          '-Xswiftc',
-          '-Xclang',
-          '-Xswiftc',
-          '-Xcc',
-          '-Xswiftc',
-          '-fno-implicit-modules-use-lock',
-        ]),
+      const noLock = '-fno-implicit-modules-use-lock';
+      const importer = [
+        '-Xswiftc',
+        '-Xcc',
+        '-Xswiftc',
+        '-Xclang',
+        '-Xswiftc',
+        '-Xcc',
+        '-Xswiftc',
+        noLock,
+      ];
+      final swiftBuild = argumentsFor(_windowsRuntime);
+      expect(swiftBuild.where((arg) => arg == noLock), hasLength(1));
+      final end = swiftBuild.indexOf(noLock) + 1;
+      expect(swiftBuild.sublist(end - importer.length, end), importer);
+
+      const native = NativeSwiftPmBackend();
+      final nativeArgs = argumentsFor(
+        testWindowsSwiftPmRuntime(backend: native),
       );
-      // POSIX hosts keep the lock so parallel builds still share work.
       expect(
-        argumentsFor(_swiftPmRuntime),
-        isNot(contains('-fno-implicit-modules-use-lock')),
+        nativeArgs,
+        containsAllInOrder(['-Xcc', '-Xclang', '-Xcc', noLock, ...importer]),
+      );
+      expect(argumentsFor(_swiftPmRuntime), isNot(contains(noLock)));
+      expect(
+        argumentsFor(testSwiftPmRuntime(backend: native)),
+        isNot(contains(noLock)),
       );
     });
 

@@ -35,26 +35,6 @@ final class SwiftPmBuildPlan<T extends PlatformHostInterface> {
   final ProcessRunner<T> runner;
   final OpenAppleMacrosServer<T> macroServer;
 
-  /// Disables Clang's implicit-module lock files, whose POSIX lock
-  /// protocol deadlocks competing frontends on Windows.
-  ///
-  /// Applied to the C/Objective-C targets and to Swift's own frontend,
-  /// which builds implicit Clang modules through the same cache.
-  static const List<String> noImplicitModuleLockArguments = [
-    '-Xcc',
-    '-Xclang',
-    '-Xcc',
-    '-fno-implicit-modules-use-lock',
-    '-Xswiftc',
-    '-Xcc',
-    '-Xswiftc',
-    '-Xclang',
-    '-Xswiftc',
-    '-Xcc',
-    '-Xswiftc',
-    '-fno-implicit-modules-use-lock',
-  ];
-
   static const String planOnlyTarget = '__xcross_plan_only__';
 
   /// Adapts [arguments] for a single-target `--target <target>` build,
@@ -273,7 +253,7 @@ final class SwiftPmBuildPlan<T extends PlatformHostInterface> {
       if (toolsetPath != null) ...['--toolset', toolsetPath],
       '--scratch-path',
       scratchPath,
-      ...hostPolicy.buildArguments,
+      ...hostPolicy.buildArguments(backend.commandPolicy),
       ...interopSearchPaths,
       ...macroServerArguments,
       if (xcodeTarget == null) ...[

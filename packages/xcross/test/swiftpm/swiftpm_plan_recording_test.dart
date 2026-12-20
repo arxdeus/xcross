@@ -227,9 +227,9 @@ void _moduleCacheRaceTests() {
         var calls = 0;
         final failure = CliError(message);
         await expectLater(
-          execution().runWithRetries(fixture.command, () async {
+          execution().runWithRetries(fixture.command, () {
             calls++;
-            throw failure;
+            return Future<void>.error(failure);
           }),
           throwsA(same(failure)),
         );

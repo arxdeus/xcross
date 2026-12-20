@@ -4,6 +4,7 @@
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/swiftpm/command_policy.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
 
 @internal
@@ -16,7 +17,7 @@ abstract interface class SwiftPmHostPolicy {
   String get packageTool;
   String get buildTool;
   List<String> get manifestArguments;
-  List<String> get buildArguments;
+  List<String> buildArguments(SwiftPmCommandPolicy policy);
 
   /// Extra SwiftPM arguments for optimized builds that explicitly request -g.
   List<String> get optimizedDebugInfoArguments;
