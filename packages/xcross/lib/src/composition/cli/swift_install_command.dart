@@ -12,6 +12,7 @@ import 'package:dart_mobile_device/target/iphone/device/pymd/pymd.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/composition/cli/swift_backend_option.dart';
 import 'package:xcross/src/composition/cli/swift_build_command.dart';
+import 'package:xcross/src/composition/cli/swift_simulator.dart';
 import 'package:xcross/src/composition/ios_target.dart';
 import 'package:xcross/src/shared/cli/device_selection.dart';
 import 'package:xcross/src/shared/cli/internal/parsed_command.dart';
@@ -38,6 +39,13 @@ typedef SwiftInstallDevice =
 @internal
 @CliOptions()
 final class SwiftInstallArgs {
+  @CliOption(
+    defaultsTo: 'iphone',
+    allowed: ['iphone', 'simulator'],
+    help: 'Target platform. Simulator requires --udid of a booted simulator.',
+  )
+  late String targetPlatform;
+
   @swiftBackendOption
   late String? swiftBackend;
 
@@ -102,7 +110,8 @@ final class SwiftInstallArgs {
 final class SwiftInstallCommand<T extends PlatformHostInterface>
     extends ParsedCommand<SwiftInstallArgs, void> {
   SwiftInstallCommand(this.runtime, this.pymd)
-    : _packOverride = null,
+    : _simctl = simulatorTool(runtime.runner),
+      _packOverride = null,
       _installOverride = null;
 
   /// Replaces the build and device install, so tests can observe what the
@@ -113,7 +122,9 @@ final class SwiftInstallCommand<T extends PlatformHostInterface>
     this.pymd, {
     required SwiftCliPackOperation packOperation,
     required SwiftInstallDevice installDevice,
-  }) : _packOverride = packOperation,
+    Simctl? simctl,
+  }) : _simctl = simctl ?? simulatorTool(runtime.runner),
+       _packOverride = packOperation,
        _installOverride = installDevice;
 
   @override
@@ -126,6 +137,7 @@ final class SwiftInstallCommand<T extends PlatformHostInterface>
 
   final XcrossRuntime<T> runtime;
   final Pymd pymd;
+  final Simctl _simctl;
   final SwiftCliPackOperation? _packOverride;
   final SwiftInstallDevice? _installOverride;
 
@@ -134,7 +146,7 @@ final class SwiftInstallCommand<T extends PlatformHostInterface>
 
   @override
   String get description =>
-      'Build, sign, and install a persistent Swift/Xcode iOS app on a device.';
+      'Install a Swift/Xcode iOS app on a device or simulator.';
 
   String? get _deviceSelector => options.udid ?? options.deviceId;
 
@@ -145,9 +157,12 @@ final class SwiftInstallCommand<T extends PlatformHostInterface>
   );
 
   Future<PackResult> _pack(SwiftBuildOptions buildOptions) =>
-      _packOverride?.call(options: buildOptions, targetPlatform: 'iphone') ??
+      _packOverride?.call(
+        options: buildOptions,
+        targetPlatform: options.targetPlatform,
+      ) ??
       composeBuildFeatures(
-        'iphone',
+        options.targetPlatform,
         runtime,
         swiftBackend: buildOptions.swiftBackend,
       ).swiftAppOperation.pack(options: buildOptions);
@@ -209,6 +224,9 @@ final class SwiftInstallCommand<T extends PlatformHostInterface>
   Future<void> run() async {
     if (options.verbose) runtime.log.setVerbose();
 
+    final simulatorId = options.targetPlatform == 'simulator'
+        ? await checkSimulator(argResults!, _simctl, usageException)
+        : null;
     final projectRoot = runtime.host.paths.context.current;
     final String appPath;
     final String bundleId;
@@ -258,6 +276,11 @@ final class SwiftInstallCommand<T extends PlatformHostInterface>
       );
     }
 
+    if (simulatorId != null) {
+      await _simctl(['install', simulatorId, appPath]);
+      runtime.log.logDone('Installed $bundleId on simulator $simulatorId');
+      return;
+    }
     final installed = await _install(
       appPath: appPath,
       bundleId: bundleId,
