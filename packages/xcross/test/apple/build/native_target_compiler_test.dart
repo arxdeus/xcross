@@ -11,6 +11,7 @@ import 'package:meta/meta.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/apple/build/command_line_spiller.dart';
 import 'package:xcross/src/shared/apple/build/native_target_compiler.dart';
+import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_build_helpers.dart';
 
 import '../../swift_app/builder/support/swift_builder_fixtures.dart';
@@ -178,6 +179,23 @@ void main() {
           '-emit-objc-header-path',
           output.generatedObjcHeaderPath,
         ]),
+      );
+
+      // <swift/bridging> from the SDK bundle's toolchain, after the SDK's
+      // headers, for Swift's Clang importer and for C++ sources.
+      final toolchainInclude = darwinToolchainIncludeDir(
+        toolchain.sdkBundlePath!,
+      );
+      expect(
+        swiftCompile.arguments,
+        containsAllInOrder(['-Xcc', '-idirafter', '-Xcc', toolchainInclude]),
+      );
+      final cxxCompile = harness.processHandler.invocations.firstWhere(
+        (i) => i.arguments.contains(cxxFile),
+      );
+      expect(
+        cxxCompile.arguments,
+        containsAllInOrder(['-idirafter', toolchainInclude]),
       );
 
       final objcCompile = harness.processHandler.invocations.firstWhere(

@@ -5,6 +5,7 @@
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
 import 'package:xcross/src/shared/swiftpm/apple_tool_shims.dart';
 import 'package:xcross/src/shared/swiftpm/build_execution.dart';
 import 'package:xcross/src/shared/swiftpm/build_plan.dart';
@@ -78,13 +79,25 @@ final class SwiftPmBackendSetup {
     required String swiftSdksPath,
     required String triple,
     String? header,
+    String? sdkBundle,
   }) : this(
          sdk: sdk,
          arguments: ['--swift-sdks-path', swiftSdksPath, '--swift-sdk', triple],
          clangArguments: [
            if (header != null) ...['-Xcc', '-include', '-Xcc', header],
+           if (sdkBundle != null) ...toolchainHeaderArguments(sdkBundle),
          ],
        );
+
+  /// `<swift/bridging>` (SWIFT_NAME, SWIFT_SHARED_REFERENCE, ...) for C++
+  /// targets and for Swift's Clang importer, found where Apple's clang finds
+  /// it: after the SDK's headers.
+  static List<String> toolchainHeaderArguments(String sdkBundle) => [
+    '-Xcc',
+    '-idirafter',
+    '-Xcc',
+    darwinToolchainIncludeDir(sdkBundle),
+  ];
 
   final String sdk;
   final List<String> arguments;
@@ -182,6 +195,9 @@ final class SwiftBuildBackend implements SwiftPmBackend {
         '-Xswiftc',
         '-enable-cross-import-overlays',
       ],
+      clangArguments: SwiftPmBackendSetup.toolchainHeaderArguments(
+        inputs.sdkBundle,
+      ),
     );
   }
 
@@ -254,6 +270,7 @@ final class NativeSwiftPmBackend implements SwiftPmBackend {
     header: await inputs.plan.writeObjectiveCCompatibilityHeader(
       inputs.outputDir,
     ),
+    sdkBundle: inputs.sdkBundle,
   );
 
   @override

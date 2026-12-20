@@ -18,6 +18,7 @@ import 'package:path/path.dart' as p;
 import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/host/macos/swiftpm/swiftpm_host_policy.dart';
+import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
 import 'package:xcross/src/shared/errors/build_error.dart';
 import 'package:xcross/src/shared/flutter/build/ios_plugin_package.dart';
 import 'package:xcross/src/shared/flutter/build/ios_plugins.dart';
@@ -4328,6 +4329,7 @@ let package = Package(
           swiftSdksPath: 'xcross-swift-sdks',
           triple: 'arm64-apple-ios',
           header: 'objective-c-compatibility.h',
+          sdkBundle: 'xcross-swift-sdks/darwin.artifactbundle',
         ),
         frameworkSearchPaths: ['Flutter.xcframework/ios-arm64'],
         toolsetPath: 'toolset.json',
@@ -4403,6 +4405,16 @@ let package = Package(
           '-include',
           '-Xcc',
           'objective-c-compatibility.h',
+        ]),
+      );
+      // <swift/bridging>, after the SDK's headers as Apple's clang has it.
+      expect(
+        arguments,
+        containsAllInOrder([
+          '-Xcc',
+          '-idirafter',
+          '-Xcc',
+          darwinToolchainIncludeDir('xcross-swift-sdks/darwin.artifactbundle'),
         ]),
       );
       expect(

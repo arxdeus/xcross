@@ -26,6 +26,21 @@ String darwinSwiftResourceDir(String darwinSdkBundle) => p.join(
   'swift',
 );
 
+/// The Darwin SDK bundle's toolchain header directory
+/// (`.../XcodeDefault.xctoolchain/usr/include`), home of Swift's
+/// `<swift/bridging>`. Apple's clang searches it after the SDK's own headers;
+/// a cross host's clang and Swift's Clang importer do not, so it is passed
+/// with `-idirafter` to keep that order.
+@internal
+String darwinToolchainIncludeDir(String darwinSdkBundle) => p.join(
+  darwinSdkBundle,
+  'Developer',
+  'Toolchains',
+  'XcodeDefault.xctoolchain',
+  'usr',
+  'include',
+);
+
 /// The clang built-in headers directory (`stdarg.h`, etc.) inside a Swift
 /// resource directory, or null when absent.
 @internal
