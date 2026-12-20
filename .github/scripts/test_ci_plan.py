@@ -72,7 +72,9 @@ class PlanTests(unittest.TestCase):
         self.assertCountEqual(matrix('flutter-build'), [hosts[h] for h in cross])
         self.assertCountEqual(matrix('compose-build'), [hosts[h] for h in cross if h.endswith('x64')])
         self.assertCountEqual(matrix('native-host'), [hosts['linux-arm64'], hosts['macos-arm64']])
+        self.assertIn(f"runs-on: {hosts['macos-arm64']}\n", job('swift-example-simulator'))
         cases = {'flutter.aot.reference', 'flutter.aot.parity', 'flutter.sim.native', 'compose.sim.native',
+                 'swift.sim.native.swiftuicxx',
                  'native-host.linux-arm64', 'native-host.macos-arm64', 'scene.ios27.flutter', 'scene.ios27.compose'}
         for host in cross:
             cases.update((f'flutter.cross.{host}', f'flutter.sim.cross.{host}'))
@@ -88,7 +90,7 @@ class PlanTests(unittest.TestCase):
         self.assertCountEqual(ci_plan.cases(policy, BOTH), cases)
         for family in BOTH:
             selected = ci_plan.cases(policy, {family})
-            self.assertCountEqual(selected, [c for c in cases if c.startswith((family + '.', 'native-host.', 'scene.'))])
+            self.assertCountEqual(selected, [c for c in cases if c.startswith((family + '.', 'swift.', 'native-host.', 'scene.'))])
         for name, group in policy['groups'].items():
             block = job(name)
             for dep in group.get('needs', []):
@@ -118,13 +120,15 @@ class PlanTests(unittest.TestCase):
                     output.write_text('')
                     env = dict(os.environ, GITHUB_OUTPUT=str(output), GATE='success', PLAN_ID='test',
                                FLUTTER='true', COMPOSE='true', HOST='success', SCENE='success',
-                               CASE='success', SIBLING='success', RESULTS='build:success smoke:success')
+                               SWIFT_EXAMPLE='success', CASE='success', SIBLING='success',
+                               RESULTS='build:success smoke:success')
                     result = subprocess.run(['bash', '-c', textwrap.dedent(script)], capture_output=True,
                                             env={**env, **changes})
                     self.assertEqual(result.returncode == 0, success, changes)
                     self.assertEqual(output.read_text(), 'passed=true\n' if success else '')
                 check(True)
-                check(True, FLUTTER='false', COMPOSE='false', HOST='skipped', SCENE='skipped', RESULTS='build:skipped')
+                check(True, FLUTTER='false', COMPOSE='false', HOST='skipped', SCENE='skipped',
+                      SWIFT_EXAMPLE='skipped', RESULTS='build:skipped')
                 check(True, SCENE='failure', SIBLING='failure')
                 check(False, SCENE='failure')
                 check(False, CASE='failure')
@@ -134,6 +138,10 @@ class PlanTests(unittest.TestCase):
                 check(False, PLAN_ID='')
                 check(False, COMPOSE='')
                 check(False, HOST='skipped')
+                for status in ('failure', 'cancelled', 'skipped'):
+                    check(False, SWIFT_EXAMPLE=status)
+                check(False, FLUTTER='false', COMPOSE='false', HOST='skipped', SCENE='skipped',
+                      RESULTS='build:skipped')
 
 
 if __name__ == '__main__':

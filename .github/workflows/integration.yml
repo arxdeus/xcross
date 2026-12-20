@@ -1584,6 +1584,83 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+  swift-example-simulator:
+    name: SwiftUICxx simulator (Xcode reference)
+    concurrency:
+      group: integration-${{ github.run_id }}-mac-simulator
+      queue: max
+    needs: gate
+    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' && (needs.gate.outputs.flutter == 'true' || needs.gate.outputs.compose == 'true')
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+          persist-credentials: false
+
+      - name: Update example submodule
+        run: git submodule update --init --checkout examples
+
+      - name: Select Xcode with Swift 6.2 or newer and an iOS runtime
+        uses: ./.github/actions/configure-xcode
+        with:
+          minimum-sdk: '26.0'
+
+      # Use the untouched project as the reference while xcross support for this
+      # fixture is tracked in #303 and #305.
+      - name: Build SwiftUICxx for the ARM64 iOS simulator
+        shell: bash
+        working-directory: examples/swiftui_cxx_package_example
+        run: |
+          set -euo pipefail
+          logs="$RUNNER_TEMP/ios-simulator-smoke"
+          mkdir -p "$logs"
+          xcodebuild -project SwiftUICxx.xcodeproj -scheme SwiftUICxx \
+            -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/swiftuicxx-derived-data" ARCHS=arm64 build \
+            2>&1 | tee "$logs/build.log"
+
+      - name: Verify the bundle and launch SwiftUICxx headlessly
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/swiftuicxx-derived-data/Build/Products/Debug-iphonesimulator/SwiftUICxx.app"
+          test -x "$app/Extensions/Report.appex/Report" || { echo '::error::Missing ExtensionKit executable'; exit 1; }
+          test -s "$app/de.lproj/Localizable.strings" || { echo '::error::Missing compiled German string catalog'; exit 1; }
+          python3 .github/scripts/simulator_smoke.py "$app" \
+            --output "$RUNNER_TEMP/ios-simulator-smoke/swiftuicxx" --require-scene-lifecycle
+
+      - name: Stage simulator screenshots for the report
+        if: success()
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: simulator-report-swift-native
+          path: |
+            ${{ runner.temp }}/ios-simulator-smoke/*/screenshot.png
+            ${{ runner.temp }}/ios-simulator-smoke/*/result.json
+          if-no-files-found: warn
+          retention-days: 1
+
+      - name: Upload the screenshot for the report link
+        if: success()
+        continue-on-error: true
+        uses: ./.github/actions/simulator-screenshot
+        with:
+          screenshot: ${{ runner.temp }}/ios-simulator-smoke/swiftuicxx/screenshot.png
+          slug: swift-native-swiftuicxx
+
+      - name: Upload simulator evidence
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: swift-example-ios-simulator-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ios-simulator-smoke
+          if-no-files-found: warn
+          retention-days: 7
+
   scene-lifecycle:
     name: iOS 27 scene lifecycle
     concurrency:
@@ -2008,7 +2085,7 @@ jobs:
     continue-on-error: true
     timeout-minutes: 10
     # Waits on every test job so the report can list all failed jobs.
-    needs: [gate, flutter-build, flutter-simulator, flutter-example-simulator-run, compose-simulator, scene-lifecycle, compose-build, native-host]
+    needs: [gate, flutter-build, flutter-simulator, flutter-example-simulator-run, compose-simulator, swift-example-simulator, scene-lifecycle, compose-build, native-host]
     if: ${{ !cancelled() && needs.gate.outputs.trusted == 'true' && (needs.gate.outputs.flutter == 'true' || needs.gate.outputs.compose == 'true') }}
     runs-on: ubuntu-24.04
     permissions:
@@ -2133,7 +2210,7 @@ jobs:
 
   verdict:
     name: Verdict
-    needs: [gate, flutter-build, flutter-aot-reference, flutter-aot-parity, flutter-aot-run, flutter-simulator, flutter-example-simulator-run, scene-lifecycle, native-host]
+    needs: [gate, flutter-build, flutter-aot-reference, flutter-aot-parity, flutter-aot-run, flutter-simulator, flutter-example-simulator-run, scene-lifecycle, native-host, swift-example-simulator]
     if: ${{ always() && needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -2150,6 +2227,7 @@ jobs:
           FLUTTER: ${{ needs.gate.outputs.flutter }}
           COMPOSE: ${{ needs.gate.outputs.compose }}
           HOST: ${{ needs.native-host.result }}
+          SWIFT_EXAMPLE: ${{ needs.swift-example-simulator.result }}
           SCENE: ${{ needs.scene-lifecycle.result }}
           CASE: ${{ needs.scene-lifecycle.outputs.flutter }}
           SIBLING: ${{ needs.scene-lifecycle.outputs.compose }}
@@ -2165,11 +2243,13 @@ jobs:
           [[ "$GATE" == success && -n "$PLAN_ID" && "$FLUTTER" =~ ^(true|false)$ && "$COMPOSE" =~ ^(true|false)$ ]] ||
             { echo '::error::plan_invalid'; exit 1; }
           if [[ "$FLUTTER" == true || "$COMPOSE" == true ]]; then
+            [[ "$SWIFT_EXAMPLE" == success ]] ||
+              { echo "::error::swift-example-simulator=$SWIFT_EXAMPLE"; exit 1; }
             [[ "$HOST" == success && "$CASE" == success &&
                ( "$SCENE" == success || ( "$SCENE" == failure && "$SIBLING" == failure ) ) ]] ||
               { echo "::error::native-host=$HOST scene-lifecycle=$SCENE case=$CASE"; exit 1; }
           else
-            [[ "$HOST" == skipped && "$SCENE" == skipped ]]
+            [[ "$HOST" == skipped && "$SCENE" == skipped && "$SWIFT_EXAMPLE" == skipped ]]
           fi
           expected=skipped
           if [[ "$FLUTTER" == true ]]; then expected=success; fi
@@ -2181,7 +2261,7 @@ jobs:
 
   compose-verdict:
     name: Compose verdict
-    needs: [gate, compose-build, compose-simulator, scene-lifecycle, native-host]
+    needs: [gate, compose-build, compose-simulator, scene-lifecycle, native-host, swift-example-simulator]
     if: ${{ always() && needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -2198,6 +2278,7 @@ jobs:
           FLUTTER: ${{ needs.gate.outputs.flutter }}
           COMPOSE: ${{ needs.gate.outputs.compose }}
           HOST: ${{ needs.native-host.result }}
+          SWIFT_EXAMPLE: ${{ needs.swift-example-simulator.result }}
           SCENE: ${{ needs.scene-lifecycle.result }}
           CASE: ${{ needs.scene-lifecycle.outputs.compose }}
           SIBLING: ${{ needs.scene-lifecycle.outputs.flutter }}
@@ -2209,11 +2290,13 @@ jobs:
           [[ "$GATE" == success && -n "$PLAN_ID" && "$FLUTTER" =~ ^(true|false)$ && "$COMPOSE" =~ ^(true|false)$ ]] ||
             { echo '::error::plan_invalid'; exit 1; }
           if [[ "$FLUTTER" == true || "$COMPOSE" == true ]]; then
+            [[ "$SWIFT_EXAMPLE" == success ]] ||
+              { echo "::error::swift-example-simulator=$SWIFT_EXAMPLE"; exit 1; }
             [[ "$HOST" == success && "$CASE" == success &&
                ( "$SCENE" == success || ( "$SCENE" == failure && "$SIBLING" == failure ) ) ]] ||
               { echo "::error::native-host=$HOST scene-lifecycle=$SCENE case=$CASE"; exit 1; }
           else
-            [[ "$HOST" == skipped && "$SCENE" == skipped ]]
+            [[ "$HOST" == skipped && "$SCENE" == skipped && "$SWIFT_EXAMPLE" == skipped ]]
           fi
           expected=skipped
           if [[ "$COMPOSE" == true ]]; then expected=success; fi
