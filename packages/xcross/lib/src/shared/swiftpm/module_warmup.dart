@@ -15,9 +15,9 @@ const String moduleWarmupTargetName = 'XcrossModuleWarmup';
 
 /// Pre-builds the SDK's implicit Clang modules in a single compiler process.
 ///
-/// On Windows the Swift importer runs without implicit module locks. Import
-/// SDK frameworks once before parallel Swift compilation. Standalone Clang
-/// tasks can use different module contexts and cannot rely on this warm-up.
+/// Import SDK frameworks before parallel Swift compilation to reduce cache
+/// contention. Standalone Clang tasks and dependency scans can use different
+/// module contexts and cannot rely on this warm-up for synchronization.
 @internal
 final class SwiftPmModuleWarmup {
   SwiftPmModuleWarmup({required this.fileSystem});

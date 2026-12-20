@@ -53,17 +53,27 @@ final class WindowsSwiftPmHostPolicy implements SwiftPmHostPolicy {
     '--disable-automatic-resolution',
     '-Xswiftc',
     '-no-verify-emitted-module-interface',
-    // Swift Build's parallel CompileC tasks must coordinate writes to the
-    // same PCM. Keep the native SwiftPM lock workaround off that path.
+    // Keep the native SwiftPM deadlock workaround local to that backend.
     if (policy is NativeCommandPolicy) ...[
       '-Xcc',
       '-Xclang',
       '-Xcc',
       '-fno-implicit-modules-use-lock',
+      '-Xswiftc',
+      '-Xcc',
+      '-Xswiftc',
+      '-Xclang',
+      '-Xswiftc',
+      '-Xcc',
+      '-Xswiftc',
+      '-fno-implicit-modules-use-lock',
+    ] else if (policy is SwiftBuildCommandPolicy) ...[
+      // Run each dependency scan in swift-frontend rather than sharing a
+      // scanner in swift-build.exe. The frontends still share the PCM cache
+      // with other jobs, so leave Clang's module locks enabled.
+      '-Xswiftc',
+      '-nonlib-dependency-scanner',
     ],
-    // Swift's Clang importer still needs the Windows deadlock workaround.
-    '-Xswiftc', '-Xcc', '-Xswiftc', '-Xclang',
-    '-Xswiftc', '-Xcc', '-Xswiftc', '-fno-implicit-modules-use-lock',
   ];
   @override
   List<String> get linkerArguments => const [];
@@ -92,7 +102,7 @@ final class WindowsSwiftPmHostPolicy implements SwiftPmHostPolicy {
   @override
   bool get captureBuildOutput => runner.log.isVerbose;
 
-  /// Warm the Swift importer's implicit modules in a single frontend.
+  /// Prime the Swift importer before parallel compilation.
   @override
   bool get warmsImplicitModules => true;
 
