@@ -5515,50 +5515,66 @@ module FirebaseFirestore {
       },
     );
 
-    test('Swift Build keeps standalone Clang module locking on Windows', () {
-      List<String> argumentsFor(SwiftPmRuntime runtime) =>
-          runtime.buildPlan.swiftBuildArguments(
-            packageDir: 'plugins',
-            scratchPath: 'scratch',
-            setup: SwiftPmBackendSetup.installed(
-              sdk: 'iPhoneOS.sdk',
-              swiftSdksPath: 'xcross-swift-sdks',
-              triple: 'arm64-apple-ios',
-            ),
-            frameworkSearchPaths: ['Flutter.xcframework/ios-arm64'],
-            toolsetPath: 'toolset.json',
-          );
+    test(
+      'Windows Swift Build keeps Clang locks and uses external scanning',
+      () {
+        List<String> argumentsFor(SwiftPmRuntime runtime) =>
+            runtime.buildPlan.swiftBuildArguments(
+              packageDir: 'plugins',
+              scratchPath: 'scratch',
+              setup: SwiftPmBackendSetup.installed(
+                sdk: 'iPhoneOS.sdk',
+                swiftSdksPath: 'xcross-swift-sdks',
+                triple: 'arm64-apple-ios',
+              ),
+              frameworkSearchPaths: ['Flutter.xcframework/ios-arm64'],
+              toolsetPath: 'toolset.json',
+            );
 
-      const noLock = '-fno-implicit-modules-use-lock';
-      const importer = [
-        '-Xswiftc',
-        '-Xcc',
-        '-Xswiftc',
-        '-Xclang',
-        '-Xswiftc',
-        '-Xcc',
-        '-Xswiftc',
-        noLock,
-      ];
-      final swiftBuild = argumentsFor(_windowsRuntime);
-      expect(swiftBuild.where((arg) => arg == noLock), hasLength(1));
-      final end = swiftBuild.indexOf(noLock) + 1;
-      expect(swiftBuild.sublist(end - importer.length, end), importer);
+        const noLock = '-fno-implicit-modules-use-lock';
+        const scanner = '-nonlib-dependency-scanner';
+        final swiftBuild = argumentsFor(_windowsRuntime);
+        expect(swiftBuild, isNot(contains(noLock)));
+        expect(swiftBuild.where((arg) => arg == scanner), hasLength(1));
+        final scannerIndex = swiftBuild.indexOf(scanner);
+        expect(scannerIndex, greaterThan(0));
+        expect(swiftBuild[scannerIndex - 1], '-Xswiftc');
 
-      const native = NativeSwiftPmBackend();
-      final nativeArgs = argumentsFor(
-        testWindowsSwiftPmRuntime(backend: native),
-      );
-      expect(
-        nativeArgs,
-        containsAllInOrder(['-Xcc', '-Xclang', '-Xcc', noLock, ...importer]),
-      );
-      expect(argumentsFor(_swiftPmRuntime), isNot(contains(noLock)));
-      expect(
-        argumentsFor(testSwiftPmRuntime(backend: native)),
-        isNot(contains(noLock)),
-      );
-    });
+        const native = NativeSwiftPmBackend();
+        final nativeArgs = argumentsFor(
+          testWindowsSwiftPmRuntime(backend: native),
+        );
+        expect(nativeArgs, isNot(contains(scanner)));
+        expect(nativeArgs.where((arg) => arg == noLock), hasLength(2));
+        const clang = ['-Xcc', '-Xclang', '-Xcc', noLock];
+        const importer = [
+          '-Xswiftc',
+          '-Xcc',
+          '-Xswiftc',
+          '-Xclang',
+          '-Xswiftc',
+          '-Xcc',
+          '-Xswiftc',
+          noLock,
+        ];
+        final clangEnd = nativeArgs.indexOf(noLock) + 1;
+        final importerEnd = nativeArgs.lastIndexOf(noLock) + 1;
+        expect(nativeArgs.sublist(clangEnd - clang.length, clangEnd), clang);
+        expect(
+          nativeArgs.sublist(importerEnd - importer.length, importerEnd),
+          importer,
+        );
+
+        for (final runtime in [
+          _swiftPmRuntime,
+          testSwiftPmRuntime(backend: native),
+        ]) {
+          final args = argumentsFor(runtime);
+          expect(args, isNot(contains(noLock)));
+          expect(args, isNot(contains(scanner)));
+        }
+      },
+    );
 
     test(
       'resolves with package options before the resolve subcommand',
