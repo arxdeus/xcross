@@ -51,12 +51,15 @@ void main() {
       final execSrc = p.join(root.path, 'built', 'Demo');
       final fwSrc = p.join(root.path, 'built', 'DynKit.framework');
       final extSrc = p.join(root.path, 'built', 'Share.appex');
+      final reportSrc = p.join(root.path, 'built', 'Report.appex');
       final appDest = p.join(root.path, 'out', 'Demo.app');
 
       Directory(p.join(fwSrc, 'Headers')).createSync(recursive: true);
       Directory(p.join(fwSrc, 'Modules')).createSync(recursive: true);
       Directory(p.dirname(execSrc)).createSync(recursive: true);
       Directory(extSrc).createSync(recursive: true);
+      Directory(reportSrc).createSync(recursive: true);
+      File(p.join(reportSrc, 'Report')).writeAsBytesSync(linkableMachO());
 
       File(execSrc).writeAsBytesSync(linkableMachO());
       File(p.join(fwSrc, 'Headers', 'DynKit.h')).writeAsStringSync('// header');
@@ -96,6 +99,13 @@ void main() {
           dynamicFrameworks: [fwSrc],
           extensions: [
             AppleEmbeddedBundle(sourcePath: extSrc, bundleName: 'Share.appex'),
+            AppleEmbeddedBundle(
+              sourcePath: reportSrc,
+              bundleName: 'Report.appex',
+              extensionDirectory: AppleExtensionDirectory.forProductType(
+                'com.apple.product-type.extensionkit-extension',
+              ),
+            ),
           ],
           embedSwiftBackDeployLibraries: false,
           embedsEntitlements: true,
@@ -126,6 +136,16 @@ void main() {
       );
 
       expect(out, appDest);
+      expect(
+        File(
+          p.join(appDest, 'Extensions', 'Report.appex', 'Report'),
+        ).existsSync(),
+        isTrue,
+      );
+      expect(
+        Directory(p.join(appDest, 'PlugIns', 'Report.appex')).existsSync(),
+        isFalse,
+      );
       expect(events, [
         'resources',
         'entitled:Share',
