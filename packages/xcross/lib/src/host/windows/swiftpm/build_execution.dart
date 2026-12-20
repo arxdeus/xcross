@@ -72,28 +72,31 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
     SwiftPmBuildCommand command,
     Future<void> Function() build,
   ) {
+    // A rebuild after plan repair shares the same cache retry budget.
     var attempt = 1;
+
+    Future<void> buildWithModuleCacheRetries() async {
+      while (true) {
+        try {
+          return await build();
+        } on Object catch (error) {
+          final canRetry =
+              attempt < moduleCacheRaceAttempts && isModuleCacheRace(error);
+          if (!canRetry) rethrow;
+
+          runner.log.logTrace(
+            'swift build lost a Clang module cache race (attempt $attempt of '
+            '$moduleCacheRaceAttempts), clearing the module cache and retrying',
+          );
+          await _clearModuleCache(command);
+          attempt++;
+        }
+      }
+    }
+
+    final isNative = command.policy is NativeCommandPolicy;
     return command.policy.run(
-      build: command.policy is NativeCommandPolicy
-          ? () async {
-              while (true) {
-                try {
-                  return await build();
-                } on Object catch (error) {
-                  if (attempt >= moduleCacheRaceAttempts ||
-                      !isModuleCacheRace(error)) {
-                    rethrow;
-                  }
-                  runner.log.logTrace(
-                    'swift build lost a Clang module cache race (attempt $attempt of '
-                    '$moduleCacheRaceAttempts), clearing the module cache and retrying',
-                  );
-                  await _clearModuleCache(command);
-                  attempt++;
-                }
-              }
-            }
-          : build,
+      build: isNative ? buildWithModuleCacheRetries : build,
       repair: () => repair.repairWindowsGeneratedBuildFiles(
         command.scratchPath,
         command.targetBuildDir,
