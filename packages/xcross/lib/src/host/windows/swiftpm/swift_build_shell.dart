@@ -34,9 +34,10 @@ Future<Map<String, String>> swiftBuildShellEnvironment(
   if (inherited == null || !paths.isAbsolute(inherited)) {
     return command.environment;
   }
-  final shell =
+  final isNestedBuild =
       paths.basenameWithoutExtension(inherited).toLowerCase() ==
-          swiftBuildShellName
+      swiftBuildShellName;
+  final shell = isNestedBuild
       ? _shellPolicy(host, inherited)['shell']! as String
       : inherited;
   final policy = {'shell': shell, 'products': command.targetBuildDir};
@@ -76,9 +77,10 @@ int runSwiftBuildShell(
   final paths = host.paths;
   final policy = _shellPolicy(host, executable);
   final products = policy['products']! as String;
-  if (arguments.length == 5 &&
-      paths.context.equals(paths.context.dirname(arguments[3]), products) &&
-      touchSwiftBuildBundle(arguments)) {
+  final targetsProduct =
+      arguments.length == 5 &&
+      paths.context.equals(paths.context.dirname(arguments[3]), products);
+  if (targetsProduct && touchSwiftBuildBundle(arguments)) {
     return 0;
   }
   return forwardSwiftBuildShell(policy['shell']! as String);

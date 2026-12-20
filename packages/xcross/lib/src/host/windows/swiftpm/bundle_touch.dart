@@ -15,55 +15,60 @@ import 'package:meta/meta.dart';
 bool touchSwiftBuildBundle(List<String> arguments) {
   if (arguments case ['/c', 'copy', '/b', final path, '+,,']) {
     final paths = WindowsPaths();
-    if (!paths.context.isAbsolute(path) ||
-        !path.endsWith('.bundle') ||
-        path.contains('\x00')) {
-      return false;
-    }
+    final isBundlePath =
+        paths.context.isAbsolute(path) &&
+        path.endsWith('.bundle') &&
+        !path.contains('\x00');
+    if (!isBundlePath) return false;
+
     final native = paths.ioPath(path);
     if (!Directory(native).existsSync()) {
       throw FileSystemException('Expected an existing bundle directory', path);
     }
-    using((arena) {
-      const fileWriteAttributes = 0x100;
-      const shareReadWriteDelete = 0x1 | 0x2 | 0x4;
-      const openExisting = 3;
-      const backupSemantics = 0x02000000;
-      final lastError = _getLastError;
-      final close = _closeHandle;
-      final handle = _createFile(
-        native.toNativeUtf16(allocator: arena),
-        fileWriteAttributes,
-        shareReadWriteDelete,
-        nullptr,
-        openExisting,
-        backupSemantics,
-        0,
-      );
-      if (handle == -1) {
-        throw FileSystemException(
-          'Cannot open bundle',
-          path,
-          OSError('CreateFileW failed', lastError()),
-        );
-      }
-      try {
-        final now = arena<Uint64>();
-        _getSystemTimeAsFileTime(now);
-        if (_setFileTime(handle, nullptr, nullptr, now) == 0) {
-          throw FileSystemException(
-            'Cannot touch bundle',
-            path,
-            OSError('SetFileTime failed', lastError()),
-          );
-        }
-      } finally {
-        close(handle);
-      }
-    });
+    _updateBundleLastWriteTime(native, path);
     return true;
   }
   return false;
+}
+
+void _updateBundleLastWriteTime(String native, String path) {
+  using((arena) {
+    const fileWriteAttributes = 0x100;
+    const shareReadWriteDelete = 0x1 | 0x2 | 0x4;
+    const openExisting = 3;
+    const backupSemantics = 0x02000000;
+    final lastError = _getLastError;
+    final close = _closeHandle;
+    final handle = _createFile(
+      native.toNativeUtf16(allocator: arena),
+      fileWriteAttributes,
+      shareReadWriteDelete,
+      nullptr,
+      openExisting,
+      backupSemantics,
+      0,
+    );
+    if (handle == -1) {
+      throw FileSystemException(
+        'Cannot open bundle',
+        path,
+        OSError('CreateFileW failed', lastError()),
+      );
+    }
+    try {
+      final now = arena<Uint64>();
+      _getSystemTimeAsFileTime(now);
+      if (_setFileTime(handle, nullptr, nullptr, now) == 0) {
+        throw FileSystemException(
+          'Cannot touch bundle',
+          path,
+          OSError('SetFileTime failed', lastError()),
+        );
+      }
+    } finally {
+      close(handle);
+    }
+  });
 }
 
 final _kernel = DynamicLibrary.open('kernel32.dll');
