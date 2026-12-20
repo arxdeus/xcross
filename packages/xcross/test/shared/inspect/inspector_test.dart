@@ -131,6 +131,27 @@ void main() {
     expect(report.bundle.infoPlistKeys, contains('GMSApiKey'));
   });
 
+  test('an ExtensionKit extension in Extensions/', () {
+    final fixture = profileAppex();
+    final report = inspectPath(
+      FixtureBundle(fixture.appName, {
+        for (final MapEntry(:key, :value) in fixture.files.entries)
+          key.startsWith('PlugIns/')
+                  ? 'Extensions/${key.substring('PlugIns/'.length)}'
+                  : key:
+              value,
+      }).writeIpa(temp, 'extensionkit.ipa'),
+    );
+    final extension = report.extensions.single;
+    expect(extension.path, 'Extensions/Share.appex');
+    expect(extension.bundleId, 'com.example.profile.Share');
+    expect(extension.executable, 'Extensions/Share.appex/Share');
+    expect(
+      executableAt(report, 'Extensions/Share.appex/Share').role,
+      ExecutableRole.extension,
+    );
+  });
+
   test('icons, Assets.car, launch screen', () {
     final push = inspectPath(
       adhocPush().writeApp(temp, directoryName: 'adhoc_push.app'),

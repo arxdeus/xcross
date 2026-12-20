@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/apple/bundle/apple_bundle_embedder.dart';
 import 'package:xcross/src/shared/apple/mach_o.dart';
 
 /// Xcode's "Copy Swift Standard Libraries" step (`swift-stdlib-tool`) for
@@ -192,7 +193,8 @@ final class SwiftBackDeployLibraries {
       paths.join(bundleDir, executableName);
 
   /// The app executable, every Mach-O file under `Frameworks`, and every
-  /// extension executable under `PlugIns/*.appex/`, in a stable order.
+  /// extension executable under `PlugIns/*.appex/` and `Extensions/*.appex/`,
+  /// in a stable order.
   /// Links are not followed.
   List<String> _machOFiles(String bundleDir, {required String executableName}) {
     final files = <String>[];
@@ -211,20 +213,17 @@ final class SwiftBackDeployLibraries {
       ]..sort();
       files.addAll(found);
     }
-    final plugIns = fileSystem.directory(paths.join(bundleDir, 'PlugIns'));
-    if (plugIns.existsSync()) {
-      final bundles = <Directory>[
-        for (final entity in plugIns.listSync(followLinks: false))
-          if (entity is Directory && paths.extension(entity.path) == '.appex')
-            entity,
-      ]..sort((a, b) => a.path.compareTo(b.path));
-      for (final bundle in bundles) {
-        final found = <String>[
-          for (final entity in bundle.listSync(followLinks: false))
-            if (entity is File && _hasMachOMagic(entity)) entity.path,
-        ]..sort();
-        files.addAll(found);
-      }
+    for (final bundle in embeddedAppExtensionPaths(
+      bundleDir,
+      fileSystem,
+      paths,
+    )) {
+      final found = <String>[
+        for (final entity
+            in fileSystem.directory(bundle).listSync(followLinks: false))
+          if (entity is File && _hasMachOMagic(entity)) entity.path,
+      ]..sort();
+      files.addAll(found);
     }
     return files;
   }

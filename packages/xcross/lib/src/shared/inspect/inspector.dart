@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
 
+import 'package:xcross/src/shared/apple/bundle/apple_bundle_embedder.dart';
 import 'package:xcross/src/shared/inspect/bundle_resources.dart';
 import 'package:xcross/src/shared/inspect/code_signature_reader.dart';
 import 'package:xcross/src/shared/inspect/inspect_codes.dart';
@@ -195,16 +196,22 @@ final class BundleInspector {
   }
 
   List<ExtensionInfo> _extensions() {
-    final names = <String>{};
+    final folders = {
+      for (final directory in AppleExtensionDirectory.values) directory.folder,
+    };
+    final directories = <String, String>{};
     for (final file in source.files) {
       final segments = file.split('/');
       if (segments.length >= 3 &&
-          segments[0] == 'PlugIns' &&
+          folders.contains(segments[0]) &&
           segments[1].endsWith('.appex')) {
-        names.add(segments[1]);
+        directories['${segments[0]}/${segments[1]}'] = segments[1];
       }
     }
-    return [for (final name in names) _extension('PlugIns/$name', name)];
+    return [
+      for (final MapEntry(key: directory, value: name) in directories.entries)
+        _extension(directory, name),
+    ];
   }
 
   ExtensionInfo _extension(String directory, String name) {
