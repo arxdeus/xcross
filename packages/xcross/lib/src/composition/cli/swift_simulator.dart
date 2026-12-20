@@ -59,7 +59,7 @@ Future<String> checkSimulator(
   final devices = data['devices'] as Map<String, dynamic>;
   for (final entry in devices.entries) {
     if (!entry.key.contains('.SimRuntime.iOS-')) continue;
-    for (final device in entry.value as List<dynamic>) {
+    for (final device in entry.value as List<Object?>) {
       if (device case {
         'state': 'Booted',
         'udid': final String id,
