@@ -29,6 +29,7 @@ import 'package:apple_developer_kit/shared/grandslam/anisette/anisette_state.dar
 import 'package:apple_developer_kit/shared/grandslam/anisette/grandslam_endpoints.dart';
 import 'package:apple_developer_kit/src/shared/grandslam/anisette/anisette_headers.dart';
 import 'package:apple_developer_kit/src/shared/grandslam/internal/grandslam_response_decoder.dart';
+import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:http/http.dart' as http;
 import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -99,14 +100,34 @@ final class WebSocketChannelOmnisetteSocket implements OmnisetteSocket {
   }
 }
 
+/// The server no longer accepts the saved `adi.pb`.
+final class OmnisetteReprovisionRequired extends AppleError {
+  const OmnisetteReprovisionRequired(super.message);
+}
+
+/// The one-time password `/v3/get_headers` returns for this machine.
+final class OmnisetteOtp {
+  const OmnisetteOtp({
+    required this.machineIdentifier,
+    required this.oneTimePassword,
+    this.routingInfo,
+  });
+
+  final String machineIdentifier;
+  final String oneTimePassword;
+  final int? routingInfo;
+}
+
 final class OmnisetteAnisetteProvider implements AnisetteProvider {
   OmnisetteAnisetteProvider({
     required this.hostServices,
     required http.Client httpClient,
+    required Log log,
     AnisetteStateStore? stateStore,
     String baseUrl = kDefaultOmnisetteUrl,
     OmnisetteSocketConnector? connector,
   }) : _http = httpClient,
+       _log = log,
        _stateStore =
            stateStore ?? AnisetteStateStore(hostServices: hostServices),
        _baseUrl = baseUrl,
@@ -115,6 +136,7 @@ final class OmnisetteAnisetteProvider implements AnisetteProvider {
   final AppleHostServices hostServices;
   final String _baseUrl;
   final http.Client _http;
+  final Log _log;
   final AnisetteStateStore _stateStore;
   final OmnisetteSocketConnector _connector;
 
@@ -124,8 +146,20 @@ final class OmnisetteAnisetteProvider implements AnisetteProvider {
 
   @override
   Future<Map<String, String>> fetchAnisetteHeaders() async {
-    final state = await _ensureProvisioned(await _loadState());
-    final otp = await _requestOtp(state);
+    var state = await _ensureProvisioned(await _loadState());
+    OmnisetteOtp otp;
+    try {
+      otp = await _requestOtp(state);
+    } on OmnisetteReprovisionRequired {
+      // The server no longer accepts the saved adi.pb. Provision again,
+      // once: a second rejection is reported to the caller.
+      _log.logTrace(
+        'The Omnisette server rejected the saved anisette state; '
+        'provisioning this machine again.',
+      );
+      state = await _ensureProvisioned(await _resetState(state));
+      otp = await _requestOtp(state);
+    }
     final clientInfo = await _fetchClientInfo();
     return AnisetteHeaders.buildAnisetteHeaders(
       oneTimePassword: otp.oneTimePassword,
@@ -167,8 +201,13 @@ final class OmnisetteAnisetteProvider implements AnisetteProvider {
     if (loaded.providerId == kOmnisetteProviderId && sameServer) {
       return loaded;
     }
+    return await _resetState(loaded);
+  }
+
+  /// Drops the provisioning material, keeping the install identity.
+  Future<AnisetteState> _resetState(AnisetteState previous) async {
     final reset = AnisetteState(
-      localUserUid: loaded.localUserUid,
+      localUserUid: previous.localUserUid,
       providerId: kOmnisetteProviderId,
       anisetteServer: _baseUrl,
     );
@@ -261,8 +300,7 @@ final class OmnisetteAnisetteProvider implements AnisetteProvider {
     return GrandSlamResponse.decodeGrandSlamResponse(response.body);
   }
 
-  Future<({String machineIdentifier, String oneTimePassword, int? routingInfo})>
-  _requestOtp(AnisetteState state) async {
+  Future<OmnisetteOtp> _requestOtp(AnisetteState state) async {
     final response = await _http.post(
       Uri.parse('$_baseUrl/v3/get_headers'),
       headers: {'Content-Type': 'application/json'},
@@ -286,7 +324,15 @@ final class OmnisetteAnisetteProvider implements AnisetteProvider {
       throw const AppleError('Omnisette get_headers returned non-object JSON');
     }
     final json = decoded.cast<String, Object?>();
-    return (
+    // Errors come back as HTTP 200 with a `GetHeadersError` result.
+    if (json['result'] == 'GetHeadersError') {
+      final message = '${json['message']}';
+      final error = 'Omnisette get_headers failed: $message';
+      // -45061: ADI reports this machine as not provisioned.
+      if (message.contains('-45061')) throw OmnisetteReprovisionRequired(error);
+      throw AppleError(error);
+    }
+    return OmnisetteOtp(
       machineIdentifier: _requiredField(json, 'X-Apple-I-MD-M'),
       oneTimePassword: _requiredField(json, 'X-Apple-I-MD'),
       routingInfo: int.tryParse('${json['X-Apple-I-MD-RINFO']}'),

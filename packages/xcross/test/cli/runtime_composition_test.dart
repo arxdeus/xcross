@@ -410,7 +410,9 @@ void main() {
           downloader: Downloader(createClient: HttpClient.new, log: log),
           deviceConsole: TestDeviceConsole(),
           deviceSockets: const TestDeviceSockets(),
-          signingHttpClients: const HttpSigningClientFactory(),
+          signingHttpClients: const HttpSigningClientFactory(
+            createClient: http.Client.new,
+          ),
           createAppleHttpClient: http.Client.new,
           createHttpClient: http.Client.new,
           createLocalHttpClient: HttpClient.new,
@@ -474,7 +476,9 @@ void main() {
         downloader: Downloader(createClient: HttpClient.new, log: log),
         deviceConsole: TestDeviceConsole(),
         deviceSockets: const TestDeviceSockets(),
-        signingHttpClients: const HttpSigningClientFactory(),
+        signingHttpClients: const HttpSigningClientFactory(
+          createClient: http.Client.new,
+        ),
         createAppleHttpClient: http.Client.new,
         createHttpClient: http.Client.new,
         createLocalHttpClient: HttpClient.new,

@@ -17,6 +17,7 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:dart_mobile_device/host/macos/macos_device_host.dart';
 import 'package:dart_mobile_device/target/iphone/device/pymd/pymd.dart';
+import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
@@ -150,7 +151,9 @@ void main() {
           runner: runner,
           localeName: 'en_US',
         ),
-        httpClients: const HttpSigningClientFactory(),
+        httpClients: const HttpSigningClientFactory(
+          createClient: http.Client.new,
+        ),
       ),
       isA<NativeBackend>(),
     );

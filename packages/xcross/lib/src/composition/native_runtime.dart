@@ -63,6 +63,12 @@ XcrossHostContext<PlatformHostInterface> createNativeXcrossContext({
           output: EventLogOutputSink(log),
           errors: EventLogOutputSink(log, isError: true),
         );
+  // Trusts Apple's private roots. Signing needs them too: reprovisioning
+  // anisette talks to gsa.apple.com.
+  final appleHttpClients = AppleHttpClientFactory(
+    createSecurityContext: () => SecurityContext(withTrustedRoots: true),
+    createHttpClient: (context) => HttpClient(context: context),
+  );
   return composeXcrossHost(
     resolved.host,
     commandPrompt: commandPrompt,
@@ -78,11 +84,10 @@ XcrossHostContext<PlatformHostInterface> createNativeXcrossContext({
     deviceConsole: deviceConsole,
     deviceSockets: const NativeDeviceSockets(),
     downloader: Downloader(createClient: HttpClient.new, log: log),
-    signingHttpClients: const HttpSigningClientFactory(),
-    createAppleHttpClient: AppleHttpClientFactory(
-      createSecurityContext: () => SecurityContext(withTrustedRoots: true),
-      createHttpClient: (context) => HttpClient(context: context),
-    ).createClient,
+    signingHttpClients: HttpSigningClientFactory(
+      createClient: appleHttpClients.createClient,
+    ),
+    createAppleHttpClient: appleHttpClients.createClient,
     createLocalHttpClient: HttpClient.new,
     vmOutput: vmOutput,
     executable: resolved.resolvedExecutable,

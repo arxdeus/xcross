@@ -17,6 +17,7 @@ import 'package:cli_kit/shared/process/process.dart';
 import 'package:dart_mobile_device/host/macos/macos_device_host.dart';
 import 'package:dart_mobile_device/shared/device/models/device.dart';
 import 'package:dart_mobile_device/target/iphone/device/pymd/pymd.dart';
+import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:propertylistserialization/propertylistserialization.dart';
@@ -204,7 +205,9 @@ void main() {
           runner: runner,
           localeName: 'en_US',
         ),
-        httpClients: const HttpSigningClientFactory(),
+        httpClients: const HttpSigningClientFactory(
+          createClient: http.Client.new,
+        ),
         signingSessions: provider,
       );
       await expectLater(
@@ -261,7 +264,9 @@ void main() {
           runner: runner,
           localeName: 'en_US',
         ),
-        httpClients: const HttpSigningClientFactory(),
+        httpClients: const HttpSigningClientFactory(
+          createClient: http.Client.new,
+        ),
         signingSessions: FixedSigningSessionProvider(
           SigningSession(
             client: client,

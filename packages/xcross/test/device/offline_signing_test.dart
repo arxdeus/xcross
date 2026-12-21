@@ -121,7 +121,9 @@ void main() {
           runner: runner,
           localeName: 'en_US',
         ),
-        httpClients: const HttpSigningClientFactory(),
+        httpClients: const HttpSigningClientFactory(
+          createClient: http.Client.new,
+        ),
         signingSessions: provider,
       );
     });
@@ -325,6 +327,7 @@ void main() {
           localeName: 'en_US',
         ),
         httpClients: const ThrowingHttpClients(),
+        log: testLog(),
       );
     }
 

@@ -14,6 +14,7 @@ import 'dart:typed_data';
 import 'package:apple_developer_kit/shared/errors/errors.dart';
 import 'package:apple_developer_kit/shared/grandslam/anisette/anisette_state.dart';
 import 'package:apple_developer_kit/shared/grandslam/anisette/omnisette_provider.dart';
+import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -60,6 +61,26 @@ const _clientInfoJson =
     '{"client_info": "$_macClientInfo", "user_agent": "$_macUserAgent"}';
 
 @internal
+final class RecordingLogOutput implements LogOutput {
+  final List<String> lines = <String>[];
+
+  @override
+  bool get supportsAnsi => false;
+
+  @override
+  int get terminalColumns => 80;
+
+  @override
+  void stdout(String message) => lines.add(message);
+
+  @override
+  void stderr(String message) => lines.add(message);
+
+  @override
+  void write(String message) => lines.add(message);
+}
+
+@internal
 final class FakeOmnisetteSocket implements OmnisetteSocket {
   FakeOmnisetteSocket(this.incoming);
 
@@ -101,7 +122,9 @@ void main() {
     http.Client client, {
     OmnisetteSocketConnector? connector,
     AnisetteStateStore? store,
+    Log? log,
   }) => OmnisetteAnisetteProvider(
+    log: log ?? Log(output: SilentLogOutput()),
     hostServices: testHostServices,
     httpClient: client,
     stateStore: store ?? stateStore(),
@@ -275,15 +298,12 @@ void main() {
       'wss://omnisette.test/v3/provisioning_session',
     );
     expect(socket!.closed, isTrue);
-    expect(
-      socket!.sent.map(jsonDecode).toList(),
-      [
-        {'identifier': 'ABEiM0RVRneImaq7zN3u/w=='},
-        // 00112233-4455-4677-8899-aabbccddeeff as raw bytes.
-        {'spim': _b64('server-spim')},
-        {'ptm': _b64('ptm-bytes'), 'tk': _b64('tk-bytes')},
-      ],
-    );
+    expect(socket!.sent.map(jsonDecode).toList(), [
+      {'identifier': 'ABEiM0RVRneImaq7zN3u/w=='},
+      // 00112233-4455-4677-8899-aabbccddeeff as raw bytes.
+      {'spim': _b64('server-spim')},
+      {'ptm': _b64('ptm-bytes'), 'tk': _b64('tk-bytes')},
+    ]);
     expect(headers['X-Apple-I-MD'], _b64('otp'));
 
     final saved = await stateStore().load();
@@ -294,86 +314,196 @@ void main() {
     expect(saved.anisetteServer, _baseUrl);
   });
 
-  test('stored state from another provider is reset and reprovisioned',
-      () async {
-    await stateStore().save(
-      const AnisetteState(
-        localUserUid: _uuid,
-        provisioned: true,
-        routingInfo: 1,
-        providerId: 'android-adi',
-      ),
-    );
+  test(
+    'stored state from another provider is reset and reprovisioned',
+    () async {
+      await stateStore().save(
+        const AnisetteState(
+          localUserUid: _uuid,
+          provisioned: true,
+          routingInfo: 1,
+          providerId: 'android-adi',
+        ),
+      );
+      var sockets = 0;
+      final p = provider(
+        otpClient(),
+        connector: (uri) async {
+          sockets++;
+          return FakeOmnisetteSocket([
+            jsonEncode({'result': 'GiveIdentifier'}),
+            jsonEncode({'result': 'GiveStartProvisioningData'}),
+            jsonEncode({
+              'result': 'GiveEndProvisioningData',
+              'cpim': _b64('cpim-bytes'),
+            }),
+            jsonEncode({
+              'result': 'ProvisioningSuccess',
+              'adi_pb': _b64('adi.pb-bytes'),
+            }),
+          ]);
+        },
+      );
+
+      final headers = await p.fetchAnisetteHeaders();
+
+      expect(sockets, 1);
+      expect(headers['X-Apple-I-MD'], isNotNull);
+      final saved = await stateStore().load();
+      expect(saved.providerId, kOmnisetteProviderId);
+      expect(saved.routingInfo, 1717976940);
+    },
+  );
+
+  test(
+    'stored state from another omnisette server is reset and reprovisioned',
+    () async {
+      await stateStore().save(
+        AnisetteState(
+          localUserUid: _uuid,
+          provisioned: true,
+          routingInfo: 1,
+          adiPb: _b64('adi.pb-from-elsewhere'),
+          providerId: kOmnisetteProviderId,
+          anisetteServer: 'https://other-omnisette.test',
+        ),
+      );
+      var sockets = 0;
+      final p = provider(
+        otpClient(),
+        connector: (uri) async {
+          sockets++;
+          return FakeOmnisetteSocket([
+            jsonEncode({'result': 'GiveIdentifier'}),
+            jsonEncode({'result': 'GiveStartProvisioningData'}),
+            jsonEncode({
+              'result': 'GiveEndProvisioningData',
+              'cpim': _b64('cpim-bytes'),
+            }),
+            jsonEncode({
+              'result': 'ProvisioningSuccess',
+              'adi_pb': _b64('adi.pb-bytes'),
+            }),
+          ]);
+        },
+      );
+
+      final headers = await p.fetchAnisetteHeaders();
+
+      expect(sockets, 1);
+      expect(headers['X-Apple-I-MD'], isNotNull);
+      final saved = await stateStore().load();
+      expect(saved.providerId, kOmnisetteProviderId);
+      expect(saved.anisetteServer, _baseUrl);
+      expect(saved.adiPb, _b64('adi.pb-bytes'));
+    },
+  );
+
+  /// Answers `get_headers` with [rejection] for the first [rejections] calls.
+  MockClient rejectingClient(String rejection, {required int rejections}) {
+    final ok = otpClient();
+    var calls = 0;
+    return MockClient((request) async {
+      if (request.url.toString() == '$_baseUrl/v3/get_headers' &&
+          calls++ < rejections) {
+        return http.Response(
+          jsonEncode({'result': 'GetHeadersError', 'message': rejection}),
+          200,
+        );
+      }
+      return await http.Response.fromStream(
+        await ok.send(http.Request(request.method, request.url)),
+      );
+    });
+  }
+
+  FakeOmnisetteSocket handshakeSocket() => FakeOmnisetteSocket([
+    jsonEncode({'result': 'GiveIdentifier'}),
+    jsonEncode({'result': 'GiveStartProvisioningData'}),
+    jsonEncode({
+      'result': 'GiveEndProvisioningData',
+      'cpim': _b64('cpim-bytes'),
+    }),
+    jsonEncode({
+      'result': 'ProvisioningSuccess',
+      'adi_pb': _b64('fresh-adi.pb'),
+    }),
+  ]);
+
+  const staleMessage =
+      'not provisioned for this server (-45061); reprovision required';
+
+  test(
+    'a rejected adi.pb is reprovisioned once, keeping the identity',
+    () async {
+      await provisionedState();
+      var sockets = 0;
+      final output = RecordingLogOutput();
+      final p = provider(
+        rejectingClient(staleMessage, rejections: 1),
+        log: Log(output: output)..setVerbose(),
+        connector: (uri) async {
+          sockets++;
+          return handshakeSocket();
+        },
+      );
+
+      final headers = await p.fetchAnisetteHeaders();
+
+      expect(sockets, 1);
+      expect(output.lines.join(), contains('provisioning this machine again'));
+      expect(output.lines.join(), isNot(contains(_uuid)));
+      expect(headers['X-Apple-I-MD-M'], _b64('machine-id'));
+      final saved = await stateStore().load();
+      expect(saved.localUserUid, _uuid);
+      expect(saved.adiPb, _b64('fresh-adi.pb'));
+    },
+  );
+
+  test('a second rejection is reported instead of looping', () async {
+    await provisionedState();
     var sockets = 0;
     final p = provider(
-      otpClient(),
+      rejectingClient(staleMessage, rejections: 2),
       connector: (uri) async {
         sockets++;
-        return FakeOmnisetteSocket([
-          jsonEncode({'result': 'GiveIdentifier'}),
-          jsonEncode({'result': 'GiveStartProvisioningData'}),
-          jsonEncode({
-            'result': 'GiveEndProvisioningData',
-            'cpim': _b64('cpim-bytes'),
-          }),
-          jsonEncode({
-            'result': 'ProvisioningSuccess',
-            'adi_pb': _b64('adi.pb-bytes'),
-          }),
-        ]);
+        return handshakeSocket();
       },
     );
 
-    final headers = await p.fetchAnisetteHeaders();
-
-    expect(sockets, 1);
-    expect(headers['X-Apple-I-MD'], isNotNull);
-    final saved = await stateStore().load();
-    expect(saved.providerId, kOmnisetteProviderId);
-    expect(saved.routingInfo, 1717976940);
-  });
-
-  test('stored state from another omnisette server is reset and reprovisioned',
-      () async {
-    await stateStore().save(
-      AnisetteState(
-        localUserUid: _uuid,
-        provisioned: true,
-        routingInfo: 1,
-        adiPb: _b64('adi.pb-from-elsewhere'),
-        providerId: kOmnisetteProviderId,
-        anisetteServer: 'https://other-omnisette.test',
+    await expectLater(
+      p.fetchAnisetteHeaders(),
+      throwsA(
+        isA<AppleError>().having(
+          (e) => e.message,
+          'message',
+          contains('-45061'),
+        ),
       ),
     );
-    var sockets = 0;
-    final p = provider(
-      otpClient(),
-      connector: (uri) async {
-        sockets++;
-        return FakeOmnisetteSocket([
-          jsonEncode({'result': 'GiveIdentifier'}),
-          jsonEncode({'result': 'GiveStartProvisioningData'}),
-          jsonEncode({
-            'result': 'GiveEndProvisioningData',
-            'cpim': _b64('cpim-bytes'),
-          }),
-          jsonEncode({
-            'result': 'ProvisioningSuccess',
-            'adi_pb': _b64('adi.pb-bytes'),
-          }),
-        ]);
-      },
-    );
-
-    final headers = await p.fetchAnisetteHeaders();
-
     expect(sockets, 1);
-    expect(headers['X-Apple-I-MD'], isNotNull);
-    final saved = await stateStore().load();
-    expect(saved.providerId, kOmnisetteProviderId);
-    expect(saved.anisetteServer, _baseUrl);
-    expect(saved.adiPb, _b64('adi.pb-bytes'));
   });
+
+  test(
+    'other get_headers errors keep the state and show the message',
+    () async {
+      await provisionedState();
+      final p = provider(rejectingClient('server is busy', rejections: 1));
+
+      await expectLater(
+        p.fetchAnisetteHeaders(),
+        throwsA(
+          isA<AppleError>().having(
+            (e) => e.message,
+            'message',
+            contains('server is busy'),
+          ),
+        ),
+      );
+      final saved = await stateStore().load();
+      expect(saved.adiPb, _b64('adi.pb-bytes'));
+    },
+  );
 
   test('client_info is fetched once and reused for the lookup', () async {
     await provisionedState();
@@ -415,10 +545,7 @@ void main() {
     final socket = FakeOmnisetteSocket([
       jsonEncode({'result': 'NotGiveIdentifier'}),
     ]);
-    final p = provider(
-      otpClient(),
-      connector: (uri) async => socket,
-    );
+    final p = provider(otpClient(), connector: (uri) async => socket);
 
     await expectLater(
       p.fetchAnisetteHeaders(),
