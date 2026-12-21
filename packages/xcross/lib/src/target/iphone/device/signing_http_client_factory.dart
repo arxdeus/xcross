@@ -8,7 +8,11 @@ import 'package:xcross/src/shared/device/signing_http_client_factory.dart';
 
 @internal
 final class HttpSigningClientFactory implements SigningHttpClientFactory {
-  const HttpSigningClientFactory();
+  const HttpSigningClientFactory({required http.Client Function() createClient})
+    : _createClient = createClient;
+
+  final http.Client Function() _createClient;
+
   @override
-  http.Client create() => http.Client();
+  http.Client create() => _createClient();
 }

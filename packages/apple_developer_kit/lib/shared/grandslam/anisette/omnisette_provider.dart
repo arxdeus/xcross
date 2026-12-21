@@ -99,6 +99,10 @@ final class WebSocketChannelOmnisetteSocket implements OmnisetteSocket {
   }
 }
 
+final class _ReprovisionRequired extends AppleError {
+  const _ReprovisionRequired(super.message);
+}
+
 final class OmnisetteAnisetteProvider implements AnisetteProvider {
   OmnisetteAnisetteProvider({
     required this.hostServices,
@@ -124,8 +128,16 @@ final class OmnisetteAnisetteProvider implements AnisetteProvider {
 
   @override
   Future<Map<String, String>> fetchAnisetteHeaders() async {
-    final state = await _ensureProvisioned(await _loadState());
-    final otp = await _requestOtp(state);
+    var state = await _ensureProvisioned(await _loadState());
+    ({String machineIdentifier, String oneTimePassword, int? routingInfo}) otp;
+    try {
+      otp = await _requestOtp(state);
+    } on _ReprovisionRequired {
+      // The server no longer accepts the saved adi.pb. Provision again,
+      // once: a second rejection is reported to the caller.
+      state = await _ensureProvisioned(await _resetState(state));
+      otp = await _requestOtp(state);
+    }
     final clientInfo = await _fetchClientInfo();
     return AnisetteHeaders.buildAnisetteHeaders(
       oneTimePassword: otp.oneTimePassword,
@@ -167,8 +179,13 @@ final class OmnisetteAnisetteProvider implements AnisetteProvider {
     if (loaded.providerId == kOmnisetteProviderId && sameServer) {
       return loaded;
     }
+    return await _resetState(loaded);
+  }
+
+  /// Drops the provisioning material, keeping the install identity.
+  Future<AnisetteState> _resetState(AnisetteState previous) async {
     final reset = AnisetteState(
-      localUserUid: loaded.localUserUid,
+      localUserUid: previous.localUserUid,
       providerId: kOmnisetteProviderId,
       anisetteServer: _baseUrl,
     );
@@ -286,6 +303,14 @@ final class OmnisetteAnisetteProvider implements AnisetteProvider {
       throw const AppleError('Omnisette get_headers returned non-object JSON');
     }
     final json = decoded.cast<String, Object?>();
+    // Errors come back as HTTP 200 with a `GetHeadersError` result.
+    if (json['result'] == 'GetHeadersError') {
+      final message = '${json['message']}';
+      final error = 'Omnisette get_headers failed: $message';
+      // -45061: ADI reports this machine as not provisioned.
+      if (message.contains('-45061')) throw _ReprovisionRequired(error);
+      throw AppleError(error);
+    }
     return (
       machineIdentifier: _requiredField(json, 'X-Apple-I-MD-M'),
       oneTimePassword: _requiredField(json, 'X-Apple-I-MD'),

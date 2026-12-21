@@ -9,6 +9,7 @@ import 'package:apple_developer_kit/shared/appstoreconnect/distribution_method.d
 import 'package:apple_developer_kit/shared/errors/errors.dart';
 import 'package:cli_kit/host/macos/macos_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
+import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
@@ -290,7 +291,9 @@ void main() {
           runner: runner,
           localeName: 'en_US',
         ),
-        httpClients: const HttpSigningClientFactory(),
+        httpClients: const HttpSigningClientFactory(
+          createClient: http.Client.new,
+        ),
       );
       await expectLater(
         resolver.resolve(),

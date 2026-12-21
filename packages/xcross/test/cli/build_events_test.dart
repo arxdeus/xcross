@@ -524,7 +524,9 @@ void main() {
                 SecurityContext(withTrustedRoots: true),
             createHttpClient: (context) => HttpClient(context: context),
           ).createClient,
-          signingHttpClients: const HttpSigningClientFactory(),
+          signingHttpClients: const HttpSigningClientFactory(
+            createClient: http.Client.new,
+          ),
           createLocalHttpClient: HttpClient.new,
           vmOutput: VmServiceOutput(
             output: StringBuffer(),
