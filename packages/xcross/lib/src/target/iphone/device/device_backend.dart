@@ -89,6 +89,7 @@ final class NativeBackend implements DeviceBackend {
            SigningSessionResolver(
              hostServices: hostServices,
              httpClients: httpClients,
+             log: pymd.runner.log,
            ),
        _resolver = resolver ?? PymdDeviceResolver(pymd) {
     if (!identical(pymd.runner.host, hostServices.host)) {

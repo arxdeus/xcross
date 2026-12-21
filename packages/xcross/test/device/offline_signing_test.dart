@@ -327,6 +327,7 @@ void main() {
           localeName: 'en_US',
         ),
         httpClients: const ThrowingHttpClients(),
+        log: testLog(),
       );
     }
 

@@ -14,6 +14,7 @@ import 'dart:typed_data';
 import 'package:apple_developer_kit/shared/errors/errors.dart';
 import 'package:apple_developer_kit/shared/grandslam/anisette/anisette_state.dart';
 import 'package:apple_developer_kit/shared/grandslam/anisette/omnisette_provider.dart';
+import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -60,6 +61,26 @@ const _clientInfoJson =
     '{"client_info": "$_macClientInfo", "user_agent": "$_macUserAgent"}';
 
 @internal
+final class RecordingLogOutput implements LogOutput {
+  final List<String> lines = <String>[];
+
+  @override
+  bool get supportsAnsi => false;
+
+  @override
+  int get terminalColumns => 80;
+
+  @override
+  void stdout(String message) => lines.add(message);
+
+  @override
+  void stderr(String message) => lines.add(message);
+
+  @override
+  void write(String message) => lines.add(message);
+}
+
+@internal
 final class FakeOmnisetteSocket implements OmnisetteSocket {
   FakeOmnisetteSocket(this.incoming);
 
@@ -101,7 +122,9 @@ void main() {
     http.Client client, {
     OmnisetteSocketConnector? connector,
     AnisetteStateStore? store,
+    Log? log,
   }) => OmnisetteAnisetteProvider(
+    log: log ?? Log(output: SilentLogOutput()),
     hostServices: testHostServices,
     httpClient: client,
     stateStore: store ?? stateStore(),
@@ -415,8 +438,10 @@ void main() {
     () async {
       await provisionedState();
       var sockets = 0;
+      final output = RecordingLogOutput();
       final p = provider(
         rejectingClient(staleMessage, rejections: 1),
+        log: Log(output: output)..setVerbose(),
         connector: (uri) async {
           sockets++;
           return handshakeSocket();
@@ -426,6 +451,8 @@ void main() {
       final headers = await p.fetchAnisetteHeaders();
 
       expect(sockets, 1);
+      expect(output.lines.join(), contains('provisioning this machine again'));
+      expect(output.lines.join(), isNot(contains(_uuid)));
       expect(headers['X-Apple-I-MD-M'], _b64('machine-id'));
       final saved = await stateStore().load();
       expect(saved.localUserUid, _uuid);

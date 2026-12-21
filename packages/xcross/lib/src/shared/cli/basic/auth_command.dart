@@ -440,6 +440,7 @@ final class AuthCommand extends ParsedCommand<AuthArgs, void> {
       baseUrl: anisetteUrl,
       httpClient: createHttpClient(),
       hostServices: hostServices,
+      log: log,
     );
     GrandSlamClient? loginClient;
     GrandSlamAppTokenExchange? tokenExchange;

@@ -12,6 +12,7 @@ import 'package:apple_developer_kit/shared/grandslam/anisette/anisette_provider.
 import 'package:apple_developer_kit/shared/grandslam/anisette/omnisette_provider.dart';
 import 'package:apple_developer_kit/shared/grandslam/grandslam_session_store.dart';
 import 'package:apple_developer_kit/shared/secure/local_cipher.dart';
+import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/auth/signing_availability.dart';
 import 'package:xcross/src/shared/auth/signing_session.dart';
@@ -34,9 +35,11 @@ final class SigningSessionResolver implements SigningSessionProvider {
   const SigningSessionResolver({
     required this.hostServices,
     required this.httpClients,
+    required this.log,
   });
   final AppleHostServices hostServices;
   final SigningHttpClientFactory httpClients;
+  final Log log;
 
   /// Set to any value to skip Apple entirely and sign with the certificate
   /// and profiles an earlier online run cached.
@@ -198,6 +201,7 @@ final class SigningSessionResolver implements SigningSessionProvider {
         baseUrl: baseUrl,
         hostServices: hostServices,
         httpClient: httpClients.create(),
+        log: log,
       ),
     );
     final client = DeveloperServicesClient.fromSession(
