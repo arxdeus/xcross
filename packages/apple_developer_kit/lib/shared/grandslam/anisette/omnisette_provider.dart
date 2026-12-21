@@ -99,8 +99,9 @@ final class WebSocketChannelOmnisetteSocket implements OmnisetteSocket {
   }
 }
 
-final class _ReprovisionRequired extends AppleError {
-  const _ReprovisionRequired(super.message);
+/// The server no longer accepts the saved `adi.pb`.
+final class OmnisetteReprovisionRequired extends AppleError {
+  const OmnisetteReprovisionRequired(super.message);
 }
 
 final class OmnisetteAnisetteProvider implements AnisetteProvider {
@@ -132,7 +133,7 @@ final class OmnisetteAnisetteProvider implements AnisetteProvider {
     ({String machineIdentifier, String oneTimePassword, int? routingInfo}) otp;
     try {
       otp = await _requestOtp(state);
-    } on _ReprovisionRequired {
+    } on OmnisetteReprovisionRequired {
       // The server no longer accepts the saved adi.pb. Provision again,
       // once: a second rejection is reported to the caller.
       state = await _ensureProvisioned(await _resetState(state));
@@ -308,7 +309,7 @@ final class OmnisetteAnisetteProvider implements AnisetteProvider {
       final message = '${json['message']}';
       final error = 'Omnisette get_headers failed: $message';
       // -45061: ADI reports this machine as not provisioned.
-      if (message.contains('-45061')) throw _ReprovisionRequired(error);
+      if (message.contains('-45061')) throw OmnisetteReprovisionRequired(error);
       throw AppleError(error);
     }
     return (
