@@ -230,7 +230,8 @@ class ArchitectureWorkflowTests(unittest.TestCase):
                 self.assertIn('{ echo "::error::native-host=$HOST scene-lifecycle=$SCENE case=$CASE"; exit 1; }', script)
                 self.assertIn('[[ "$SWIFT_EXAMPLE" == success ]] ||', script)
                 self.assertIn('{ echo "::error::swift-example-simulator=$SWIFT_EXAMPLE"; exit 1; }', script)
-                self.assertIn('[[ "$HOST" == skipped && "$SCENE" == skipped && "$SWIFT_EXAMPLE" == skipped ]]', script)
+                self.assertIn('[[ "$HOST" == skipped && "$SCENE" == skipped && "$SWIFT_EXAMPLE" == skipped ]]'
+                              ' || exit 1', script)
                 self.assertIn('expected=skipped', script)
                 self.assertIn(f'if [[ "${feature.upper()}" == true ]]; then expected=success; fi', script)
                 self.assertIn('for result in $RESULTS; do', script)
