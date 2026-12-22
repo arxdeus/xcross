@@ -97,6 +97,13 @@ final class HostPackageLink {
   /// the packages.
   List<String> get swiftcArguments => [
     if (modulesDir != null) ...['-I', modulesDir!],
+    // Clang reparses package headers when Runner imports a module. Use the
+    // package's imports, including transitive ones, not the CocoaPods layout.
+    if (build case final swiftPm? when swiftPm.moduleMapFiles.isNotEmpty) ...[
+      '-Xcc',
+      '-DSWIFT_PACKAGE',
+      for (final path in swiftPm.headerSearchPaths) ...['-Xcc', '-I$path'],
+    ],
     for (final map in moduleMapFiles) ...['-Xcc', '-fmodule-map-file=$map'],
     for (final dir in frameworkSearchPaths) ...['-F', dir],
     if (libraryPath != null) ...['-Xlinker', libraryPath!],

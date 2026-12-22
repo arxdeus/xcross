@@ -445,6 +445,8 @@ void main() {
         libraryPath: '/ws/debug/libXcrossHostPackages.dylib',
         dylibPaths: ['/ws/debug/libXcrossHostPackages.dylib'],
         modulesDir: '/ws/debug/Modules',
+        moduleMapFiles: [_numericsMap],
+        headerSearchPaths: ['/ws/checkouts/transitive/Core/Public'],
       ),
     );
     final without = await argumentsWith(null);
@@ -457,6 +459,10 @@ void main() {
     final extra = [
       '-I',
       '/ws/debug/Modules',
+      '-Xcc',
+      '-DSWIFT_PACKAGE',
+      '-Xcc',
+      '-I/ws/checkouts/transitive/Core/Public',
       '-Xcc',
       '-fmodule-map-file=$_numericsMap',
       '-F',

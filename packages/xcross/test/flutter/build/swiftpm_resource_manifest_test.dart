@@ -718,10 +718,8 @@ let package = Package(name: "Pkg", targets: [
     );
   });
 
-  test(
-    'parseSwiftPmModuleMapFiles preserves spaces and Windows backslashes',
-    () {
-      const yaml = r'''
+  test('parseSwiftPmClangImports preserves spaces and Windows backslashes', () {
+    const yaml = r'''
   "C.App-arm64-apple-ios-debug.module":
     args: ["-Xcc","-fmodule-map-file=/Users/Jane Doe/My App/checkouts/pkg/include/module.modulemap","-I","/Users/Jane Doe/include"]
     other-args: ["-Xcc","-fmodule-map-file=C:\\Users\\Jane Doe\\My App\\pkg\\module.modulemap"]
@@ -731,11 +729,24 @@ let package = Package(name: "Pkg", targets: [
       - "-fmodule-map-file=/Users/Jane Doe/Block Style/module.modulemap"
       - "-fmodule-map-file=/Users/Jane Doe/My App/checkouts/pkg/include/module.modulemap"
 ''';
-      expect(parseSwiftPmModuleMapFiles(yaml), [
-        '/Users/Jane Doe/My App/checkouts/pkg/include/module.modulemap',
-        r'C:\Users\Jane Doe\My App\pkg\module.modulemap',
-        '/Users/Jane Doe/Block Style/module.modulemap',
-      ]);
-    },
-  );
+    expect(parseSwiftPmClangImports(yaml).moduleMapFiles, [
+      '/Users/Jane Doe/My App/checkouts/pkg/include/module.modulemap',
+      r'C:\Users\Jane Doe\My App\pkg\module.modulemap',
+      '/Users/Jane Doe/Block Style/module.modulemap',
+    ]);
+  });
+
+  test('only forwards SwiftPM Clang importer includes, once and in order', () {
+    final direct = p.join(tmp.path, 'Google Sign In', 'Public');
+    final transitive = p.join(tmp.path, 'gtm', 'Sources', 'Core', 'Public');
+    final yaml =
+        '''
+    args: ${jsonEncode(['-I', tmp.path, '-Xcc', '-I', '-Xcc', direct, '-Xcc', '-I$transitive'])}
+    other-args: ${jsonEncode(['-Xcc', '-I$direct', '-Xcc', '-I'])}
+''';
+    expect(parseSwiftPmClangImports(yaml).headerSearchPaths, [
+      direct,
+      transitive,
+    ]);
+  });
 }

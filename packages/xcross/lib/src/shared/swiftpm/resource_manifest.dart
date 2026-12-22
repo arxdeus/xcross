@@ -828,14 +828,16 @@ String? swiftPmDevelopmentRegion(String xml) {
   return null;
 }
 
-/// Absolute module map paths passed as `-fmodule-map-file=` in SwiftPM's
-/// build manifest ([debugYaml] is the text of `<scratch>/debug.yaml`),
-/// unique, in first-seen order.
+/// Clang imports from SwiftPM's build manifest, in first-seen order.
+/// Only take includes forwarded to Swift's Clang importer, not the Swift
+/// module directories or private include flags of individual C targets.
 @internal
-List<String> parseSwiftPmModuleMapFiles(String debugYaml) {
+({List<String> moduleMapFiles, List<String> headerSearchPaths})
+parseSwiftPmClangImports(String debugYaml) {
   const prefix = '-fmodule-map-file=';
   final quoted = RegExp(r'"-fmodule-map-file=((?:[^"\\]|\\.)+)"');
   final found = <String>{};
+  final headers = <String>{};
   for (final line in const LineSplitter().convert(debugYaml)) {
     final trimmed = line.trimLeft();
     List<String>? args;
@@ -845,10 +847,20 @@ List<String> parseSwiftPmModuleMapFiles(String debugYaml) {
       args = _jsonList(trimmed.substring('other-args:'.length));
     }
     if (args != null) {
-      for (final arg in args) {
+      for (var i = 0; i < args.length; i++) {
+        final arg = args[i];
         if (arg.startsWith(prefix) && arg.length > prefix.length) {
           found.add(arg.substring(prefix.length));
         }
+        if (i == 0 || args[i - 1] != '-Xcc' || !arg.startsWith('-I')) {
+          continue;
+        }
+        // SwiftPM emits both -Xcc -Ipath and -Xcc -I -Xcc path.
+        var path = arg.substring(2);
+        if (path.isEmpty && i + 2 < args.length && args[i + 1] == '-Xcc') {
+          path = args[i + 2];
+        }
+        if (p.isAbsolute(path)) headers.add(path);
       }
       continue;
     }
@@ -863,5 +875,5 @@ List<String> parseSwiftPmModuleMapFiles(String debugYaml) {
       }
     }
   }
-  return found.toList();
+  return (moduleMapFiles: found.toList(), headerSearchPaths: headers.toList());
 }

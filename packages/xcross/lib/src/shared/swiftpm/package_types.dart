@@ -82,6 +82,7 @@ final class SwiftPmBuildResult {
     this.dynamicProducts = const [],
     this.frameworkPaths = const [],
     this.moduleMapFiles = const [],
+    this.headerSearchPaths = const [],
     this.resourceBundlePaths = const [],
     this.resourceBundles = const [],
     this.podResources = const [],
@@ -97,6 +98,9 @@ final class SwiftPmBuildResult {
 
   /// Module maps SwiftPM passed as `-fmodule-map-file=` for C/binary targets.
   final List<String> moduleMapFiles;
+
+  /// Public Clang include directories exported to SwiftPM consumers.
+  final List<String> headerSearchPaths;
 
   /// SwiftPM resource bundles (`<Package>_<Target>.bundle`, e.g. package
   /// privacy manifests) that Xcode copies into the application root.
