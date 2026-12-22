@@ -1,3 +1,13 @@
+## 2.4.0
+
+- SwiftPM now uses Swift Build by default for iOS packages in Swift, Flutter and Compose projects on Linux, Windows and macOS. Select the old backend with `--swift-backend native-legacy` or set `swift_backend: native-legacy` in `xcross_project.yaml`. The `.yml` spelling is also supported. ([#311](https://github.com/arxdeus/xcross/pull/311))
+- On macOS, `xcross swift install` and `xcross swift run` can target a booted iOS Simulator with `--target-platform simulator --udid <uuid>`. Use `xcross swift doctor --build-only` to check the project and toolchain without probing devices or signing credentials. ([#319](https://github.com/arxdeus/xcross/pull/319))
+- ExtensionKit app extensions, such as Device Activity reports, are embedded in `Extensions/` and are included in signing and bundle inspection. ([#305](https://github.com/arxdeus/xcross/pull/305), [#319](https://github.com/arxdeus/xcross/pull/319))
+- Flutter debug builds use Dart JIT on physical arm64 devices running iOS 26 or later. ([#314](https://github.com/arxdeus/xcross/pull/314))
+- Native Swift builds honor Xcode's Swift concurrency and C++ interoperability settings and resolve the `<swift/bridging>` header and local Swift packages with absolute paths. ([#303](https://github.com/arxdeus/xcross/pull/303), [#304](https://github.com/arxdeus/xcross/pull/304), [#302](https://github.com/arxdeus/xcross/pull/302))
+- The string catalog compiler accepts `.xcstrings` files with any 1.x format version. ([#300](https://github.com/arxdeus/xcross/pull/300))
+- Apple ID sign-in recovers when the anisette server rejects saved provisioning data and fixes a server error that could prevent sign-in from starting. ([#322](https://github.com/arxdeus/xcross/pull/322), [#323](https://github.com/arxdeus/xcross/pull/323))
+
 ## 2.3.2
 
 - Build, install and run DartNative iOS apps with `xcross dn build`, `xcross dn install` and `xcross dn run`. Debug sessions support hot reload. ([#295](https://github.com/arxdeus/xcross/pull/295))
