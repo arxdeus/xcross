@@ -57,6 +57,11 @@ const _macClientInfo =
     '<MacBookPro18,3> <macOS; 15.4; 24E248> <com.apple.AuthKit/1 '
     '(com.apple.akd/1.0)>';
 const _macUserAgent = 'akd/1.0 CFNetwork/811.5.4 Darwin/16.7.0';
+// What Apple accepts, in place of what the server hands out.
+const _sentClientInfo =
+    '<MacBookPro18,3> <Mac OS X; 15.4; 24E248> <com.apple.AuthKit/1 '
+    '(com.apple.akd/1.0)>';
+const _sentUserAgent = 'akd/1.0 CFNetwork/978.0.7 Darwin/18.7.0';
 const _clientInfoJson =
     '{"client_info": "$_macClientInfo", "user_agent": "$_macUserAgent"}';
 
@@ -219,8 +224,8 @@ void main() {
     expect(headers['X-Apple-I-MD'], _b64('otp'));
     expect(headers['X-Apple-I-MD-M'], _b64('machine-id'));
     expect(headers['X-Apple-I-MD-RINFO'], '1717976940');
-    expect(headers['X-MMe-Client-Info'], _macClientInfo);
-    expect(headers['User-Agent'], _macUserAgent);
+    expect(headers['X-MMe-Client-Info'], _sentClientInfo);
+    expect(headers['User-Agent'], _sentUserAgent);
     expect(headers['X-Mme-Device-Id'], _uuid);
     expect(
       headers['X-Apple-I-MD-LU'],
@@ -537,8 +542,8 @@ void main() {
 
     expect(endpoints.midStartProvisioning, _midStartUrl);
     expect(clientInfos, 1);
-    expect(lookupUserAgent, _macUserAgent);
-    expect(headers['User-Agent'], _macUserAgent);
+    expect(lookupUserAgent, _sentUserAgent);
+    expect(headers['User-Agent'], _sentUserAgent);
   });
 
   test('unexpected socket message fails the handshake', () async {

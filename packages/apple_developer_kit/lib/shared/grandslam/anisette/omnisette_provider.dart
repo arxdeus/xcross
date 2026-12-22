@@ -10,7 +10,7 @@
 /// identity.
 ///
 /// Protocol, ported from xtool's `OmnisetteADIProvider`:
-/// - `GET /v3/client_info` returns Mac `client_info` and matching `user_agent`.
+/// - `GET /v3/client_info` returns the Mac `client_info`.
 /// - `WS  /v3/provisioning_session` runs the one-time device provisioning
 ///   handshake, message for message, while this provider drives Apple's
 ///   `midStartProvisioning`/`midFinishProvisioning` plist dance over HTTP.
@@ -358,9 +358,15 @@ final class OmnisetteAnisetteProvider implements AnisetteProvider {
       throw const AppleError('Omnisette client_info returned non-object JSON');
     }
     final json = decoded.cast<String, Object?>();
+    // Apple's edge answers 503 to the `macOS;` platform label and to the
+    // `akd/1.0 CFNetwork/808.1.4` agent that servers hand out, so neither is
+    // passed through as is. The platform stays Mac.
     return _clientInfo = (
-      clientInfo: _requiredField(json, 'client_info'),
-      userAgent: _requiredField(json, 'user_agent'),
+      clientInfo: _requiredField(
+        json,
+        'client_info',
+      ).replaceFirst('<macOS;', '<Mac OS X;'),
+      userAgent: anisetteAkdUserAgent,
     );
   }
 
