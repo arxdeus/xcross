@@ -18,9 +18,17 @@ final class RecursiveDirectoryCopier {
   final HostFileSystemInterface fileSystem;
   final p.Context paths;
 
-  Future<void> copy(String source, String destination) async {
+  /// [canonicalNames] restores the spelling of known lowercased entries while
+  /// copying, without case-only renames on a case-insensitive file system.
+  Future<void> copy(
+    String source,
+    String destination, {
+    Iterable<String> canonicalNames = const [],
+  }) async {
     final pendingLinks = <(String, String)>[];
-    await _copyRegularEntries(source, destination, pendingLinks);
+    await _copyRegularEntries(source, destination, pendingLinks, {
+      for (final name in canonicalNames) name.toLowerCase(): name,
+    });
     await _createPendingLinks(pendingLinks);
   }
 
@@ -28,14 +36,26 @@ final class RecursiveDirectoryCopier {
     String source,
     String destination,
     List<(String, String)> pendingLinks,
+    Map<String, String> canonicalNames,
   ) async {
     _requireRegularDestination(destination);
     await fileSystem.directory(destination).create(recursive: true);
+    final restored = canonicalNames.isEmpty ? null : <String>{};
     await for (final entity
         in fileSystem.directory(source).list(followLinks: false)) {
-      final destPath = paths.join(destination, paths.basename(entity.path));
+      final name = paths.basename(entity.path);
+      final output = canonicalNames[name] ?? name;
+      if (restored != null && !restored.add(output)) {
+        throw FileSystemException('Conflicting names for $output', source);
+      }
+      final destPath = paths.join(destination, output);
       if (entity is Directory) {
-        await _copyRegularEntries(entity.path, destPath, pendingLinks);
+        await _copyRegularEntries(
+          entity.path,
+          destPath,
+          pendingLinks,
+          canonicalNames,
+        );
       } else if (entity is File) {
         _requireRegularDestination(destPath);
         await fileSystem.file(entity.path).copy(fileSystem.file(destPath).path);

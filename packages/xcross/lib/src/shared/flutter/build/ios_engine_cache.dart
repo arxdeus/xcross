@@ -104,7 +104,7 @@ final class IosEngineCache<T extends PlatformHostInterface> {
   /// xcross cache. On macOS it also holds the `gen_snapshot_arm64` that
   /// compiles for that engine.
   String get engineDirectory {
-    if (sdkOnly || _sdkIosEngineUsable) return _flutterSdkIosEngineDir;
+    if (sdkOnly || _stockSdkIosEngineUsable) return _flutterSdkIosEngineDir;
 
     return host.paths.context.join(_userEngineRoot, engineArtifact);
   }
@@ -112,7 +112,7 @@ final class IosEngineCache<T extends PlatformHostInterface> {
   String get _flutterSdkIosEngineDir =>
       host.paths.context.join(_flutterSdkEngineRoot, engineArtifact);
 
-  bool get _sdkIosEngineUsable {
+  bool get _stockSdkIosEngineUsable {
     final directory = _flutterSdkIosEngineDir;
     final framework = host.paths.context.join(directory, 'Flutter.xcframework');
     final hasFramework = host.fileSystem.directory(framework).existsSync();
@@ -122,7 +122,7 @@ final class IosEngineCache<T extends PlatformHostInterface> {
     final revision = sdkIosEngineRevision;
     // When Flutter does not keep this directory current, only positive
     // evidence that it matches the engine is good enough.
-    if (sdkOnly || !_flutterManagesIosArtifacts) {
+    if (!_flutterManagesIosArtifacts) {
       return _matchesEngine(revision);
     }
     return !_isStale(revision);
@@ -184,15 +184,20 @@ final class IosEngineCache<T extends PlatformHostInterface> {
   /// `Info.plist` in [xcframework], or `null` when it is absent or empty.
   String? _frameworkInfoString(String xcframework, String key) {
     final context = host.paths.context;
-    for (final identifier in targetPolicy.engineSliceIdentifiers) {
-      final plist = host.fileSystem.file(
-        context.join(
-          xcframework,
-          identifier,
-          'Flutter.framework',
-          'Info.plist',
-        ),
-      );
+    final candidates = [
+      if (sdkOnly)
+        ?_sdkSlice?.plist
+      else
+        for (final identifier in targetPolicy.engineSliceIdentifiers)
+          context.join(
+            xcframework,
+            identifier,
+            'Flutter.framework',
+            'Info.plist',
+          ),
+    ];
+    for (final path in candidates) {
+      final plist = host.fileSystem.file(path);
       if (!plist.existsSync()) continue;
       try {
         final bytes = plist.readAsBytesSync();
@@ -251,7 +256,54 @@ final class IosEngineCache<T extends PlatformHostInterface> {
       final framework = _entryNames(context.join(slice, 'Flutter.framework'));
       return framework.contains('Flutter') && framework.contains('Info.plist');
     }
-    return !sdkOnly;
+    return true;
+  }
+
+  /// Windows precache lowercases archive paths. Stock Flutter can fall back
+  /// to a case-preserving download, but an SDK-only engine must come from the
+  /// selected SDK. Inspect actual entries even on case-insensitive volumes.
+  ({String framework, String plist, bool folded})? get _sdkSlice {
+    final paths = host.paths.context;
+    var folded = false;
+    String? entry(String parent, String name, [Set<String>? entries]) {
+      final names = entries ?? _entryNames(parent);
+      final lower = name.toLowerCase();
+      if (names.contains(name)) {
+        // A partially refreshed SDK must not mix two copies of an artifact.
+        return names.contains(lower) ? null : paths.join(parent, name);
+      }
+      if (!names.contains(lower)) return null;
+      folded = true;
+      return paths.join(parent, lower);
+    }
+
+    final xcframework = entry(_flutterSdkIosEngineDir, 'Flutter.xcframework');
+    if (xcframework == null) return null;
+    for (final identifier in targetPolicy.engineSliceIdentifiers) {
+      final slice = paths.join(xcframework, identifier);
+      if (!host.fileSystem.directory(slice).existsSync()) continue;
+      final framework = entry(slice, 'Flutter.framework');
+      if (framework == null) return null;
+      final files = _entryNames(framework);
+      final binary = entry(framework, 'Flutter', files);
+      final plist = entry(framework, 'Info.plist', files);
+      if (binary == null ||
+          plist == null ||
+          !host.fileSystem.file(binary).existsSync() ||
+          !host.fileSystem.file(plist).existsSync()) {
+        return null;
+      }
+      return (
+        framework: framework,
+        plist: plist,
+        folded:
+            folded ||
+            files.contains('privacyinfo.xcprivacy') ||
+            files.contains('headers') ||
+            files.contains('modules'),
+      );
+    }
+    return null;
   }
 
   Set<String> _entryNames(String path) {
@@ -481,21 +533,7 @@ final class IosEngineCache<T extends PlatformHostInterface> {
   /// Only stock Flutter may download missing sets from Google storage.
   Future<void> ensureArtifactsAvailable() async {
     if (sdkOnly) {
-      if (!_sdkIosEngineUsable) {
-        _missingSdkArtifact(
-          '$engineArtifact ${target.buildPlatform.platformName} framework',
-        );
-      }
-      if (!_matchesEngine(sdkCommonEngineRevision) ||
-          !host.fileSystem.file(vmSnapshotData).existsSync() ||
-          !host.fileSystem.file(isolateSnapshotData).existsSync() ||
-          !host.fileSystem
-              .file(
-                host.paths.context.join(patchedSdkRoot, 'platform_strong.dill'),
-              )
-              .existsSync()) {
-        _missingSdkArtifact('host snapshots or ${mode.patchedSdk}');
-      }
+      checkSdkArtifacts();
       return;
     }
     _warnAboutStaleSdkArtifacts();
@@ -515,6 +553,29 @@ final class IosEngineCache<T extends PlatformHostInterface> {
       await _downloadPatchedSdk();
     }
     _markUsed();
+  }
+
+  /// Check without writing to the SDK or shared cache. A folded slice needs
+  /// canonical names before native compilation and embedding, not for doctor.
+  ({String framework, bool folded}) checkSdkArtifacts() {
+    assert(sdkOnly, 'Stock Flutter must use ensureArtifactsAvailable');
+    final slice = _sdkSlice;
+    if (slice == null || !_matchesEngine(sdkIosEngineRevision)) {
+      _missingSdkArtifact(
+        '$engineArtifact ${target.buildPlatform.platformName} framework',
+      );
+    }
+    if (!_matchesEngine(sdkCommonEngineRevision) ||
+        !host.fileSystem.file(vmSnapshotData).existsSync() ||
+        !host.fileSystem.file(isolateSnapshotData).existsSync() ||
+        !host.fileSystem
+            .file(
+              host.paths.context.join(patchedSdkRoot, 'platform_strong.dill'),
+            )
+            .existsSync()) {
+      _missingSdkArtifact('host snapshots or ${mode.patchedSdk}');
+    }
+    return (framework: slice.framework, folded: slice.folded);
   }
 
   Never _missingSdkArtifact(String artifact) => throw FlutterBuildError(

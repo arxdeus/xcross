@@ -939,13 +939,13 @@ void main() {
     },
   );
   test(
-    testOn: '!windows',
-    'ignores SDK engine artifacts whose names were case-folded',
+    'stock Flutter ignores a matching SDK engine with case-folded names',
     () {
       final sdk = p.join(flutterRoot, 'bin', 'cache', 'artifacts', 'engine');
       _writeEngineFramework(
         p.join(sdk, 'ios', 'Flutter.xcframework', 'ios-arm64'),
         folded: true,
+        engineRevision: 'engine-hash',
       );
       expect(
         cache().flutterXcframework,

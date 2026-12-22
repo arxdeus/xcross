@@ -23,13 +23,9 @@ final class DartNativeCompiler<T extends PlatformHostInterface> {
   final DartIosBuildContext<T> context;
   final IosEngineCache<T> engine;
 
-  Future<DartIosCompiledArtifacts> compile() async {
+  Future<DartIosCompiledArtifacts> compile(String xcframework) async {
     final runtime = context.runtime;
     final bundle = DartNativeBundle(context);
-    await runtime.runner.log.logStep(
-      'Checking DartNative engine artifacts',
-      engine.ensureArtifactsAvailable,
-    );
     final aot = await FlutterAotSnapshotter.forEngine(runtime, engine);
     final nativeAssets = await runtime.runner.log.logStep(
       'Compiling DartNative code and assets',
@@ -57,7 +53,7 @@ final class DartNativeCompiler<T extends PlatformHostInterface> {
       assetSection: 'dartnative',
       assembledFonts: assembled,
     );
-    final pods = await buildDartNativePods(context, engine.flutterXcframework);
+    final pods = await buildDartNativePods(context, xcframework);
     return DartIosCompiledArtifacts(
       appFramework: framework.appFramework,
       nativeAssets: nativeAssets,
