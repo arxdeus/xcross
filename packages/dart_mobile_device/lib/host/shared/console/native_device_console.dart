@@ -13,7 +13,18 @@ final class NativeDeviceConsole implements DeviceConsole {
   final Stdin input;
   final Stdout output;
   @override
-  bool get inputHasTerminal => input.hasTerminal;
+  bool get inputHasTerminal {
+    if (!input.hasTerminal) return false;
+    // Dart also reports character devices such as /dev/null as terminals.
+    // A real terminal allows reading its modes, even when echo is off.
+    try {
+      input.echoMode;
+      return true;
+    } on StdinException {
+      return false;
+    }
+  }
+
   @override
   bool get outputHasTerminal => output.hasTerminal;
   @override
