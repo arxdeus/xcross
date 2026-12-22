@@ -28,7 +28,7 @@ void main() {
         ..createSync(recursive: true)
         ..writeAsStringSync(content);
 
-  void precache() {
+  void precache({bool lowercase = false}) {
     write('bin/dn');
     write('bin/podhelper.rb');
     write('bin/internal/engine.version');
@@ -46,8 +46,9 @@ void main() {
       write('$engine/common/${mode.patchedSdk}/platform_strong.dill');
       final slice =
           '$engine/${mode.engineArtifact}/Flutter.xcframework/ios-arm64/Flutter.framework';
-      write('$slice/Flutter');
-      write('$slice/Info.plist');
+      for (final path in ['$slice/Flutter', '$slice/Info.plist']) {
+        write(lowercase ? path.toLowerCase() : path);
+      }
     }
   }
 
@@ -109,19 +110,54 @@ void main() {
     },
   );
 
+  test('checks lowercase iOS engines in all modes without renaming', () async {
+    precache(lowercase: true);
+    List<String> paths() => Directory(
+      root,
+    ).listSync(recursive: true).map((entity) => entity.path).toList();
+    final before = paths();
+    final checks = await dartNativeSdkChecks(
+      dnRuntime(root, environment: {'DN_ROOT': sdk}),
+    );
+    expect(
+      checks.where((c) => c.status == DoctorStatus.success).map((c) => c.name),
+      containsAll([
+        'iOS engine (debug)',
+        'iOS engine (profile)',
+        'iOS engine (release)',
+      ]),
+    );
+    expect(paths(), unorderedEquals(before));
+  });
+
+  Future<void> expectDebugEngineFailure() async {
+    final checks = await dartNativeSdkChecks(
+      dnRuntime(root, environment: {'DN_ROOT': sdk}),
+    );
+    final failure = checks.singleWhere((c) => c.status == DoctorStatus.failure);
+    expect(failure.name, 'iOS engine (debug)');
+    expect(failure.message, contains('dn precache --ios'));
+  }
+
+  test(
+    'rejects a lowercase engine with a missing binary without repair',
+    () async {
+      precache(lowercase: true);
+      final binary = write(
+        'bin/cache/artifacts/engine/ios/flutter.xcframework/'
+        'ios-arm64/flutter.framework/flutter',
+      )..deleteSync();
+      await expectDebugEngineFailure();
+      expect(binary.existsSync(), isFalse);
+    },
+  );
+
   test(
     'stale engine fails debug without downloading or repairing it',
     () async {
-      precache();
+      precache(lowercase: true);
       final stamp = write('bin/cache/ios-sdk.stamp', 'old');
-      final checks = await dartNativeSdkChecks(
-        dnRuntime(root, environment: {'DN_ROOT': sdk}),
-      );
-      final failure = checks.singleWhere(
-        (c) => c.status == DoctorStatus.failure,
-      );
-      expect(failure.name, 'iOS engine (debug)');
-      expect(failure.message, contains('dn precache --ios'));
+      await expectDebugEngineFailure();
       expect(stamp.readAsStringSync(), 'old');
     },
   );
