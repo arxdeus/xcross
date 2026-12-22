@@ -372,7 +372,7 @@ void main() {
   );
 
   test(
-    'scans PlugIns/*.appex binaries when embedding back-deploy libraries',
+    'scans PlugIns/ and Extensions/ .appex binaries for back-deploy libraries',
     () async {
       write(p.join(app, 'MySwiftApp'), machO(fileType: 0x2));
       write(
@@ -384,7 +384,8 @@ void main() {
         machO(fileType: 0x2, loads: ['@rpath/libswift_Concurrency.dylib']),
       );
       write(
-        p.join(app, 'PlugIns', 'Share.appex', 'Share'),
+        // An ExtensionKit extension, embedded in Extensions/ as Xcode does.
+        p.join(app, 'Extensions', 'Report.appex', 'Report'),
         machO(fileType: 0x2, weak: ['@rpath/libswiftCompatibilitySpan.dylib']),
       );
       final copied = await embed(executableName: 'MySwiftApp');

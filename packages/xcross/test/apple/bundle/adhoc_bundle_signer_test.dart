@@ -51,6 +51,8 @@ void main() {
       final staticFwDir = p.join(appDir, 'Frameworks', 'StaticKit.framework');
       final dylibPath = p.join(appDir, 'Frameworks', 'libHelper.dylib');
       final pluginDir = p.join(appDir, 'PlugIns', 'ShareExt.appex');
+      final reportDir = p.join(appDir, 'Extensions', 'Report.appex');
+      Directory(reportDir).createSync(recursive: true);
       final pluginFwDir = p.join(pluginDir, 'Frameworks', 'ExtKit.framework');
 
       Directory(fwDir).createSync(recursive: true);
@@ -68,6 +70,7 @@ void main() {
       writeXmlPlist(appDir, 'com.example.sample', 'Runner');
       writeXmlPlist(fwDir, 'com.example.dynkit', 'DynKit');
       writeXmlPlist(pluginDir, 'com.example.sample.share', 'ShareExt');
+      writeXmlPlist(reportDir, 'com.example.sample.report', 'Report');
       writeXmlPlist(pluginFwDir, 'com.example.extkit', 'ExtKit');
 
       final appBin = p.join(appDir, 'Runner');
@@ -81,6 +84,8 @@ void main() {
       File(staticFwBin).writeAsStringSync('!<arch>\n');
       File(dylibPath).writeAsBytesSync(dylibBytes());
       File(pluginBin).writeAsBytesSync(linkableMachO());
+      final reportBin = p.join(reportDir, 'Report');
+      File(reportBin).writeAsBytesSync(linkableMachO());
       File(pluginFwBin).writeAsBytesSync(dylibBytes());
 
       final signer = AdHocBundleSigner(
@@ -93,7 +98,14 @@ void main() {
         fallbackBundleId: 'com.example.fallback',
       );
 
-      for (final bin in [appBin, fwBin, dylibPath, pluginBin, pluginFwBin]) {
+      for (final bin in [
+        appBin,
+        fwBin,
+        dylibPath,
+        pluginBin,
+        pluginFwBin,
+        reportBin,
+      ]) {
         expect(hasCodeSignature(File(bin).readAsBytesSync()), isTrue);
       }
       expect(File(staticFwBin).readAsStringSync(), '!<arch>\n');

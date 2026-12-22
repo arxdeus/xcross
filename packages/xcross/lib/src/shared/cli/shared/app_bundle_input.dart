@@ -14,6 +14,7 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:propertylistserialization/propertylistserialization.dart';
+import 'package:xcross/src/shared/apple/bundle/apple_bundle_embedder.dart';
 import 'package:xcross/src/shared/cli/shared/host_file_handle.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/update/internal/archive_entry_path.dart';
@@ -73,11 +74,7 @@ final class AppBundleInput {
   void _xmlInfoPlists(String appPath) {
     final bundles = [
       appPath,
-      if (fileSystem.directory(paths.join(appPath, 'PlugIns')).existsSync())
-        for (final entity
-            in fileSystem.directory(paths.join(appPath, 'PlugIns')).listSync())
-          if (entity is Directory && entity.path.endsWith('.appex'))
-            entity.path,
+      ...embeddedAppExtensionPaths(appPath, fileSystem, paths),
     ];
     for (final bundle in bundles) {
       final file = fileSystem.file(paths.join(bundle, 'Info.plist'));

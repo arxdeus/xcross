@@ -12,6 +12,7 @@ import 'package:apple_developer_kit/shared/signing/signing_asset.dart';
 import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/apple/bundle/apple_bundle_embedder.dart';
 import 'package:xcross/src/shared/artifact/app_capabilities.dart';
 import 'package:xcross/src/shared/artifact/app_entitlements.dart';
 import 'package:xcross/src/shared/artifact/embedded_extension.dart';
@@ -221,14 +222,13 @@ final class DistributionSigner {
     String appPath,
     String bundleId,
   ) async {
-    final plugIns = host.fileSystem.directory(
-      host.paths.context.join(appPath, 'PlugIns'),
-    );
-    if (!plugIns.existsSync()) return;
-    for (final entity in plugIns.listSync()) {
-      if (!entity.path.endsWith('.appex')) continue;
+    for (final appexPath in embeddedAppExtensionPaths(
+      appPath,
+      host.fileSystem,
+      host.paths.context,
+    )) {
       final plist = host.fileSystem.file(
-        host.paths.context.join(entity.path, 'Info.plist'),
+        host.paths.context.join(appexPath, 'Info.plist'),
       );
       final id = plist.existsSync()
           ? PlistMutations.readBundleIdentifier(
@@ -241,7 +241,7 @@ final class DistributionSigner {
         continue;
       }
       throw XcrossError(
-        'The app extension ${host.paths.context.basename(entity.path)} has '
+        'The app extension ${host.paths.context.basename(appexPath)} has '
         'bundle id "$id", which is not nested under the app id "$bundleId". '
         'Distribution signing needs every extension id to be '
         '"$bundleId.<suffix>"; fix the extension target\'s bundle id.',

@@ -603,7 +603,13 @@ void main() {
     });
   });
 
+  const uuid = '11111111-2222-3333-4444-555555555555';
+  const simulatorFlags = ['--target-platform', 'simulator', '--udid', uuid];
+  const simulatorList =
+      '{"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-26-0":[{"state":"Booted","udid":"$uuid"}]}}';
+
   group('SwiftInstallCommand', () {
+    late List<List<String>> simctlCalls;
     late List<({SwiftBuildOptions options, String targetPlatform})> packed;
     late List<
       ({
@@ -620,6 +626,7 @@ void main() {
     setUp(() {
       packed = [];
       installed = [];
+      simctlCalls = [];
       files = logicalProjectFiles();
       files.directory('/project').createSync(recursive: true);
     });
@@ -637,6 +644,10 @@ void main() {
           SwiftInstallCommand.withSeams(
             application.runtime,
             application.pymd,
+            simctl: (args) async {
+              simctlCalls.add(args);
+              return simulatorList;
+            },
             packOperation: ({required options, required targetPlatform}) async {
               packed.add((options: options, targetPlatform: targetPlatform));
               return packResult;
@@ -665,6 +676,52 @@ void main() {
         );
       return runner.run(['install', ...args]);
     }
+
+    test(
+      'installs prebuilt simulator bundle without building or signing',
+      () async {
+        const app = '/project/Demo.app';
+        files.directory(app).createSync(recursive: true);
+        files
+            .file('$app/Info.plist')
+            .writeAsBytesSync(
+              Uint8List.sublistView(
+                PropertyListSerialization.dataWithPropertyList({
+                  'CFBundleIdentifier': 'app.test',
+                }),
+              ),
+            );
+        await run([...simulatorFlags, '--app', app]);
+        expect(packed, isEmpty);
+        expect(installed, isEmpty);
+        expect(simctlCalls, [
+          ['list', '--json', 'devices'],
+          ['install', uuid, app],
+        ]);
+      },
+    );
+
+    test('simulator install builds only for simulator', () async {
+      await run(simulatorFlags);
+      expect(packed.single.targetPlatform, 'simulator');
+      expect(installed, isEmpty);
+      expect(simctlCalls.last, ['install', uuid, 'build/xcross-ios/Demo.app']);
+    });
+
+    test('rejects ambiguous simulator selectors before deployment', () async {
+      for (final flags in [
+        ['--target-platform', 'simulator'],
+        ['--target-platform', 'simulator', '-u', 'booted'],
+        [...simulatorFlags, '--wifi'],
+        [...simulatorFlags, '-d', 'Phone'],
+        [...simulatorFlags, '--device-connection', 'both'],
+      ]) {
+        await expectLater(run(flags), throwsA(isA<UsageException>()));
+      }
+      expect(simctlCalls, isEmpty);
+      expect(installed, isEmpty);
+      expect(packed, isEmpty);
+    });
 
     test('defaults to release configuration and installs on device', () async {
       await run([]);
@@ -843,6 +900,79 @@ void main() {
       expect(results.flag('watch'), isTrue);
       expect(results.flag('verbose'), isTrue);
     });
+
+    test(
+      'simulator run checks target, builds, installs and launches with arguments',
+      () async {
+        final events = <List<String>>[];
+        final runtime = testRuntime();
+        final runner = CommandRunner<void>('xcross', 'test')
+          ..addCommand(
+            SwiftRunCommand.withSeams(
+              log: log_fixture.testLog(),
+              files: runtime.host.fileSystem,
+              paths: runtime.host.paths.context,
+              projectRoot: '/project',
+              precheck: ({required mode, selector}) => fail('device precheck'),
+              runDevice:
+                  ({
+                    required pack,
+                    required selector,
+                    required mode,
+                    required launchProfile,
+                    onRestartRequested,
+                  }) => fail('device launch'),
+              simctl: (args) async {
+                events.add(args);
+                return simulatorList;
+              },
+              packOperation:
+                  ({required options, required targetPlatform}) async {
+                    events.add(['build', targetPlatform]);
+                    return pack;
+                  },
+            ),
+          );
+        await expectLater(
+          runner.run(['run', ...simulatorFlags, '--watch']),
+          throwsA(isA<UsageException>()),
+        );
+        await expectLater(
+          runner.run([
+            'run',
+            '--target-platform',
+            'simulator',
+            '-u',
+            uuid.replaceFirst('1', '2'),
+          ]),
+          throwsA(isA<XcrossError>()),
+        );
+        expect(events, [
+          ['list', '--json', 'devices'],
+        ]);
+        events.clear();
+        await runner.run([
+          'run',
+          ...simulatorFlags,
+          '--app-argument=--demo',
+          '-a',
+          'two words',
+        ]);
+        expect(events, [
+          ['list', '--json', 'devices'],
+          ['build', 'simulator'],
+          ['install', uuid, pack.appPath],
+          [
+            'launch',
+            '--terminate-running-process',
+            uuid,
+            pack.bundleId,
+            '--demo',
+            'two words',
+          ],
+        ]);
+      },
+    );
 
     test('stops before packing when precheck fails', () async {
       final events = <String>[];

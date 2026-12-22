@@ -29,6 +29,7 @@
     },
     "flutter-simulator": {"family": "flutter", "cases": ["flutter.sim.native"]},
     "compose-simulator": {"family": "compose", "cases": ["compose.sim.native"]},
+    "swift-example-simulator": {"family": "shared", "cases": ["swift.sim.native.swiftuicxx"]},
     "compose-build": {
       "family": "compose",
       "cases": ["compose.cross.linux-x64.compose_app", "compose.cross.linux-x64.kmp_swiftui_xcodeproj_example", "compose.cross.windows-x64.compose_app", "compose.cross.windows-x64.kmp_swiftui_xcodeproj_example"]

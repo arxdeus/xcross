@@ -73,6 +73,7 @@ SIMULATOR_JOBS = (
     ('flutter-simulator', 'flutter-arm64-ios-simulator', 'simulator-report-flutter-native'),
     ('cross-simulator-case', 'flutter-example-simulator-run-${{ inputs.host }}', 'simulator-report-flutter-${{ inputs.host }}'),
     ('compose-simulator', 'compose-arm64-ios-simulator', 'simulator-report-compose-native'),
+    ('swift-example-simulator', 'swift-example-ios-simulator', 'simulator-report-swift-native'),
 )
 STAGE = 'Stage simulator screenshots for the report'
 EVIDENCE = 'Upload simulator evidence'
@@ -160,10 +161,34 @@ class ArchitectureWorkflowTests(unittest.TestCase):
             with self.subTest(job=job):
                 self.check_simulator_uploads(simulator_workflow(), job, artifact, staged)
 
-    def test_one_report_job_shows_every_flutter_and_compose_screenshot(self):
+    def test_swift_example_is_built_and_deployed_by_this_checkout(self):
+        job = workflow_jobs(simulator_workflow())['swift-example-simulator']
+        steps = workflow_steps(job)
+        scripts = ['\n'.join(step['script']) for step in steps.values() if step['script']]
+        script = '\n'.join(scripts)
+        self.assertNotIn('xcodebuild', script)
+        self.assertIn('dart run tool/build_xcross.dart', script)
+        self.assertIn('xcross swift new SwiftSmoke', script)
+        project = [step for step in steps.values()
+                   if step.get('working-directory') == 'examples/swiftui_cxx_package_example']
+        self.assertEqual(len(project), 3)
+        for step in project:
+            self.assertNotIn('continue-on-error', step)
+            self.assertIn('set -euo pipefail', step['script'])
+        build, launch, clean = ['\n'.join(step['script']) for step in project]
+        self.assertIn('xcross swift doctor --build-only', build)
+        self.assertIn('xcross --verbose swift build --project SwiftUICxx.xcodeproj --scheme SwiftUICxx', build)
+        self.assertIn('--target-platform simulator', build)
+        self.assertIn('build/xcross-ios/simulator/SwiftUICxx.app', launch)
+        self.assertIn('--xcross-swift', launch)
+        self.assertIn('xcross swift clean', clean)
+        self.assertIn('test ! -e build/xcross-ios', clean)
+
+    def test_one_report_job_shows_every_simulator_screenshot(self):
         self.check_simulator_report(
             (ROOT / '.github/workflows/integration.yml').read_text(),
-            ['flutter-build', 'flutter-simulator', 'flutter-example-simulator-run', 'compose-simulator', 'scene-lifecycle', 'compose-build', 'native-host'],
+            ['flutter-build', 'flutter-simulator', 'flutter-example-simulator-run', 'compose-simulator',
+             'swift-example-simulator', 'scene-lifecycle', 'compose-build', 'native-host'],
             'Integration simulator report',
         )
         self.assertFalse((ROOT / '.github/workflows/compose-integration.yml').exists())
@@ -181,7 +206,7 @@ class ArchitectureWorkflowTests(unittest.TestCase):
             with self.subTest(job=job):
                 lines = jobs[job]
                 self.assertIn(f'    name: {title}', lines)
-                self.assertIn(f"    needs: [gate, {', '.join(required)}, scene-lifecycle, native-host]", lines)
+                self.assertIn(f"    needs: [gate, {', '.join(required)}, scene-lifecycle, native-host, swift-example-simulator]", lines)
                 self.assertIn("    if: ${{ always() && needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' }}", lines)
                 self.assertIn('    permissions: {}', lines)
                 self.assertNotIn('continue-on-error', '\n'.join(lines))
@@ -190,6 +215,7 @@ class ArchitectureWorkflowTests(unittest.TestCase):
                     'GATE': 'gate.result', 'PLAN_ID': 'gate.outputs.plan_id',
                     'FLUTTER': 'gate.outputs.flutter', 'COMPOSE': 'gate.outputs.compose',
                     'HOST': 'native-host.result', 'SCENE': 'scene-lifecycle.result',
+                    'SWIFT_EXAMPLE': 'swift-example-simulator.result',
                     'CASE': f'scene-lifecycle.outputs.{feature}',
                 }.items():
                     self.assertIn(f'          {variable}: ${{{{ needs.{source} }}}}', lines)
@@ -202,7 +228,10 @@ class ArchitectureWorkflowTests(unittest.TestCase):
                 self.assertIn('[[ "$HOST" == success && "$CASE" == success &&', script)
                 self.assertIn('( "$SCENE" == success || ( "$SCENE" == failure && "$SIBLING" == failure ) ) ]] ||', script)
                 self.assertIn('{ echo "::error::native-host=$HOST scene-lifecycle=$SCENE case=$CASE"; exit 1; }', script)
-                self.assertIn('[[ "$HOST" == skipped && "$SCENE" == skipped ]]', script)
+                self.assertIn('[[ "$SWIFT_EXAMPLE" == success ]] ||', script)
+                self.assertIn('{ echo "::error::swift-example-simulator=$SWIFT_EXAMPLE"; exit 1; }', script)
+                self.assertIn('[[ "$HOST" == skipped && "$SCENE" == skipped && "$SWIFT_EXAMPLE" == skipped ]]'
+                              ' || exit 1', script)
                 self.assertIn('expected=skipped', script)
                 self.assertIn(f'if [[ "${feature.upper()}" == true ]]; then expected=success; fi', script)
                 self.assertIn('for result in $RESULTS; do', script)
@@ -233,6 +262,7 @@ class ArchitectureWorkflowTests(unittest.TestCase):
             ('flutter-simulator', 'flutter-example', 'flutter-native-flutter-example'),
             ('cross-simulator-case', 'flutter-example', 'flutter-${{ inputs.host }}-flutter-example'),
             ('compose-simulator', 'compose', 'compose-native-compose'),
+            ('swift-example-simulator', 'swiftuicxx', 'swift-native-swiftuicxx'),
         ):
             with self.subTest(job=job):
                 body = step_body(jobs[job], 'Upload the screenshot for the report link')

@@ -21,6 +21,36 @@ import 'package:xcross/src/shared/swiftpm/resource_manifest.dart';
 import 'package:xcross/src/shared/swiftpm/static_framework_stubs.dart';
 import 'package:xcross/src/shared/swiftpm/swift_back_deploy_libraries.dart';
 
+enum AppleExtensionDirectory {
+  plugins('PlugIns'),
+  extensions('Extensions');
+
+  const AppleExtensionDirectory(this.folder);
+  final String folder;
+
+  static AppleExtensionDirectory forProductType(String? type) =>
+      type == 'com.apple.product-type.extensionkit-extension'
+      ? extensions
+      : plugins;
+}
+
+Iterable<String> embeddedAppExtensionPaths(
+  String appPath,
+  HostFileSystemInterface fileSystem,
+  p.Context paths,
+) sync* {
+  for (final location in AppleExtensionDirectory.values) {
+    final dir = fileSystem.directory(paths.join(appPath, location.folder));
+    if (!dir.existsSync()) continue;
+    final entries =
+        dir.listSync(followLinks: false).whereType<Directory>().toList()
+          ..sort((a, b) => a.path.compareTo(b.path));
+    for (final entry in entries) {
+      if (paths.extension(entry.path) == '.appex') yield entry.path;
+    }
+  }
+}
+
 /// A prebuilt nested bundle (`.appex` or `.bundle`) to embed into an app.
 @internal
 @immutable
@@ -28,10 +58,12 @@ final class AppleEmbeddedBundle {
   const AppleEmbeddedBundle({
     required this.sourcePath,
     required this.bundleName,
+    this.extensionDirectory = AppleExtensionDirectory.plugins,
   });
 
   final String sourcePath;
   final String bundleName;
+  final AppleExtensionDirectory extensionDirectory;
 }
 
 /// SwiftPM build outputs and callbacks needed to embed products, frameworks,
@@ -166,18 +198,20 @@ final class AppleBundleEmbedder {
     fileSystem.makeExecutable(dest);
   }
 
-  /// Copies each `.appex` extension bundle into `<appPath>/PlugIns/`.
+  /// Copies each `.appex` extension bundle into its designated directory.
   Future<void> embedAppExtensions(
     List<AppleEmbeddedBundle> extensions, {
     required String appPath,
   }) async {
-    if (extensions.isEmpty) return;
-    final plugInsDir = paths.join(appPath, 'PlugIns');
-    await fileSystem.directory(plugInsDir).create(recursive: true);
     for (final extension in extensions) {
+      final destination = paths.join(
+        appPath,
+        extension.extensionDirectory.folder,
+      );
+      await fileSystem.directory(destination).create(recursive: true);
       await copier.copy(
         extension.sourcePath,
-        paths.join(plugInsDir, extension.bundleName),
+        paths.join(destination, extension.bundleName),
       );
     }
   }
@@ -277,7 +311,7 @@ final class AppleBundleEmbedder {
   }
 
   /// Embeds Swift back-deployment libraries needed by the main executable and
-  /// any embedded `PlugIns/*.appex` binaries into `<appPath>/Frameworks/`.
+  /// any embedded `.appex` binaries into `<appPath>/Frameworks/`.
   Future<void> embedSwiftBackDeployLibraries({
     required String appPath,
     required String executableName,
@@ -301,20 +335,11 @@ final class AppleBundleEmbedder {
     );
 
     final appFrameworksDir = paths.join(appPath, 'Frameworks');
-    final pluginsPath = paths.join(appPath, 'PlugIns');
-    final pluginsDir = fileSystem.directory(pluginsPath);
-    if (!pluginsDir.existsSync()) return;
-
-    final plugins = pluginsDir.listSync(followLinks: false).toList()
-      ..sort(
-        (a, b) => paths.basename(a.path).compareTo(paths.basename(b.path)),
-      );
-    for (final entry in plugins) {
-      final name = paths.basename(entry.path);
-      if (entry is! Directory || paths.extension(name) != '.appex') {
-        continue;
-      }
-      final appexPath = paths.join(pluginsPath, name);
+    for (final appexPath in embeddedAppExtensionPaths(
+      appPath,
+      fileSystem,
+      paths,
+    )) {
       final extExec = _bundleExecutableName(appexPath);
       final copiedForExt = await backDeploy.embed(
         bundleDir: appexPath,
@@ -351,7 +376,7 @@ final class AppleBundleEmbedder {
   }
 
   /// Aligns thin 64-bit Mach-O string tables for the main executable, all
-  /// embedded `Frameworks/`, and all `PlugIns/*.appex` binaries inside [appPath].
+  /// embedded `Frameworks/`, and all `.appex` binaries inside [appPath].
   Future<void> alignAllMachOs(
     String appPath, {
     required String executableName,
@@ -363,25 +388,18 @@ final class AppleBundleEmbedder {
     );
     await _alignFrameworksDir(paths.join(appPath, 'Frameworks'));
 
-    final pluginsPath = paths.join(appPath, 'PlugIns');
-    final pluginsDir = fileSystem.directory(pluginsPath);
-    if (!pluginsDir.existsSync()) return;
-    final plugins = pluginsDir.listSync(followLinks: false).toList()
-      ..sort(
-        (a, b) => paths.basename(a.path).compareTo(paths.basename(b.path)),
+    for (final appexPath in embeddedAppExtensionPaths(
+      appPath,
+      fileSystem,
+      paths,
+    )) {
+      final extExec = _bundleExecutableName(appexPath);
+      await AppleNativeHelpers.alignMachOFile(
+        paths.join(appexPath, extExec),
+        fileSystem: fileSystem,
+        log: log,
       );
-    for (final entry in plugins) {
-      final name = paths.basename(entry.path);
-      if (entry is Directory && paths.extension(name) == '.appex') {
-        final appexPath = paths.join(pluginsPath, name);
-        final extExec = _bundleExecutableName(appexPath);
-        await AppleNativeHelpers.alignMachOFile(
-          paths.join(appexPath, extExec),
-          fileSystem: fileSystem,
-          log: log,
-        );
-        await _alignFrameworksDir(paths.join(appexPath, 'Frameworks'));
-      }
+      await _alignFrameworksDir(paths.join(appexPath, 'Frameworks'));
     }
   }
 

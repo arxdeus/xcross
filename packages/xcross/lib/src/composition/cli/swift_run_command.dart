@@ -15,6 +15,7 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/composition/cli/swift_backend_option.dart';
 import 'package:xcross/src/composition/cli/swift_build_command.dart';
+import 'package:xcross/src/composition/cli/swift_simulator.dart';
 import 'package:xcross/src/composition/ios_target.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/xcworkspace_reader.dart';
 import 'package:xcross/src/shared/cli/device_selection.dart';
@@ -88,6 +89,13 @@ final class SwiftDeviceSession {
 @internal
 @CliOptions()
 final class SwiftRunArgs {
+  @CliOption(
+    defaultsTo: 'iphone',
+    allowed: ['iphone', 'simulator'],
+    help: 'Target platform. Simulator requires --udid of a booted simulator.',
+  )
+  late String targetPlatform;
+
   @swiftBackendOption
   late String? swiftBackend;
 
@@ -166,12 +174,13 @@ final class SwiftRunCommand<T extends PlatformHostInterface>
     SwiftDeviceSession session,
   ) : this.withSeams(
         log: runtime.log,
+        simctl: simulatorTool(runtime.runner),
         files: runtime.host.fileSystem,
         paths: runtime.host.paths.context,
         projectRoot: runtime.host.paths.context.current,
         packOperation: ({required options, required targetPlatform}) =>
             composeBuildFeatures(
-              'iphone',
+              targetPlatform,
               runtime,
               swiftBackend: options.swiftBackend,
             ).swiftAppOperation.pack(options: options),
@@ -261,7 +270,9 @@ final class SwiftRunCommand<T extends PlatformHostInterface>
     required SwiftCliPackOperation packOperation,
     required SwiftRunDevice runDevice,
     SwiftRunPrecheck? precheck,
-  }) : _packOperation = packOperation,
+    Simctl? simctl,
+  }) : _simctl = simctl,
+       _packOperation = packOperation,
        _runDevice = runDevice,
        _precheck = precheck;
 
@@ -278,6 +289,7 @@ final class SwiftRunCommand<T extends PlatformHostInterface>
   final String projectRoot;
   final Log log;
   final SwiftCliPackOperation _packOperation;
+  final Simctl? _simctl;
   final SwiftRunDevice _runDevice;
   final SwiftRunPrecheck? _precheck;
 
@@ -286,7 +298,7 @@ final class SwiftRunCommand<T extends PlatformHostInterface>
 
   @override
   String get description =>
-      'Build, install, and run a SwiftPM or Xcode iOS app on a device.';
+      'Build, install, and run a SwiftPM or Xcode iOS app on a device or simulator.';
 
   String? get _deviceSelector => options.udid ?? options.deviceId;
 
@@ -299,7 +311,13 @@ final class SwiftRunCommand<T extends PlatformHostInterface>
   @override
   Future<void> run() async {
     if (options.verbose) log.setVerbose();
-    await _precheck?.call(selector: _deviceSelector, mode: _searchMode);
+    final simulator = options.targetPlatform == 'simulator';
+    String? simulatorId;
+    if (simulator) {
+      simulatorId = await checkSimulator(argResults!, _simctl!, usageException);
+    } else {
+      await _precheck?.call(selector: _deviceSelector, mode: _searchMode);
+    }
     final buildOptions = SwiftBuildOptions(
       configuration: options.configuration,
       swiftBackend: options.swiftBackend,
@@ -311,8 +329,20 @@ final class SwiftRunCommand<T extends PlatformHostInterface>
     );
     final pack = await _packOperation(
       options: buildOptions,
-      targetPlatform: 'iphone',
+      targetPlatform: options.targetPlatform,
     );
+    if (simulatorId != null) {
+      await _simctl!(['install', simulatorId, pack.appPath]);
+      final launch = await _simctl([
+        'launch',
+        '--terminate-running-process',
+        simulatorId,
+        pack.bundleId,
+        ...options.appArgument,
+      ]);
+      log.logStatus(launch.trimRight());
+      return;
+    }
     log.logInfo(
       'App',
       '${pack.bundleId} '

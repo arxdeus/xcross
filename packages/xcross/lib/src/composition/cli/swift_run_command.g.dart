@@ -18,6 +18,7 @@ T _$enumValueHelper<T>(Map<T, String> enumValues, String source) => enumValues
     .key;
 
 SwiftRunArgs _$parseSwiftRunArgsResult(ArgResults result) => SwiftRunArgs()
+  ..targetPlatform = result['target-platform'] as String
   ..swiftBackend = result['swift-backend'] as String?
   ..deviceId = result['device-id'] as String?
   ..udid = result['udid'] as String?
@@ -52,6 +53,12 @@ const _$SwiftConfigurationEnumMapBuildCli = <SwiftConfiguration, String>{
 };
 
 ArgParser _$populateSwiftRunArgsParser(ArgParser parser) => parser
+  ..addOption(
+    'target-platform',
+    help: 'Target platform. Simulator requires --udid of a booted simulator.',
+    defaultsTo: 'iphone',
+    allowed: ['iphone', 'simulator'],
+  )
   ..addOption(
     'swift-backend',
     help:

@@ -37,7 +37,7 @@ const String openAppleMacrosRepository =
 /// the two together.
 @internal
 const String openAppleMacrosRevision =
-    'b29af51df1f1d6d4168c73955ad247ca1d1866ad';
+    '79f071acb8d3ff5ee59b25a61bde29530fec9412';
 
 /// Product name of the compiler plugin server executable.
 @internal

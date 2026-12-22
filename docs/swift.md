@@ -29,7 +29,7 @@ Unlike Compose Multiplatform, `xcross swift` does not depend on Kotlin/Native, s
 Host | Device builds (`.app` / `.ipa`) | Simulator builds (`.app`) | Run on physical iPhone (iOS 17+)
 Windows x64 / ARM64 | yes | yes (build-only) | yes
 Linux x64 / aarch64 | yes | yes (build-only) | yes
-macOS arm64 / x64 | yes | yes (build-only) | yes
+macOS arm64 / x64 | yes | yes (install and run on compatible arm64 simulators) | yes
 ```
 
 ```steps
@@ -52,6 +52,8 @@ Run `xcross swift doctor` from your project root before a build:
 | `Swift project`   | Discovers `.xcworkspace`, `.xcodeproj` or `Package.swift`, reports scheme/product, deployment target, `xcross_project.yaml` `swift:` settings, unsupported Xcode resources/scripts, and checks Swift imports against the Darwin SDK |
 | `Swift toolchain` | Host OS support, `swift`, `clang++`, `llvm-ar`, Swift minimum version, `iOS clang`, `ld64.lld`, PATH shadows, and Darwin SDK |
 | `Deployment`      | `pymobiledevice3`, Apple ID or App Store Connect credentials, and connected devices (iOS 17+)                                 |
+
+For CI or simulator work, use `xcross swift doctor --build-only` to check the project and toolchain without probing physical devices or signing credentials.
 
 ## Create a project with `swift new`
 
@@ -274,6 +276,17 @@ xcross swift build --target-platform simulator --configuration release
 - Compiles and links for `arm64-apple-ios-simulator` (`iphonesimulator` SDK conditions and simulator `.xcframework` slices).
 - Embeds empty framework stubs for static frameworks (`embedsEmptyFrameworkStubs`) and ad-hoc signs every Mach-O binary (`App`, `.appex`, `.framework`, `.dylib`) in-process.
 - Writes `build/xcross-ios/simulator/<App>.app`.
+
+On macOS, boot an iOS simulator first and set `UDID` to its UUID from `xcrun simctl list devices booted`. Use the UUID, not a simulator name or the alias `booted`.
+
+```bash
+xcross swift install --target-platform simulator --udid "$UDID" --app build/xcross-ios/simulator/MyApp.app
+xcross swift run --target-platform simulator --udid "$UDID" --app-argument=--demo
+```
+
+`install --app` installs the existing simulator bundle without rebuilding or launching it. Omit `--app` to build first (release by default). `run` builds with xcross (debug by default), installs and launches via `simctl`, then returns without attaching a debugger or waiting for the app to exit. Repeat `--app-argument` to pass more arguments.
+
+Neither command signs for a device or contacts physical devices in simulator mode. `--device-id`, `--usb`, `--wifi`, `--device-connection` and `--watch` are not supported in this mode.
 
 > [!NOTE]
 > Simulator builds are **build-only** off macOS (`xcross` does not run an iOS Simulator on Windows or Linux). `--ipa` and `--sign` are rejected for `--target-platform simulator`.

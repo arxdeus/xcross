@@ -19,6 +19,7 @@ T _$enumValueHelper<T>(Map<T, String> enumValues, String source) => enumValues
 
 SwiftInstallArgs _$parseSwiftInstallArgsResult(ArgResults result) =>
     SwiftInstallArgs()
+      ..targetPlatform = result['target-platform'] as String
       ..swiftBackend = result['swift-backend'] as String?
       ..app = result['app'] as String?
       ..configuration = _$enumValueHelper(
@@ -52,6 +53,12 @@ const _$DeviceConnectionEnumMapBuildCli = <DeviceConnection, String>{
 };
 
 ArgParser _$populateSwiftInstallArgsParser(ArgParser parser) => parser
+  ..addOption(
+    'target-platform',
+    help: 'Target platform. Simulator requires --udid of a booted simulator.',
+    defaultsTo: 'iphone',
+    allowed: ['iphone', 'simulator'],
+  )
   ..addOption(
     'swift-backend',
     help:

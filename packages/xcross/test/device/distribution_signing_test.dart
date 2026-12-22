@@ -251,31 +251,36 @@ void main() {
       );
     });
 
-    test('rejects an extension not nested under the app id', () async {
-      writePlist(p.join(app, 'PlugIns', 'Share.appex'), 'com.other.share');
-      final sessions = FixedDistributionSessions(
-        DistributionSession(identity: identity(), client: null),
-      );
-      await expectLater(
-        signerFor(sessions).sign(
-          app,
-          bundleId: 'com.example.app',
-          method: DistributionMethod.appStore,
-        ),
-        throwsA(
-          isA<XcrossError>().having(
-            (error) => error.message,
-            'message',
-            allOf(
-              contains('Share.appex'),
-              contains('"com.other.share"'),
-              contains('"com.example.app.<suffix>"'),
+    for (final folder in ['PlugIns', 'Extensions']) {
+      test(
+        'rejects an extension in $folder not nested under the app id',
+        () async {
+          writePlist(p.join(app, folder, 'Share.appex'), 'com.other.share');
+          final sessions = FixedDistributionSessions(
+            DistributionSession(identity: identity(), client: null),
+          );
+          await expectLater(
+            signerFor(sessions).sign(
+              app,
+              bundleId: 'com.example.app',
+              method: DistributionMethod.appStore,
             ),
-          ),
-        ),
+            throwsA(
+              isA<XcrossError>().having(
+                (error) => error.message,
+                'message',
+                allOf(
+                  contains('Share.appex'),
+                  contains('"com.other.share"'),
+                  contains('"com.example.app.<suffix>"'),
+                ),
+              ),
+            ),
+          );
+          expect(sessions.calls, 0, reason: 'fails before contacting Apple');
+        },
       );
-      expect(sessions.calls, 0, reason: 'fails before contacting Apple');
-    });
+    }
 
     test('an Apple ID only account gets the API key instructions', () async {
       final runner = ProcessRunner(

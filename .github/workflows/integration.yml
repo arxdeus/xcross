@@ -1584,6 +1584,124 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+  swift-example-simulator:
+    name: Swift CLI and SwiftUICxx ARM64 iOS Simulator
+    concurrency:
+      group: integration-${{ github.run_id }}-mac-simulator
+      queue: max
+    needs: gate
+    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' && (needs.gate.outputs.flutter == 'true' || needs.gate.outputs.compose == 'true')
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+          persist-credentials: false
+
+      - name: Update example submodule
+        run: git submodule update --init --checkout examples
+
+      - name: Select Xcode with Swift 6.2 or newer and an iOS runtime
+        uses: ./.github/actions/configure-xcode
+        with:
+          minimum-sdk: '26.0'
+
+      - name: Install native Dart
+        uses: dart-lang/setup-dart@65eb853c7ba17dde3be364c3d2858773e7144260
+        with:
+          sdk: stable
+          architecture: arm64
+
+      - name: Build and configure this checkout's xcross CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          dart pub get
+          (cd packages/xcross && dart run tool/build_xcross.dart)
+          shopt -s nullglob
+          bundles=(packages/xcross/build/cli/*/bundle)
+          test "${#bundles[@]}" -eq 1
+          cp -R "${bundles[0]}" "$RUNNER_TEMP/xcross-bundle"
+          cli="$RUNNER_TEMP/xcross-bundle/bin/xcross"
+          /usr/bin/xcrun lipo "$cli" -verify_arch arm64
+          echo "$RUNNER_TEMP/xcross-bundle/bin" >> "$GITHUB_PATH"
+          setup_config="$RUNNER_TEMP/xcross-setup-config.yaml"
+          printf "setup_managers: '%s'\n" "$GITHUB_WORKSPACE/setup/managers.yaml" > "$setup_config"
+          XCROSS_CONFIG="$setup_config" "$cli" setup --yes --manager brew
+          python3 .github/scripts/setup_llvm_dirs.py "$setup_config" >> "$GITHUB_PATH"
+          echo "$DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/bin" >> "$GITHUB_PATH"
+
+      - name: Install the simulator SDK and smoke-test swift new
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcross sdk install "$XCODE_APP"
+          xcross swift new SwiftSmoke --directory "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/SwiftSmoke"
+          xcross swift build --target-platform simulator
+          test -x build/xcross-ios/simulator/SwiftSmoke.app/SwiftSmoke
+
+      - name: Diagnose and build SwiftUICxx with xcross
+        shell: bash
+        working-directory: examples/swiftui_cxx_package_example
+        run: |
+          set -euo pipefail
+          xcross swift doctor --build-only
+          xcross --verbose swift build --project SwiftUICxx.xcodeproj --scheme SwiftUICxx \
+            --target-platform simulator 2>&1 | tee "$RUNNER_TEMP/ios-simulator-smoke/build.log"
+
+      - name: Verify the bundle and exercise swift install and run
+        shell: bash
+        working-directory: examples/swiftui_cxx_package_example
+        run: |
+          set -euo pipefail
+          app=build/xcross-ios/simulator/SwiftUICxx.app
+          test -x "$app/Extensions/Report.appex/Report" || { echo '::error::Missing ExtensionKit executable'; exit 1; }
+          test "$(plutil -extract Hello raw "$app/de.lproj/Localizable.strings")" = Hallo
+          python3 "$GITHUB_WORKSPACE/.github/scripts/simulator_smoke.py" "$app" --xcross-swift \
+            --output "$RUNNER_TEMP/ios-simulator-smoke/swiftuicxx" --require-scene-lifecycle
+
+      - name: Verify swift clean removes the app but preserves the project
+        shell: bash
+        working-directory: examples/swiftui_cxx_package_example
+        run: |
+          set -euo pipefail
+          xcross swift clean
+          test ! -e build/xcross-ios
+          test -s SwiftUICxx.xcodeproj/project.pbxproj
+          git diff --exit-code HEAD -- .
+
+      - name: Stage simulator screenshots for the report
+        if: success()
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: simulator-report-swift-native
+          path: |
+            ${{ runner.temp }}/ios-simulator-smoke/*/screenshot.png
+            ${{ runner.temp }}/ios-simulator-smoke/*/result.json
+          if-no-files-found: warn
+          retention-days: 1
+
+      - name: Upload the screenshot for the report link
+        if: success()
+        continue-on-error: true
+        uses: ./.github/actions/simulator-screenshot
+        with:
+          screenshot: ${{ runner.temp }}/ios-simulator-smoke/swiftuicxx/screenshot.png
+          slug: swift-native-swiftuicxx
+
+      - name: Upload simulator evidence
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: swift-example-ios-simulator-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ios-simulator-smoke
+          if-no-files-found: warn
+          retention-days: 7
+
   scene-lifecycle:
     name: iOS 27 scene lifecycle
     concurrency:
@@ -2008,7 +2126,7 @@ jobs:
     continue-on-error: true
     timeout-minutes: 10
     # Waits on every test job so the report can list all failed jobs.
-    needs: [gate, flutter-build, flutter-simulator, flutter-example-simulator-run, compose-simulator, scene-lifecycle, compose-build, native-host]
+    needs: [gate, flutter-build, flutter-simulator, flutter-example-simulator-run, compose-simulator, swift-example-simulator, scene-lifecycle, compose-build, native-host]
     if: ${{ !cancelled() && needs.gate.outputs.trusted == 'true' && (needs.gate.outputs.flutter == 'true' || needs.gate.outputs.compose == 'true') }}
     runs-on: ubuntu-24.04
     permissions:
@@ -2133,7 +2251,7 @@ jobs:
 
   verdict:
     name: Verdict
-    needs: [gate, flutter-build, flutter-aot-reference, flutter-aot-parity, flutter-aot-run, flutter-simulator, flutter-example-simulator-run, scene-lifecycle, native-host]
+    needs: [gate, flutter-build, flutter-aot-reference, flutter-aot-parity, flutter-aot-run, flutter-simulator, flutter-example-simulator-run, scene-lifecycle, native-host, swift-example-simulator]
     if: ${{ always() && needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -2150,6 +2268,7 @@ jobs:
           FLUTTER: ${{ needs.gate.outputs.flutter }}
           COMPOSE: ${{ needs.gate.outputs.compose }}
           HOST: ${{ needs.native-host.result }}
+          SWIFT_EXAMPLE: ${{ needs.swift-example-simulator.result }}
           SCENE: ${{ needs.scene-lifecycle.result }}
           CASE: ${{ needs.scene-lifecycle.outputs.flutter }}
           SIBLING: ${{ needs.scene-lifecycle.outputs.compose }}
@@ -2165,11 +2284,13 @@ jobs:
           [[ "$GATE" == success && -n "$PLAN_ID" && "$FLUTTER" =~ ^(true|false)$ && "$COMPOSE" =~ ^(true|false)$ ]] ||
             { echo '::error::plan_invalid'; exit 1; }
           if [[ "$FLUTTER" == true || "$COMPOSE" == true ]]; then
+            [[ "$SWIFT_EXAMPLE" == success ]] ||
+              { echo "::error::swift-example-simulator=$SWIFT_EXAMPLE"; exit 1; }
             [[ "$HOST" == success && "$CASE" == success &&
                ( "$SCENE" == success || ( "$SCENE" == failure && "$SIBLING" == failure ) ) ]] ||
               { echo "::error::native-host=$HOST scene-lifecycle=$SCENE case=$CASE"; exit 1; }
           else
-            [[ "$HOST" == skipped && "$SCENE" == skipped ]]
+            [[ "$HOST" == skipped && "$SCENE" == skipped && "$SWIFT_EXAMPLE" == skipped ]] || exit 1
           fi
           expected=skipped
           if [[ "$FLUTTER" == true ]]; then expected=success; fi
@@ -2181,7 +2302,7 @@ jobs:
 
   compose-verdict:
     name: Compose verdict
-    needs: [gate, compose-build, compose-simulator, scene-lifecycle, native-host]
+    needs: [gate, compose-build, compose-simulator, scene-lifecycle, native-host, swift-example-simulator]
     if: ${{ always() && needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -2198,6 +2319,7 @@ jobs:
           FLUTTER: ${{ needs.gate.outputs.flutter }}
           COMPOSE: ${{ needs.gate.outputs.compose }}
           HOST: ${{ needs.native-host.result }}
+          SWIFT_EXAMPLE: ${{ needs.swift-example-simulator.result }}
           SCENE: ${{ needs.scene-lifecycle.result }}
           CASE: ${{ needs.scene-lifecycle.outputs.compose }}
           SIBLING: ${{ needs.scene-lifecycle.outputs.flutter }}
@@ -2209,11 +2331,13 @@ jobs:
           [[ "$GATE" == success && -n "$PLAN_ID" && "$FLUTTER" =~ ^(true|false)$ && "$COMPOSE" =~ ^(true|false)$ ]] ||
             { echo '::error::plan_invalid'; exit 1; }
           if [[ "$FLUTTER" == true || "$COMPOSE" == true ]]; then
+            [[ "$SWIFT_EXAMPLE" == success ]] ||
+              { echo "::error::swift-example-simulator=$SWIFT_EXAMPLE"; exit 1; }
             [[ "$HOST" == success && "$CASE" == success &&
                ( "$SCENE" == success || ( "$SCENE" == failure && "$SIBLING" == failure ) ) ]] ||
               { echo "::error::native-host=$HOST scene-lifecycle=$SCENE case=$CASE"; exit 1; }
           else
-            [[ "$HOST" == skipped && "$SCENE" == skipped ]]
+            [[ "$HOST" == skipped && "$SCENE" == skipped && "$SWIFT_EXAMPLE" == skipped ]] || exit 1
           fi
           expected=skipped
           if [[ "$COMPOSE" == true ]]; then expected=success; fi
