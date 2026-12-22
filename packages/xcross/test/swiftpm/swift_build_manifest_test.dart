@@ -353,6 +353,7 @@ void main() {
                 ..writeAsStringSync(text))
               .path;
       final generated = map('CMod.modulemap', 'module CMod {}');
+      final headers = p.join(root.path, 'Sources', 'Core', 'Public');
       final shim = map(
         'Core.modulemap',
         'module Core { header "Core-Swift.h" }',
@@ -378,9 +379,22 @@ void main() {
                 'buildConfigurations': [
                   {
                     'buildSettings': {
+                      'HEADER_SEARCH_PATHS': [p.join(root.path, 'Private')],
                       'OTHER_CFLAGS': [
                         '-fmodule-map-file=${target == 'Custom' ? explicit : map('inactive.modulemap', '')}',
                       ],
+                    },
+                    'impartedBuildProperties': {
+                      'buildSettings': {
+                        'HEADER_SEARCH_PATHS': [
+                          if (target == 'Custom') ...[
+                            headers,
+                            headers,
+                          ] else
+                            root.path,
+                          r'$(inherited)',
+                        ],
+                      },
                     },
                   },
                 ],
@@ -394,6 +408,7 @@ void main() {
         productName: 'App',
       );
       expect(result.moduleMapFiles, unorderedEquals([generated, explicit]));
+      expect(result.headerSearchPaths, [headers]);
       expect(result.staticLinkArguments, isNull);
     },
   );

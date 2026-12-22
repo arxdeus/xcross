@@ -53,6 +53,7 @@ final class SwiftPmProductMetadata {
     this.archiveObjects = const [],
     this.staticLinkArguments = const [],
     this.moduleMapFiles = const [],
+    this.headerSearchPaths = const [],
   });
   final String scratchPath;
   final String? modulesPath;
@@ -64,6 +65,7 @@ final class SwiftPmProductMetadata {
   final List<String> archiveObjects;
   final List<String> staticLinkArguments;
   final List<String> moduleMapFiles;
+  final List<String> headerSearchPaths;
 }
 
 @internal
@@ -103,6 +105,7 @@ final class NativeProductLayout implements SwiftPmProductLayout {
         }
 
         if (staticLinkPlanProduct == null || staticLinkArguments != null) {
+          final imports = parseSwiftPmClangImports(text);
           return SwiftPmProductMetadata(
             scratchPath: scratchPath,
             modulesPath: p.join(targetOutputDir, 'Modules'),
@@ -110,7 +113,8 @@ final class NativeProductLayout implements SwiftPmProductLayout {
             copies: parseSwiftPmResourceCopies(text, p.context),
             versions: parseSwiftPmTargetDeploymentVersions(text),
             linkCommands: parseSwiftPmLinkedTargets(text, p.context),
-            moduleMapFiles: parseSwiftPmModuleMapFiles(text),
+            moduleMapFiles: imports.moduleMapFiles,
+            headerSearchPaths: imports.headerSearchPaths,
             rootPackageManifest: parseSwiftPmRootPackageManifest(
               text,
               p.context,
@@ -178,6 +182,7 @@ final class SwiftBuildProductLayout implements SwiftPmProductLayout {
       archiveObjects: metadata.archiveObjects,
       staticLinkArguments: metadata.staticLinkArguments ?? const [],
       moduleMapFiles: metadata.moduleMapFiles,
+      headerSearchPaths: metadata.headerSearchPaths,
       packages: resourceBundlePaths.isEmpty
           ? const []
           : await artifacts.packages(),

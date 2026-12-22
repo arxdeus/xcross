@@ -85,6 +85,7 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
       dynamicProducts: discovered.dynamicProducts,
       frameworkPaths: discovered.frameworkPaths,
       moduleMapFiles: discovered.moduleMapFiles,
+      headerSearchPaths: discovered.headerSearchPaths,
       resourceBundlePaths: discovered.resourceBundlePaths,
       resourceBundles: discovered.resourceBundles,
       modulesDir: discovered.modulesPath,
@@ -155,6 +156,7 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
       List<SwiftPmDynamicProduct> dynamicProducts,
       List<String> frameworkPaths,
       List<String> moduleMapFiles,
+      List<String> headerSearchPaths,
       List<String> resourceBundlePaths,
       List<SwiftPmResourceBundle> resourceBundles,
       String? modulesPath,
@@ -409,6 +411,7 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
       dynamicProducts: dynamicProducts,
       frameworkPaths: List<String>.unmodifiable(frameworkPaths),
       moduleMapFiles: List<String>.unmodifiable(moduleMapFiles),
+      headerSearchPaths: List<String>.unmodifiable(metadata.headerSearchPaths),
       resourceBundlePaths: List<String>.unmodifiable(resourceBundlePaths),
       resourceBundles: List<SwiftPmResourceBundle>.unmodifiable([
         for (final path in resourceBundlePaths) describe(path),

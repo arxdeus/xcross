@@ -20,10 +20,12 @@ final class SwiftBuildManifest {
     this.staticLinkArguments,
     this.archiveObjects = const [],
     this.moduleMapFiles = const [],
+    this.headerSearchPaths = const [],
   });
   final List<String>? staticLinkArguments;
   final List<String> archiveObjects;
   final List<String> moduleMapFiles;
+  final List<String> headerSearchPaths;
 }
 
 /// Link arguments and module maps for the requested products.
@@ -61,6 +63,7 @@ Future<SwiftBuildManifest> readSwiftBuildManifest(
   final archiveObjects = <String>{};
   final frameworkInputs = <String>{};
   final maps = <String>{};
+  final headers = <String>{};
   final targets = <String>{};
   var needsMainProduct = staticLinkPlanProduct == null;
   for (final candidate in files) {
@@ -129,7 +132,22 @@ Future<SwiftBuildManifest> readSwiftBuildManifest(
     for (final item in pif.whereType<Map<String, Object?>>()) {
       final contents = item['contents'];
       if (contents is Map && targets.contains(contents['guid'])) {
-        maps.addAll(_explicitMaps(contents['buildConfigurations']));
+        final configurations = contents['buildConfigurations'];
+        maps.addAll(_explicitMaps(configurations));
+        // SwiftPM exports publicHeadersPath to dependents here. The target's
+        // own buildSettings can also contain private header search paths.
+        if (configurations is! List<Object?>) continue;
+        for (final config in configurations) {
+          if (config case {
+            'impartedBuildProperties': {
+              'buildSettings': {
+                'HEADER_SEARCH_PATHS': final List<Object?> paths,
+              },
+            },
+          }) {
+            headers.addAll(paths.whereType<String>().where(p.isAbsolute));
+          }
+        }
       }
     }
   }
@@ -178,6 +196,7 @@ Future<SwiftBuildManifest> readSwiftBuildManifest(
     staticLinkArguments: flags,
     archiveObjects: archiveObjects.toList(),
     moduleMapFiles: available..sort(),
+    headerSearchPaths: headers.map(fileSystem.processPath).toList(),
   );
 }
 

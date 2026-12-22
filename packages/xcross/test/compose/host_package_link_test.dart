@@ -2,13 +2,11 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
-@TestOn('!windows')
-library;
-
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:xcross/src/shared/cocoapods/pod_products.dart';
 import 'package:xcross/src/shared/compose/swiftpm/host_package_link.dart';
 import 'package:xcross/src/shared/compose/swiftpm/swift_package_model.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
@@ -29,21 +27,30 @@ void main() {
 
   test('swiftcArguments: modules, every module map, binary frameworks, '
       'then the aggregate library', () {
+    const maps = ['/c/a/module.modulemap', '/c/b/module.modulemap'];
     const link = HostPackageLink(
       productName: 'XcrossHostPackages',
       libraryPath: '/d/libXcrossHostPackages.dylib',
       modulesDir: '/d/Modules',
-      moduleMapFiles: ['/c/a/module.modulemap', '/c/b/module.modulemap'],
+      moduleMapFiles: maps,
       frameworkSearchPaths: ['/d'],
       build: SwiftPmBuildResult(
         libraryPath: '/d/libXcrossHostPackages.dylib',
         dylibPaths: [],
         modulesDir: '/d/Modules',
+        moduleMapFiles: maps,
+        headerSearchPaths: ['/c/a/Public', '/c/b/Core Headers'],
       ),
     );
     expect(link.swiftcArguments, [
       '-I',
       '/d/Modules',
+      '-Xcc',
+      '-DSWIFT_PACKAGE',
+      '-Xcc',
+      '-I/c/a/Public',
+      '-Xcc',
+      '-I/c/b/Core Headers',
       '-Xcc',
       '-fmodule-map-file=/c/a/module.modulemap',
       '-Xcc',
@@ -55,7 +62,23 @@ void main() {
     ]);
   });
 
-  test('parseSwiftPmModuleMapFiles reads unique maps from debug.yaml', () {
+  test('CocoaPods module maps alone do not enable SWIFT_PACKAGE', () {
+    final link = HostPackageLink.withPods(
+      swiftPm: null,
+      pods: const PodProducts(
+        libraries: [],
+        modulesDir: '/pods/modules',
+        moduleMaps: ['/pods/module.modulemap'],
+        headerPaths: ['/pods/Headers'],
+      ),
+      assets: (bundles: const [], resources: const []),
+      deploymentTarget: '15.0',
+    );
+    expect(link.swiftcArguments, isNot(contains('-DSWIFT_PACKAGE')));
+    expect(link.swiftcArguments, contains('-I/pods/Headers'));
+  });
+
+  test('parseSwiftPmClangImports reads unique maps from debug.yaml', () {
     const yaml = '''
   "C.RealModule-arm64-apple-ios-debug.module":
     args: ["-Xcc","-fmodule-map-file=/s/checkouts/swift-numerics/Sources/_NumericsShims/include/module.modulemap","-I"]
@@ -64,7 +87,7 @@ void main() {
   "C.Other":
     args: ["-Xcc","-fmodule-map-file=/s/debug/Foo.build/module.modulemap"]
 ''';
-    expect(parseSwiftPmModuleMapFiles(yaml), [
+    expect(parseSwiftPmClangImports(yaml).moduleMapFiles, [
       '/s/checkouts/swift-numerics/Sources/_NumericsShims/include/module.modulemap',
       '/s/debug/Foo.build/module.modulemap',
     ]);
