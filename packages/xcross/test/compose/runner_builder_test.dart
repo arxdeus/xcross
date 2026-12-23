@@ -213,7 +213,11 @@ void main() {
         containsAllInOrder(['-framework', 'Shared']),
       );
       expect(calls.last.arguments, containsAllInOrder(['-framework', 'UIKit']));
-      expect(calls.last.arguments, contains('-dead_strip'));
+      final args = calls.last.arguments;
+      expect(args.skip(args.indexOf('-dead_strip')).take(2), [
+        '-dead_strip',
+        '--dead-strip-duplicates',
+      ]);
       // A KMP framework with Swift dependencies autolinks the Swift runtime
       // (#180): the SDK stubs and the toolchain's compatibility archives.
       expect(
@@ -343,12 +347,13 @@ void main() {
           '26.5',
         ]),
       );
-      expect(calls.single.arguments, contains('-dead_strip'));
-      expect(
-        calls.single.arguments[calls.single.arguments.indexOf('-dead_strip') -
-            1],
+      final args = calls.single.arguments;
+      expect(args.skip(args.indexOf('-dead_strip') - 1).take(4), [
         '-Xlinker',
-      );
+        '-dead_strip',
+        '-Xlinker',
+        '--dead-strip-duplicates',
+      ]);
       expect(
         calls.single.arguments,
         containsAllInOrder([

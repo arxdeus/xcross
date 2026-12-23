@@ -1973,6 +1973,7 @@ $depLines
           defaultValue: true,
         ),
         alwaysSearchUserPaths: settings.flag('ALWAYS_SEARCH_USER_PATHS'),
+        deadStrip: settings.flag('DEAD_CODE_STRIPPING', defaultValue: true),
         headerSearchPaths: headerSearchPaths,
         userHeaderSearchPaths: userHeaderSearchPaths,
         frameworkSearchPaths: frameworkSearchPaths,

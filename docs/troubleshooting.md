@@ -71,6 +71,15 @@ On Linux, install Swift 6.4+ yourself, then `xcross setup`, which installs a wor
 </details>
 
 <details>
+<summary><code>ld64.lld: error: duplicate symbol</code> with two static copies of a library</summary>
+
+When dead stripping is enabled, xcross passes `-dead_strip --dead-strip-duplicates` so LLD checks for duplicates after removing unreachable code, like Apple's linker. Xcode project targets default to `DEAD_CODE_STRIPPING = YES`. Setting it to `NO` disables both flags.
+
+If the symbol is used, LLD can still reject the link. Check the two `defined in` lines for a library compiled from source and also bundled inside a static `.xcframework`. Link just one copy if possible. If both are required, give one copy a distinct C++ namespace (for example, compile the source copy and its callers with `-Dsimdutf=package_simdutf`).
+
+</details>
+
+<details>
 <summary>Swift too old, or parse errors inside a system module</summary>
 
 Since 2.0, Linux and Windows need a swift.org toolchain 6.4+ (Xcode 27 SDKs use interfaces older compilers reject), and `setup`, `sdk install` and the doctors refuse older ones. Install it (`swiftly install latest`), then rerun `xcross sdk install <Xcode.xip>` so the SDK matches.

@@ -233,6 +233,10 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
   final NativeTargetCommandRunner? _runCommand;
   final Exception Function(String message)? _createError;
 
+  // Match ld64: diagnose duplicate symbols after stripping unreachable code.
+  // Live duplicates still fail the link.
+  static const _deadStripFlags = ['-dead_strip', '--dead-strip-duplicates'];
+
   Exception _error(String message) =>
       _createError?.call(message) ?? XcrossError(message);
 
@@ -728,9 +732,6 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
       '-Xlinker',
       toolchain.sdkVersion,
     ]);
-    if (request.deadStrip) {
-      args.addAll(['-Xlinker', '-dead_strip']);
-    }
     final needsObjcFlag = _shouldLinkObjc(request);
     if (needsObjcFlag) {
       args.addAll(['-Xlinker', '-ObjC']);
@@ -863,7 +864,7 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
       args.add(rt);
     }
     if (request.deadStrip) {
-      args.add('-dead_strip');
+      args.addAll(_deadStripFlags);
     }
     if (_shouldLinkObjc(request)) {
       args.add('-ObjC');
@@ -1361,9 +1362,6 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
       '-Xlinker',
       toolchain.sdkVersion,
     ]);
-    if (request.deadStrip) {
-      args.addAll(['-Xlinker', '-dead_strip']);
-    }
 
     if (toolchain.compilerRtLibrary case final rt?) {
       if (useSwiftDriver) {
@@ -1509,6 +1507,11 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
     required p.Context paths,
     required bool hasExplicitExtensionEntryPoint,
   }) {
+    if (request.deadStrip) {
+      for (final flag in _deadStripFlags) {
+        args.addAll(['-Xlinker', flag]);
+      }
+    }
     switch (request.productKind) {
       case NativeTargetProductKind.application:
       case NativeTargetProductKind.staticLibrary:

@@ -39,6 +39,20 @@ void main() {
   );
   for (final swift in [false, true]) {
     final mode = swift ? '-emit-library' : '-dynamiclib';
+    test('$mode defers duplicate checks for dead-stripped LLD links', () async {
+      await link(
+        [
+          mode,
+          if (swift) ...['-Xlinker', '-dead_strip'] else '-Wl,-dead_strip',
+        ],
+        (_, args) async {
+          final index = args.indexOf('--dead-strip-duplicates');
+          expect(index, greaterThan(0));
+          expect(args[index - 1], '-Xlinker');
+          return 0;
+        },
+      );
+    });
     test(
       '$mode redirects a recursive linker path to the real linker',
       () async {
@@ -61,6 +75,7 @@ void main() {
             '--ld-path=ld64.lld',
           ]);
           expect(args.where((a) => a.startsWith('--ld-path=')), hasLength(1));
+          expect(args, isNot(contains('--dead-strip-duplicates')));
           expect(args.sublist(args.length - 2), ['-Xlinker', runtime]);
           return 0;
         });
@@ -68,6 +83,15 @@ void main() {
       },
     );
   }
+  test('respects a custom linker or an existing duplicate policy', () async {
+    for (final option in ['--ld-path=custom', '-Wl,--dead-strip-duplicates']) {
+      await link(['-dynamiclib', '-dead_strip', option], (_, args) async {
+        expect(args, contains(option));
+        expect(args, isNot(contains('--dead-strip-duplicates')));
+        return 0;
+      });
+    }
+  });
   test(
     'an executable with a runtime argument does not link it twice',
     () async {
