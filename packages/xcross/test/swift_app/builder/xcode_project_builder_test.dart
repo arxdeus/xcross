@@ -1149,6 +1149,7 @@ PRODUCT_NAME = BaseName
       buildSettings = {
         GENERATE_INFOPLIST_FILE = YES;
         PRODUCT_BUNDLE_IDENTIFIER = "com.acme.xc";
+        DEAD_CODE_STRIPPING = NO;
         "INFOPLIST_KEY_UILaunchStoryboardName~iphone" = "PhoneLaunch";
       };
     };
@@ -1191,6 +1192,8 @@ PRODUCT_NAME = BaseName
         containsAllInOrder(['-weak_framework', 'StoreKit']),
       );
       expect(appLinkCall.arguments, contains('-lz'));
+      expect(appLinkCall.arguments, isNot(contains('-dead_strip')));
+      expect(appLinkCall.arguments, isNot(contains('--dead-strip-duplicates')));
 
       // Fat 0xCAFEBABE .xcframework must be embedded in Frameworks/.
       expect(

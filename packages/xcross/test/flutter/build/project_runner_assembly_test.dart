@@ -333,6 +333,7 @@ void main() {
           link.args,
           containsAll([
             '-dead_strip',
+            '--dead-strip-duplicates',
             '-ObjC',
             '/plugins/libFlutterPluginsGenerated.a',
             '-lsqlite3',
@@ -374,6 +375,7 @@ void main() {
           ]),
         );
         expect(relink, isNot(contains('-dead_strip')));
+        expect(relink, isNot(contains('--dead-strip-duplicates')));
         expect(relink, isNot(contains('-ObjC')));
         expect(
           relink,
