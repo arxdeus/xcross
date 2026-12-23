@@ -425,6 +425,82 @@ void main() {
       expect(File(first).existsSync(), isFalse);
     });
 
+    for (final withPlugins in [true, false]) {
+      test(
+        withPlugins
+            ? 'compile returns the registrant it compiled in'
+            : 'compile returns no registrant without Dart plugins',
+        () async {
+          final app = stageFixture('federated_registrant');
+          if (!withPlugins) {
+            File(
+              p.join(app, '.dart_tool', 'package_graph.json'),
+            ).writeAsStringSync(
+              '{"roots":["registrant_app"],"packages":[{"name":"registrant_app","version":"1.0.0",'
+              '"dependencies":[],"devDependencies":[]}],"configVersion":1}',
+            );
+          }
+          final flutter = p.join(p.dirname(app), 'flutter');
+          final dartBin = p.join(flutter, 'bin', 'cache', 'dart-sdk', 'bin');
+          final arguments = File(p.join(tmp.path, 'arguments'));
+          // Stands in for frontend_server: records its arguments and writes the
+          // requested dill.
+          final compilerRuntime = File(p.join(dartBin, 'dartaotruntime'))
+            ..createSync(recursive: true)
+            ..writeAsStringSync('''
+#!/bin/sh
+printf '%s\\n' "\$@" > '${arguments.path}'
+while [ "\$1" != --output-dill ]; do shift; done
+printf dill > "\$2"
+''');
+          Process.runSync('chmod', ['+x', compilerRuntime.path]);
+          for (final artifact in [
+            p.join(dartBin, 'snapshots', 'frontend_server_aot.dart.snapshot'),
+            p.join(
+              flutter,
+              'bin',
+              'cache',
+              'artifacts',
+              'engine',
+              'common',
+              'flutter_patched_sdk',
+              'platform_strong.dill',
+            ),
+          ]) {
+            File(artifact)
+              ..createSync(recursive: true)
+              ..writeAsStringSync('fixture');
+          }
+          final runtime = testIPhoneRuntime();
+          final compiled = await FlutterKernelCompiler(
+            runtime: runtime,
+            registrant: DartPluginRegistrant(
+              runtime.host.fileSystem,
+              runtime.host.paths.context,
+            ),
+            projectRoot: app,
+            flutterRoot: flutter,
+          ).compile(runtime.engineCache(flutter));
+
+          final uri = withPlugins
+              ? p.toUri(DartPluginRegistrant.pathFor(app)).toString()
+              : null;
+          expect(compiled.dartPluginRegistrantUri, uri);
+          final passed = arguments.readAsLinesSync();
+          expect(
+            passed.where((argument) => argument.contains('plugin_registrant')),
+            DartPluginRegistrant.frontendOptions(
+              uri,
+            ).where((argument) => argument != '--source'),
+          );
+          expect(
+            passed.where((argument) => argument == '--source'),
+            hasLength(withPlugins ? 2 : 0),
+          );
+        },
+      );
+    }
+
     test('leaves an up-to-date registrant untouched', () async {
       final app = stageFixture('federated_registrant');
       final file = File((await generate(app))!);

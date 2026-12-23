@@ -6,6 +6,8 @@
 // abbreviations, defaults, and allowed-values that would silently break if
 // someone typo'd a flag or changed a default. Only exercises the public
 // `Command.argParser` seam from package:args — no private state.
+import 'dart:io';
+
 import 'package:args/command_runner.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
@@ -18,12 +20,14 @@ import 'package:xcross/src/composition/cli/runner.dart';
 import 'package:xcross/src/shared/cli/basic/auth_command.dart';
 import 'package:xcross/src/shared/errors/build_error.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
+import 'package:xcross/src/shared/flutter/build/dart_plugin_registrant.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
 import 'package:xcross/src/shared/models/pack_result.dart';
 import 'package:xcross/src/target/iphone/device/core_device_launch_profile.dart';
 
+import '../host_operations_fixtures.dart';
 import '../log_fixture.dart';
 import 'ios_app_install_contract.dart';
 import 'runtime_fixture.dart';
@@ -332,6 +336,55 @@ void main() {
       });
     }
   });
+
+  for (final registrant in ['file:///app/dart_plugin_registrant.dart', null]) {
+    test('debug run hot reloads with registrant $registrant', () async {
+      final temp = await Directory.systemTemp.createTemp('flutter-session-');
+      addTearDown(() => temp.delete(recursive: true));
+      final fs = FixtureMappedFileSystem(temp);
+      final application = testApplication(
+        fileSystem: fs,
+        currentDirectory: '/app',
+        environment: const {'FLUTTER_ROOT': '/flutter'},
+      );
+      for (final path in [
+        '/flutter/bin/flutter',
+        '/flutter/bin/cache/dart-sdk/bin/snapshots/frontend_server_aot.dart.snapshot',
+        '/flutter/bin/cache/artifacts/engine/common/flutter_patched_sdk/platform_strong.dill',
+        '/app/.dart_tool/package_config.json',
+      ]) {
+        fs.file(path)
+          ..createSync(recursive: true)
+          ..writeAsStringSync('{"configVersion":2,"packages":[]}');
+      }
+      CoreDeviceLaunchProfile? launched;
+      final runner = CommandRunner<void>('xcross', 'test')
+        ..addCommand(
+          FlutterRunCommand.withSeams(
+            application.runtime,
+            application.pymd,
+            sockets: application.sockets,
+            pack: (_) async => PackResult(
+              outputPath: 'build/Runner.app',
+              bundleId: 'dev.example.app',
+              dartPluginRegistrantUri: registrant,
+            ),
+            runDevice:
+                ({
+                  required pack,
+                  required selector,
+                  required mode,
+                  required launchProfile,
+                }) async => launched = launchProfile,
+          ),
+        );
+      await runner.run(['run', '--no-pub']);
+      expect(
+        launched?.hotReload?.frontendOptions,
+        DartPluginRegistrant.frontendOptions(registrant),
+      );
+    }, testOn: '!windows');
+  }
 
   group('FlutterBuildCommand', () {
     test('accepts explicit simulator debug and preserves device default', () {

@@ -16,6 +16,7 @@ final class PackResult {
     this.projectRoot,
     this.sdkRoot,
     this.dartDefines = const [],
+    this.dartPluginRegistrantUri,
   });
 
   final String outputPath;
@@ -36,6 +37,10 @@ final class PackResult {
   /// The complete Dart defines the bundle was compiled with, for builders
   /// that compile Dart; incremental recompiles must reuse them.
   final List<String> dartDefines;
+
+  /// URI of the Dart plugin registrant compiled into a Flutter bundle, or
+  /// null without one; a hot restart's kernel must include it again.
+  final String? dartPluginRegistrantUri;
 
   String get appPath {
     if (kind != PackOutputKind.app) {

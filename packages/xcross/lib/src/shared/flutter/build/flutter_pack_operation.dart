@@ -48,6 +48,7 @@ abstract final class FlutterPackOperation {
       bundleId: bundleId,
       projectRoot: projectRoot,
       dartDefines: built.dartDefines,
+      dartPluginRegistrantUri: built.dartPluginRegistrantUri,
     );
   }
 }

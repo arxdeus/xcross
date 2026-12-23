@@ -11,6 +11,7 @@ import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
 import 'package:xcross/src/shared/flutter/flutter_bundle_assembler.dart';
 import 'package:xcross/src/shared/flutter/flutter_project_resolver.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
+import 'package:xcross/src/shared/flutter/models/flutter/flutter_packed_app.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
 
 @internal
@@ -56,9 +57,7 @@ final class FlutterPacker<T extends PlatformHostInterface> {
     runtime,
   ).resolveFlutterRoot(projectRoot: projectRoot, root: root);
 
-  /// Builds the app; returns its path and the build's complete dart-defines
-  /// ([FlutterBuildContext.dartDefines]), which hot reload must reuse.
-  Future<({String appPath, List<String> dartDefines})> pack() async {
+  Future<FlutterPackedApp> pack() async {
     options.validate(
       supportsPrecompiledModes: runtime.policy.supportsPrecompiledModes,
     );
@@ -69,6 +68,10 @@ final class FlutterPacker<T extends PlatformHostInterface> {
     final compiled = await _compile(context).compile();
     final linked = await _link(context).link(compiled);
     final assembled = await _assemble(context).assemble(linked);
-    return (appPath: assembled, dartDefines: context.dartDefines);
+    return FlutterPackedApp(
+      appPath: assembled,
+      dartDefines: context.dartDefines,
+      dartPluginRegistrantUri: compiled.dartPluginRegistrantUri,
+    );
   }
 }

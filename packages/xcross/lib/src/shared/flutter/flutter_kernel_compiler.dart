@@ -12,6 +12,7 @@ import 'package:xcross/src/shared/flutter/build/ios_engine_cache.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
+import 'package:xcross/src/shared/flutter/models/flutter/flutter_kernel.dart';
 
 @internal
 final class FlutterKernelCompiler<T extends PlatformHostInterface> {
@@ -53,7 +54,7 @@ final class FlutterKernelCompiler<T extends PlatformHostInterface> {
     return paths.join(paths.dirname(appDill), 'recorded_uses.json');
   }
 
-  Future<String> compile(IosEngineCache<T> engineCache) async {
+  Future<FlutterKernel> compile(IosEngineCache<T> engineCache) async {
     final compiler = _resolveKernelCompiler(engineCache);
     _validateKernelDependencies(compiler, engineCache);
 
@@ -124,7 +125,10 @@ final class FlutterKernelCompiler<T extends PlatformHostInterface> {
         );
       }
     }
-    return outputDill;
+    return FlutterKernel(
+      appDill: outputDill,
+      dartPluginRegistrantUri: registrantUri,
+    );
   }
 
   /// The frontend_server snapshot plus the Dart runtime that can execute it.
@@ -264,16 +268,8 @@ final class FlutterKernelCompiler<T extends PlatformHostInterface> {
     '--output-dill', outputDill,
     if (recordedUsesPath(engineCache, outputDill) case final path?)
       '--recorded-uses=$path',
-    // All three go together: the generated registrant, the flutter library
-    // that calls it, and the define naming which library to look in. Passing
-    // fewer means the VM never runs the registrant.
-    if (dartPluginRegistrantUri != null) ...[
-      '--source',
-      dartPluginRegistrantUri,
-      '--source',
-      'package:flutter/src/dart_plugin_registrant.dart',
-      '-Dflutter.dart_plugin_registrant=$dartPluginRegistrantUri',
-    ],
+    // Hot reload's compiler must get the same options: see HotReloadSetup.
+    ...DartPluginRegistrant.frontendOptions(dartPluginRegistrantUri),
     entrypointArg,
   ];
 }

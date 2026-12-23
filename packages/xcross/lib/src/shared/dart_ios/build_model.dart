@@ -211,11 +211,15 @@ final class DartIosCompiledArtifacts {
     required this.nativeAssets,
     this.plugins,
     this.pods,
+    this.dartPluginRegistrantUri,
   });
   final String appFramework;
   final IosNativeAssetsBuildResult nativeAssets;
   final SwiftPmBuildResult? plugins;
   final DartIosPodArtifacts? pods;
+
+  /// The Dart plugin registrant compiled into the kernel, if any.
+  final String? dartPluginRegistrantUri;
 }
 
 @internal

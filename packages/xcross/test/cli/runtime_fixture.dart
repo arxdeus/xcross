@@ -39,6 +39,7 @@ XcrossApplication<LinuxHostInterface> testApplication({
   int processorCount = 1,
   String architecture = 'x64',
   HostFileSystemInterface? fileSystem,
+  String currentDirectory = '.',
   Log? log,
   bool outputHasTerminal = false,
 }) {
@@ -46,6 +47,7 @@ XcrossApplication<LinuxHostInterface> testApplication({
     environment: environment,
     architecture: architecture,
     fileSystem: fileSystem,
+    currentDirectory: currentDirectory,
   );
   final resolvedLog = log ?? testLog();
   final context = LinuxXcrossHostContext(
