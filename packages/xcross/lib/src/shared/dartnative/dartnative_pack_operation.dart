@@ -7,6 +7,7 @@ import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/dart_ios/build_model.dart';
 import 'package:xcross/src/shared/dartnative/dartnative_bundle_assembler.dart';
 import 'package:xcross/src/shared/dartnative/dartnative_compiler.dart';
+import 'package:xcross/src/shared/dartnative/dartnative_engine.dart';
 import 'package:xcross/src/shared/dartnative/dartnative_linker.dart';
 import 'package:xcross/src/shared/dartnative/dartnative_project_resolver.dart';
 import 'package:xcross/src/shared/flutter/build/xcode_configuration.dart';
@@ -66,11 +67,13 @@ abstract final class DartNativePackOperation {
       context.flutterRoot,
       options.buildMode,
     );
-    final compiled = await DartNativeCompiler(context, engine).compile();
-    final linked = await DartNativeLinker(
-      context,
-      engine.flutterXcframework,
-    ).link(compiled);
+    final xcframework = await runtime.runner.log.logStep(
+      'Checking DartNative engine artifacts',
+      () => prepareDartNativeEngine(runtime, engine, projectRoot),
+    );
+    final compiler = DartNativeCompiler(context, engine);
+    final compiled = await compiler.compile(xcframework);
+    final linked = await DartNativeLinker(context, xcframework).link(compiled);
     final appPath = await DartNativeBundleAssembler(context).assemble(linked);
     return PackResult(
       outputPath: appPath,

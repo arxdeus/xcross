@@ -59,6 +59,13 @@ final class SwiftPmSourceRepair<T extends PlatformHostInterface> {
     'gnutls_handshake',
     'transfer closed',
     'http/2 stream',
+    // SwiftPM reports binary target downloads separately from Git fetches.
+    'badresponsestatuscode(408)',
+    'badresponsestatuscode(429)',
+    'badresponsestatuscode(500)',
+    'badresponsestatuscode(502)',
+    'badresponsestatuscode(503)',
+    'badresponsestatuscode(504)',
     'couldn\u2019t fetch updates from remote repositories',
     "couldn't fetch updates from remote repositories",
   ];

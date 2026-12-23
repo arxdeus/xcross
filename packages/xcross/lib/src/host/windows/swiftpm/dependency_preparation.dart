@@ -47,7 +47,7 @@ final class WindowsSwiftPmDependencyPreparation<T extends PlatformHostInterface>
           )
           .toList(),
       environment: command.environment,
-      inheritStdio: runner.log.isVerbose,
+      captureAndEcho: runner.log.isVerbose,
       label: 'swift package resolve',
     );
     Future<void> resolveWithRetries() =>

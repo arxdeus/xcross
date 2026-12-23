@@ -69,6 +69,20 @@ void main() {
       }
     });
 
+    test('retries only transient SwiftPM HTTP responses', () {
+      bool isTransient(int code) =>
+          SwiftPmNetworkRetry.isTransientNetworkFailure(
+            'badResponseStatusCode($code)',
+          );
+
+      for (final code in [408, 429, 500, 502, 503, 504]) {
+        expect(isTransient(code), isTrue, reason: 'HTTP $code');
+      }
+      for (final code in [401, 403, 404, 501, 5040]) {
+        expect(isTransient(code), isFalse, reason: 'HTTP $code');
+      }
+    });
+
     test('leaves non-network download failures alone', () {
       const checksum =
           "error: checksum of downloaded artifact of binary target 'grpc' does "
@@ -89,6 +103,7 @@ void main() {
 
     test('leaves real build failures alone', () {
       const real = [
+        'error: fatalError',
         "error: no such module 'Flutter'",
         'error: Package.swift:12:3: cannot find type Target in scope',
         'error: the manifest is malformed',

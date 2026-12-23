@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:cli_kit/host/macos/macos_host.dart';
+import 'package:cli_kit/shared/errors/errors.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/host/shared/swiftpm/posix_dependency_preparation.dart';
@@ -127,7 +128,7 @@ void main() {
   );
 
   test(
-    'failed resolve with no recoverable artifacts leaves manifests intact and does not retry',
+    'verbose Windows resolve preserves manifest errors without retrying',
     () async {
       await context.output.close();
       context = CheckoutTestContext(
@@ -137,6 +138,7 @@ void main() {
           error: utf8.encode('invalid package manifest'),
         ),
       );
+      context.runner.log.setVerbose();
       final data = command();
       final checkout = Directory(
         p.join(data.scratchPath, 'checkouts', 'dependency'),
@@ -144,7 +146,16 @@ void main() {
       final manifest = File(p.join(checkout.path, 'Package.swift'))
         ..writeAsStringSync('fixtureOld');
       final preparation = dependencyTestPreparation(context, root);
-      await expectLater(preparation.prepare(data), throwsA(isA<Object>()));
+      await expectLater(
+        preparation.prepare(data),
+        throwsA(
+          isA<CliError>().having(
+            (error) => error.message,
+            'message',
+            contains('invalid package manifest'),
+          ),
+        ),
+      );
       expect(context.processes.commands, hasLength(1));
       expect(manifest.readAsStringSync(), 'fixtureOld');
     },
@@ -171,16 +182,40 @@ void main() {
     },
   );
 
-  test(
-    'POSIX preparation resolves natively with the command environment',
-    () async {
-      final preparation = PosixSwiftPmDependencyPreparation<MacOSHost>(
+  PosixSwiftPmDependencyPreparation<MacOSHost> posixPreparation() =>
+      PosixSwiftPmDependencyPreparation(
         runner: context.runner,
         processPolicy: dependencyTestProcessPolicy(context, root),
         networkRetry: SwiftPmNetworkRetry(runner: context.runner),
       );
+
+  test(
+    'verbose POSIX resolve retries a binary download after HTTP 504',
+    () async {
+      await context.output.close();
+      var resolves = 0;
+      context = CheckoutTestContext(root, (_) {
+        if (++resolves > 1) return CheckoutTestProcess();
+        return CheckoutTestProcess(
+          code: 1,
+          error: utf8.encode(
+            "error: failed downloading 'https://example.org/Sentry.zip' which is "
+            "required by binary target 'Sentry': badResponseStatusCode(504)\n"
+            'error: fatalError\n',
+          ),
+        );
+      });
+      context.runner.log.setVerbose();
+      await posixPreparation().prepare(command());
+      expect(resolves, 2);
+    },
+  );
+
+  test(
+    'POSIX preparation resolves natively with the command environment',
+    () async {
       final data = command(environment: {'DEPENDENCY_TOKEN': 'value'});
-      await preparation.prepare(data);
+      await posixPreparation().prepare(data);
       final invocation = context.processes.commands.single;
       expect(invocation.executable, data.swift);
       expect(invocation.arguments, [

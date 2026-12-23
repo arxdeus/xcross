@@ -13,7 +13,10 @@ abstract interface class NativeHostTools<T extends PlatformHostInterface>
   @override
   T get host;
   String get artifactPlatform;
-  String get engineCacheDirectory;
+
+  /// SDK-only builds pass the [sdkDart] executable so Windows can select
+  /// snapshots for an emulated Dart runtime instead of the native host.
+  String engineCacheDirectory({String? sdkDart});
 
   /// Whether flutter_tools downloads and refreshes the Flutter SDK's iOS
   /// engine artifacts (`bin/cache/artifacts/engine/ios`) on this host.

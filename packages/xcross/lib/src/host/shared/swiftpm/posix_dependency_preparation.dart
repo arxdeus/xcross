@@ -36,7 +36,8 @@ final class PosixSwiftPmDependencyPreparation<T extends PlatformHostInterface>
               )
               .toList(),
           environment: command.environment,
-          inheritStdio: runner.log.isVerbose,
+          // The retry check needs SwiftPM's diagnostics even in verbose mode.
+          captureAndEcho: runner.log.isVerbose,
           label: 'swift package resolve',
         ),
         label: 'swift package resolve',
