@@ -12,6 +12,7 @@ REPO = 'owner/repo'
 SHA = 'a' * 40
 MAIN = 'b' * 40
 TITLE = f'Approved integration #12 /check {SHA}'
+PR_TITLE = 'PR #12 integration'
 MARKER = dict(name='Report macOS runner unavailable', status='completed', conclusion='success')
 
 
@@ -21,10 +22,10 @@ class Bridge(unittest.TestCase):
         self.pr = dict(number=12, state='open', draft=False,
                        base=dict(repo=repo, ref='main'), head=dict(repo=repo, ref='topic', sha=SHA))
         self.run = dict(id=101, run_number=20, run_attempt=2, workflow_id=7,
-                        path=ci_status.PATH, name='Integration Tests', event='pull_request',
+                        path=ci_status.PATH, name=PR_TITLE, event='pull_request',
                         repository=repo, head_repository=repo, pull_requests=[deepcopy(self.pr)],
                         head_sha=SHA, head_branch='topic', status='completed',
-                        conclusion='success', display_title='Topic')
+                        conclusion='success', display_title=PR_TITLE)
         self.event = dict(repository=repo, action='completed', workflow_run=self.run)
         self.jobs = [dict(name=name, run_id=101, run_attempt=2, status='completed',
                           conclusion='success', head_sha=SHA)
@@ -35,7 +36,7 @@ class Bridge(unittest.TestCase):
         self.compare = 'ahead'
 
     def fork(self):
-        self.run.update(event='issue_comment', display_title=TITLE, pull_requests=[],
+        self.run.update(event='issue_comment', name=TITLE, display_title=TITLE, pull_requests=[],
                         head_sha=MAIN, head_branch='main')
         self.pr['head']['repo'] = dict(id=2)
         for job in self.jobs:
@@ -51,7 +52,8 @@ class Bridge(unittest.TestCase):
             offset = 100 * (int(path.split('=')[-1]) - 1)
             return dict(total_count=len(self.jobs), jobs=self.jobs[offset:offset+100])
         return {
-            'actions/workflows/integration.yml': dict(path=ci_status.PATH, id=7),
+            'actions/workflows/integration.yml': dict(path=ci_status.PATH, id=7,
+                                                      name='Integration Tests'),
             'actions/runs/101': {**self.run, **self.live},
             f'compare/{MAIN}...main': dict(status=self.compare),
             'pulls/12': self.pr,
@@ -107,7 +109,8 @@ class Bridge(unittest.TestCase):
             (self.pr, dict(draft=True)), (self.pr, dict(state='closed')),
             (self.pr['base'], dict(ref='other')), (self.pr['head'], dict(sha=MAIN)),
             (self.run, dict(conclusion='cancelled')), (self.live, dict(run_attempt=3)),
-            (self.live, dict(status='in_progress')), (self.jobs[0], dict(conclusion='skipped')),
+            (self.live, dict(status='in_progress')), (self.live, dict(workflow_id=8)),
+            (self.jobs[0], dict(conclusion='skipped')),
             (self.jobs[2], dict(run_attempt=3)), (self.jobs[1], dict(run_id=100)),
             (self.jobs[0], dict(run_attempt=0)), (self.jobs[1], dict(head_sha=MAIN)),
         ]:
@@ -186,6 +189,68 @@ class Bridge(unittest.TestCase):
                 self.jobs[2].update(steps=steps, conclusion=conclusion)
                 self.assertEqual(self.publish(), expected)
 
+    def cancelled_outage(self):
+        self.run['conclusion'] = 'cancelled'
+        self.jobs[1]['steps'] = [MARKER]
+        marker = dict(name='Report verified runner outage', status='completed', conclusion='success')
+        hold = dict(self.jobs[0], name='Hold for macOS outage cancellation',
+                    conclusion='cancelled', steps=[marker])
+        self.jobs.append(hold)
+        return hold, marker
+
+    def test_verified_cancellation_publishes_pending_and_unaffected_success(self):
+        self.cancelled_outage()
+        for integration_steps, compose_steps, expected in (
+            ([MARKER], [], ['pending', 'success']),
+            ([], [MARKER], ['success', 'pending']),
+            ([MARKER], [MARKER], ['pending', 'pending']),
+        ):
+            with self.subTest(expected=expected):
+                self.statuses.clear()
+                self.jobs[1]['steps'], self.jobs[2]['steps'] = integration_steps, compose_steps
+                self.assertEqual(self.publish(), expected)
+                self.assertEqual([p['description'] for p in self.posts], [
+                    'Integration run #20 attempt 2' + (ci_status.PENDING_SUFFIX if state == 'pending' else '')
+                    for state in expected
+                ])
+                self.assertEqual(self.publish(), [])
+
+    def test_cancelled_run_requires_exact_current_hold_and_marker(self):
+        hold, marker = self.cancelled_outage()
+        for change in (
+            dict(name=hold['name'] + ' (duplicate)'), dict(run_attempt=1), dict(run_attempt=3),
+            dict(run_id=100), dict(head_sha=MAIN), dict(status='in_progress'),
+            dict(conclusion='success'), dict(steps=[]), dict(steps=[marker, marker]),
+            dict(steps=[dict(marker, name=marker['name'] + ' (debug)')]),
+            dict(steps=[dict(marker, conclusion='skipped')]),
+            dict(steps=[dict(marker, conclusion='failure')]),
+            dict(steps=[dict(marker, status='in_progress')]),
+        ):
+            with self.subTest(change=change):
+                self.jobs[-1] = dict(hold, **change)
+                self.assertEqual(self.publish(), [])
+        self.jobs[-1:] = [hold, hold]
+        self.assertEqual(self.publish(), [])
+        del self.jobs[-2:]
+        self.assertEqual(self.publish(), [])
+
+    def test_cancelled_run_requires_pending_and_two_unambiguous_verdicts(self):
+        hold, _ = self.cancelled_outage()
+        for conclusion in ('failure', 'timed_out', 'skipped', 'cancelled', 'neutral'):
+            with self.subTest(conclusion=conclusion):
+                self.jobs[2]['conclusion'] = conclusion
+                self.assertEqual(self.publish(), [])
+        self.jobs[2]['conclusion'] = 'success'
+        self.jobs[2]['steps'] = [dict(MARKER, conclusion='failure')]
+        self.assertEqual(self.publish(), [])
+        self.jobs[2]['steps'] = []
+        self.jobs[1]['steps'] = [dict(MARKER, conclusion='skipped')]
+        self.assertEqual(self.publish(), [])
+        self.jobs[1]['steps'] = [MARKER]
+        self.jobs.remove(self.jobs[2])
+        self.assertIs(self.jobs[-1], hold)
+        self.assertEqual(self.publish(), [])
+
     def test_pending_requires_unambiguous_latest_verdicts(self):
         self.run['conclusion'] = 'failure'
         self.jobs[1]['steps'] = [MARKER]
@@ -236,6 +301,7 @@ class Bridge(unittest.TestCase):
         for expected in ('workflow_run:', 'types: [completed]', 'ref: refs/heads/main',
                          'github.ref_protected', 'persist-credentials: false', 'concurrency:',
                          "workflow_run.conclusion == 'success'", "workflow_run.conclusion == 'failure'",
+                         "workflow_run.conclusion == 'cancelled'",
                          'queue: max', 'cancel-in-progress: false', 'statuses: write'):
             self.assertIn(expected, text)
         for forbidden in ('pull_request:', 'issue_comment:', 'pull_request_target:',
