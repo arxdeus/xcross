@@ -62,10 +62,11 @@ final class SwiftPmNetworkRetry<T extends PlatformHostInterface> {
           rethrow;
         }
         final pause = backoff * attempt;
+        // Verbose resolves already streamed the full download progress.
         runner.log.logTrace(
           '$label failed on a transient error '
           '(attempt $attempt of $attempts), retrying in '
-          '${pause.inSeconds}s: $error',
+          '${pause.inSeconds}s',
         );
         await (delay ?? Future<void>.delayed)(pause);
       }

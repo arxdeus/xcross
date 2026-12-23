@@ -98,7 +98,7 @@ final class DartNativeBundle<T extends PlatformHostInterface> {
 
   /// Use the exact build id written next to these assets, never a glob or
   /// the newest kernel (which may belong to a different target or mode).
-  Future<String> kernel(String assets) async {
+  Future<String> kernel(String assets, {String? sdkVmSnapshot}) async {
     final host = context.runtime.host;
     final fs = host.fileSystem;
     final paths = host.paths.context;
@@ -117,20 +117,31 @@ final class DartNativeBundle<T extends PlatformHostInterface> {
             id,
             'app.dill',
           );
-    for (final file in [
-      kernel,
-      for (final name in [
-        if (jit) ...['vm_snapshot_data', 'isolate_snapshot_data'],
-        'NativeAssetsManifest.json',
-        'AssetManifest.bin',
-      ])
-        paths.join(assets, name),
-    ]) {
-      final output = fs.file(file);
-      if (!output.existsSync() || output.lengthSync() == 0) {
-        throw FlutterBuildError('DartNative SDK did not produce $file.');
-      }
+
+    _requireOutput(kernel);
+    if (jit) {
+      // DartNative 1.16 on Windows ships an empty vm_isolate_snapshot.bin.
+      // Only this output may mirror a zero-byte SDK placeholder.
+      _requireOutput(
+        paths.join(assets, 'vm_snapshot_data'),
+        sdkPlaceholder: sdkVmSnapshot,
+      );
+      _requireOutput(paths.join(assets, 'isolate_snapshot_data'));
     }
+    _requireOutput(paths.join(assets, 'NativeAssetsManifest.json'));
+    _requireOutput(paths.join(assets, 'AssetManifest.bin'));
     return kernel;
+  }
+
+  void _requireOutput(String path, {String? sdkPlaceholder}) {
+    final fs = context.runtime.host.fileSystem;
+    final output = fs.file(path);
+    final exists = output.existsSync();
+    if (exists && output.lengthSync() > 0) return;
+    if (exists && sdkPlaceholder != null) {
+      final source = fs.file(sdkPlaceholder);
+      if (source.existsSync() && source.lengthSync() == 0) return;
+    }
+    throw FlutterBuildError('DartNative SDK did not produce $path.');
   }
 }

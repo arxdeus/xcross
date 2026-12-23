@@ -6,11 +6,13 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:cli_kit/host/macos/macos_host.dart';
+import 'package:cli_kit/host/shared/posix_paths.dart';
 import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:cli_kit/shared/process/process_models.dart';
 import 'package:meta/meta.dart';
+import 'package:path/path.dart' as p;
 import 'package:xcross/src/host/shared/swiftpm/posix_artifact_filesystem.dart';
 import 'package:xcross/src/host/shared/swiftpm/posix_checkout_attributes.dart';
 import 'package:xcross/src/host/shared/swiftpm/posix_checkout_link_creator.dart';
@@ -33,8 +35,12 @@ final class CheckoutTestContext {
     host = MacOSHost(
       environment: const {'CHECKOUT_FIXTURE': '1'},
       architecture: 'x64',
-      currentDirectory: root.path,
-      temporaryDirectory: root.path,
+      // The mock host runs Swift commands, but the temp files are native.
+      // A POSIX-only context would treat C:\... as relative on Windows.
+      paths: PosixPaths(
+        context: p.Context(current: root.path),
+        temporaryDirectory: root.path,
+      ),
       processes: processes,
     );
     output = IOSink(CheckoutInputConsumer());

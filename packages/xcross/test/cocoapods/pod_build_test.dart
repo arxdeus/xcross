@@ -25,7 +25,12 @@ void main() {
     file.writeAsStringSync(content);
   }
 
-  void setupProject({String other = 'Pods-Other', String basePhases = 'CS'}) {
+  void setupProject({
+    String other = 'Pods-Other',
+    String basePhases = 'CS',
+    String shim = 'Shim.m',
+    String extraSettings = '',
+  }) {
     write('Pods.xcodeproj/project.pbxproj', '''
  { rootObject = P; objects = {
  P = {isa = PBXProject; targets = (A,B,C,D,F);};
@@ -46,7 +51,7 @@ void main() {
  S = {isa = PBXBuildFile; fileRef = SF;}; O = {isa = PBXBuildFile; fileRef = OF;};
  M = {isa = PBXBuildFile; fileRef = MF;}; H = {isa = PBXBuildFile; fileRef = HF; settings = {ATTRIBUTES = (Public);};};
  SF = {isa = PBXFileReference; path = Plugin.swift; sourceTree = SOURCE_ROOT;};
- OF = {isa = PBXFileReference; path = Shim.m; sourceTree = SOURCE_ROOT;};
+ OF = {isa = PBXFileReference; path = $shim; sourceTree = SOURCE_ROOT;};
  MF = {isa = PBXFileReference; path = Base.c; sourceTree = SOURCE_ROOT;};
  HF = {isa = PBXFileReference; path = Shim.h; sourceTree = SOURCE_ROOT;};
  X = {isa = PBXFileReference; path = Pod.xcconfig; sourceTree = SOURCE_ROOT;};
@@ -57,10 +62,14 @@ void main() {
  BC = {isa = XCBuildConfiguration; name = Debug; baseConfigurationReference = X; buildSettings = {GCC_PREFIX_HEADER = "Support Files/prefix.pch";};};
  }; }
  ''');
-    write(
-      'Pod.xcconfig',
-      'PRODUCT_MODULE_NAME = Plugin\nGCC_PREPROCESSOR_DEFINITIONS = CUSTOM=1\nMODULEMAP_FILE = Plugin.modulemap\nSWIFT_VERSION = 5.5\nBUILD_LIBRARY_FOR_DISTRIBUTION = YES\n',
-    );
+    write('Pod.xcconfig', '''
+PRODUCT_MODULE_NAME = Plugin
+GCC_PREPROCESSOR_DEFINITIONS = CUSTOM=1
+MODULEMAP_FILE = Plugin.modulemap
+SWIFT_VERSION = 5.5
+BUILD_LIBRARY_FOR_DISTRIBUTION = YES
+$extraSettings
+''');
     write(
       'Plugin.modulemap',
       'framework module Plugin { umbrella header "Plugin-umbrella.h" export * }',
@@ -149,10 +158,9 @@ void main() {
         ..createSync(recursive: true)
         ..writeAsBytesSync(object.buffer.asUint8List());
       final products = await build('App', enginePod: 'EngineStub');
-      expect(
-        h.processHandler.invocations.first.arguments,
-        contains('-std=c++20'),
-      );
+      final yogaArgs = h.processHandler.invocations.first.arguments;
+      expect(yogaArgs, contains('-std=c++20'));
+      expect(yogaArgs, isNot(contains('-fno-cxx-modules')));
       expect(products.libraries.single, endsWith('libFlexLayout.a'));
       expect(products.linkFlags, ['-framework', 'vendor_ios', '-lc++']);
       expect(products.frameworkPaths, contains(endsWith('ios-arm64')));
@@ -217,8 +225,10 @@ void main() {
         'clang',
         'llvm-ar',
       ]);
+      final swiftArgs = calls[2].arguments;
+      final shimArgs = calls[3].arguments;
       expect(
-        calls[2].arguments,
+        swiftArgs,
         containsAll([
           '-import-underlying-module',
           '-enable-library-evolution',
@@ -227,9 +237,11 @@ void main() {
           h.paths.join(products.modulesDir, 'Plugin.swiftmodule'),
         ]),
       );
-      expect(calls[2].arguments, containsAllInOrder(['-swift-version', '5']));
+      expect(swiftArgs, containsAllInOrder(['-swift-version', '5']));
+      expect(swiftArgs, isNot(contains('-fno-cxx-modules')));
+      expect(shimArgs, isNot(contains('-fno-cxx-modules')));
       expect(
-        calls[3].arguments,
+        shimArgs,
         containsAll([
           '-DCOCOAPODS=1',
           '-DCUSTOM=1',
@@ -265,6 +277,34 @@ void main() {
       );
     },
   );
+  for (final shim in ['Shim.cpp', 'Shim.mm']) {
+    test('distribution pod keeps headers textual for $shim', () async {
+      setupProject(shim: shim);
+      final products = await build('App');
+      final swiftArgs = h.processHandler.invocations[2].arguments;
+      final shimArgs = h.processHandler.invocations[3].arguments;
+      expect(swiftArgs, contains('-import-underlying-module'));
+      expect(swiftArgs, isNot(contains('-fno-cxx-modules')));
+      expect(
+        shimArgs,
+        containsAllInOrder([
+          '-fmodules',
+          '-fmodule-map-file=${products.moduleMaps.single}',
+          '-fmodule-name=Plugin',
+          '-fno-cxx-modules',
+        ]),
+      );
+    });
+  }
+  for (final setting in ['OTHER_CFLAGS', 'OTHER_CPLUSPLUSFLAGS']) {
+    test('honors explicit C++ modules in $setting', () async {
+      setupProject(shim: 'Shim.mm', extraSettings: '$setting = -fcxx-modules');
+      await build('App');
+      final shimArgs = h.processHandler.invocations[3].arguments;
+      expect(shimArgs, contains('-fcxx-modules'));
+      expect(shimArgs, isNot(contains('-fno-cxx-modules')));
+    });
+  }
   test("searches a pod's own headers before another pod's", () async {
     setupProject(basePhases: 'CS,CH');
     write('Base.h', '');

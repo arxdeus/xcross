@@ -18,9 +18,23 @@ final class RecursiveDirectoryCopier {
   final HostFileSystemInterface fileSystem;
   final p.Context paths;
 
-  Future<void> copy(String source, String destination) async {
+  /// [canonicalNames] restores the spelling of known lowercased entries while
+  /// copying, without case-only renames on a case-insensitive file system.
+  Future<void> copy(
+    String source,
+    String destination, {
+    Iterable<String> canonicalNames = const [],
+  }) async {
     final pendingLinks = <(String, String)>[];
-    await _copyRegularEntries(source, destination, pendingLinks);
+    final namesByLowercase = {
+      for (final name in canonicalNames) name.toLowerCase(): name,
+    };
+    await _copyRegularEntries(
+      source,
+      destination,
+      pendingLinks,
+      namesByLowercase,
+    );
     await _createPendingLinks(pendingLinks);
   }
 
@@ -28,14 +42,26 @@ final class RecursiveDirectoryCopier {
     String source,
     String destination,
     List<(String, String)> pendingLinks,
+    Map<String, String> namesByLowercase,
   ) async {
     _requireRegularDestination(destination);
     await fileSystem.directory(destination).create(recursive: true);
+    final outputNames = namesByLowercase.isEmpty ? null : <String>{};
     await for (final entity
         in fileSystem.directory(source).list(followLinks: false)) {
-      final destPath = paths.join(destination, paths.basename(entity.path));
+      final sourceName = paths.basename(entity.path);
+      final outputName = namesByLowercase[sourceName] ?? sourceName;
+      if (outputNames != null && !outputNames.add(outputName)) {
+        throw FileSystemException('Conflicting names for $outputName', source);
+      }
+      final destPath = paths.join(destination, outputName);
       if (entity is Directory) {
-        await _copyRegularEntries(entity.path, destPath, pendingLinks);
+        await _copyRegularEntries(
+          entity.path,
+          destPath,
+          pendingLinks,
+          namesByLowercase,
+        );
       } else if (entity is File) {
         _requireRegularDestination(destPath);
         await fileSystem.file(entity.path).copy(fileSystem.file(destPath).path);

@@ -450,12 +450,43 @@ dartnative:
         final kernel = write('$assets/kernel_blob.bin');
         expect(await bundle.kernel(assets), kernel.path);
       });
-      test('JIT rejects an empty snapshot', () async {
-        final bundle = DartNativeBundle(await resolve());
-        write('$assets/kernel_blob.bin');
-        write('$assets/isolate_snapshot_data');
-        write('$assets/vm_snapshot_data', '');
-        await expectLater(bundle.kernel(assets), failsWith('vm_snapshot_data'));
+      group('JIT snapshot validation', () {
+        late DartNativeBundle<LinuxHost> bundle;
+        late String sdkSnapshot;
+        setUp(() async {
+          bundle = DartNativeBundle(await resolve());
+          sdkSnapshot = p.join(sdk, 'vm_isolate_snapshot.bin');
+          write('$assets/kernel_blob.bin');
+          write('$assets/isolate_snapshot_data');
+        });
+
+        Future<String> kernel() =>
+            bundle.kernel(assets, sdkVmSnapshot: sdkSnapshot);
+
+        test('accepts an empty VM snapshot matching the SDK', () async {
+          write(sdkSnapshot, '');
+          write('$assets/vm_snapshot_data', '');
+          expect(await kernel(), p.join(assets, 'kernel_blob.bin'));
+        });
+        test('rejects an empty VM output if the SDK file is missing', () async {
+          write('$assets/vm_snapshot_data', '');
+          await expectLater(kernel(), failsWith('vm_snapshot_data'));
+        });
+        test('rejects an empty VM output if the SDK file has data', () async {
+          write(sdkSnapshot);
+          write('$assets/vm_snapshot_data', '');
+          await expectLater(kernel(), failsWith('vm_snapshot_data'));
+        });
+        test('still requires the VM output to exist', () async {
+          write(sdkSnapshot, '');
+          await expectLater(kernel(), failsWith('vm_snapshot_data'));
+        });
+        test('never accepts an empty isolate snapshot', () async {
+          write(sdkSnapshot, '');
+          write('$assets/vm_snapshot_data', '');
+          write('$assets/isolate_snapshot_data', '');
+          await expectLater(kernel(), failsWith('isolate_snapshot_data'));
+        });
       });
       test(
         'AOT selects only the marked build even with another kernel',

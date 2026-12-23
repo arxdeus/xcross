@@ -23,13 +23,9 @@ final class DartNativeCompiler<T extends PlatformHostInterface> {
   final DartIosBuildContext<T> context;
   final IosEngineCache<T> engine;
 
-  Future<DartIosCompiledArtifacts> compile() async {
+  Future<DartIosCompiledArtifacts> compile(String xcframework) async {
     final runtime = context.runtime;
     final bundle = DartNativeBundle(context);
-    await runtime.runner.log.logStep(
-      'Checking DartNative engine artifacts',
-      engine.ensureArtifactsAvailable,
-    );
     final aot = await FlutterAotSnapshotter.forEngine(runtime, engine);
     final nativeAssets = await runtime.runner.log.logStep(
       'Compiling DartNative code and assets',
@@ -43,6 +39,10 @@ final class DartNativeCompiler<T extends PlatformHostInterface> {
     final assembled = runtime.host.paths.context.dirname(
       nativeAssets.manifestPath,
     );
+    final kernel = await bundle.kernel(
+      assembled,
+      sdkVmSnapshot: engine.vmSnapshotData,
+    );
     final framework = DartAppFramework(
       context,
       engine,
@@ -51,13 +51,13 @@ final class DartNativeCompiler<T extends PlatformHostInterface> {
     // dn filters its generic asset bundle for Android. Re-select iOS assets,
     // retaining the SDK's already subsetted fonts and hook output.
     await framework.build(
-      appDill: await bundle.kernel(assembled),
+      appDill: kernel,
       aot: aot,
       nativeAssets: () async => nativeAssets,
       assetSection: 'dartnative',
       assembledFonts: assembled,
     );
-    final pods = await buildDartNativePods(context, engine.flutterXcframework);
+    final pods = await buildDartNativePods(context, xcframework);
     return DartIosCompiledArtifacts(
       appFramework: framework.appFramework,
       nativeAssets: nativeAssets,

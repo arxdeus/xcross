@@ -20,6 +20,10 @@ import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
 import 'package:xcross/src/target/shared/flutter/flutter_target_build_policy.dart';
 
+/// Paths as installed in the SDK, before any build-local case restoration.
+@internal
+typedef SdkEngineSlice = ({String framework, File plist, bool needsStaging});
+
 /// Resolves Flutter iOS engine artifacts needed for a debug iOS bundle.
 ///
 /// Where flutter_tools manages them, `flutter precache --ios` downloads these
@@ -76,7 +80,9 @@ final class IosEngineCache<T extends PlatformHostInterface> {
   String get engineArtifact =>
       mode.isPrecompiled ? mode.engineArtifact : targetPolicy.engineArtifact;
   String get hostArtifactPlatform => hostTools.artifactPlatform;
-  String get hostEngineCacheDirectory => hostTools.engineCacheDirectory;
+  late final String hostEngineCacheDirectory = hostTools.engineCacheDirectory(
+    sdkDart: sdkOnly ? dart : null,
+  );
 
   String get hostArtifactsUrl =>
       '$flutterArtifactBaseUrl/$engineHash/$hostArtifactPlatform/artifacts.zip';
@@ -99,12 +105,11 @@ final class IosEngineCache<T extends PlatformHostInterface> {
   String get _userEngineRoot =>
       host.paths.context.join(cacheRoot, engineHash, 'artifacts', 'engine');
 
-  /// The [engineArtifact] directory a build embeds `Flutter.xcframework`
-  /// from: the Flutter SDK's copy when it matches the engine, else the
-  /// xcross cache. On macOS it also holds the `gen_snapshot_arm64` that
-  /// compiles for that engine.
+  /// Source of the engine artifacts, not the staged build directory. SDK-only
+  /// builds always use the SDK. Stock Flutter can fall back to the xcross
+  /// cache. On macOS this directory also holds `gen_snapshot_arm64`.
   String get engineDirectory {
-    if (sdkOnly || _sdkIosEngineUsable) return _flutterSdkIosEngineDir;
+    if (sdkOnly || _stockSdkIosEngineUsable) return _flutterSdkIosEngineDir;
 
     return host.paths.context.join(_userEngineRoot, engineArtifact);
   }
@@ -112,7 +117,7 @@ final class IosEngineCache<T extends PlatformHostInterface> {
   String get _flutterSdkIosEngineDir =>
       host.paths.context.join(_flutterSdkEngineRoot, engineArtifact);
 
-  bool get _sdkIosEngineUsable {
+  bool get _stockSdkIosEngineUsable {
     final directory = _flutterSdkIosEngineDir;
     final framework = host.paths.context.join(directory, 'Flutter.xcframework');
     final hasFramework = host.fileSystem.directory(framework).existsSync();
@@ -122,7 +127,7 @@ final class IosEngineCache<T extends PlatformHostInterface> {
     final revision = sdkIosEngineRevision;
     // When Flutter does not keep this directory current, only positive
     // evidence that it matches the engine is good enough.
-    if (sdkOnly || !_flutterManagesIosArtifacts) {
+    if (!_flutterManagesIosArtifacts) {
       return _matchesEngine(revision);
     }
     return !_isStale(revision);
@@ -135,20 +140,19 @@ final class IosEngineCache<T extends PlatformHostInterface> {
   /// when nothing records one.
   ///
   /// SDK-only builds use the precache stamp rather than upstream metadata.
-  /// For stock Flutter the framework's own `Info.plist` (`FlutterEngine`) is authoritative,
-  /// since it travels with the binary. Where flutter_tools keeps the
-  /// directory current, `bin/cache/ios-sdk.stamp` is the fallback.
+  /// Stock Flutter uses `FlutterEngine` from the framework's `Info.plist`,
+  /// which travels with the binary. Only fall back to `bin/cache/ios-sdk.stamp`
+  /// where flutter_tools keeps the directory current.
   @visibleForTesting
-  String? get sdkIosEngineRevision => sdkOnly
-      ? _readStamp('ios-sdk')
-      : _frameworkInfoString(
-              host.paths.context.join(
-                _flutterSdkIosEngineDir,
-                'Flutter.xcframework',
-              ),
-              'FlutterEngine',
-            ) ??
-            (_flutterManagesIosArtifacts ? _readStamp('ios-sdk') : null);
+  String? get sdkIosEngineRevision {
+    if (sdkOnly) return _readStamp('ios-sdk');
+    final framework = host.paths.context.join(
+      _flutterSdkIosEngineDir,
+      'Flutter.xcframework',
+    );
+    return _plistString(_frameworkPlist(framework), 'FlutterEngine') ??
+        (_flutterManagesIosArtifacts ? _readStamp('ios-sdk') : null);
+  }
 
   /// Engine revision of the host snapshots and patched SDK inside the
   /// Flutter SDK, from `bin/cache/flutter_sdk.stamp`.
@@ -177,12 +181,14 @@ final class IosEngineCache<T extends PlatformHostInterface> {
 
   /// `MinimumOSVersion` of the engine's `Flutter.framework`, or `null` when
   /// its `Info.plist` records none.
-  String? get engineMinimumOsVersion =>
-      _frameworkInfoString(flutterXcframework, 'MinimumOSVersion');
+  String? get engineMinimumOsVersion {
+    final plist = sdkOnly
+        ? _findSdkSlice()?.plist
+        : _frameworkPlist(flutterXcframework);
+    return _plistString(plist, 'MinimumOSVersion');
+  }
 
-  /// The string [key] of the first engine slice's `Flutter.framework`
-  /// `Info.plist` in [xcframework], or `null` when it is absent or empty.
-  String? _frameworkInfoString(String xcframework, String key) {
+  File? _frameworkPlist(String xcframework) {
     final context = host.paths.context;
     for (final identifier in targetPolicy.engineSliceIdentifiers) {
       final plist = host.fileSystem.file(
@@ -193,30 +199,31 @@ final class IosEngineCache<T extends PlatformHostInterface> {
           'Info.plist',
         ),
       );
-      if (!plist.existsSync()) continue;
-      try {
-        final bytes = plist.readAsBytesSync();
-        final binary = _isBinaryPlist(bytes);
+      if (plist.existsSync()) return plist;
+    }
+    return null;
+  }
+
+  String? _plistString(File? plist, String key) {
+    if (plist == null) return null;
+    try {
+      final bytes = plist.readAsBytesSync();
+      final Object? decoded;
+      if (_isBinaryPlist(bytes)) {
+        decoded = PropertyListSerialization.propertyListWithData(
+          ByteData.sublistView(bytes),
+        );
+      } else {
         // The XML reader prints a stack trace for malformed input, so only
         // hand it something that could carry the key.
-        if (!binary && !utf8.decode(bytes).contains(key)) {
-          return null;
-        }
-        final decoded = binary
-            ? PropertyListSerialization.propertyListWithData(
-                ByteData.sublistView(bytes),
-              )
-            : PropertyListSerialization.propertyListWithString(
-                utf8.decode(bytes),
-              );
-        final value = decoded is Map ? decoded[key] : null;
-        if (value is String && value.trim().isNotEmpty) {
-          return value.trim();
-        }
-      } on Object {
-        // Unreadable or malformed plist: no evidence either way.
+        final xml = utf8.decode(bytes);
+        if (!xml.contains(key)) return null;
+        decoded = PropertyListSerialization.propertyListWithString(xml);
       }
-      return null;
+      final value = decoded is Map ? decoded[key] : null;
+      if (value is String && value.trim().isNotEmpty) return value.trim();
+    } on Object {
+      // Unreadable or malformed plist: no evidence either way.
     }
     return null;
   }
@@ -251,7 +258,55 @@ final class IosEngineCache<T extends PlatformHostInterface> {
       final framework = _entryNames(context.join(slice, 'Flutter.framework'));
       return framework.contains('Flutter') && framework.contains('Info.plist');
     }
-    return !sdkOnly;
+    // Stock Flutter checks for a missing slice separately in flutterSlice().
+    return true;
+  }
+
+  /// Windows precache lowercases archive paths. Stock Flutter can fall back
+  /// to a case-preserving download, but an SDK-only engine must come from the
+  /// selected SDK. Inspect actual entries even on case-insensitive volumes.
+  SdkEngineSlice? _findSdkSlice() {
+    final paths = host.paths.context;
+    final fs = host.fileSystem;
+    var needsStaging = false;
+
+    String? entry(String parent, String name, [Set<String>? entries]) {
+      final names = entries ?? _entryNames(parent);
+      // Reject a partial refresh that left both spellings on disk.
+      final spellings = [name, name.toLowerCase()];
+      final actual = spellings.where(names.contains).singleOrNull;
+      if (actual == null) return null;
+      if (actual != name) needsStaging = true;
+      return paths.join(parent, actual);
+    }
+
+    final xcframework = entry(_flutterSdkIosEngineDir, 'Flutter.xcframework');
+    if (xcframework == null) return null;
+    for (final identifier in targetPolicy.engineSliceIdentifiers) {
+      final slice = paths.join(xcframework, identifier);
+      if (!fs.directory(slice).existsSync()) continue;
+      final framework = entry(slice, 'Flutter.framework');
+      if (framework == null) return null;
+
+      final files = _entryNames(framework);
+      final binary = entry(framework, 'Flutter', files);
+      final info = entry(framework, 'Info.plist', files);
+      if (binary == null || info == null) return null;
+      final plist = fs.file(info);
+      if (!fs.file(binary).existsSync() || !plist.existsSync()) return null;
+
+      const lowercasedResources = {
+        'privacyinfo.xcprivacy',
+        'headers',
+        'modules',
+      };
+      return (
+        framework: framework,
+        plist: plist,
+        needsStaging: needsStaging || files.any(lowercasedResources.contains),
+      );
+    }
+    return null;
   }
 
   Set<String> _entryNames(String path) {
@@ -481,21 +536,7 @@ final class IosEngineCache<T extends PlatformHostInterface> {
   /// Only stock Flutter may download missing sets from Google storage.
   Future<void> ensureArtifactsAvailable() async {
     if (sdkOnly) {
-      if (!_sdkIosEngineUsable) {
-        _missingSdkArtifact(
-          '$engineArtifact ${target.buildPlatform.platformName} framework',
-        );
-      }
-      if (!_matchesEngine(sdkCommonEngineRevision) ||
-          !host.fileSystem.file(vmSnapshotData).existsSync() ||
-          !host.fileSystem.file(isolateSnapshotData).existsSync() ||
-          !host.fileSystem
-              .file(
-                host.paths.context.join(patchedSdkRoot, 'platform_strong.dill'),
-              )
-              .existsSync()) {
-        _missingSdkArtifact('host snapshots or ${mode.patchedSdk}');
-      }
+      checkSdkArtifacts();
       return;
     }
     _warnAboutStaleSdkArtifacts();
@@ -515,6 +556,31 @@ final class IosEngineCache<T extends PlatformHostInterface> {
       await _downloadPatchedSdk();
     }
     _markUsed();
+  }
+
+  /// Validate the SDK without writing to it. Only builds need to stage a
+  /// lowercased slice, so `dn doctor` can stop after this check.
+  SdkEngineSlice checkSdkArtifacts() {
+    assert(sdkOnly, 'Stock Flutter must use ensureArtifactsAvailable');
+    final slice = _findSdkSlice();
+    final revision = sdkIosEngineRevision;
+    if (slice == null || !_matchesEngine(revision)) {
+      _missingSdkArtifact(
+        '$engineArtifact ${target.buildPlatform.platformName} framework',
+      );
+    }
+    final fs = host.fileSystem;
+    final platform = host.paths.context.join(
+      patchedSdkRoot,
+      'platform_strong.dill',
+    );
+    if (sdkCommonEngineRevision != revision ||
+        !fs.file(vmSnapshotData).existsSync() ||
+        !fs.file(isolateSnapshotData).existsSync() ||
+        !fs.file(platform).existsSync()) {
+      _missingSdkArtifact('host snapshots or ${mode.patchedSdk}');
+    }
+    return slice;
   }
 
   Never _missingSdkArtifact(String artifact) => throw FlutterBuildError(
