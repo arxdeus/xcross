@@ -11,10 +11,10 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:package_config/package_config.dart';
 import 'package:path/path.dart' as p;
-import 'package:xcross/src/shared/cocoapods/pod_install.dart';
 import 'package:xcross/src/shared/dart_ios/build_model.dart';
 import 'package:xcross/src/shared/dart_ios/pod_products.dart';
 import 'package:xcross/src/shared/flutter/build/plugin_registration.dart';
+import 'package:xcross/src/shared/flutter/cocoapods/installed_pods.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 
 Future<DartIosPodArtifacts> buildDartNativePods<
@@ -26,7 +26,13 @@ Future<DartIosPodArtifacts> buildDartNativePods<
   await requireDartNativeBinding(fs, context.projectRoot);
   await runtime.runner.log.logStep('Installing CocoaPods', () async {
     await ensureDartNativeRoot(fs, directory, context.flutterRoot);
-    await installPods(runner: runtime.runner, directory: directory);
+    // dn delegates plugin installation to flutter_tools/bin/podhelper.rb,
+    // including its POSIX directory commands that fail in Windows cmd.exe.
+    await installFlutterPods(
+      runner: runtime.runner,
+      directory: directory,
+      xcframework: xcframework,
+    );
   });
   final pods = await buildInstalledPodProducts(
     context,
