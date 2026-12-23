@@ -450,27 +450,44 @@ dartnative:
         final kernel = write('$assets/kernel_blob.bin');
         expect(await bundle.kernel(assets), kernel.path);
       });
-      test(
-        'JIT allows an empty VM snapshot only when the SDK ships one',
-        () async {
-          final context = await resolve();
-          final bundle = DartNativeBundle(context);
-          final source = p.join(sdk, 'vm_isolate_snapshot.bin');
-          Future<String> read() => bundle.kernel(assets, sdkVmSnapshot: source);
-          final kernel = write('$assets/kernel_blob.bin');
+      group('JIT snapshot validation', () {
+        late DartNativeBundle<LinuxHost> bundle;
+        late String sdkSnapshot;
+        setUp(() async {
+          bundle = DartNativeBundle(await resolve());
+          sdkSnapshot = p.join(sdk, 'vm_isolate_snapshot.bin');
+          write('$assets/kernel_blob.bin');
           write('$assets/isolate_snapshot_data');
-          final vm = write('$assets/vm_snapshot_data', '');
-          await expectLater(read(), failsWith('vm_snapshot_data'));
-          write(source);
-          await expectLater(read(), failsWith('vm_snapshot_data'));
-          write(source, '');
-          expect(await read(), kernel.path);
+        });
+
+        Future<String> kernel() =>
+            bundle.kernel(assets, sdkVmSnapshot: sdkSnapshot);
+
+        test('accepts an empty VM snapshot matching the SDK', () async {
+          write(sdkSnapshot, '');
+          write('$assets/vm_snapshot_data', '');
+          expect(await kernel(), p.join(assets, 'kernel_blob.bin'));
+        });
+        test('rejects an empty VM output if the SDK file is missing', () async {
+          write('$assets/vm_snapshot_data', '');
+          await expectLater(kernel(), failsWith('vm_snapshot_data'));
+        });
+        test('rejects an empty VM output if the SDK file has data', () async {
+          write(sdkSnapshot);
+          write('$assets/vm_snapshot_data', '');
+          await expectLater(kernel(), failsWith('vm_snapshot_data'));
+        });
+        test('still requires the VM output to exist', () async {
+          write(sdkSnapshot, '');
+          await expectLater(kernel(), failsWith('vm_snapshot_data'));
+        });
+        test('never accepts an empty isolate snapshot', () async {
+          write(sdkSnapshot, '');
+          write('$assets/vm_snapshot_data', '');
           write('$assets/isolate_snapshot_data', '');
-          await expectLater(read(), failsWith('isolate_snapshot_data'));
-          vm.deleteSync();
-          await expectLater(read(), failsWith('vm_snapshot_data'));
-        },
-      );
+          await expectLater(kernel(), failsWith('isolate_snapshot_data'));
+        });
+      });
       test(
         'AOT selects only the marked build even with another kernel',
         () async {

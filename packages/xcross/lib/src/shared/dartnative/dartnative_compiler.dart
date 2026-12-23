@@ -39,6 +39,10 @@ final class DartNativeCompiler<T extends PlatformHostInterface> {
     final assembled = runtime.host.paths.context.dirname(
       nativeAssets.manifestPath,
     );
+    final kernel = await bundle.kernel(
+      assembled,
+      sdkVmSnapshot: engine.vmSnapshotData,
+    );
     final framework = DartAppFramework(
       context,
       engine,
@@ -47,10 +51,7 @@ final class DartNativeCompiler<T extends PlatformHostInterface> {
     // dn filters its generic asset bundle for Android. Re-select iOS assets,
     // retaining the SDK's already subsetted fonts and hook output.
     await framework.build(
-      appDill: await bundle.kernel(
-        assembled,
-        sdkVmSnapshot: engine.vmSnapshotData,
-      ),
+      appDill: kernel,
       aot: aot,
       nativeAssets: () async => nativeAssets,
       assetSection: 'dartnative',

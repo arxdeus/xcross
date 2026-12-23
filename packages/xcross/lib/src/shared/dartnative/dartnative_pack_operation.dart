@@ -71,10 +71,8 @@ abstract final class DartNativePackOperation {
       'Checking DartNative engine artifacts',
       () => prepareDartNativeEngine(runtime, engine, projectRoot),
     );
-    final compiled = await DartNativeCompiler(
-      context,
-      engine,
-    ).compile(xcframework);
+    final compiler = DartNativeCompiler(context, engine);
+    final compiled = await compiler.compile(xcframework);
     final linked = await DartNativeLinker(context, xcframework).link(compiled);
     final appPath = await DartNativeBundleAssembler(context).assemble(linked);
     return PackResult(

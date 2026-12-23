@@ -117,29 +117,31 @@ final class DartNativeBundle<T extends PlatformHostInterface> {
             id,
             'app.dill',
           );
-    final vmSnapshot = paths.join(assets, 'vm_snapshot_data');
-    for (final file in [
-      kernel,
-      if (jit) vmSnapshot,
-      for (final name in [
-        if (jit) 'isolate_snapshot_data',
-        'NativeAssetsManifest.json',
-        'AssetManifest.bin',
-      ])
-        paths.join(assets, name),
-    ]) {
-      final output = fs.file(file);
-      if (output.existsSync()) {
-        if (output.lengthSync() > 0) continue;
-        // DartNative 1.16 ships a zero-byte vm_isolate_snapshot.bin on
-        // Windows. Accept that placeholder only when it matches the SDK.
-        if (file == vmSnapshot && sdkVmSnapshot != null) {
-          final source = fs.file(sdkVmSnapshot);
-          if (source.existsSync() && source.lengthSync() == 0) continue;
-        }
-      }
-      throw FlutterBuildError('DartNative SDK did not produce $file.');
+
+    _requireOutput(kernel);
+    if (jit) {
+      // DartNative 1.16 on Windows ships an empty vm_isolate_snapshot.bin.
+      // Only this output may mirror a zero-byte SDK placeholder.
+      _requireOutput(
+        paths.join(assets, 'vm_snapshot_data'),
+        sdkPlaceholder: sdkVmSnapshot,
+      );
+      _requireOutput(paths.join(assets, 'isolate_snapshot_data'));
     }
+    _requireOutput(paths.join(assets, 'NativeAssetsManifest.json'));
+    _requireOutput(paths.join(assets, 'AssetManifest.bin'));
     return kernel;
+  }
+
+  void _requireOutput(String path, {String? sdkPlaceholder}) {
+    final fs = context.runtime.host.fileSystem;
+    final output = fs.file(path);
+    final exists = output.existsSync();
+    if (exists && output.lengthSync() > 0) return;
+    if (exists && sdkPlaceholder != null) {
+      final source = fs.file(sdkPlaceholder);
+      if (source.existsSync() && source.lengthSync() == 0) return;
+    }
+    throw FlutterBuildError('DartNative SDK did not produce $path.');
   }
 }
