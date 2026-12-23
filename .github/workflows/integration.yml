@@ -21,12 +21,6 @@ on:
       verified:
         description: Both required verdicts covered this approved commit
         value: ${{ jobs.gate.outputs.trusted == 'true' && jobs.verdict.outputs.passed == 'true' && jobs.compose-verdict.outputs.passed == 'true' && 'true' || 'false' }}
-      runner_unavailable:
-        description: Integration could not verify the commit solely due to macOS runner allocation
-        value: >-
-          ${{ (jobs.verdict.outputs.passed == 'true' || jobs.verdict.outputs.runner_unavailable == 'true') &&
-              (jobs.compose-verdict.outputs.passed == 'true' || jobs.compose-verdict.outputs.runner_unavailable == 'true') &&
-              (jobs.verdict.outputs.runner_unavailable == 'true' || jobs.compose-verdict.outputs.runner_unavailable == 'true') }}
 
 permissions:
   contents: read
@@ -51,6 +45,9 @@ concurrency:
 # Five simultaneous Apple runner requests can be abandoned before checkout.
 # Limit each run to two queues. Keep every pending job, including the later
 # cross-built app checks, without serializing Linux.
+# Only macOS legs may defer their result to the mandatory verdicts. The
+# verdicts read raw job conclusions because needs can normalize a failure to
+# success. Only a confirmed GitHub scheduler miss is an acceptable skip.
 jobs:
   gate:
     name: Gate
@@ -926,6 +923,7 @@ jobs:
       contents: read
       actions: read
     runs-on: macos-15
+    continue-on-error: true
     timeout-minutes: 30
     env:
       AOT_RUN_HOSTS: ubuntu-24.04 ubuntu-24.04-arm windows-2022 windows-11-arm
@@ -1005,7 +1003,8 @@ jobs:
     needs: [gate, flutter-build, flutter-aot-reference]
     if: >-
       ${{ success() && needs.gate.outputs.run == 'true' &&
-      needs.gate.outputs.trusted == 'true' && needs.gate.outputs.flutter == 'true' }}
+      needs.gate.outputs.trusted == 'true' && needs.gate.outputs.flutter == 'true' &&
+      needs.flutter-aot-reference.outputs.uploaded == 'true' }}
     permissions:
       contents: read
       actions: read
@@ -1135,6 +1134,8 @@ jobs:
 
   flutter-aot-reference:
     name: Flutter AOT reference (macOS)
+    outputs:
+      uploaded: ${{ steps.upload.outcome == 'success' }}
     concurrency:
       group: integration-${{ github.run_id }}-mac-simulator
       queue: max
@@ -1143,6 +1144,7 @@ jobs:
     permissions:
       contents: read
     runs-on: macos-15
+    continue-on-error: true
     timeout-minutes: 45
     steps:
       - name: Checkout
@@ -1185,6 +1187,7 @@ jobs:
             "$RUNNER_TEMP/aot-reference/plugins-registrant.dart"
 
       - name: Upload digests
+        id: upload
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: flutter-aot-reference-a${{ github.run_attempt }}
@@ -1200,6 +1203,7 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' && needs.gate.outputs.flutter == 'true'
     runs-on: macos-15
+    continue-on-error: true
     timeout-minutes: 90
     steps:
       - name: Checkout
@@ -1363,6 +1367,7 @@ jobs:
       contents: read
       actions: read
     runs-on: macos-15
+    continue-on-error: true
     timeout-minutes: 90
     steps:
       - name: Checkout
@@ -1433,6 +1438,7 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' && needs.gate.outputs.compose == 'true'
     runs-on: macos-15
+    continue-on-error: true
     timeout-minutes: 90
     steps:
       - name: Checkout
@@ -1598,6 +1604,7 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' && (needs.gate.outputs.flutter == 'true' || needs.gate.outputs.compose == 'true')
     runs-on: macos-15
+    continue-on-error: true
     timeout-minutes: 60
     steps:
       - name: Checkout
@@ -1722,6 +1729,7 @@ jobs:
       flutter: ${{ steps.flutter.outcome }}
     # iOS 27 traps apps that never adopt the UIKit scene lifecycle (#184).
     runs-on: xcode-27
+    continue-on-error: true
     timeout-minutes: 150
     steps:
       - name: Checkout
@@ -2131,8 +2139,8 @@ jobs:
     name: Simulator report
     continue-on-error: true
     timeout-minutes: 10
-    # Waits on every test job so the report can list all failed jobs.
-    needs: [gate, flutter-build, flutter-simulator, flutter-example-simulator-run, compose-simulator, swift-example-simulator, scene-lifecycle, compose-build, native-host]
+    # The verdicts have validated runner skips and waited on all test jobs.
+    needs: [gate, verdict, compose-verdict]
     if: ${{ !cancelled() && needs.gate.outputs.trusted == 'true' && (needs.gate.outputs.flutter == 'true' || needs.gate.outputs.compose == 'true') }}
     runs-on: ubuntu-24.04
     permissions:
@@ -2155,6 +2163,8 @@ jobs:
 
       - name: Link screenshots and write the run report
         uses: ./.github/actions/simulator-report
+        env:
+          SKIPPED_MAC_JOBS: ${{ needs.verdict.outputs.skipped }} ${{ needs.compose-verdict.outputs.skipped }}
         with:
           staged: ${{ runner.temp }}/simulator-report
           title: Integration simulator report
@@ -2176,6 +2186,7 @@ jobs:
         # Fork PRs use cross-build checks until a maintainer approves macOS testing.
         exclude: ${{ fromJSON(needs.gate.outputs.trusted != 'true' && '[{"os":"macos-15"}]' || '[]') }}
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os == 'macos-15' }}
     timeout-minutes: 30
 
     steps:
@@ -2269,7 +2280,7 @@ jobs:
       contents: read
     outputs:
       passed: ${{ steps.verdict.outputs.passed }}
-      runner_unavailable: ${{ steps.unavailable.outputs.confirmed }}
+      skipped: ${{ steps.verdict.outputs.skipped }}
     steps:
       - name: Checkout verdict script
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -2284,13 +2295,6 @@ jobs:
           JOB_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           NEEDS: ${{ toJSON(needs) }}
         run: python3 -I .github/scripts/integration_verdict.py flutter
-      # The trusted status publisher reads step conclusions instead of artifacts.
-      - name: Report macOS runner unavailable
-        id: unavailable
-        if: steps.verdict.outputs.runner_unavailable == 'true'
-        run: |
-          echo 'Integration incomplete. Re-run failed jobs when macOS runners are available.'
-          echo 'confirmed=true' >> "$GITHUB_OUTPUT"
 
   compose-verdict:
     name: Compose verdict
@@ -2304,7 +2308,7 @@ jobs:
       contents: read
     outputs:
       passed: ${{ steps.verdict.outputs.passed }}
-      runner_unavailable: ${{ steps.unavailable.outputs.confirmed }}
+      skipped: ${{ steps.verdict.outputs.skipped }}
     steps:
       - name: Checkout verdict script
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -2319,28 +2323,3 @@ jobs:
           JOB_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           NEEDS: ${{ toJSON(needs) }}
         run: python3 -I .github/scripts/integration_verdict.py compose
-      # The trusted status publisher reads step conclusions instead of artifacts.
-      - name: Report macOS runner unavailable
-        id: unavailable
-        if: steps.verdict.outputs.runner_unavailable == 'true'
-        run: |
-          echo 'Integration incomplete. Re-run failed jobs when macOS runners are available.'
-          echo 'confirmed=true' >> "$GITHUB_OUTPUT"
-
-  macos-outage:
-    name: Hold for macOS outage cancellation
-    needs: [verdict, compose-verdict, simulator-report]
-    # Only the top-level run is held. A reusable call reports to its caller.
-    if: >-
-      ${{ !cancelled() &&
-          github.workflow_ref == format('{0}/.github/workflows/integration.yml@{1}', github.repository, github.ref) &&
-          needs.verdict.result == 'success' && needs.compose-verdict.result == 'success' &&
-          (needs.verdict.outputs.runner_unavailable == 'true' || needs.compose-verdict.outputs.runner_unavailable == 'true') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions: {}
-    steps:
-      - name: Report verified runner outage
-        run: echo 'Confirmed macOS capacity failure. The protected controller will cancel this attempt.'
-      - name: Await protected cancellation
-        run: sleep 480

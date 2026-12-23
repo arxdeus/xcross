@@ -2,7 +2,7 @@
 # xcross: https://github.com/arxdeus/xcross
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""Require every integration result, distinguishing runner allocation from testing."""
+"""Require all selected tests except confirmed hosted macOS scheduling misses."""
 
 import json
 import os
@@ -80,12 +80,20 @@ class RunJobs:
         return any(item['annotation_level'] == 'failure' and item['message'] == ALLOCATION_MESSAGE
                    for page in annotations for item in page)
 
-    def native_host_passed(self):
-        return all(self.completed(name).get('conclusion') == 'success'
-                   for name in (MAC_JOBS['native-host'][0], LINUX_HOST))
+    def mac_result(self, dependency):
+        """Use raw job results, not the success normalized by continue-on-error."""
+        if dependency == 'native-host' and self.completed(LINUX_HOST).get('conclusion') != 'success':
+            return 'linux-host-not-passed'
+        name, label = MAC_JOBS[dependency]
+        job = self.completed(name)
+        if job.get('labels') != [label]:
+            return 'missing-or-ambiguous'
+        if self.unavailable(dependency):
+            return 'unassigned'
+        return job.get('conclusion') or 'incomplete'
 
 
-def classify(suite, needs, unavailable, native_host_passed):
+def classify(suite, needs, jobs):
     gate = needs.get('gate', {})
     plan = gate.get('outputs', {})
     if (gate.get('result') != 'success' or not plan.get('plan_id')
@@ -95,59 +103,60 @@ def classify(suite, needs, unavailable, native_host_passed):
     dependencies = ('gate', *SUITES[suite], *SHARED)
     if set(needs) != set(dependencies):
         return ['unexpected dependencies in verdict'], []
-    selected = plan[suite] == 'true'
     shared_selected = any(plan[case] == 'true' for case in SUITES)
-    errors, blocked = [], []
+    errors, skipped = [], []
     for dependency in (*SUITES[suite], *SHARED):
         details = needs[dependency]
         result = details.get('result')
-        expected = 'success' if (shared_selected if dependency in SHARED else selected) else 'skipped'
-        if dependency == 'native-host' and expected == result == 'success':
-            # The aggregate may report success even when macOS was never assigned.
-            if not native_host_passed():
-                if unavailable(dependency):
-                    blocked.append(dependency)
-                else:
-                    errors.append('native-host: expected successful completed macOS and Linux legs')
+        selected = shared_selected if dependency in SHARED else plan[suite] == 'true'
+        if not selected:
+            if result != 'skipped':
+                errors.append(f'{dependency}={result} (expected skipped)')
             continue
-        if dependency == 'scene-lifecycle' and shared_selected:
+
+        if dependency in MAC_JOBS and result in ('success', 'failure', 'cancelled'):
+            raw = jobs.mac_result(dependency)
+            if raw == 'unassigned':
+                skipped.append(dependency)
+                continue
+            # A normalized success cannot hide a real failure. Nor should a
+            # successful job in the API override a cancelled dependency.
+            if result == 'success' or raw != 'success':
+                result = raw
+        if dependency == 'scene-lifecycle':
             outputs = details.get('outputs', {})
             sibling = 'compose' if suite == 'flutter' else 'flutter'
             if outputs.get(suite) == 'success' and (result == 'success' or
                     (result == 'failure' and outputs.get(sibling) == 'failure')):
                 continue
-        elif result == expected:
-            continue
-        if expected == 'success' and result in ('cancelled', 'failure') and unavailable(dependency):
-            blocked.append(dependency)
-        elif (dependency == 'flutter-aot-parity' and selected and result == 'skipped'
-              and 'flutter-aot-reference' in blocked and needs['flutter-build'].get('result') == 'success'):
-            # The comparison requires the artifact from the abandoned Mac job.
-            blocked.append(dependency)
-        else:
-            errors.append(f'{dependency}={result} (expected {expected})')
-    return errors, blocked
+            errors.append(f'scene-lifecycle={result} {suite}={outputs.get(suite)}')
+        elif (dependency == 'flutter-aot-parity' and result == 'skipped'
+              and 'flutter-aot-reference' in skipped and needs['flutter-build'].get('result') == 'success'):
+            # There is no reference artifact to compare without its producer.
+            skipped.append(dependency)
+        elif result != 'success':
+            errors.append(f'{dependency}={result} (expected success)')
+    return errors, skipped
 
 
 def main():
     suite = sys.argv[1]
     jobs = RunJobs(int(os.environ['GITHUB_RUN_ID']), int(os.environ['GITHUB_RUN_ATTEMPT']),
                    os.environ['JOB_HEAD_SHA'])
-    errors, blocked = classify(suite, json.loads(os.environ['NEEDS']), jobs.unavailable,
-                               jobs.native_host_passed)
+    errors, skipped = classify(suite, json.loads(os.environ['NEEDS']), jobs)
+    if skipped:
+        message = f'{suite}: skipped for unavailable macOS runners: {", ".join(skipped)}.'
+        print(f'::notice::{message}')
+        with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
+            print(message, file=summary)
+        with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+            print(f'skipped={" ".join(skipped)}', file=output)
     for error in errors:
         print(f'::error::{error}')
     if errors:
         return 1
     with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
-        if blocked:
-            message = f'{suite}: macOS runner unavailable. Not verified. Re-run failed jobs. Blocked: {", ".join(blocked)}.'
-            print(f'::warning::{message}')
-            with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
-                print(message, file=summary)
-            print('runner_unavailable=true', file=output)
-        else:
-            print('passed=true', file=output)
+        print('passed=true', file=output)
     return 0
 
 

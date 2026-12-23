@@ -4,6 +4,7 @@
 
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -12,6 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from simulator_report import MARKER, artifact_links, artifact_name, entries, failed_jobs, render
+from simulator_report import split_runner_skips
 
 
 class SimulatorReportTests(unittest.TestCase):
@@ -96,6 +98,35 @@ class SimulatorReportTests(unittest.TestCase):
         report = render([], "Report")
         self.assertIn("No Flutter simulator screenshots were staged.", report)
         self.assertIn("No Compose simulator screenshots were staged.", report)
+
+    def test_reports_only_validated_runner_skips(self):
+        job = dict(name="Integration / Flutter ARM64 iOS Simulator", conclusion="cancelled",
+                   steps=[], runner_name="", runner_id=0, labels=["macos-15"])
+        jobs = self.root / "jobs.json"
+        jobs.write_text(json.dumps([
+            job, dict(job, name="Native ARM64 host (macos-15)", conclusion="failure"),
+            dict(job, name="Native ARM64 host (ubuntu-24.04-arm)", labels=["ubuntu-24.04-arm"]),
+            dict(job, name="Compose ARM64 iOS Simulator"), dict(job, name="flutter-aot-parity"),
+        ]))
+        report = subprocess.check_output([
+            sys.executable, Path(__file__).with_name("simulator_report.py"), self.staged,
+            "--jobs", jobs, "--title", "Report"], text=True, env=dict(
+                os.environ, GITHUB_STEP_SUMMARY="",
+                SKIPPED_MAC_JOBS="flutter-simulator native-host flutter-simulator flutter-aot-parity"))
+        failed, skipped = report.split("### Skipped: no macOS runner\n")
+        self.assertEqual(skipped.split("### Flutter")[0].strip().splitlines(),
+                         ["- Flutter ARM64 iOS Simulator", "- Native ARM64 host (macos-15)"])
+        self.assertNotIn("Flutter ARM64", failed)
+        self.assertNotIn("macos-15", failed)
+        for name in ("ubuntu-24.04-arm", "Compose ARM64", "flutter-aot-parity"):
+            self.assertIn(name, failed)
+
+        for change in (dict(steps=[dict(name="Test", conclusion="failure")], conclusion="failure"),
+                       dict(runner_name="Mac"), dict(runner_id=1), dict(labels=["xcode-27"]),
+                       dict(conclusion="timed_out"), dict(name=job["name"] + " extra"), dict(steps=None)):
+            with self.subTest(change=change):
+                rows = [dict(job, **change)]
+                self.assertEqual(split_runner_skips(rows, ["flutter-simulator"]), (rows, []))
 
     def test_lists_failed_jobs_with_their_failed_step_and_job_link(self):
         jobs = [

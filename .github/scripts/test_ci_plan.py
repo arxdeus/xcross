@@ -118,11 +118,11 @@ class PlanTests(unittest.TestCase):
                                WORKFLOW, re.S)[1].splitlines()[0]
             with tempfile.TemporaryDirectory() as tmp:
                 output = Path(tmp) / 'outputs'
-                # GitHub can report aggregate success after losing a matrix leg.
-                # The actual verdict command now checks both leg results via REST.
-                hosts = [dict(name=name, run_id=123, run_attempt=1, head_sha='a' * 40,
-                              status='completed', conclusion='success')
-                         for name in ('Native ARM64 host (macos-15)', 'Native ARM64 host (ubuntu-24.04-arm)')]
+                # Job-level continue-on-error normalizes needs, but not REST conclusions.
+                hosts = [dict(name=name, labels=[label], run_id=123, run_attempt=1, head_sha='a' * 40,
+                              status='completed', conclusion='success', runner_id=9, runner_name='GitHub Actions 9')
+                         for name, label in (*integration_verdict.MAC_JOBS.values(),
+                                             (integration_verdict.LINUX_HOST, 'ubuntu-24.04-arm'))]
                 gh = Path(tmp) / 'gh'
                 gh.write_text('#!/bin/sh\nprintf \'%s\\n\' ' + shlex.quote(json.dumps([
                     dict(total_count=len(hosts), jobs=hosts),

@@ -8,6 +8,8 @@ import os
 import re
 from pathlib import Path
 
+from integration_verdict import MAC_JOBS
+
 MARKER = "<!-- xcross-integration-report -->"
 SECTIONS = (("flutter", "Flutter"), ("compose", "Compose"))
 HOSTS = {"native": "macos-15 (native)"}
@@ -61,6 +63,21 @@ def commit_link(label, repository_url, sha):
 FAILED = {"failure": "❌ Failed", "cancelled": "⚪ Cancelled", "timed_out": "⏱️ Timed out"}
 
 
+def split_runner_skips(jobs, dependencies):
+    validated = dict(MAC_JOBS[key] for key in set(dependencies) if key in MAC_JOBS)
+    remaining, skipped = [], []
+    for job in jobs:
+        name = job.get("name", "").rsplit(" / ", 1)[-1]
+        if (name in validated and job.get("labels") == [validated[name]]
+                and job.get("conclusion") in ("cancelled", "failure")
+                and job.get("steps") == [] and job.get("runner_name") == ""
+                and job.get("runner_id") == 0):
+            skipped.append(name)
+        else:
+            remaining.append(job)
+    return remaining, sorted(skipped)
+
+
 def failed_jobs(jobs):
     """Pick this run's failed jobs, each with its first failed step."""
     failed = []
@@ -101,13 +118,15 @@ def section(title, found, links):
     return lines + [""]
 
 
-def render(found, title, links=None, commits=(), failed=None):
+def render(found, title, links=None, commits=(), failed=None, skipped=()):
     links = links or {}
     lines = [MARKER, f"## {title}", ""]
     if commits:
         lines += [" · ".join(commit_link(*commit) for commit in commits), ""]
     if failed is not None:
         lines += failures_section(failed)
+    if skipped:
+        lines += ["### Skipped: no macOS runner", "", *[f"- {name}" for name in skipped], ""]
     for kind, heading in SECTIONS:
         lines += section(heading, [entry for entry in found if entry["kind"] == kind], links)
     if found:
@@ -132,13 +151,16 @@ def main():
     if args.artifacts is not None and args.artifacts.is_file():
         links = artifact_links(json.loads(args.artifacts.read_text()), args.repository_url, args.run_id)
     failed = None
+    skipped = []
     if args.jobs is not None and args.jobs.is_file():
-        failed = failed_jobs(json.loads(args.jobs.read_text()))
+        jobs, skipped = split_runner_skips(json.loads(args.jobs.read_text()),
+                                           os.environ.get("SKIPPED_MAC_JOBS", "").split())
+        failed = failed_jobs(jobs)
     commits = (
         ("xcross", args.repository_url, args.commit),
         ("xcross_examples", args.examples_url, args.examples_commit),
     )
-    report = render(found, args.title, links, commits, failed)
+    report = render(found, args.title, links, commits, failed, skipped)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as output:
