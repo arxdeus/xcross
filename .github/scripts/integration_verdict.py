@@ -38,20 +38,31 @@ def api(path):
 
 
 class RunJobs:
-    def __init__(self, run_id, attempt, head_sha, fetch=api):
+    def __init__(self, run_id, attempt, head_sha, fetch=api, *, triggering_actor=None):
         self.run_id = run_id
         self.attempt = attempt
         self.head_sha = head_sha
         self.fetch = fetch
+        self.recheck = attempt == 2 and triggering_actor == 'github-actions[bot]'
 
     @cached_property
     def jobs(self):
         # Latest includes saved successes from earlier attempts on partial reruns.
-        pages = self.fetch(f'actions/runs/{self.run_id}/jobs?filter=latest&per_page=100')
+        return self._listing('jobs?filter=latest&per_page=100')
+
+    def _listing(self, path):
+        pages = self.fetch(f'actions/runs/{self.run_id}/{path}')
         jobs = [job for page in pages for job in page['jobs']]
         if not pages or any(page['total_count'] != len(jobs) for page in pages):
             raise RuntimeError('Incomplete workflow job listing')
         return jobs
+
+    @cached_property
+    def original(self):
+        # A skipped matrix can replace BOTH original legs in the latest list.
+        original = RunJobs(self.run_id, 1, self.head_sha, self.fetch)
+        original.jobs = self._listing('attempts/1/jobs?per_page=100')
+        return original
 
     def completed(self, name):
         matches = [job for job in self.jobs if job['name'].rsplit(' / ', 1)[-1] == name]
@@ -81,7 +92,7 @@ class RunJobs:
                    for page in annotations for item in page)
 
     def mac_result(self, dependency):
-        """Use raw job results, not the success normalized by continue-on-error."""
+        """Check raw job results, including the individual native-host legs."""
         if dependency == 'native-host' and self.completed(LINUX_HOST).get('conclusion') != 'success':
             return 'linux-host-not-passed'
         name, label = MAC_JOBS[dependency]
@@ -114,13 +125,18 @@ def classify(suite, needs, jobs):
                 errors.append(f'{dependency}={result} (expected skipped)')
             continue
 
-        if dependency in MAC_JOBS and result in ('success', 'failure', 'cancelled'):
+        if (dependency in MAC_JOBS and result == 'skipped' and jobs.recheck
+                and jobs.original.unavailable(dependency)):
+            skipped.append(dependency)
+            continue
+        # needs reports 'abandoned' while the REST job is 'cancelled'. Neither
+        # value alone is enough to classify the job as a scheduling miss.
+        if dependency in MAC_JOBS and result in ('success', 'failure', 'cancelled', 'abandoned'):
             raw = jobs.mac_result(dependency)
             if raw == 'unassigned':
                 skipped.append(dependency)
                 continue
-            # A normalized success cannot hide a real failure. Nor should a
-            # successful job in the API override a cancelled dependency.
+            # Aggregate success cannot hide a failed leg, or vice versa.
             if result == 'success' or raw != 'success':
                 result = raw
         if dependency == 'scene-lifecycle':
@@ -142,7 +158,7 @@ def classify(suite, needs, jobs):
 def main():
     suite = sys.argv[1]
     jobs = RunJobs(int(os.environ['GITHUB_RUN_ID']), int(os.environ['GITHUB_RUN_ATTEMPT']),
-                   os.environ['JOB_HEAD_SHA'])
+                   os.environ['JOB_HEAD_SHA'], triggering_actor=os.getenv('GITHUB_TRIGGERING_ACTOR'))
     errors, skipped = classify(suite, json.loads(os.environ['NEEDS']), jobs)
     if skipped:
         message = f'{suite}: skipped for unavailable macOS runners: {", ".join(skipped)}.'

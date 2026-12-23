@@ -118,7 +118,7 @@ class PlanTests(unittest.TestCase):
                                WORKFLOW, re.S)[1].splitlines()[0]
             with tempfile.TemporaryDirectory() as tmp:
                 output = Path(tmp) / 'outputs'
-                # Job-level continue-on-error normalizes needs, but not REST conclusions.
+                # The verdict checks raw job results, including both native-host legs.
                 hosts = [dict(name=name, labels=[label], run_id=123, run_attempt=1, head_sha='a' * 40,
                               status='completed', conclusion='success', runner_id=9, runner_name='GitHub Actions 9')
                          for name, label in (*integration_verdict.MAC_JOBS.values(),

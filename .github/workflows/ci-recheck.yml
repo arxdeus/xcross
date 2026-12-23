@@ -1,0 +1,41 @@
+name: Recheck verified macOS runner outages
+
+on:
+  workflow_run:
+    workflows: [Integration Tests, Full CI, Release xcross]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  recheck:
+    concurrency: ci-recheck-${{ github.event.workflow_run.id }}
+    if: >-
+      github.run_attempt == 1 &&
+      github.event.workflow_run.run_attempt == 1 &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.repository.default_branch == 'main' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.event.workflow_run.repository.id == github.event.repository.id &&
+      github.event.workflow_run.head_repository.id == github.event.repository.id
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          # For workflow_run, github.sha belongs to this workflow's protected main ref.
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/scripts/ci_recheck.py
+            /.github/scripts/integration_verdict.py
+      - name: Recheck only confirmed allocation failures
+        working-directory: .github/scripts
+        run: python3 -I -c 'import runpy, sys; sys.path.insert(0, "."); runpy.run_module("ci_recheck", run_name="__main__")'
+        env:
+          GH_TOKEN: ${{ github.token }}

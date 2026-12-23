@@ -222,21 +222,23 @@ class ArchitectureWorkflowTests(unittest.TestCase):
                 self.assertIn('          sparse-checkout: /.github/scripts/integration_verdict.py', lines)
                 self.assertIn('      passed: ${{ steps.verdict.outputs.passed }}', lines)
                 self.assertIn('      skipped: ${{ steps.verdict.outputs.skipped }}', lines)
+                self.assertEqual(steps['Record skipped macOS jobs']['if'], "steps.verdict.outputs.skipped != ''")
 
-    def test_only_mac_legs_defer_to_required_verdicts(self):
+    def test_only_mac_jobs_skip_on_verified_recheck(self):
         jobs = workflow_jobs((ROOT / '.github/workflows/integration.yml').read_text())
         deferred = {job for job, lines in jobs.items()
                     if any(line.startswith('    continue-on-error:') for line in lines)}
-        self.assertEqual(deferred, set(integration_verdict.MAC_JOBS) | {'simulator-report'})
+        self.assertEqual(deferred, {'simulator-report'})
+        guard = "(github.run_attempt != 2 || github.triggering_actor != 'github-actions[bot]')"
+        self.assertEqual({name for name, lines in jobs.items() if guard in '\n'.join(lines)},
+                         set(integration_verdict.MAC_JOBS))
         for job, (name, label) in integration_verdict.MAC_JOBS.items():
             lines = jobs[job]
             if job == 'native-host':
-                self.assertIn("    continue-on-error: ${{ matrix.os == 'macos-15' }}", lines)
                 self.assertIn('    name: Native ARM64 host (${{ matrix.os }})', lines)
             else:
                 self.assertIn(f'    name: {name}', lines)
                 self.assertIn(f'    runs-on: {label}', lines)
-                self.assertIn('    continue-on-error: true', lines)
             for suite, verdict in [('flutter', 'verdict'), ('compose', 'compose-verdict')]:
                 if job in (*integration_verdict.SUITES[suite], *integration_verdict.SHARED):
                     needs = next(line for line in jobs[verdict] if line.startswith('    needs:'))
@@ -316,8 +318,8 @@ class ArchitectureWorkflowTests(unittest.TestCase):
         self.assertIn(f'{feature}-simulator', jobs)
         lines = jobs[f'{feature}-simulator']
         self.assertIn('    needs: gate', lines)
-        self.assertIn(f"    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' && needs.gate.outputs.{feature} == 'true'", lines)
-        self.assertEqual(lines.count('    continue-on-error: true'), 1)
+        self.assertIn(f"      needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' && needs.gate.outputs.{feature} == 'true'", lines)
+        self.assertFalse(any(line.startswith('    continue-on-error:') for line in lines))
         steps = workflow_steps(lines)
         bundle = self.required_step(steps, 'Build native production xcross CLI')
         self.assertIn('(cd packages/xcross && dart run tool/build_xcross.dart)', bundle)
@@ -342,7 +344,7 @@ class ArchitectureWorkflowTests(unittest.TestCase):
 
     def check_aot_parity(self, workflow):
         jobs = workflow_jobs(workflow)
-        self.assertIn("    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' && needs.gate.outputs.flutter == 'true'", jobs['flutter-aot-reference'])
+        self.assertIn("      needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' && needs.gate.outputs.flutter == 'true'", jobs['flutter-aot-reference'])
         parity = jobs['flutter-aot-parity']
         self.assertIn('    timeout-minutes: 15', parity)
         self.assertNotIn('jq', '\n'.join(parity))
@@ -396,8 +398,7 @@ class ArchitectureWorkflowTests(unittest.TestCase):
         text = '\n'.join(lines)
         self.assertIn('    needs: [gate, flutter-build]', lines)
         self.assertIn('    runs-on: macos-15', lines)
-        self.assertEqual(text.count('continue-on-error'), 1)
-        self.assertIn('    continue-on-error: true', lines)
+        self.assertNotIn('continue-on-error', text)
         hosts = re.search(r'os: \[(.+)\]', '\n'.join(jobs['flutter-build'])).group(1).split(', ')
         self.assertIn(f"      AOT_RUN_HOSTS: {' '.join(hosts)}", lines)
         steps = workflow_steps(lines)
@@ -447,7 +448,7 @@ class ArchitectureWorkflowTests(unittest.TestCase):
     def test_weakened_aot_parity_is_rejected(self):
         original = (ROOT / '.github/workflows/integration.yml').read_text()
         for old, new in (
-            ("    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' && needs.gate.outputs.flutter == 'true'\n    permissions:\n      contents: read\n    runs-on: macos-15\n    continue-on-error: true\n    timeout-minutes: 45\n", "    if: needs.gate.outputs.run == 'true'\n    permissions:\n      contents: read\n    runs-on: macos-15\n    continue-on-error: true\n    timeout-minutes: 45\n"),
+            ("      needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' && needs.gate.outputs.flutter == 'true'\n    permissions:\n      contents: read\n    runs-on: macos-15\n    timeout-minutes: 45\n", "      needs.gate.outputs.run == 'true'\n    permissions:\n      contents: read\n    runs-on: macos-15\n    timeout-minutes: 45\n"),
             ('      AOT_HOSTS: ubuntu-24.04 ubuntu-24.04-arm windows-2022 windows-11-arm\n', '      AOT_HOSTS: ubuntu-24.04\n'),
             ('      AOT_APPS: smoke plugins\n', '      AOT_APPS: smoke\n'),
             ('          for app in smoke plugins; do\n            for mode in release profile; do\n              (cd "$RUNNER_TEMP/aot-$app" && flutter build ios', '          for app in smoke; do\n            for mode in release profile; do\n              (cd "$RUNNER_TEMP/aot-$app" && flutter build ios'),
@@ -531,7 +532,7 @@ class ArchitectureWorkflowTests(unittest.TestCase):
         self.assertIn('    needs: [gate, flutter-build]', lines)
         self.assertIn("      needs.gate.outputs.trusted == 'true' && needs.gate.outputs.flutter == 'true' }}", lines)
         self.assertIn('    runs-on: macos-15', lines)
-        self.assertEqual(lines.count('    continue-on-error: true'), 1)
+        self.assertFalse(any(line.startswith('    continue-on-error:') for line in lines))
         self.check_cases(lines, 'host', 'cross-simulator-case', {
             'ubuntu-24.04': 'linux', 'ubuntu-24.04-arm': 'linux_arm',
             'windows-2022': 'windows', 'windows-11-arm': 'windows_arm',

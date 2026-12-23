@@ -381,6 +381,13 @@ class WorkflowSecurityTests(unittest.TestCase):
         self.assertNotIn("macos-outage:", source)
         self.assertNotIn("runner_unavailable", source)
         self.assertFalse((WORKFLOWS / 'ci-cancel-macos-outage.yml').exists())
+        self.assertIn("github.triggering_actor == 'github-actions[bot]' && format('recheck-{0}', github.run_id)", source)
+        recheck = (WORKFLOWS / 'ci-recheck.yml').read_text()
+        for required in ('types: [completed]', 'github.ref_protected', 'ref: ${{ github.sha }}',
+                         'workflow_run.run_attempt == 1', "workflow_run.conclusion == 'failure'",
+                         'persist-credentials: false', 'actions: write', 'checks: read', 'python3 -I'):
+            self.assertIn(required, recheck)
+        self.assertNotRegex(recheck, r'head_sha|download-artifact|/cancel|pull_request_target')
         self.assertIn("exclude: ${{ fromJSON(needs.gate.outputs.trusted != 'true'", job(source, "native-host"))
 
     def test_grouped_cases_never_cache_or_upload_an_sdk(self):

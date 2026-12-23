@@ -9,6 +9,9 @@ import os
 import re
 import subprocess
 
+from ci_recheck import outage_only
+from integration_verdict import RunJobs
+
 PATH = '.github/workflows/integration.yml'
 CONTEXTS = ('Integration Tests', 'Compose Integration Tests')
 APPROVAL = re.compile(r'Approved integration #([1-9][0-9]*) /check ([0-9a-fA-F]{40})')
@@ -66,12 +69,18 @@ def current_head(pr, number, sha, repo, run):
 
 
 def result(run, fetch):
+    def annotations(path):
+        # RunJobs expects a list of pages rather than flattened rows.
+        return [list(pages(fetch, path.removesuffix('?per_page=100')))]
+
+    run_jobs = RunJobs(run['id'], run['run_attempt'], run['head_sha'], fetch=annotations)
+    run_jobs.jobs = list(pages(fetch, f"actions/runs/{run['id']}/jobs?filter=latest", 'jobs'))
     names = ('Gate', 'Verdict', 'Compose verdict')
     # Partial retries retain successful dependencies in the latest listing.
     # Only an executed verdict can tie that listing to this completion.
     current_verdict = False
     found = {}
-    for job in pages(fetch, f"actions/runs/{run['id']}/jobs?filter=latest", 'jobs'):
+    for job in run_jobs.jobs:
         name = job['name']
         if name not in names:
             continue
@@ -85,7 +94,8 @@ def result(run, fetch):
     if found.get('Gate') != 'success' or not current_verdict:
         return None
     verdicts = [found.get(n) for n in names[1:]]
-    if run['conclusion'] == 'success' and verdicts == ['success', 'success']:
+    if verdicts == ['success', 'success'] and (run['conclusion'] == 'success' or (
+            run['conclusion'] == 'failure' and run['run_attempt'] == 1 and outage_only(run_jobs, ''))):
         return dict.fromkeys(CONTEXTS, 'success')
     # Only isolate an explicit test failure. A missing, skipped or ambiguous
     # verdict, or an unexplained workflow failure, invalidates the pair.

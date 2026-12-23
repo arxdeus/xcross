@@ -150,6 +150,45 @@ def suite_jobs(*overrides, omit=(), annotations=None):
 
 
 class VerdictTests(unittest.TestCase):
+    def test_abandoned_is_not_a_blanket_skip(self):
+        needs = needs_for('flutter')
+        needs['flutter-aot-reference']['result'] = 'abandoned'
+        needs['flutter-aot-parity']['result'] = 'skipped'
+        self.assertEqual(verdict.classify('flutter', needs, suite_jobs(job())),
+                         ([], ['flutter-aot-reference', 'flutter-aot-parity']))
+        for jobs in (suite_jobs(job(), annotations=[[]]), suite_jobs(job(runner_id=8)), suite_jobs()):
+            self.assertTrue(verdict.classify('flutter', needs, jobs)[0])
+        needs['flutter-build']['result'] = 'abandoned'
+        self.assertTrue(verdict.classify('flutter', needs, suite_jobs(job()))[0])
+
+    def test_recheck_requires_original_proof_for_every_skip_including_matrix(self):
+        needs = needs_for('flutter')
+        skipped = ['flutter-aot-reference', 'flutter-aot-parity', 'native-host']
+        for dep in skipped:
+            needs[dep]['result'] = 'skipped'
+        path = f'actions/runs/{RUN_ID}/attempts/1/jobs?per_page=100'
+        for actor, attempt, change in [
+            ('github-actions[bot]', 2, {}), ('maintainer', 2, {}), ('github-actions[bot]', 3, {}),
+            ('github-actions[bot]', 2, dict(run_attempt=2)), ('github-actions[bot]', 2, dict(runner_id=8)),
+            ('github-actions[bot]', 2, dict(head_sha='b' * 40)),
+            ('github-actions[bot]', 2, dict(linux_failed=True)),
+        ]:
+            with self.subTest(actor=actor, attempt=attempt, change=change):
+                linux = 'failure' if change.get('linux_failed') else 'success'
+                original = [job(run_attempt=1), job(MAC_HOST, run_attempt=1) | change,
+                            job(LINUX_HOST, run_attempt=1, conclusion=linux)]
+                current = suite_jobs(omit=(REFERENCE, MAC_HOST, LINUX_HOST))
+                def fetch(key):
+                    if key == path:
+                        return [dict(jobs=original, total_count=len(original))]
+                    return current.fetch(key)
+                jobs = verdict.RunJobs(RUN_ID, attempt, HEAD_SHA, fetch, triggering_actor=actor)
+                errors, reported = verdict.classify('flutter', needs, jobs)
+                if actor == 'github-actions[bot]' and attempt == 2 and not change:
+                    self.assertEqual((errors, reported), ([], skipped))
+                else:
+                    self.assertTrue(errors)
+
     def test_native_host_success_requires_both_completed_legs(self):
         mac, linux = passed_native_hosts()
         for condition, metadata in {
@@ -171,7 +210,7 @@ class VerdictTests(unittest.TestCase):
 
     def test_native_host_allocation_outage_requires_linux_success_even_with_aggregate_success(self):
         _, linux = passed_native_hosts()
-        for aggregate in ('success', 'cancelled', 'failure'):
+        for aggregate in ('success', 'cancelled', 'failure', 'abandoned'):
             for linux_passed in (True, False):
                 with self.subTest(aggregate=aggregate, linux_passed=linux_passed):
                     needs = needs_for('compose', compose='false')

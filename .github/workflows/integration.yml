@@ -39,15 +39,16 @@ env:
     76F44EF1BA6EEB5A65904E9500F042F588FADE49952778CE48F0374DAA934396
 
 concurrency:
-  group: integration-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  # A delayed recheck must not supersede a newer push to the same PR.
+  group: integration-${{ github.event_name }}-${{ github.run_attempt == 2 && github.triggering_actor == 'github-actions[bot]' && format('recheck-{0}', github.run_id) || github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Five simultaneous Apple runner requests can be abandoned before checkout.
 # Limit each run to two queues. Keep every pending job, including the later
 # cross-built app checks, without serializing Linux.
-# Only macOS legs may defer their result to the mandatory verdicts. The
-# verdicts read raw job conclusions because needs can normalize a failure to
-# success. Only a confirmed GitHub scheduler miss is an acceptable skip.
+# A completed run with only verified allocation misses gets one failed-jobs
+# recheck. GitHub retains successful jobs. The verdicts independently require
+# evidence from attempt 1 for every selected job skipped on the bot recheck.
 jobs:
   gate:
     name: Gate
@@ -917,13 +918,13 @@ jobs:
       queue: max
     needs: [gate, flutter-build]
     if: >-
-      ${{ !cancelled() && needs.gate.outputs.run == 'true' &&
+      ${{ (github.run_attempt != 2 || github.triggering_actor != 'github-actions[bot]') &&
+      !cancelled() && needs.gate.outputs.run == 'true' &&
       needs.gate.outputs.trusted == 'true' && needs.gate.outputs.flutter == 'true' }}
     permissions:
       contents: read
       actions: read
     runs-on: macos-15
-    continue-on-error: true
     timeout-minutes: 30
     env:
       AOT_RUN_HOSTS: ubuntu-24.04 ubuntu-24.04-arm windows-2022 windows-11-arm
@@ -1140,11 +1141,12 @@ jobs:
       group: integration-${{ github.run_id }}-mac-simulator
       queue: max
     needs: gate
-    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' && needs.gate.outputs.flutter == 'true'
+    if: >-
+      (github.run_attempt != 2 || github.triggering_actor != 'github-actions[bot]') &&
+      needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' && needs.gate.outputs.flutter == 'true'
     permissions:
       contents: read
     runs-on: macos-15
-    continue-on-error: true
     timeout-minutes: 45
     steps:
       - name: Checkout
@@ -1201,9 +1203,10 @@ jobs:
       group: integration-${{ github.run_id }}-mac-simulator
       queue: max
     needs: gate
-    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' && needs.gate.outputs.flutter == 'true'
+    if: >-
+      (github.run_attempt != 2 || github.triggering_actor != 'github-actions[bot]') &&
+      needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' && needs.gate.outputs.flutter == 'true'
     runs-on: macos-15
-    continue-on-error: true
     timeout-minutes: 90
     steps:
       - name: Checkout
@@ -1361,13 +1364,13 @@ jobs:
       queue: max
     needs: [gate, flutter-build]
     if: >-
-      ${{ !cancelled() && needs.gate.outputs.run == 'true' &&
+      ${{ (github.run_attempt != 2 || github.triggering_actor != 'github-actions[bot]') &&
+      !cancelled() && needs.gate.outputs.run == 'true' &&
       needs.gate.outputs.trusted == 'true' && needs.gate.outputs.flutter == 'true' }}
     permissions:
       contents: read
       actions: read
     runs-on: macos-15
-    continue-on-error: true
     timeout-minutes: 90
     steps:
       - name: Checkout
@@ -1436,9 +1439,10 @@ jobs:
       group: integration-${{ github.run_id }}-mac-simulator
       queue: max
     needs: gate
-    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' && needs.gate.outputs.compose == 'true'
+    if: >-
+      (github.run_attempt != 2 || github.triggering_actor != 'github-actions[bot]') &&
+      needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' && needs.gate.outputs.compose == 'true'
     runs-on: macos-15
-    continue-on-error: true
     timeout-minutes: 90
     steps:
       - name: Checkout
@@ -1602,9 +1606,10 @@ jobs:
       group: integration-${{ github.run_id }}-mac-simulator
       queue: max
     needs: gate
-    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' && (needs.gate.outputs.flutter == 'true' || needs.gate.outputs.compose == 'true')
+    if: >-
+      (github.run_attempt != 2 || github.triggering_actor != 'github-actions[bot]') &&
+      needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' && (needs.gate.outputs.flutter == 'true' || needs.gate.outputs.compose == 'true')
     runs-on: macos-15
-    continue-on-error: true
     timeout-minutes: 60
     steps:
       - name: Checkout
@@ -1721,7 +1726,9 @@ jobs:
       group: integration-${{ github.run_id }}-mac-host
       queue: max
     needs: gate
-    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' && (needs.gate.outputs.flutter == 'true' || needs.gate.outputs.compose == 'true')
+    if: >-
+      (github.run_attempt != 2 || github.triggering_actor != 'github-actions[bot]') &&
+      needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' && (needs.gate.outputs.flutter == 'true' || needs.gate.outputs.compose == 'true')
     permissions:
       contents: read
     outputs:
@@ -1729,7 +1736,6 @@ jobs:
       flutter: ${{ steps.flutter.outcome }}
     # iOS 27 traps apps that never adopt the UIKit scene lifecycle (#184).
     runs-on: xcode-27
-    continue-on-error: true
     timeout-minutes: 150
     steps:
       - name: Checkout
@@ -2178,7 +2184,9 @@ jobs:
       group: integration-${{ github.run_id }}-${{ startsWith(matrix.os, 'macos-') && 'mac-host' || matrix.os }}
       queue: max
     needs: gate
-    if: needs.gate.outputs.run == 'true' && (needs.gate.outputs.flutter == 'true' || needs.gate.outputs.compose == 'true')
+    if: >-
+      (github.run_attempt != 2 || github.triggering_actor != 'github-actions[bot]') &&
+      needs.gate.outputs.run == 'true' && (needs.gate.outputs.flutter == 'true' || needs.gate.outputs.compose == 'true')
     strategy:
       fail-fast: false
       matrix:
@@ -2186,7 +2194,6 @@ jobs:
         # Fork PRs use cross-build checks until a maintainer approves macOS testing.
         exclude: ${{ fromJSON(needs.gate.outputs.trusted != 'true' && '[{"os":"macos-15"}]' || '[]') }}
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.os == 'macos-15' }}
     timeout-minutes: 30
 
     steps:
@@ -2295,6 +2302,11 @@ jobs:
           JOB_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           NEEDS: ${{ toJSON(needs) }}
         run: python3 -I .github/scripts/integration_verdict.py flutter
+      - name: Record skipped macOS jobs
+        if: steps.verdict.outputs.skipped != ''
+        env:
+          SKIPPED: ${{ steps.verdict.outputs.skipped }}
+        run: echo "$SKIPPED"
 
   compose-verdict:
     name: Compose verdict
@@ -2323,3 +2335,8 @@ jobs:
           JOB_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           NEEDS: ${{ toJSON(needs) }}
         run: python3 -I .github/scripts/integration_verdict.py compose
+      - name: Record skipped macOS jobs
+        if: steps.verdict.outputs.skipped != ''
+        env:
+          SKIPPED: ${{ steps.verdict.outputs.skipped }}
+        run: echo "$SKIPPED"
