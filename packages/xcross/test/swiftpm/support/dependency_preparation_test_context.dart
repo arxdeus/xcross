@@ -163,7 +163,7 @@ final class RejectingDependencyNativeTools
   String get artifactPlatform =>
       throw StateError('Unexpected native tool query');
   @override
-  String get engineCacheDirectory =>
+  String engineCacheDirectory({String? sdkRoot}) =>
       throw StateError('Unexpected native tool query');
   @override
   bool get flutterManagesIosEngineArtifacts =>

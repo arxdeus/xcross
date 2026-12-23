@@ -260,7 +260,20 @@ void main() {
   final macX64 = MacOSHost(architecture: 'x64');
   final linuxX64 = LinuxHost(architecture: 'x64');
   final windows = WindowsHost(architecture: 'x64', paths: PosixPaths());
-  final windowsArm = WindowsHost(architecture: 'arm64', paths: PosixPaths());
+  final windowsArm = WindowsHost(
+    architecture: 'arm64',
+    paths: PosixPaths(context: p.context),
+  );
+  final windowsArmTools = WindowsNativeHostTools(
+    windowsArm,
+    ProcessRunner(
+      windowsArm,
+      log: _log(),
+      stdinStream: const Stream<List<int>>.empty(),
+      stdoutSink: sink(),
+      stderrSink: sink(),
+    ),
+  );
   for (final (tools, targetPolicy, artifact, canonical)
       in <(NativeHostTools, FlutterTargetBuildPolicy, String, String)>[
         (hostTools, policy, 'linux-arm64', 'linux-arm64'),
@@ -325,16 +338,7 @@ void main() {
           'windows-x64',
         ),
         (
-          WindowsNativeHostTools(
-            windowsArm,
-            ProcessRunner(
-              windowsArm,
-              log: _log(),
-              stdinStream: const Stream<List<int>>.empty(),
-              stdoutSink: sink(),
-              stderrSink: sink(),
-            ),
-          ),
+          windowsArmTools,
           IPhoneFlutterTarget(IPhoneTarget(windowsArm)),
           'windows-arm64',
           'windows-arm64',
@@ -629,6 +633,70 @@ void main() {
           );
         },
       );
+
+      IosEngineCache<WindowsHost> windowsCache({required bool sdkOnly}) =>
+          IosEngineCache(
+            sdkOnly: sdkOnly,
+            targetPolicy: IPhoneFlutterTarget(IPhoneTarget(windowsArm)),
+            hostTools: windowsArmTools,
+            flutterRoot: flutterRoot,
+            cacheRoot: cacheRoot,
+            log: _log(),
+            downloader: _downloader(),
+          );
+
+      String writeWindowsSdkWithX64Artifacts(int machine) {
+        final pe = ByteData(0x86)
+          ..setUint16(0, 0x5a4d, Endian.little) // MZ
+          ..setUint32(0x3c, 0x80, Endian.little) // e_lfanew
+          ..setUint32(0x80, 0x4550, Endian.little) // PE\0\0
+          ..setUint16(0x84, machine, Endian.little);
+        File(p.join(flutterRoot, 'bin', 'cache', 'dart-sdk', 'bin', 'dart.exe'))
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(pe.buffer.asUint8List());
+        final x64 = p.join(sdk, 'windows-x64');
+        _writeHostArtifacts(x64, windowsArm.paths.executableName);
+        File(p.join(x64, 'font-subset')).createSync();
+        File(p.join(x64, 'const_finder.dart.snapshot')).createSync();
+        return x64;
+      }
+
+      test('Windows ARM64 uses the x64 Dart SDK host artifacts', () async {
+        final x64 = writeWindowsSdkWithX64Artifacts(0x8664);
+        final engine = windowsCache(sdkOnly: true);
+        expect(engine.vmSnapshotData, p.join(x64, 'vm_isolate_snapshot.bin'));
+        expect(engine.isolateSnapshotData, p.join(x64, 'isolate_snapshot.bin'));
+        expect(engine.impellerc, p.join(x64, 'impellerc'));
+        expect(engine.shaderLib, p.join(x64, 'shader_lib'));
+        expect(engine.fontSubset, p.join(x64, 'font-subset'));
+        expect(engine.constFinder, p.join(x64, 'const_finder.dart.snapshot'));
+        await engine.ensureArtifactsAvailable();
+        await engine.ensureFontSubsetAvailable();
+      });
+
+      test('stock Flutter keeps Windows ARM64 artifacts with x64 Dart', () {
+        writeWindowsSdkWithX64Artifacts(0x8664);
+        final stock = windowsCache(sdkOnly: false);
+        expect(stock.hostArtifactPlatform, 'windows-arm64');
+        expect(p.dirname(stock.vmSnapshotData), userEngine('windows-arm64'));
+        expect(p.basename(p.dirname(stock.fontSubset)), 'windows-arm64');
+      });
+
+      test('native Windows ARM64 Dart rejects stale x64 snapshots', () async {
+        writeWindowsSdkWithX64Artifacts(0xaa64);
+        final engine = windowsCache(sdkOnly: true);
+        final arm64 = p.join(sdk, 'windows-arm64');
+        expect(engine.vmSnapshotData, p.join(arm64, 'vm_isolate_snapshot.bin'));
+        expect(
+          engine.isolateSnapshotData,
+          p.join(arm64, 'isolate_snapshot.bin'),
+        );
+        expect(engine.checkSdkArtifacts, needsPrecache);
+        await expectLater(engine.ensureFontSubsetAvailable(), needsPrecache);
+
+        _writeHostArtifacts(arm64, windowsArm.paths.executableName);
+        await engine.ensureArtifactsAvailable();
+      });
 
       test('requires the selected simulator slice', () async {
         final simulator = IosEngineCache(

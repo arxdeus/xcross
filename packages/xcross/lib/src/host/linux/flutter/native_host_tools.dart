@@ -33,7 +33,7 @@ final class LinuxNativeHostTools<T extends LinuxHostInterface>
   }
 
   @override
-  String get engineCacheDirectory => artifactPlatform;
+  String engineCacheDirectory({String? sdkRoot}) => artifactPlatform;
   @override
   bool get flutterManagesIosEngineArtifacts => false;
   @override

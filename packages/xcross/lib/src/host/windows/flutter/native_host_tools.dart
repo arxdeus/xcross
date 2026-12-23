@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
@@ -36,7 +37,46 @@ final class WindowsNativeHostTools<T extends WindowsHostInterface>
   }
 
   @override
-  String get engineCacheDirectory => artifactPlatform;
+  String engineCacheDirectory({String? sdkRoot}) {
+    if (sdkRoot == null) return artifactPlatform;
+    // DartNative 1.16 installs x64 Dart even on Windows ARM64. Inspect the
+    // SDK executable, not the set of directories left by past precaches.
+    final dart = host.fileSystem.file(
+      host.paths.context.join(
+        sdkRoot,
+        'bin',
+        'cache',
+        'dart-sdk',
+        'bin',
+        'dart.exe',
+      ),
+    );
+    try {
+      final file = dart.openSync();
+      try {
+        final dos = ByteData.sublistView(file.readSync(64));
+        if (dos.lengthInBytes < 64 ||
+            dos.getUint16(0, Endian.little) != 0x5a4d) {
+          return artifactPlatform;
+        }
+        file.setPositionSync(dos.getUint32(0x3c, Endian.little));
+        final pe = ByteData.sublistView(file.readSync(6));
+        if (pe.lengthInBytes < 6 || pe.getUint32(0, Endian.little) != 0x4550) {
+          return artifactPlatform;
+        }
+        return switch (pe.getUint16(4, Endian.little)) {
+          0x8664 => 'windows-x64',
+          0xaa64 => 'windows-arm64',
+          _ => artifactPlatform,
+        };
+      } finally {
+        file.closeSync();
+      }
+    } on FileSystemException {
+      return artifactPlatform;
+    }
+  }
+
   @override
   bool get flutterManagesIosEngineArtifacts => false;
   @override
