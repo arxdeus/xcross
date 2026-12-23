@@ -2,15 +2,16 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import 'dart:io';
+
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/flutter/build/ios_engine_cache.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 
-/// `dn precache` on Windows lowercases even the binary and Info.plist. Those
-/// spellings would survive a normal copy into the case-sensitive iOS bundle.
-/// Give Pods, the Runner and the app one correctly named slice, leaving the
-/// SDK (including its AOT compiler) and the shared Flutter cache untouched.
+/// Return the XCFramework for Pods, the Runner and the app bundle.
+/// Windows `dn precache` lowercases filenames that iOS looks up by exact
+/// spelling. Restore those names in the build tree, never in the SDK.
 @internal
 Future<String> prepareDartNativeEngine<T extends PlatformHostInterface>(
   FlutterBuildRuntime<T> runtime,
@@ -18,17 +19,16 @@ Future<String> prepareDartNativeEngine<T extends PlatformHostInterface>(
   String projectRoot,
 ) async {
   final source = engine.checkSdkArtifacts();
-  if (!source.folded) return engine.flutterXcframework;
+  if (!source.needsStaging) return engine.flutterXcframework;
 
   final paths = runtime.host.paths.context;
   final fs = runtime.host.fileSystem;
   final slice = paths.dirname(source.framework);
-  // The umbrella header still spells the SDK's imports correctly. Only take
-  // basenames, never paths, from its contents.
   final umbrella = fs.file(
     paths.join(source.framework, 'headers', 'flutter.h'),
   );
-  final imports = umbrella.existsSync() ? await umbrella.readAsString() : '';
+  final names = await _canonicalNames(umbrella);
+
   final output = runtime.policy.buildDirectory(
     projectRoot,
     'xcross-dartnative-${engine.mode.name}',
@@ -39,17 +39,13 @@ Future<String> prepareDartNativeEngine<T extends PlatformHostInterface>(
   await runtime.directoryCopier.copy(
     slice,
     paths.join(staged, paths.basename(slice)),
-    canonicalNames: [
-      ..._engineNames,
-      for (final match in RegExp(
-        r'#import\s+"(Flutter\w+\.h)"',
-      ).allMatches(imports))
-        match[1]!,
-    ],
+    canonicalNames: names,
   );
-  final root = paths.dirname(slice);
+
+  // The XCFramework's own plist sits outside the selected slice.
+  final xcframework = paths.dirname(slice);
   for (final name in const ['Info.plist', 'info.plist']) {
-    final plist = fs.file(paths.join(root, name));
+    final plist = fs.file(paths.join(xcframework, name));
     if (!plist.existsSync()) continue;
     await plist.copy(fs.file(paths.join(staged, 'Info.plist')).path);
     break;
@@ -57,7 +53,20 @@ Future<String> prepareDartNativeEngine<T extends PlatformHostInterface>(
   return staged;
 }
 
-// Names referenced by the XCFramework, Clang module and debug symbol bundle.
+// Flutter.h retains the original spelling of its imports. Only accept header
+// basenames from the SDK, never paths.
+Future<List<String>> _canonicalNames(File umbrella) async {
+  if (!umbrella.existsSync()) return _engineNames;
+  final contents = await umbrella.readAsString();
+  final headerImport = RegExp(r'#import\s+"(Flutter\w+\.h)"');
+  return [
+    ..._engineNames,
+    for (final match in headerImport.allMatches(contents)) match[1]!,
+  ];
+}
+
+// Mixed-case names not recoverable from imports, as shipped in DartNative
+// 1.16.0's ios-release.zip under Flutter.xcframework/ios-arm64/.
 const _engineNames = [
   'Flutter.framework',
   'Flutter',
@@ -66,8 +75,8 @@ const _engineNames = [
   'Modules',
   'Headers',
   'Flutter.h',
-  // Shipped alongside the umbrella header but not imported by it.
-  'FlutterHourFormat.h',
+  'FlutterHourFormat.h', // Not imported by Flutter.h.
+  // Release debug symbols.
   'dSYMs',
   'Flutter.framework.dSYM',
   'Contents',

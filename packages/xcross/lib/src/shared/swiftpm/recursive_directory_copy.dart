@@ -26,9 +26,15 @@ final class RecursiveDirectoryCopier {
     Iterable<String> canonicalNames = const [],
   }) async {
     final pendingLinks = <(String, String)>[];
-    await _copyRegularEntries(source, destination, pendingLinks, {
+    final namesByLowercase = {
       for (final name in canonicalNames) name.toLowerCase(): name,
-    });
+    };
+    await _copyRegularEntries(
+      source,
+      destination,
+      pendingLinks,
+      namesByLowercase,
+    );
     await _createPendingLinks(pendingLinks);
   }
 
@@ -36,25 +42,25 @@ final class RecursiveDirectoryCopier {
     String source,
     String destination,
     List<(String, String)> pendingLinks,
-    Map<String, String> canonicalNames,
+    Map<String, String> namesByLowercase,
   ) async {
     _requireRegularDestination(destination);
     await fileSystem.directory(destination).create(recursive: true);
-    final restored = canonicalNames.isEmpty ? null : <String>{};
+    final outputNames = namesByLowercase.isEmpty ? null : <String>{};
     await for (final entity
         in fileSystem.directory(source).list(followLinks: false)) {
-      final name = paths.basename(entity.path);
-      final output = canonicalNames[name] ?? name;
-      if (restored != null && !restored.add(output)) {
-        throw FileSystemException('Conflicting names for $output', source);
+      final sourceName = paths.basename(entity.path);
+      final outputName = namesByLowercase[sourceName] ?? sourceName;
+      if (outputNames != null && !outputNames.add(outputName)) {
+        throw FileSystemException('Conflicting names for $outputName', source);
       }
-      final destPath = paths.join(destination, output);
+      final destPath = paths.join(destination, outputName);
       if (entity is Directory) {
         await _copyRegularEntries(
           entity.path,
           destPath,
           pendingLinks,
-          canonicalNames,
+          namesByLowercase,
         );
       } else if (entity is File) {
         _requireRegularDestination(destPath);
