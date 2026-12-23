@@ -13,7 +13,6 @@ SHA = 'a' * 40
 MAIN = 'b' * 40
 TITLE = f'Approved integration #12 /check {SHA}'
 PR_TITLE = 'PR #12 integration'
-MARKER = dict(name='Report macOS runner unavailable', status='completed', conclusion='success')
 
 
 class Bridge(unittest.TestCase):
@@ -153,128 +152,23 @@ class Bridge(unittest.TestCase):
         self.jobs[2]['conclusion'] = 'skipped'
         self.assertEqual(self.publish(), ['failure', 'failure'])
 
-    def test_explicit_runner_blocker_preserves_other_suite(self):
-        self.jobs[1]['steps'] = [MARKER]
-        self.jobs[2]['steps'] = [dict(MARKER, conclusion='skipped')]
-        for overall, compose, expected in (
-            ('success', 'success', ['pending', 'success']),
-            ('failure', 'success', ['pending', 'success']),
-            ('failure', 'failure', ['pending', 'failure']),
-            ('cancelled', 'success', []),
-        ):
-            with self.subTest(overall=overall, compose=compose):
-                self.statuses.clear()
-                self.run['conclusion'] = overall
-                self.jobs[2]['conclusion'] = compose
-                self.assertEqual(self.publish(), expected)
-                if expected:
-                    self.assertEqual([p['description'] for p in self.posts], [
-                        'Integration run #20 attempt 2: macOS runner unavailable',
-                        'Integration run #20 attempt 2',
-                    ])
-
-    def test_only_exact_successful_marker_on_successful_verdict_counts(self):
-        for steps, conclusion, expected in (
-            ([dict(MARKER, name='Report macOS runner unavailable (debug)')], 'success', ['failure', 'failure']),
-            ([dict(MARKER, conclusion='skipped')], 'success', ['failure', 'failure']),
-            ([dict(MARKER, conclusion='failure')], 'success', ['failure', 'failure']),
-            ([dict(MARKER, status='in_progress')], 'success', ['failure', 'failure']),
-            ([MARKER, MARKER], 'success', ['failure', 'failure']),
-            ([MARKER], 'failure', ['success', 'failure']),
-            ([MARKER], 'pending', ['failure', 'failure']),
-        ):
-            with self.subTest(steps=steps, conclusion=conclusion):
-                self.statuses.clear()
-                self.run['conclusion'] = 'failure'
-                self.jobs[2].update(steps=steps, conclusion=conclusion)
-                self.assertEqual(self.publish(), expected)
-
-    def cancelled_outage(self):
-        self.run['conclusion'] = 'cancelled'
-        self.jobs[1]['steps'] = [MARKER]
-        marker = dict(name='Report verified runner outage', status='completed', conclusion='success')
-        hold = dict(self.jobs[0], name='Hold for macOS outage cancellation',
-                    conclusion='cancelled', steps=[marker])
-        self.jobs.append(hold)
-        return hold, marker
-
-    def test_verified_cancellation_publishes_pending_and_unaffected_success(self):
-        self.cancelled_outage()
-        for integration_steps, compose_steps, expected in (
-            ([MARKER], [], ['pending', 'success']),
-            ([], [MARKER], ['success', 'pending']),
-            ([MARKER], [MARKER], ['pending', 'pending']),
-        ):
-            with self.subTest(expected=expected):
-                self.statuses.clear()
-                self.jobs[1]['steps'], self.jobs[2]['steps'] = integration_steps, compose_steps
-                self.assertEqual(self.publish(), expected)
-                self.assertEqual([p['description'] for p in self.posts], [
-                    'Integration run #20 attempt 2' + (ci_status.PENDING_SUFFIX if state == 'pending' else '')
-                    for state in expected
-                ])
-                self.assertEqual(self.publish(), [])
-
-    def test_cancelled_run_requires_exact_current_hold_and_marker(self):
-        hold, marker = self.cancelled_outage()
-        for change in (
-            dict(name=hold['name'] + ' (duplicate)'), dict(run_attempt=1), dict(run_attempt=3),
-            dict(run_id=100), dict(head_sha=MAIN), dict(status='in_progress'),
-            dict(conclusion='success'), dict(steps=[]), dict(steps=[marker, marker]),
-            dict(steps=[dict(marker, name=marker['name'] + ' (debug)')]),
-            dict(steps=[dict(marker, conclusion='skipped')]),
-            dict(steps=[dict(marker, conclusion='failure')]),
-            dict(steps=[dict(marker, status='in_progress')]),
-        ):
-            with self.subTest(change=change):
-                self.jobs[-1] = dict(hold, **change)
-                self.assertEqual(self.publish(), [])
-        self.jobs[-1:] = [hold, hold]
-        self.assertEqual(self.publish(), [])
-        del self.jobs[-2:]
-        self.assertEqual(self.publish(), [])
-
-    def test_cancelled_run_requires_pending_and_two_unambiguous_verdicts(self):
-        hold, _ = self.cancelled_outage()
-        for conclusion in ('failure', 'timed_out', 'skipped', 'cancelled', 'neutral'):
-            with self.subTest(conclusion=conclusion):
-                self.jobs[2]['conclusion'] = conclusion
-                self.assertEqual(self.publish(), [])
-        self.jobs[2]['conclusion'] = 'success'
-        self.jobs[2]['steps'] = [dict(MARKER, conclusion='failure')]
-        self.assertEqual(self.publish(), [])
-        self.jobs[2]['steps'] = []
-        self.jobs[1]['steps'] = [dict(MARKER, conclusion='skipped')]
-        self.assertEqual(self.publish(), [])
-        self.jobs[1]['steps'] = [MARKER]
-        self.jobs.remove(self.jobs[2])
-        self.assertIs(self.jobs[-1], hold)
-        self.assertEqual(self.publish(), [])
-
-    def test_pending_requires_unambiguous_latest_verdicts(self):
-        self.run['conclusion'] = 'failure'
-        self.jobs[1]['steps'] = [MARKER]
-        self.jobs[1]['run_attempt'] = 1
-        self.assertEqual(self.publish(), ['pending', 'success'])
+    def test_no_runner_skip_preserves_verdict_results(self):
+        self.jobs.append(dict(self.jobs[1], name='macOS', runner_id=None, conclusion='skipped'))
+        self.assertEqual(self.publish(), ['success', 'success'])
+        for post in self.posts:
+            self.assertEqual(post['description'], 'Integration run #20 attempt 2')
         self.statuses.clear()
-        self.jobs.pop()
-        self.assertEqual(self.publish(), [])  # No executed current verdict.
-        self.jobs[1]['run_attempt'] = 2
-        self.assertEqual(self.publish(), ['failure', 'failure'])  # Missing Compose verdict.
+        self.run['conclusion'] = self.jobs[2]['conclusion'] = 'failure'
+        self.assertEqual(self.publish(), ['success', 'failure'])
 
-    def test_pending_status_fences_older_events_and_duplicate_delivery(self):
-        self.jobs[2]['steps'] = [MARKER]
-        self.assertEqual(self.publish(), ['success', 'pending'])
-        self.assertEqual(self.publish(), [])
-        self.statuses.pop()  # A newer pending status alone fences both contexts.
-        self.assertEqual(self.publish(), ['success'])  # The same delivery repairs the missing half.
-        self.statuses.pop(0)
+    def test_legacy_runner_status_fences_older_events(self):
+        self.statuses.append(dict(context='Compose Integration Tests', state='pending',
+                                  description='Integration run #20 attempt 2: macOS runner unavailable'))
         for number, attempt, expected in ((19, 9, []), (20, 1, []), (20, 3, ['success', 'success'])):
             with self.subTest(number=number, attempt=attempt):
                 self.run.update(run_number=number, run_attempt=attempt)
                 for job in self.jobs:
                     job['run_attempt'] = attempt
-                self.jobs[2]['steps'] = [dict(MARKER, conclusion='skipped')]
                 self.assertEqual(self.publish(), expected)
 
     def test_newer_attempt_and_partial_write_fence(self):
@@ -301,11 +195,10 @@ class Bridge(unittest.TestCase):
         for expected in ('workflow_run:', 'types: [completed]', 'ref: refs/heads/main',
                          'github.ref_protected', 'persist-credentials: false', 'concurrency:',
                          "workflow_run.conclusion == 'success'", "workflow_run.conclusion == 'failure'",
-                         "workflow_run.conclusion == 'cancelled'",
                          'queue: max', 'cancel-in-progress: false', 'statuses: write'):
             self.assertIn(expected, text)
         for forbidden in ('pull_request:', 'issue_comment:', 'pull_request_target:',
-                          'download-artifact', 'head_sha', 'head_repository'):
+                          "workflow_run.conclusion == 'cancelled'", 'download-artifact', 'head_sha', 'head_repository'):
             self.assertNotIn(forbidden, text)
 
 

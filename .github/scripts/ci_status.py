@@ -12,12 +12,6 @@ import subprocess
 PATH = '.github/workflows/integration.yml'
 CONTEXTS = ('Integration Tests', 'Compose Integration Tests')
 APPROVAL = re.compile(r'Approved integration #([1-9][0-9]*) /check ([0-9a-fA-F]{40})')
-RUNNER_UNAVAILABLE = 'Report macOS runner unavailable'
-CANCELLATION_HOLD = 'Hold for macOS outage cancellation'
-VERIFIED_OUTAGE = 'Report verified runner outage'
-PENDING_SUFFIX = ': macOS runner unavailable'
-STATUS_VERSION = re.compile(r'Integration run #([0-9]+) attempt ([0-9]+)'
-                            rf'(?:{re.escape(PENDING_SUFFIX)})?')
 
 
 def api(path, body=None):
@@ -71,65 +65,32 @@ def current_head(pr, number, sha, repo, run):
                  (head['repo']['id'] == repo['id'] and head['ref'] == run['head_branch'])))
 
 
-def verdict(job):
-    conclusion = job['conclusion']
-    if conclusion != 'success':
-        return 'failure' if conclusion == 'failure' else None
-    # Older verdicts have no marker. Only a completed, successful step on
-    # a successful verdict job can report a runner allocation blocker.
-    markers = [step for step in (job.get('steps') or []) if step['name'] == RUNNER_UNAVAILABLE]
-    if not markers:
-        return 'success'
-    if len(markers) == 1 and markers[0].get('status') == 'completed':
-        if markers[0].get('conclusion') == 'success':
-            return 'pending'
-        if markers[0].get('conclusion') == 'skipped':
-            return 'success'
-    return None
-
-
 def result(run, fetch):
     names = ('Gate', 'Verdict', 'Compose verdict')
-    cancelled = run['conclusion'] == 'cancelled'
     # Partial retries retain successful dependencies in the latest listing.
     # Only an executed verdict can tie that listing to this completion.
     current_verdict = False
     found = {}
     for job in pages(fetch, f"actions/runs/{run['id']}/jobs?filter=latest", 'jobs'):
         name = job['name']
-        if name not in names and not (cancelled and name == CANCELLATION_HOLD):
+        if name not in names:
             continue
         if (name in found or job['run_id'] != run['id'] or job['head_sha'] != run['head_sha']
                 or job['status'] != 'completed' or not 1 <= job['run_attempt'] <= run['run_attempt']):
             return None
-        if name == CANCELLATION_HOLD:
-            markers = [step for step in (job.get('steps') or []) if step['name'] == VERIFIED_OUTAGE]
-            found[name] = (job['run_attempt'] == run['run_attempt']
-                           and job['conclusion'] == 'cancelled' and len(markers) == 1
-                           and markers[0].get('status') == 'completed'
-                           and markers[0].get('conclusion') == 'success')
-            continue
-        found[name] = job['conclusion'] if name == 'Gate' else verdict(job)
+        found[name] = job['conclusion']
         if (name in names[1:] and job['run_attempt'] == run['run_attempt']
                 and job['conclusion'] in ('success', 'failure', 'timed_out')):
             current_verdict = True
     if found.get('Gate') != 'success' or not current_verdict:
         return None
     verdicts = [found.get(n) for n in names[1:]]
-    states = set(verdicts)
-    # Ordinary cancellations must never overwrite commit statuses, even when
-    # a verdict reported a runner blocker before the run was cancelled.
-    if cancelled:
-        if found.get(CANCELLATION_HOLD) and states <= {'success', 'pending'} and 'pending' in states:
-            return dict(zip(CONTEXTS, verdicts))
-        return None
-    if states <= {'success', 'pending', 'failure'}:
-        if run['conclusion'] == 'success' and 'failure' not in states:
-            return dict(zip(CONTEXTS, verdicts))
-        if run['conclusion'] == 'failure' and states & {'pending', 'failure'}:
-            return dict(zip(CONTEXTS, verdicts))
-    # A missing, skipped or ambiguous verdict, or an unexplained workflow
-    # failure, invalidates the pair.
+    if run['conclusion'] == 'success' and verdicts == ['success', 'success']:
+        return dict.fromkeys(CONTEXTS, 'success')
+    # Only isolate an explicit test failure. A missing, skipped or ambiguous
+    # verdict, or an unexplained workflow failure, invalidates the pair.
+    if run['conclusion'] == 'failure' and set(verdicts) == {'success', 'failure'}:
+        return dict(zip(CONTEXTS, verdicts))
     return dict.fromkeys(CONTEXTS, 'failure')
 
 
@@ -140,8 +101,7 @@ def publish(event, repository, fetch=api):
             or repo['full_name'] != repository or run['repository']['id'] != repo['id']
             or (run['head_repository'] or {}).get('id') != repo['id']
             or run['path'] != PATH
-            or run['status'] != 'completed'
-            or run['conclusion'] not in ('success', 'failure', 'cancelled')):
+            or run['status'] != 'completed' or run['conclusion'] not in ('success', 'failure')):
         return
     # A run's name can be the dynamic run-name, not the workflow's name.
     workflow = fetch('actions/workflows/integration.yml')
@@ -177,7 +137,8 @@ def publish(event, repository, fetch=api):
         context = previous['context']
         if context not in CONTEXTS:
             continue
-        match = STATUS_VERSION.fullmatch(previous['description'] or '')
+        match = re.fullmatch(r'Integration run #([0-9]+) attempt ([0-9]+)(?:: macOS runner unavailable)?',
+                             previous['description'] or '')
         if match:
             prior = int(match[1]), int(match[2])
             if prior > version:
@@ -188,9 +149,8 @@ def publish(event, repository, fetch=api):
         if context in pending:
             if not current():
                 return
-            suffix = PENDING_SUFFIX if state[context] == 'pending' else ''
             fetch(f'statuses/{sha}', {'context': context, 'state': state[context],
-                                     'description': description + suffix, 'target_url': url})
+                                     'description': description, 'target_url': url})
 
 
 if __name__ == '__main__':
