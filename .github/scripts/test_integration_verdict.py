@@ -189,6 +189,27 @@ class VerdictTests(unittest.TestCase):
                 else:
                     self.assertTrue(errors)
 
+    def test_recheck_restores_passed_jobs_before_reporting_only_actual_misses(self):
+        # GitHub run 51415523853: both native-host legs passed but the new
+        # job-level condition replaced them with a single skipped placeholder.
+        needs = needs_for('flutter')
+        for key in ('native-host', 'scene-lifecycle', 'flutter-aot-reference', 'flutter-aot-parity'):
+            needs[key] = {'result': 'skipped'}
+        scene = job('iOS 27 scene lifecycle', labels=['xcode-27'])
+        rows = [*suite_jobs(scene).jobs, job('Flutter AOT parity', conclusion='success')]
+        for broken in (None, MAC_HOST, LINUX_HOST, REFERENCE, 'Flutter AOT parity'):
+            with self.subTest(broken=broken):
+                jobs = verdict.RunJobs(RUN_ID, 2, HEAD_SHA, triggering_actor='github-actions[bot]')
+                jobs.jobs = suite_jobs(omit=(MAC_HOST, LINUX_HOST, REFERENCE)).jobs
+                jobs.original = run_jobs()
+                jobs.original.jobs = [dict(row, run_attempt=1) for row in rows]
+                for row in jobs.original.jobs:
+                    if row['name'].rsplit(' / ', 1)[-1] == broken:
+                        row.update(conclusion='failure', runner_id=9)
+                errors, skipped = verdict.classify('flutter', needs, jobs)
+                self.assertEqual(bool(errors), broken is not None)
+                self.assertEqual(skipped, ['scene-lifecycle'])
+
     def test_native_host_success_requires_both_completed_legs(self):
         mac, linux = passed_native_hosts()
         for condition, metadata in {

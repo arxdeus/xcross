@@ -125,10 +125,20 @@ def classify(suite, needs, jobs):
                 errors.append(f'{dependency}={result} (expected skipped)')
             continue
 
-        if (dependency in MAC_JOBS and result == 'skipped' and jobs.recheck
-                and jobs.original.unavailable(dependency)):
-            skipped.append(dependency)
-            continue
+        if result == 'skipped' and jobs.recheck:
+            # GitHub evaluates job conditions before restoring saved results.
+            # Even a successful matrix can become one skipped placeholder.
+            # Preserve a proven pass, but report only actual scheduling misses.
+            if dependency in MAC_JOBS:
+                original = jobs.original.mac_result(dependency)
+                if original == 'unassigned':
+                    skipped.append(dependency)
+                    continue
+                if original == 'success':
+                    continue
+            elif (dependency == 'flutter-aot-parity' and 'flutter-aot-reference' not in skipped
+                  and jobs.original.completed('Flutter AOT parity').get('conclusion') == 'success'):
+                continue
         # needs reports 'abandoned' while the REST job is 'cancelled'. Neither
         # value alone is enough to classify the job as a scheduling miss.
         if dependency in MAC_JOBS and result in ('success', 'failure', 'cancelled', 'abandoned'):
