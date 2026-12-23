@@ -12,6 +12,7 @@ import 'package:xcross/src/shared/flutter/build/ios_engine_cache.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
+import 'package:xcross/src/shared/flutter/models/flutter/flutter_kernel.dart';
 
 @internal
 final class FlutterKernelCompiler<T extends PlatformHostInterface> {
@@ -53,11 +54,7 @@ final class FlutterKernelCompiler<T extends PlatformHostInterface> {
     return paths.join(paths.dirname(appDill), 'recorded_uses.json');
   }
 
-  /// Compiles the app; returns its kernel and the URI of the registrant
-  /// compiled into it (null without one), which hot reload must reuse.
-  Future<({String appDill, String? dartPluginRegistrantUri})> compile(
-    IosEngineCache<T> engineCache,
-  ) async {
+  Future<FlutterKernel> compile(IosEngineCache<T> engineCache) async {
     final compiler = _resolveKernelCompiler(engineCache);
     _validateKernelDependencies(compiler, engineCache);
 
@@ -128,7 +125,10 @@ final class FlutterKernelCompiler<T extends PlatformHostInterface> {
         );
       }
     }
-    return (appDill: outputDill, dartPluginRegistrantUri: registrantUri);
+    return FlutterKernel(
+      appDill: outputDill,
+      dartPluginRegistrantUri: registrantUri,
+    );
   }
 
   /// The frontend_server snapshot plus the Dart runtime that can execute it.

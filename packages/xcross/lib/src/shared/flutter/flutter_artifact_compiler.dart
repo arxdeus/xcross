@@ -16,6 +16,7 @@ import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
 import 'package:xcross/src/shared/flutter/flutter_kernel_compiler.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
+import 'package:xcross/src/shared/flutter/models/flutter/flutter_kernel.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 import 'package:xcross/src/shared/swiftpm/package_types.dart';
 import 'package:xcross/src/shared/swiftpm/swiftpm_workspace.dart';
@@ -66,7 +67,8 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
       dartDefines: context.dartDefines,
       buildMode: mode,
     );
-    final (:appDill, :dartPluginRegistrantUri) = await kernel.compile(engine);
+    final FlutterKernel(:appDill, :dartPluginRegistrantUri) = await kernel
+        .compile(engine);
     if (options.shakesIcons) await engine.ensureFontSubsetAvailable();
     // Defer Flutter assemble until a transformer or the manifest needs it.
     late final nativeBuild = runtime.runner.log.logStep(
