@@ -254,20 +254,6 @@ abstract final class SwiftBuildHelpers {
     log: log,
   );
 
-  /// Returns whether source files define their own entry point (`main.swift`,
-  /// `@main`, `@UIApplicationMain`, `NSExtensionMain`, or C `main`).
-  static bool hasExplicitEntryPoint({
-    required List<String> swiftFiles,
-    required List<String> cStyleFiles,
-    required HostFileSystemInterface fileSystem,
-    required p.Context paths,
-  }) => AppleNativeHelpers.hasExplicitEntryPoint(
-    swiftFiles: swiftFiles,
-    cStyleFiles: cStyleFiles,
-    fileSystem: fileSystem,
-    paths: paths,
-  );
-
   /// Ensures thin 64-bit Mach-O files at [binaryPath] have an 8-byte aligned
   /// `LC_SYMTAB.stroff` so modern iOS dyld accepts binaries linked off-macOS.
   static Future<void> alignMachOFile(

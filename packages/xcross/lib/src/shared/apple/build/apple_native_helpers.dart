@@ -10,18 +10,12 @@ import 'dart:typed_data';
 import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
-import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/mach_o.dart';
 import 'package:xcross/src/shared/apple/mach_o_linkedit_aligner.dart';
 
 /// Pure utility helpers shared across Apple native target compilation.
 @internal
 abstract final class AppleNativeHelpers {
-  static final RegExp _entryPointPattern = RegExp(
-    r'(?:^|\s)@(?:main|UIApplicationMain)\b|\bNSExtensionMain\b|\bint\s+main\s*\(',
-    multiLine: true,
-  );
-
   /// The language modes `swiftc -swift-version` accepts.
   static const swiftLanguageModes = {'4', '4.2', '5', '6'};
 
@@ -36,32 +30,6 @@ abstract final class AppleNativeHelpers {
     if (trimmed.isEmpty) return null;
     if (swiftLanguageModes.contains(trimmed)) return trimmed;
     return _swiftRelease.firstMatch(trimmed)?[1] ?? trimmed;
-  }
-
-  /// Returns whether source files define their own entry point (`main.swift`,
-  /// `@main`, `@UIApplicationMain`, `NSExtensionMain`, or C `main`).
-  static bool hasExplicitEntryPoint({
-    required List<String> swiftFiles,
-    required List<String> cStyleFiles,
-    required HostFileSystemInterface fileSystem,
-    required p.Context paths,
-  }) {
-    for (final swiftFile in swiftFiles) {
-      if (paths.basename(swiftFile) == 'main.swift') return true;
-      final file = fileSystem.file(swiftFile);
-      if (file.existsSync() &&
-          _entryPointPattern.hasMatch(file.readAsStringSync())) {
-        return true;
-      }
-    }
-    for (final nativeFile in cStyleFiles) {
-      final file = fileSystem.file(nativeFile);
-      if (file.existsSync() &&
-          _entryPointPattern.hasMatch(file.readAsStringSync())) {
-        return true;
-      }
-    }
-    return false;
   }
 
   /// Ensures thin 64-bit Mach-O files at [binaryPath] have an 8-byte aligned

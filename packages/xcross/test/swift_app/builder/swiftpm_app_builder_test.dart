@@ -661,7 +661,7 @@ void main() {
   );
 
   test(
-    'builds library extensions via wrapper package in workspace.packages, respects @main vs _NSExtensionMain, copies Package.resolved, embeds Bundle.module and frameworks, and wires ext entitlements',
+    'builds library extensions via wrapper package in workspace.packages, starts them at _NSExtensionMain, copies Package.resolved, embeds Bundle.module and frameworks, and wires ext entitlements',
     () async {
       late final SwiftBuilderFixtureHarness harness;
       harness = SwiftBuilderFixtureHarness.create(
@@ -850,7 +850,7 @@ let package = Package(name: "ExtWrapperPkg")
         expect(mainWrapperResolved.readAsStringSync(), packageResolvedText);
 
         // Extension swift build invocations: no double `-Xlinker -Xlinker`,
-        // `@main` skips `-e _NSExtensionMain`, legacy includes it.
+        // `-e _NSExtensionMain` with and without `@main`.
         final mainBuild = harness.processHandler.invocations.firstWhere(
           (i) => i.arguments.contains('MainWidgetExtWrapper'),
         );
@@ -860,6 +860,19 @@ let package = Package(name: "ExtWrapperPkg")
         for (final call in [mainBuild, legacyBuild]) {
           expect(call.arguments, contains('-application_extension'));
           expect(call.arguments, contains('@executable_path/../../Frameworks'));
+          expect(
+            call.arguments,
+            containsAllInOrder([
+              '-Xswiftc',
+              '-Xlinker',
+              '-Xswiftc',
+              '-e',
+              '-Xswiftc',
+              '-Xlinker',
+              '-Xswiftc',
+              '_NSExtensionMain',
+            ]),
+          );
           for (var i = 0; i < call.arguments.length - 1; i++) {
             expect(
               call.arguments[i] == '-Xlinker' &&
@@ -868,23 +881,9 @@ let package = Package(name: "ExtWrapperPkg")
             );
           }
         }
-        expect(mainBuild.arguments, isNot(contains('_NSExtensionMain')));
         expect(
           mainBuild.arguments,
           isNot(contains('@executable_path/Frameworks')),
-        );
-        expect(
-          legacyBuild.arguments,
-          containsAllInOrder([
-            '-Xswiftc',
-            '-Xlinker',
-            '-Xswiftc',
-            '-e',
-            '-Xswiftc',
-            '-Xlinker',
-            '-Xswiftc',
-            '_NSExtensionMain',
-          ]),
         );
 
         // Bundle.module lands in PlugIns/MainWidget.appex/, dylib framework in root Frameworks/.

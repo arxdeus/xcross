@@ -568,7 +568,6 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
     required String moduleCacheDir,
     required List<String> expandedFrameworkDirs,
     required p.Context paths,
-    bool hasExplicitExtensionEntryPoint = false,
   }) {
     final triple = toolchain.buildPlatform.buildTriple(
       request.minimumOsVersion,
@@ -686,12 +685,7 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
     args.addAll(request.otherSwiftFlags);
 
     // Linker flags embedded for combined swiftc invocation.
-    _appendDriverProductFlags(
-      args,
-      request,
-      paths: paths,
-      hasExplicitExtensionEntryPoint: hasExplicitExtensionEntryPoint,
-    );
+    _appendDriverProductFlags(args, request, paths: paths);
     for (final dir in request.librarySearchPaths) {
       args.addAll(['-L', dir]);
     }
@@ -777,7 +771,6 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
     required List<String> objectFiles,
     required List<String> expandedFrameworkDirs,
     required p.Context paths,
-    bool hasExplicitExtensionEntryPoint = false,
   }) {
     final args = <String>[
       '-arch',
@@ -873,10 +866,7 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
       args.addAll(['-rpath', rpath]);
     }
     if (request.productKind == NativeTargetProductKind.appExtension) {
-      args.add('-application_extension');
-      if (!hasExplicitExtensionEntryPoint) {
-        args.addAll(['-e', '_NSExtensionMain']);
-      }
+      args.addAll(['-application_extension', '-e', '_NSExtensionMain']);
     }
     args.addAll(
       _normalizeLinkerFlags(request.otherLdFlags, useSwiftDriver: false),
@@ -1169,21 +1159,7 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
         'Missing swiftc tool path for building "${request.targetName}".',
       );
     }
-    final fs = runner.host.fileSystem;
     final paths = runner.host.paths.context;
-    final hasExplicitEntry =
-        request.productKind == NativeTargetProductKind.appExtension &&
-        AppleNativeHelpers.hasExplicitEntryPoint(
-          swiftFiles: request.swiftFiles,
-          cStyleFiles: [
-            ...request.objcFiles,
-            ...request.objcxxFiles,
-            ...request.cFiles,
-            ...request.cxxFiles,
-          ],
-          fileSystem: fs,
-          paths: paths,
-        );
     final args = buildSwiftCombinedArguments(
       toolchain: toolchain,
       request: request,
@@ -1191,7 +1167,6 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
       moduleCacheDir: moduleCacheDir,
       expandedFrameworkDirs: expandedFrameworkDirs,
       paths: paths,
-      hasExplicitExtensionEntryPoint: hasExplicitEntry,
     );
 
     await _runLinkWithDiagnostics(
@@ -1213,20 +1188,6 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
     required List<String> expandedFrameworkDirs,
   }) async {
     final paths = runner.host.paths.context;
-    final fs = runner.host.fileSystem;
-    final hasExplicitEntry =
-        request.productKind == NativeTargetProductKind.appExtension &&
-        AppleNativeHelpers.hasExplicitEntryPoint(
-          swiftFiles: request.swiftFiles,
-          cStyleFiles: [
-            ...request.objcFiles,
-            ...request.objcxxFiles,
-            ...request.cFiles,
-            ...request.cxxFiles,
-          ],
-          fileSystem: fs,
-          paths: paths,
-        );
 
     final String executable;
     final List<String> args;
@@ -1243,7 +1204,6 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
         objectFiles: objectFiles,
         expandedFrameworkDirs: expandedFrameworkDirs,
         paths: paths,
-        hasExplicitExtensionEntryPoint: hasExplicitEntry,
       );
     } else {
       final useSwiftDriver =
@@ -1282,7 +1242,6 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
         expandedFrameworkDirs: expandedFrameworkDirs,
         useSwiftDriver: useSwiftDriver,
         paths: paths,
-        hasExplicitExtensionEntryPoint: hasExplicitEntry,
       );
     }
 
@@ -1304,7 +1263,6 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
     required List<String> expandedFrameworkDirs,
     required bool useSwiftDriver,
     required p.Context paths,
-    required bool hasExplicitExtensionEntryPoint,
   }) {
     final triple = toolchain.buildPlatform.buildTriple(
       request.minimumOsVersion,
@@ -1379,12 +1337,7 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
       args.addAll(['-Xlinker', '-rpath', '-Xlinker', rpath]);
     }
 
-    _appendDriverProductFlags(
-      args,
-      request,
-      paths: paths,
-      hasExplicitExtensionEntryPoint: hasExplicitExtensionEntryPoint,
-    );
+    _appendDriverProductFlags(args, request, paths: paths);
 
     args.addAll(objectFiles);
 
@@ -1505,7 +1458,6 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
     List<String> args,
     NativeTargetRequest request, {
     required p.Context paths,
-    required bool hasExplicitExtensionEntryPoint,
   }) {
     if (request.deadStrip) {
       for (final flag in _deadStripFlags) {
@@ -1532,10 +1484,17 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
           '@rpath/$dylibFilename',
         ]);
       case NativeTargetProductKind.appExtension:
-        args.addAll(['-Xlinker', '-application_extension']);
-        if (!hasExplicitExtensionEntryPoint) {
-          args.addAll(['-Xlinker', '-e', '-Xlinker', '_NSExtensionMain']);
-        }
+        // As Xcode links every extension, one with a Swift `@main` (WidgetKit,
+        // ExtensionKit) included: NSExtensionMain sets the process up and then
+        // calls `main`. Started at `main` itself, ExtensionFoundation traps.
+        args.addAll([
+          '-Xlinker',
+          '-application_extension',
+          '-Xlinker',
+          '-e',
+          '-Xlinker',
+          '_NSExtensionMain',
+        ]);
     }
   }
 

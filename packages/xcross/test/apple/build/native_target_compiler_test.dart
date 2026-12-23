@@ -374,7 +374,7 @@ void main() {
   );
 
   test(
-    'links appExtension with -application_extension, extension rpath, and _NSExtensionMain when no @main',
+    'links appExtension with -application_extension, extension rpath, and _NSExtensionMain with or without @main',
     () async {
       final ctx = harness.paths;
       final target = harness.iphoneTarget();
@@ -422,7 +422,7 @@ void main() {
         ]),
       );
 
-      // When extension declares @main (e.g. WidgetKit), omit -e _NSExtensionMain.
+      // An extension with @main (e.g. WidgetKit) starts there too, as in Xcode.
       final widgetSwift = ctx.join(extDir, 'WidgetBundle.swift');
       File(widgetSwift).writeAsStringSync('@main\nstruct MyWidget {}\n');
       harness.processHandler.invocations.clear();
@@ -446,7 +446,10 @@ void main() {
       );
       final widgetLink = harness.processHandler.invocations.last;
       expect(widgetLink.arguments, contains('-application_extension'));
-      expect(widgetLink.arguments, isNot(contains('_NSExtensionMain')));
+      expect(
+        widgetLink.arguments,
+        containsAllInOrder(['-Xlinker', '-e', '-Xlinker', '_NSExtensionMain']),
+      );
     },
   );
 

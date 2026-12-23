@@ -145,7 +145,7 @@ smartphone | Root `.app` | Main executable, `Frameworks/`, `PlugIns/`, `Assets.c
 | `.xcframework` dependencies                | `XcframeworkResolver` picks the matching `arm64` slice (`ios` vs `ios` + `simulator`), probes `MH_DYLIB` vs static `ar`, and embeds dynamic slices |
 | SwiftPM packages in Xcode                  | Aggregates `XCRemoteSwiftPackageReference` and `XCLocalSwiftPackageReference` products across built targets into `XcrossXcodeDeps.framework` via the shared [SwiftPM engine](swiftpm.md) |
 | Xcode 16 synchronized folders              | Walks `PBXFileSystemSynchronizedRootGroup` folders and honors per-target `membershipExceptions`                                       |
-| App extensions (`.appex`)                  | Compiled with `-application_extension` (defaulting entry to `_NSExtensionMain` if needed), embedded in `PlugIns/`, given their own bundle ID and back-deploy dylibs |
+| App extensions (`.appex`)                  | Compiled with `-application_extension` and entry point `_NSExtensionMain`, embedded in `PlugIns/`, given their own bundle ID and back-deploy dylibs |
 | Layered `.xcconfig` & build settings       | Evaluates project `.xcconfig` → project settings → target `.xcconfig` → target settings → CLI overrides (`--bundle-id`, `--app-name`) |
 | Conditional build settings                 | Evaluates `[sdk=...]`, `[config=...]`, `[arch=...]`, `$(inherited)`, recursive `$(VAR)` / `${VAR}`, and modifiers (`:rfc1034identifier`, `:c99extidentifier`, `:lower`, `:upper`, etc.) |
 
