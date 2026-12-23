@@ -12,6 +12,8 @@ import tempfile
 import textwrap
 import unittest
 
+import integration_verdict
+
 
 ROOT = Path(__file__).resolve().parents[2]
 ACTION = ROOT / ".github/actions/setup-darwin-sdk/action.yml"
@@ -370,11 +372,8 @@ class WorkflowSecurityTests(unittest.TestCase):
             self.assertEqual(any(j.startswith("compose-") for j in needs), name == "compose-verdict")
             self.assertIn("always() && needs.gate.outputs.run == 'true'", verdict)
             self.assertIn("needs.gate.outputs.trusted == 'true'", verdict)
-            for dependency in needs:
-                self.assertIn(f"needs.{dependency}.result", verdict)
-            self.assertIn("plan_invalid", verdict)
-            self.assertIn("expected=success", verdict)
-            self.assertIn('echo "passed=true" >> "$GITHUB_OUTPUT"', verdict)
+            suite = 'compose' if name == 'compose-verdict' else 'flutter'
+            self.assertCountEqual(needs, ('gate', *integration_verdict.SUITES[suite], *integration_verdict.SHARED))
         self.assertEqual(covered, set(jobs) - {"verdict", "compose-verdict", "simulator-report"})
 
     def test_grouped_cases_never_cache_or_upload_an_sdk(self):

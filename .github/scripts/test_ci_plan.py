@@ -7,12 +7,12 @@ import os
 import re
 import subprocess
 import tempfile
-import textwrap
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 import ci_plan
+import integration_verdict
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = (ROOT / 'ci/cases.json').read_bytes()
@@ -111,37 +111,29 @@ class PlanTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ci_plan.cases(dict(version=1, groups=groups), BOTH)
 
-    def test_execute_real_verdict_shell(self):
+    def test_execute_verdict_command_with_selected_and_skipped_plans(self):
         for feature in BOTH:
-            script = WORKFLOW.split(f'Require every selected {feature} result\n')[1].split('run: |\n')[1].split('\n\n')[0]
+            script = re.search(rf'Require every selected {feature} result\n.*?        run: (.+)',
+                               WORKFLOW, re.S)[1].splitlines()[0]
             with tempfile.TemporaryDirectory() as tmp:
                 output = Path(tmp) / 'outputs'
-                def check(success, **changes):
-                    output.write_text('')
-                    env = dict(os.environ, GITHUB_OUTPUT=str(output), GATE='success', PLAN_ID='test',
-                               FLUTTER='true', COMPOSE='true', HOST='success', SCENE='success',
-                               SWIFT_EXAMPLE='success', CASE='success', SIBLING='success',
-                               RESULTS='build:success smoke:success')
-                    result = subprocess.run(['bash', '-c', textwrap.dedent(script)], capture_output=True,
-                                            env={**env, **changes})
-                    self.assertEqual(result.returncode == 0, success, changes)
-                    self.assertEqual(output.read_text(), 'passed=true\n' if success else '')
-                check(True)
-                check(True, FLUTTER='false', COMPOSE='false', HOST='skipped', SCENE='skipped',
-                      SWIFT_EXAMPLE='skipped', RESULTS='build:skipped')
-                check(True, SCENE='failure', SIBLING='failure')
-                check(False, SCENE='failure')
-                check(False, CASE='failure')
-                check(False, SCENE='cancelled')
-                check(False, RESULTS='build:success smoke:skipped')
-                check(False, GATE='skipped')
-                check(False, PLAN_ID='')
-                check(False, COMPOSE='')
-                check(False, HOST='skipped')
-                for status in ('failure', 'cancelled', 'skipped'):
-                    check(False, SWIFT_EXAMPLE=status)
-                check(False, FLUTTER='false', COMPOSE='false', HOST='skipped', SCENE='skipped',
-                      RESULTS='build:skipped')
+                for selected, valid in ((True, True), (False, True), (True, False)):
+                    with self.subTest(feature=feature, selected=selected, valid=valid):
+                        output.write_text('')
+                        result = 'success' if selected else 'skipped'
+                        needs = {job: dict(result=result) for job in
+                                 (*integration_verdict.SUITES[feature], *integration_verdict.SHARED)}
+                        flag = str(selected).lower()
+                        needs['gate'] = dict(result='success', outputs=dict(
+                            plan_id='example' if valid else '', flutter=flag, compose=flag))
+                        if selected:
+                            needs['scene-lifecycle']['outputs'] = dict(flutter='success', compose='success')
+                        env = dict(os.environ, GITHUB_OUTPUT=str(output), NEEDS=json.dumps(needs),
+                                   GITHUB_RUN_ID='123', GITHUB_RUN_ATTEMPT='1', JOB_HEAD_SHA='a' * 40)
+                        proc = subprocess.run(['bash', '-c', script], capture_output=True,
+                                              cwd=ROOT.parent, env=env)
+                        self.assertEqual(proc.returncode == 0, valid, proc.stderr)
+                        self.assertEqual(output.read_text(), 'passed=true\n' if valid else '')
 
 
 if __name__ == '__main__':

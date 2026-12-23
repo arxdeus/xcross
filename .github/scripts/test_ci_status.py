@@ -12,6 +12,7 @@ REPO = 'owner/repo'
 SHA = 'a' * 40
 MAIN = 'b' * 40
 TITLE = f'Approved integration #12 /check {SHA}'
+MARKER = dict(name='Report macOS runner unavailable', status='completed', conclusion='success')
 
 
 class Bridge(unittest.TestCase):
@@ -148,6 +149,68 @@ class Bridge(unittest.TestCase):
         self.jobs.pop()
         self.jobs[2]['conclusion'] = 'skipped'
         self.assertEqual(self.publish(), ['failure', 'failure'])
+
+    def test_explicit_runner_blocker_preserves_other_suite(self):
+        self.jobs[1]['steps'] = [MARKER]
+        self.jobs[2]['steps'] = [dict(MARKER, conclusion='skipped')]
+        for overall, compose, expected in (
+            ('success', 'success', ['pending', 'success']),
+            ('failure', 'success', ['pending', 'success']),
+            ('failure', 'failure', ['pending', 'failure']),
+            ('cancelled', 'success', []),
+        ):
+            with self.subTest(overall=overall, compose=compose):
+                self.statuses.clear()
+                self.run['conclusion'] = overall
+                self.jobs[2]['conclusion'] = compose
+                self.assertEqual(self.publish(), expected)
+                if expected:
+                    self.assertEqual([p['description'] for p in self.posts], [
+                        'Integration run #20 attempt 2: macOS runner unavailable',
+                        'Integration run #20 attempt 2',
+                    ])
+
+    def test_only_exact_successful_marker_on_successful_verdict_counts(self):
+        for steps, conclusion, expected in (
+            ([dict(MARKER, name='Report macOS runner unavailable (debug)')], 'success', ['failure', 'failure']),
+            ([dict(MARKER, conclusion='skipped')], 'success', ['failure', 'failure']),
+            ([dict(MARKER, conclusion='failure')], 'success', ['failure', 'failure']),
+            ([dict(MARKER, status='in_progress')], 'success', ['failure', 'failure']),
+            ([MARKER, MARKER], 'success', ['failure', 'failure']),
+            ([MARKER], 'failure', ['success', 'failure']),
+            ([MARKER], 'pending', ['failure', 'failure']),
+        ):
+            with self.subTest(steps=steps, conclusion=conclusion):
+                self.statuses.clear()
+                self.run['conclusion'] = 'failure'
+                self.jobs[2].update(steps=steps, conclusion=conclusion)
+                self.assertEqual(self.publish(), expected)
+
+    def test_pending_requires_unambiguous_latest_verdicts(self):
+        self.run['conclusion'] = 'failure'
+        self.jobs[1]['steps'] = [MARKER]
+        self.jobs[1]['run_attempt'] = 1
+        self.assertEqual(self.publish(), ['pending', 'success'])
+        self.statuses.clear()
+        self.jobs.pop()
+        self.assertEqual(self.publish(), [])  # No executed current verdict.
+        self.jobs[1]['run_attempt'] = 2
+        self.assertEqual(self.publish(), ['failure', 'failure'])  # Missing Compose verdict.
+
+    def test_pending_status_fences_older_events_and_duplicate_delivery(self):
+        self.jobs[2]['steps'] = [MARKER]
+        self.assertEqual(self.publish(), ['success', 'pending'])
+        self.assertEqual(self.publish(), [])
+        self.statuses.pop()  # A newer pending status alone fences both contexts.
+        self.assertEqual(self.publish(), ['success'])  # The same delivery repairs the missing half.
+        self.statuses.pop(0)
+        for number, attempt, expected in ((19, 9, []), (20, 1, []), (20, 3, ['success', 'success'])):
+            with self.subTest(number=number, attempt=attempt):
+                self.run.update(run_number=number, run_attempt=attempt)
+                for job in self.jobs:
+                    job['run_attempt'] = attempt
+                self.jobs[2]['steps'] = [dict(MARKER, conclusion='skipped')]
+                self.assertEqual(self.publish(), expected)
 
     def test_newer_attempt_and_partial_write_fence(self):
         self.run['conclusion'] = self.jobs[1]['conclusion'] = 'failure'

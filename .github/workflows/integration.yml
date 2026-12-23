@@ -21,6 +21,12 @@ on:
       verified:
         description: Both required verdicts covered this approved commit
         value: ${{ jobs.gate.outputs.trusted == 'true' && jobs.verdict.outputs.passed == 'true' && jobs.compose-verdict.outputs.passed == 'true' && 'true' || 'false' }}
+      runner_unavailable:
+        description: Integration could not verify the commit solely due to macOS runner allocation
+        value: >-
+          ${{ (jobs.verdict.outputs.passed == 'true' || jobs.verdict.outputs.runner_unavailable == 'true') &&
+              (jobs.compose-verdict.outputs.passed == 'true' || jobs.compose-verdict.outputs.runner_unavailable == 'true') &&
+              (jobs.verdict.outputs.runner_unavailable == 'true' || jobs.compose-verdict.outputs.runner_unavailable == 'true') }}
 
 permissions:
   contents: read
@@ -44,7 +50,7 @@ concurrency:
 
 # Five simultaneous Apple runner requests can be abandoned before checkout.
 # Limit each run to two queues. Keep every pending job, including the later
-# cross-built app checks, without serializing Linux or changing verdicts.
+# cross-built app checks, without serializing Linux.
 jobs:
   gate:
     name: Gate
@@ -998,7 +1004,7 @@ jobs:
     name: Flutter AOT parity
     needs: [gate, flutter-build, flutter-aot-reference]
     if: >-
-      ${{ !cancelled() && needs.gate.outputs.run == 'true' &&
+      ${{ success() && needs.gate.outputs.run == 'true' &&
       needs.gate.outputs.trusted == 'true' && needs.gate.outputs.flutter == 'true' }}
     permissions:
       contents: read
@@ -2255,50 +2261,34 @@ jobs:
     if: ${{ always() && needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions: {}
+    permissions:
+      actions: read
+      checks: read
+      contents: read
     outputs:
       passed: ${{ steps.verdict.outputs.passed }}
+      runner_unavailable: ${{ steps.unavailable.outputs.confirmed }}
     steps:
+      - name: Checkout verdict script
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /.github/scripts/integration_verdict.py
       - name: Require every selected flutter result
         id: verdict
-        shell: bash
         env:
-          GATE: ${{ needs.gate.result }}
-          PLAN_ID: ${{ needs.gate.outputs.plan_id }}
-          FLUTTER: ${{ needs.gate.outputs.flutter }}
-          COMPOSE: ${{ needs.gate.outputs.compose }}
-          HOST: ${{ needs.native-host.result }}
-          SWIFT_EXAMPLE: ${{ needs.swift-example-simulator.result }}
-          SCENE: ${{ needs.scene-lifecycle.result }}
-          CASE: ${{ needs.scene-lifecycle.outputs.flutter }}
-          SIBLING: ${{ needs.scene-lifecycle.outputs.compose }}
-          RESULTS: >-
-            flutter-build:${{ needs.flutter-build.result }}
-            flutter-aot-reference:${{ needs.flutter-aot-reference.result }}
-            flutter-aot-parity:${{ needs.flutter-aot-parity.result }}
-            flutter-aot-run:${{ needs.flutter-aot-run.result }}
-            flutter-simulator:${{ needs.flutter-simulator.result }}
-            flutter-example-simulator-run:${{ needs.flutter-example-simulator-run.result }}
+          GH_TOKEN: ${{ github.token }}
+          JOB_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 -I .github/scripts/integration_verdict.py flutter
+      # The trusted status publisher reads step conclusions instead of artifacts.
+      - name: Report macOS runner unavailable
+        id: unavailable
+        if: steps.verdict.outputs.runner_unavailable == 'true'
         run: |
-          set -euo pipefail
-          [[ "$GATE" == success && -n "$PLAN_ID" && "$FLUTTER" =~ ^(true|false)$ && "$COMPOSE" =~ ^(true|false)$ ]] ||
-            { echo '::error::plan_invalid'; exit 1; }
-          if [[ "$FLUTTER" == true || "$COMPOSE" == true ]]; then
-            [[ "$SWIFT_EXAMPLE" == success ]] ||
-              { echo "::error::swift-example-simulator=$SWIFT_EXAMPLE"; exit 1; }
-            [[ "$HOST" == success && "$CASE" == success &&
-               ( "$SCENE" == success || ( "$SCENE" == failure && "$SIBLING" == failure ) ) ]] ||
-              { echo "::error::native-host=$HOST scene-lifecycle=$SCENE case=$CASE"; exit 1; }
-          else
-            [[ "$HOST" == skipped && "$SCENE" == skipped && "$SWIFT_EXAMPLE" == skipped ]] || exit 1
-          fi
-          expected=skipped
-          if [[ "$FLUTTER" == true ]]; then expected=success; fi
-          for result in $RESULTS; do
-            echo "$result (expected $expected)"
-            [[ "${result#*:}" == "$expected" ]] || exit 1
-          done
-          echo "passed=true" >> "$GITHUB_OUTPUT"
+          echo 'Integration incomplete. Re-run failed jobs when macOS runners are available.'
+          echo 'confirmed=true' >> "$GITHUB_OUTPUT"
 
   compose-verdict:
     name: Compose verdict
@@ -2306,43 +2296,31 @@ jobs:
     if: ${{ always() && needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions: {}
+    permissions:
+      actions: read
+      checks: read
+      contents: read
     outputs:
       passed: ${{ steps.verdict.outputs.passed }}
+      runner_unavailable: ${{ steps.unavailable.outputs.confirmed }}
     steps:
+      - name: Checkout verdict script
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /.github/scripts/integration_verdict.py
       - name: Require every selected compose result
         id: verdict
-        shell: bash
         env:
-          GATE: ${{ needs.gate.result }}
-          PLAN_ID: ${{ needs.gate.outputs.plan_id }}
-          FLUTTER: ${{ needs.gate.outputs.flutter }}
-          COMPOSE: ${{ needs.gate.outputs.compose }}
-          HOST: ${{ needs.native-host.result }}
-          SWIFT_EXAMPLE: ${{ needs.swift-example-simulator.result }}
-          SCENE: ${{ needs.scene-lifecycle.result }}
-          CASE: ${{ needs.scene-lifecycle.outputs.compose }}
-          SIBLING: ${{ needs.scene-lifecycle.outputs.flutter }}
-          RESULTS: >-
-            compose-build:${{ needs.compose-build.result }}
-            compose-simulator:${{ needs.compose-simulator.result }}
+          GH_TOKEN: ${{ github.token }}
+          JOB_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 -I .github/scripts/integration_verdict.py compose
+      # The trusted status publisher reads step conclusions instead of artifacts.
+      - name: Report macOS runner unavailable
+        id: unavailable
+        if: steps.verdict.outputs.runner_unavailable == 'true'
         run: |
-          set -euo pipefail
-          [[ "$GATE" == success && -n "$PLAN_ID" && "$FLUTTER" =~ ^(true|false)$ && "$COMPOSE" =~ ^(true|false)$ ]] ||
-            { echo '::error::plan_invalid'; exit 1; }
-          if [[ "$FLUTTER" == true || "$COMPOSE" == true ]]; then
-            [[ "$SWIFT_EXAMPLE" == success ]] ||
-              { echo "::error::swift-example-simulator=$SWIFT_EXAMPLE"; exit 1; }
-            [[ "$HOST" == success && "$CASE" == success &&
-               ( "$SCENE" == success || ( "$SCENE" == failure && "$SIBLING" == failure ) ) ]] ||
-              { echo "::error::native-host=$HOST scene-lifecycle=$SCENE case=$CASE"; exit 1; }
-          else
-            [[ "$HOST" == skipped && "$SCENE" == skipped && "$SWIFT_EXAMPLE" == skipped ]] || exit 1
-          fi
-          expected=skipped
-          if [[ "$COMPOSE" == true ]]; then expected=success; fi
-          for result in $RESULTS; do
-            echo "$result (expected $expected)"
-            [[ "${result#*:}" == "$expected" ]] || exit 1
-          done
-          echo "passed=true" >> "$GITHUB_OUTPUT"
+          echo 'Integration incomplete. Re-run failed jobs when macOS runners are available.'
+          echo 'confirmed=true' >> "$GITHUB_OUTPUT"

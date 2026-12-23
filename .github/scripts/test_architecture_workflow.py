@@ -208,34 +208,26 @@ class ArchitectureWorkflowTests(unittest.TestCase):
                 self.assertIn(f'    name: {title}', lines)
                 self.assertIn(f"    needs: [gate, {', '.join(required)}, scene-lifecycle, native-host, swift-example-simulator]", lines)
                 self.assertIn("    if: ${{ always() && needs.gate.outputs.run == 'true' && needs.gate.outputs.trusted == 'true' }}", lines)
-                self.assertIn('    permissions: {}', lines)
+                for permission in ('actions', 'checks', 'contents'):
+                    self.assertIn(f'      {permission}: read', lines)
                 self.assertNotIn('continue-on-error', '\n'.join(lines))
-                script = self.required_step(workflow_steps(lines), f'Require every selected {feature} result')
-                for variable, source in {
-                    'GATE': 'gate.result', 'PLAN_ID': 'gate.outputs.plan_id',
-                    'FLUTTER': 'gate.outputs.flutter', 'COMPOSE': 'gate.outputs.compose',
-                    'HOST': 'native-host.result', 'SCENE': 'scene-lifecycle.result',
-                    'SWIFT_EXAMPLE': 'swift-example-simulator.result',
-                    'CASE': f'scene-lifecycle.outputs.{feature}',
-                }.items():
-                    self.assertIn(f'          {variable}: ${{{{ needs.{source} }}}}', lines)
-                for dependency in required:
-                    self.assertIn(f'            {dependency}:${{{{ needs.{dependency}.result }}}}', lines)
-                self.assertIn('set -euo pipefail', script)
-                self.assertIn('[[ "$GATE" == success && -n "$PLAN_ID" && "$FLUTTER" =~ ^(true|false)$ && "$COMPOSE" =~ ^(true|false)$ ]] ||', script)
-                self.assertIn("{ echo '::error::plan_invalid'; exit 1; }", script)
-                self.assertIn('if [[ "$FLUTTER" == true || "$COMPOSE" == true ]]; then', script)
-                self.assertIn('[[ "$HOST" == success && "$CASE" == success &&', script)
-                self.assertIn('( "$SCENE" == success || ( "$SCENE" == failure && "$SIBLING" == failure ) ) ]] ||', script)
-                self.assertIn('{ echo "::error::native-host=$HOST scene-lifecycle=$SCENE case=$CASE"; exit 1; }', script)
-                self.assertIn('[[ "$SWIFT_EXAMPLE" == success ]] ||', script)
-                self.assertIn('{ echo "::error::swift-example-simulator=$SWIFT_EXAMPLE"; exit 1; }', script)
-                self.assertIn('[[ "$HOST" == skipped && "$SCENE" == skipped && "$SWIFT_EXAMPLE" == skipped ]]'
-                              ' || exit 1', script)
-                self.assertIn('expected=skipped', script)
-                self.assertIn(f'if [[ "${feature.upper()}" == true ]]; then expected=success; fi', script)
-                self.assertIn('for result in $RESULTS; do', script)
-                self.assertIn('[[ "${result#*:}" == "$expected" ]] || exit 1', script)
+                steps = workflow_steps(lines)
+                script = self.required_step(steps, f'Require every selected {feature} result')
+                self.assertEqual(script, [f'python3 -I .github/scripts/integration_verdict.py {feature}'])
+                self.assertIn('          NEEDS: ${{ toJSON(needs) }}', lines)
+                self.assertIn('          JOB_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}', lines)
+                self.assertIn('          persist-credentials: false', lines)
+                self.assertIn('          sparse-checkout: /.github/scripts/integration_verdict.py', lines)
+                self.assertIn('      passed: ${{ steps.verdict.outputs.passed }}', lines)
+                self.assertIn('      runner_unavailable: ${{ steps.unavailable.outputs.confirmed }}', lines)
+                self.assertEqual(steps['Report macOS runner unavailable']['if'],
+                                 "steps.verdict.outputs.runner_unavailable == 'true'")
+
+    def test_aot_parity_requires_both_producers_to_pass(self):
+        jobs = workflow_jobs((ROOT / '.github/workflows/integration.yml').read_text())
+        parity = jobs['flutter-aot-parity']
+        self.assertIn('    needs: [gate, flutter-build, flutter-aot-reference]', parity)
+        self.assertIn("      ${{ success() && needs.gate.outputs.run == 'true' &&", parity)
 
     def test_report_action_links_artifacts_and_never_writes_to_the_repository(self):
         action = (ROOT / '.github/actions/simulator-report/action.yml').read_text()

@@ -4,8 +4,10 @@
 
 """Contracts for the native release and Full CI dependency graph."""
 
+import os
 import re
 import subprocess
+import tempfile
 import textwrap
 import unittest
 from pathlib import Path
@@ -26,7 +28,7 @@ class FullWorkflowTest(unittest.TestCase):
         self.assertIn("cron: '17 3 * * *'", HEADER)
         self.assertIn('value: ${{ jobs.verdict.outputs.verified }}', HEADER)
         self.assertCountEqual(HEADER.split('permissions:')[1].strip().split('\n  '),
-                              ['contents: read', 'actions: read', 'pull-requests: read'])
+                              ['contents: read', 'actions: read', 'checks: read', 'pull-requests: read'])
         self.assertNotIn('secrets:', JOBS)
 
     def test_calls_only_on_protected_main_or_release_push(self):
@@ -82,8 +84,29 @@ class FullWorkflowTest(unittest.TestCase):
         required.extend(f"needs.{suite}.result == 'success'" for suite in SUITES)
         self.assertCountEqual([term.strip() for term in condition.split('&&')], required)
         self.assertIn('verified: ${{ steps.verdict.outputs.verified }}', verdict)
-        self.assertIn('test "$PASSED" = true\n          echo "verified=$GITHUB_SHA" >> "$GITHUB_OUTPUT"', verdict)
+        unavailable = re.search(r'RUNNER_UNAVAILABLE: >-\s+\$\{\{(.*?)\}\}', verdict, re.S)[1]
+        required = ["needs.integration.outputs.runner_unavailable == 'true'"]
+        required.extend(f"needs.{suite}.result == 'success'" for suite in SUITES if suite != 'integration')
+        self.assertCountEqual([term.strip() for term in unavailable.split('&&')], required)
         self.assertNotIn('continue-on-error', JOBS)
+
+    def test_unavailable_verdict_warns_but_never_verifies_release(self):
+        script = textwrap.dedent(BLOCKS['verdict'].split('        run: |\n')[1])
+        for passed, unavailable, code, verified in [('true', 'false', 0, 'verified=example\n'),
+                                                    ('false', 'true', 0, ''),
+                                                    ('false', 'false', 1, '')]:
+            with self.subTest(passed=passed, unavailable=unavailable), tempfile.TemporaryDirectory() as tmp:
+                output = Path(tmp) / 'output'
+                summary = Path(tmp) / 'summary'
+                output.touch()
+                result = subprocess.run(['bash', '-e', '-c', script], capture_output=True, text=True,
+                                        env={**os.environ, 'PASSED': passed, 'RUNNER_UNAVAILABLE': unavailable,
+                                             'GITHUB_SHA': 'example', 'GITHUB_OUTPUT': str(output),
+                                             'GITHUB_STEP_SUMMARY': str(summary)})
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertEqual(output.read_text(), verified)
+                if unavailable == 'true':
+                    self.assertIn('This commit is not verified for release.', summary.read_text())
 
 
 class ReleaseGraphTest(unittest.TestCase):
@@ -109,6 +132,7 @@ class ReleaseGraphTest(unittest.TestCase):
         self.assertIn('!github.event.deleted', jobs['preflight'])
         self.assertIn(MAIN, jobs['preflight'])
         self.assertIn('name: Full CI\n', jobs['full-ci'])
+        self.assertIn('checks: read', jobs['full-ci'])
         self.assertEqual(self.release.count('uses: ./.github/workflows/ci-full.yml'), 1)
         for name in ('full-ci', 'build', 'build-windows'):
             self.assertIn('needs: preflight\n', jobs[name])

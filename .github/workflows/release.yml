@@ -32,6 +32,7 @@ jobs:
     needs: preflight
     permissions:
       actions: read
+      checks: read
       contents: read
       pull-requests: read
     uses: ./.github/workflows/ci-full.yml
