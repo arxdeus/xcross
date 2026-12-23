@@ -155,8 +155,20 @@ Future<int> runSwiftBuildLinker({
       tools['linker'],
       usesSwiftDriver: usesSwiftDriver,
     );
+    // Swift Build chooses whether to strip each product. Match ld64's
+    // duplicate checks only for stripped links using our LLD.
+    bool hasLinkerFlag(String flag) => args.any(
+      (arg) =>
+          arg == flag ||
+          (arg.startsWith('-Wl,') && arg.split(',').contains(flag)),
+    );
+    const stripDuplicates = '--dead-strip-duplicates';
     final flags = [
       if (usesSwiftDriver && !args.contains('-arch')) ...['-arch', 'arm64'],
+      if (args.contains('--ld-path=${tools['linker']}') &&
+          hasLinkerFlag('-dead_strip') &&
+          !hasLinkerFlag(stripDuplicates))
+        stripDuplicates,
       // Cross-host clang can emit only the legacy -iphoneos_version_min.
       if (!args.contains('-platform_version')) ...[
         '-platform_version',
