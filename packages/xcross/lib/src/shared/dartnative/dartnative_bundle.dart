@@ -98,7 +98,7 @@ final class DartNativeBundle<T extends PlatformHostInterface> {
 
   /// Use the exact build id written next to these assets, never a glob or
   /// the newest kernel (which may belong to a different target or mode).
-  Future<String> kernel(String assets) async {
+  Future<String> kernel(String assets, {String? sdkVmSnapshot}) async {
     final host = context.runtime.host;
     final fs = host.fileSystem;
     final paths = host.paths.context;
@@ -117,19 +117,28 @@ final class DartNativeBundle<T extends PlatformHostInterface> {
             id,
             'app.dill',
           );
+    final vmSnapshot = paths.join(assets, 'vm_snapshot_data');
     for (final file in [
       kernel,
+      if (jit) vmSnapshot,
       for (final name in [
-        if (jit) ...['vm_snapshot_data', 'isolate_snapshot_data'],
+        if (jit) 'isolate_snapshot_data',
         'NativeAssetsManifest.json',
         'AssetManifest.bin',
       ])
         paths.join(assets, name),
     ]) {
       final output = fs.file(file);
-      if (!output.existsSync() || output.lengthSync() == 0) {
-        throw FlutterBuildError('DartNative SDK did not produce $file.');
+      if (output.existsSync()) {
+        if (output.lengthSync() > 0) continue;
+        // DartNative 1.16 ships a zero-byte vm_isolate_snapshot.bin on
+        // Windows. Accept that placeholder only when it matches the SDK.
+        if (file == vmSnapshot && sdkVmSnapshot != null) {
+          final source = fs.file(sdkVmSnapshot);
+          if (source.existsSync() && source.lengthSync() == 0) continue;
+        }
       }
+      throw FlutterBuildError('DartNative SDK did not produce $file.');
     }
     return kernel;
   }

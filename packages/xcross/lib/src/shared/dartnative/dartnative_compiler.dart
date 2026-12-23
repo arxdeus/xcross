@@ -47,7 +47,10 @@ final class DartNativeCompiler<T extends PlatformHostInterface> {
     // dn filters its generic asset bundle for Android. Re-select iOS assets,
     // retaining the SDK's already subsetted fonts and hook output.
     await framework.build(
-      appDill: await bundle.kernel(assembled),
+      appDill: await bundle.kernel(
+        assembled,
+        sdkVmSnapshot: engine.vmSnapshotData,
+      ),
       aot: aot,
       nativeAssets: () async => nativeAssets,
       assetSection: 'dartnative',

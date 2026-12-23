@@ -450,13 +450,27 @@ dartnative:
         final kernel = write('$assets/kernel_blob.bin');
         expect(await bundle.kernel(assets), kernel.path);
       });
-      test('JIT rejects an empty snapshot', () async {
-        final bundle = DartNativeBundle(await resolve());
-        write('$assets/kernel_blob.bin');
-        write('$assets/isolate_snapshot_data');
-        write('$assets/vm_snapshot_data', '');
-        await expectLater(bundle.kernel(assets), failsWith('vm_snapshot_data'));
-      });
+      test(
+        'JIT allows an empty VM snapshot only when the SDK ships one',
+        () async {
+          final context = await resolve();
+          final bundle = DartNativeBundle(context);
+          final source = p.join(sdk, 'vm_isolate_snapshot.bin');
+          Future<String> read() => bundle.kernel(assets, sdkVmSnapshot: source);
+          final kernel = write('$assets/kernel_blob.bin');
+          write('$assets/isolate_snapshot_data');
+          final vm = write('$assets/vm_snapshot_data', '');
+          await expectLater(read(), failsWith('vm_snapshot_data'));
+          write(source);
+          await expectLater(read(), failsWith('vm_snapshot_data'));
+          write(source, '');
+          expect(await read(), kernel.path);
+          write('$assets/isolate_snapshot_data', '');
+          await expectLater(read(), failsWith('isolate_snapshot_data'));
+          vm.deleteSync();
+          await expectLater(read(), failsWith('vm_snapshot_data'));
+        },
+      );
       test(
         'AOT selects only the marked build even with another kernel',
         () async {
