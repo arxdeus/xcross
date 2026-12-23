@@ -216,6 +216,13 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
     final prefix = settings['GCC_PREFIX_HEADER'];
     final cFlags = _compileFlags(list('OTHER_CFLAGS'));
     final cxxFlags = _compileFlags(list('OTHER_CPLUSPLUSFLAGS'));
+    final cxxModulesRequested =
+        cFlags.contains('-fcxx-modules') || cxxFlags.contains('-fcxx-modules');
+    // Swift needs a discoverable module.modulemap, but importing it in C++
+    // or ObjC++ can hide macros from FlexLayout's Yoga forwarding headers.
+    if (distribution && map != null && !cxxModulesRequested) {
+      cxxFlags.insert(0, '-fno-cxx-modules');
+    }
     final result = await compiler.compileAndLink(
       NativeTargetRequest(
         targetName: name,
@@ -275,17 +282,7 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
           ],
           ...cFlags,
         ],
-        otherCxxFlags: [
-          // Swift needs a discoverable module.modulemap. Keep C++ and ObjC++
-          // includes textual by default so Clang doesn't hide macros from
-          // the pod's own forwarding headers (e.g. FlexLayout's Yoga).
-          if (distribution &&
-              map != null &&
-              !cFlags.contains('-fcxx-modules') &&
-              !cxxFlags.contains('-fcxx-modules'))
-            '-fno-cxx-modules',
-          ...cxxFlags,
-        ],
+        otherCxxFlags: cxxFlags,
         cxxStandardBySource: _cxxStandards(project, target, paths),
         cLanguageStandard: settings['GCC_C_LANGUAGE_STANDARD'],
         cxxLanguageStandard: settings['CLANG_CXX_LANGUAGE_STANDARD'],
