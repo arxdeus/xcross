@@ -214,6 +214,8 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
       flattened.add(paths.join(include, module));
     }
     final prefix = settings['GCC_PREFIX_HEADER'];
+    final cFlags = _compileFlags(list('OTHER_CFLAGS'));
+    final cxxFlags = _compileFlags(list('OTHER_CPLUSPLUSFLAGS'));
     final result = await compiler.compileAndLink(
       NativeTargetRequest(
         targetName: name,
@@ -271,9 +273,19 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
             '-include',
             paths.normalize(paths.join(root, prefix)),
           ],
-          ..._compileFlags(list('OTHER_CFLAGS')),
+          ...cFlags,
         ],
-        otherCxxFlags: _compileFlags(list('OTHER_CPLUSPLUSFLAGS')),
+        otherCxxFlags: [
+          // Swift needs a discoverable module.modulemap. Keep C++ and ObjC++
+          // includes textual by default so Clang doesn't hide macros from
+          // the pod's own forwarding headers (e.g. FlexLayout's Yoga).
+          if (distribution &&
+              map != null &&
+              !cFlags.contains('-fcxx-modules') &&
+              !cxxFlags.contains('-fcxx-modules'))
+            '-fno-cxx-modules',
+          ...cxxFlags,
+        ],
         cxxStandardBySource: _cxxStandards(project, target, paths),
         cLanguageStandard: settings['GCC_C_LANGUAGE_STANDARD'],
         cxxLanguageStandard: settings['CLANG_CXX_LANGUAGE_STANDARD'],
