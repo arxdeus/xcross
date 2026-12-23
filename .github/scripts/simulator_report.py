@@ -63,8 +63,12 @@ def commit_link(label, repository_url, sha):
 FAILED = {"failure": "❌ Failed", "cancelled": "⚪ Cancelled", "timed_out": "⏱️ Timed out"}
 
 
-def split_runner_skips(jobs, dependencies):
+def split_runner_skips(jobs, dependencies, *, recheck=False):
     validated = dict(MAC_JOBS[key] for key in set(dependencies) if key in MAC_JOBS)
+    # On a recheck the verdicts verified attempt 1. The latest job listing
+    # contains skipped placeholders, not the original allocation failures.
+    if recheck:
+        return jobs, sorted(validated)
     remaining, skipped = [], []
     for job in jobs:
         name = job.get("name", "").rsplit(" / ", 1)[-1]
@@ -153,8 +157,10 @@ def main():
     failed = None
     skipped = []
     if args.jobs is not None and args.jobs.is_file():
-        jobs, skipped = split_runner_skips(json.loads(args.jobs.read_text()),
-                                           os.environ.get("SKIPPED_MAC_JOBS", "").split())
+        jobs, skipped = split_runner_skips(
+            json.loads(args.jobs.read_text()), os.environ.get("SKIPPED_MAC_JOBS", "").split(),
+            recheck=(os.getenv("GITHUB_RUN_ATTEMPT") == "2" and
+                     os.getenv("GITHUB_TRIGGERING_ACTOR") == "github-actions[bot]"))
         failed = failed_jobs(jobs)
     commits = (
         ("xcross", args.repository_url, args.commit),

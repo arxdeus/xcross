@@ -128,6 +128,14 @@ class SimulatorReportTests(unittest.TestCase):
                 rows = [dict(job, **change)]
                 self.assertEqual(split_runner_skips(rows, ["flutter-simulator"]), (rows, []))
 
+    def test_recheck_retains_verified_skips_despite_matrix_placeholder(self):
+        rows = [dict(name="native-host", conclusion="skipped"),
+                dict(name="Linux", conclusion="failure")]
+        remaining, skipped = split_runner_skips(rows, ["native-host", "native-host", "flutter-aot-parity"],
+                                               recheck=True)
+        self.assertEqual(skipped, ["Native ARM64 host (macos-15)"])
+        self.assertEqual([job["name"] for job in failed_jobs(remaining)], ["Linux"])
+
     def test_lists_failed_jobs_with_their_failed_step_and_job_link(self):
         jobs = [
             {"name": "Native ARM64 host (windows-11-arm)", "conclusion": "failure",
