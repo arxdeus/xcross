@@ -1,3 +1,11 @@
+## 2.4.1
+
+- Flutter plugins with a Dart implementation, such as `shared_preferences`, keep working after a hot restart in `xcross flutter run` instead of failing with `MissingPluginException`. ([#327](https://github.com/arxdeus/xcross/pull/327))
+- `xcross flutter run` stays attached to the app when stdin is `/dev/null`. ([#324](https://github.com/arxdeus/xcross/pull/324))
+- Compose apps whose Swift code imports SwiftPM packages with Clang headers, such as GoogleSignIn, no longer fail with missing header errors. ([#325](https://github.com/arxdeus/xcross/pull/325))
+- On Windows, `xcross dn doctor` and `xcross dn build` accept DartNative iOS engines that `dn precache` extracted with lowercased file names. DartNative builds on Windows ARM64 also work with the SDK's x64 Dart, and pods such as FlexLayout that expose C++ headers now compile. ([#326](https://github.com/arxdeus/xcross/pull/326))
+- Duplicate symbols in code removed by dead stripping no longer fail the link, for example when a package and a static XCFramework include the same C++ library. Duplicates that remain in use still fail. ([#328](https://github.com/arxdeus/xcross/pull/328))
+
 ## 2.4.0
 
 - SwiftPM now uses Swift Build by default for iOS packages in Swift, Flutter and Compose projects on Linux, Windows and macOS. Select the old backend with `--swift-backend native-legacy` or set `swift_backend: native-legacy` in `xcross_project.yaml`. The `.yml` spelling is also supported. ([#311](https://github.com/arxdeus/xcross/pull/311))
