@@ -44,6 +44,22 @@ final class DartPluginRegistrant {
     'dart_plugin_registrant.dart',
   );
 
+  /// The options that compile the registrant at [uri] into a kernel, or none
+  /// when the app has no registrant. Every kernel that boots an isolate needs
+  /// them: the first build's and the one a hot restart uploads.
+  static List<String> frontendOptions(String? uri) => [
+    // All three go together: the generated registrant, the flutter library
+    // that calls it, and the define naming which library to look in. Passing
+    // fewer means the VM never runs the registrant.
+    if (uri != null) ...[
+      '--source',
+      uri,
+      '--source',
+      'package:flutter/src/dart_plugin_registrant.dart',
+      '-Dflutter.dart_plugin_registrant=$uri',
+    ],
+  ];
+
   /// Writes the registrant for [projectRoot] and returns its path, or null
   /// when no plugin needs Dart-side registration (in which case any stale
   /// registrant is removed so a removed plugin doesn't linger).

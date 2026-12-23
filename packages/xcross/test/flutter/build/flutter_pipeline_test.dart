@@ -77,6 +77,7 @@ final class RecordingFlutterPipeline
         manifestPath: '/assets.yaml',
         frameworks: [],
       ),
+      dartPluginRegistrantUri: 'file:///registrant.dart',
     );
   }
 
@@ -151,6 +152,7 @@ void main() {
       }
       expect(output.appPath, build.outputDirectory);
       expect(output.dartDefines, same(pipeline.contexts.first.dartDefines));
+      expect(output.dartPluginRegistrantUri, 'file:///registrant.dart');
     },
   );
 

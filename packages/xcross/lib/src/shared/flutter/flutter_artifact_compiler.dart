@@ -66,7 +66,7 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
       dartDefines: context.dartDefines,
       buildMode: mode,
     );
-    final appDill = await kernel.compile(engine);
+    final (:appDill, :dartPluginRegistrantUri) = await kernel.compile(engine);
     if (options.shakesIcons) await engine.ensureFontSubsetAvailable();
     // Defer Flutter assemble until a transformer or the manifest needs it.
     late final nativeBuild = runtime.runner.log.logStep(
@@ -105,6 +105,7 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
       nativeAssets: await nativeBuild,
       plugins: pluginsBuild,
       pods: pods,
+      dartPluginRegistrantUri: dartPluginRegistrantUri,
     );
   }
 

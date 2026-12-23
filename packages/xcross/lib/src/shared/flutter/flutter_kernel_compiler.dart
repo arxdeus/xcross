@@ -53,7 +53,11 @@ final class FlutterKernelCompiler<T extends PlatformHostInterface> {
     return paths.join(paths.dirname(appDill), 'recorded_uses.json');
   }
 
-  Future<String> compile(IosEngineCache<T> engineCache) async {
+  /// Compiles the app; returns its kernel and the URI of the registrant
+  /// compiled into it (null without one), which hot reload must reuse.
+  Future<({String appDill, String? dartPluginRegistrantUri})> compile(
+    IosEngineCache<T> engineCache,
+  ) async {
     final compiler = _resolveKernelCompiler(engineCache);
     _validateKernelDependencies(compiler, engineCache);
 
@@ -124,7 +128,7 @@ final class FlutterKernelCompiler<T extends PlatformHostInterface> {
         );
       }
     }
-    return outputDill;
+    return (appDill: outputDill, dartPluginRegistrantUri: registrantUri);
   }
 
   /// The frontend_server snapshot plus the Dart runtime that can execute it.
@@ -264,16 +268,8 @@ final class FlutterKernelCompiler<T extends PlatformHostInterface> {
     '--output-dill', outputDill,
     if (recordedUsesPath(engineCache, outputDill) case final path?)
       '--recorded-uses=$path',
-    // All three go together: the generated registrant, the flutter library
-    // that calls it, and the define naming which library to look in. Passing
-    // fewer means the VM never runs the registrant.
-    if (dartPluginRegistrantUri != null) ...[
-      '--source',
-      dartPluginRegistrantUri,
-      '--source',
-      'package:flutter/src/dart_plugin_registrant.dart',
-      '-Dflutter.dart_plugin_registrant=$dartPluginRegistrantUri',
-    ],
+    // Hot reload's compiler must get the same options: see HotReloadSetup.
+    ...DartPluginRegistrant.frontendOptions(dartPluginRegistrantUri),
     entrypointArg,
   ];
 }

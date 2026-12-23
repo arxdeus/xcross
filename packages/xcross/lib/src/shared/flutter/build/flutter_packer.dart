@@ -56,9 +56,17 @@ final class FlutterPacker<T extends PlatformHostInterface> {
     runtime,
   ).resolveFlutterRoot(projectRoot: projectRoot, root: root);
 
-  /// Builds the app; returns its path and the build's complete dart-defines
-  /// ([FlutterBuildContext.dartDefines]), which hot reload must reuse.
-  Future<({String appPath, List<String> dartDefines})> pack() async {
+  /// Builds the app; returns its path plus what hot reload must reuse: the
+  /// build's complete dart-defines ([FlutterBuildContext.dartDefines]) and its
+  /// Dart plugin registrant, if any.
+  Future<
+    ({
+      String appPath,
+      List<String> dartDefines,
+      String? dartPluginRegistrantUri,
+    })
+  >
+  pack() async {
     options.validate(
       supportsPrecompiledModes: runtime.policy.supportsPrecompiledModes,
     );
@@ -69,6 +77,10 @@ final class FlutterPacker<T extends PlatformHostInterface> {
     final compiled = await _compile(context).compile();
     final linked = await _link(context).link(compiled);
     final assembled = await _assemble(context).assemble(linked);
-    return (appPath: assembled, dartDefines: context.dartDefines);
+    return (
+      appPath: assembled,
+      dartDefines: context.dartDefines,
+      dartPluginRegistrantUri: compiled.dartPluginRegistrantUri,
+    );
   }
 }

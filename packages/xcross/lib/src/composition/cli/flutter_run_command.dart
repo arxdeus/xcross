@@ -55,6 +55,7 @@ final class FlutterRunCommand<T extends PlatformHostInterface>
     runtime: buildRuntime,
     target: buildOptions.target,
     dartDefines: pack.dartDefines,
+    dartPluginRegistrantUri: pack.dartPluginRegistrantUri,
     verbose: verbose,
   );
 }

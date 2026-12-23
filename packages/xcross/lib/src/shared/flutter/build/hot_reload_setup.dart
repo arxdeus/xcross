@@ -4,6 +4,7 @@
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/flutter/build/dart_plugin_registrant.dart';
 import 'package:xcross/src/shared/flutter/build/ios_engine_cache.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
@@ -14,7 +15,10 @@ import 'package:xcross/src/shared/flutter/models/hot_reload_config.dart';
 abstract final class HotReloadSetup {
   /// Resolve the paths a persistent `frontend_server` needs for hot reload.
   /// [dartDefines] must be the debug build's complete defines
-  /// (`PackResult.dartDefines`).
+  /// (`PackResult.dartDefines`), and [dartPluginRegistrantUri] its registrant
+  /// (`PackResult.dartPluginRegistrantUri`): a hot restart boots a new isolate
+  /// from this compiler's kernel, so without the registrant every federated
+  /// plugin would lose its Dart implementation.
   ///
   /// Returns null (with a warning) if a required artifact is missing —
   /// callers then launch without hot reload.
@@ -24,6 +28,7 @@ abstract final class HotReloadSetup {
     required String projectRoot,
     required String target,
     required List<String> dartDefines,
+    required String? dartPluginRegistrantUri,
     bool verbose = false,
   }) async {
     final paths = runtime.host.paths.context;
@@ -42,6 +47,9 @@ abstract final class HotReloadSetup {
       dartDefines: dartDefines,
       intermediates: intermediates,
       warmDill: paths.join(intermediates, '.kernel', 'app.dill'),
+      frontendOptions: DartPluginRegistrant.frontendOptions(
+        dartPluginRegistrantUri,
+      ),
       verbose: verbose,
     );
     return config;

@@ -10,6 +10,7 @@ import 'dart:io';
 import 'package:cli_kit/host/linux/linux_host.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:xcross/src/shared/flutter/build/dart_plugin_registrant.dart';
 import 'package:xcross/src/shared/flutter/build/hot_reload_setup.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 
@@ -54,13 +55,15 @@ void main() {
 
   Future<void> verify(
     FlutterBuildRuntime<LinuxHost> runtime,
-    String intermediate,
-  ) async {
+    String intermediate, {
+    String? dartPluginRegistrantUri,
+  }) async {
     final config = await HotReloadSetup.buildHotReloadConfig(
       runtime: runtime,
       projectRoot: project.path,
       target: 'lib/main.dart',
       dartDefines: defines,
+      dartPluginRegistrantUri: dartPluginRegistrantUri,
     );
     expect(config, isNotNull);
     expect(config!.projectRoot, project.path);
@@ -68,6 +71,15 @@ void main() {
     expect(config.outputDill, p.join(intermediate, '.hotreload', 'app.dill'));
     expect(config.warmDill, p.join(intermediate, '.kernel', 'app.dill'));
     expect(config.dartDefines, defines);
+    expect(config.frontendOptions, [
+      if (dartPluginRegistrantUri != null) ...[
+        '--source',
+        dartPluginRegistrantUri,
+        '--source',
+        'package:flutter/src/dart_plugin_registrant.dart',
+        '-Dflutter.dart_plugin_registrant=$dartPluginRegistrantUri',
+      ],
+    ]);
     expect(Directory(p.dirname(config.outputDill)).existsSync(), isTrue);
   }
 
@@ -86,6 +98,22 @@ void main() {
       );
     },
   );
+
+  test('hot reload compiles in the registrant of the installed app', () async {
+    final runtime = testIPhoneRuntime(
+      resolution: FlutterResolutionConfiguration(
+        executable: '/xcross',
+        root: flutter.path,
+      ),
+    );
+    await verify(
+      runtime,
+      p.join(project.path, 'build', 'xcross-flutter-debug'),
+      dartPluginRegistrantUri: p
+          .toUri(DartPluginRegistrant.pathFor(project.path))
+          .toString(),
+    );
+  });
 
   test(
     'simulator hot reload uses isolated warm kernel and output directories',
