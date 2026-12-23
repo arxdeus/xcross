@@ -5,8 +5,6 @@
 @internal
 library;
 
-import 'dart:io';
-
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
@@ -497,19 +495,12 @@ let package = Package(
 
     for (final ext in extensions) {
       final extProduct = _findExtensionProduct(manifest, ext.product);
-      final targetInfos = _findExtensionTargets(manifest, ext.product);
-      final hasEntry = _extensionHasExplicitEntryPoint(
-        ext.product,
-        packageRoot: packagePath,
-        targetInfos: targetInfos,
-        fs: fs,
-        paths: paths,
-      );
       final extraLinkerArguments = <String>[
         '-rpath',
         '@executable_path/../../Frameworks',
         '-application_extension',
-        if (!hasEntry) ...['-e', '_NSExtensionMain'],
+        '-e',
+        '_NSExtensionMain',
       ];
 
       final SwiftPmExecutableResult extExecResult;
@@ -723,157 +714,6 @@ let package = Package(
       if (product.name == productName) return product;
     }
     return null;
-  }
-
-  List<SwiftPmTargetInfo> _findExtensionTargets(
-    SwiftPmManifestInfo manifest,
-    String productOrTarget,
-  ) {
-    final result = <SwiftPmTargetInfo>[];
-    for (final product in manifest.products) {
-      if (product.name == productOrTarget && product.targets.isNotEmpty) {
-        for (final targetName in product.targets) {
-          for (final t in manifest.targets) {
-            if (t.name == targetName && !result.contains(t)) {
-              result.add(t);
-            }
-          }
-        }
-      }
-    }
-    if (result.isEmpty) {
-      for (final t in manifest.targets) {
-        if (t.name == productOrTarget) result.add(t);
-      }
-    }
-    return result;
-  }
-
-  bool _extensionHasExplicitEntryPoint(
-    String productName, {
-    required String packageRoot,
-    required List<SwiftPmTargetInfo> targetInfos,
-    required HostFileSystemInterface fs,
-    required p.Context paths,
-  }) {
-    final sourceRoots = <String>{};
-    if (targetInfos.isEmpty) {
-      final candidate = _resolveExtensionSourceDir(
-        packageRoot,
-        targetName: productName,
-        declaredPath: null,
-        paths: paths,
-      );
-      if (fs.directory(candidate).existsSync()) {
-        sourceRoots.add(candidate);
-      }
-    } else {
-      for (final info in targetInfos) {
-        final candidate = _resolveExtensionSourceDir(
-          packageRoot,
-          targetName: info.name,
-          declaredPath: info.path,
-          paths: paths,
-        );
-        if (fs.directory(candidate).existsSync()) {
-          sourceRoots.add(candidate);
-        }
-      }
-    }
-    for (final root in sourceRoots) {
-      final sources = _collectExtensionSources(root, fs: fs, paths: paths);
-      if (SwiftBuildHelpers.hasExplicitEntryPoint(
-        swiftFiles: sources.swiftFiles,
-        cStyleFiles: [
-          ...sources.objcFiles,
-          ...sources.objcxxFiles,
-          ...sources.cFiles,
-          ...sources.cxxFiles,
-        ],
-        fileSystem: fs,
-        paths: paths,
-      )) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  String _resolveExtensionSourceDir(
-    String projectRoot, {
-    required String targetName,
-    required String? declaredPath,
-    required p.Context paths,
-  }) {
-    if (declaredPath != null && declaredPath.isNotEmpty) {
-      return paths.joinAll([
-        projectRoot,
-        ...SwiftBuildHelpers.splitMixedPath(declaredPath),
-      ]);
-    }
-    return paths.join(projectRoot, 'Sources', targetName);
-  }
-
-  ({
-    List<String> swiftFiles,
-    List<String> objcFiles,
-    List<String> objcxxFiles,
-    List<String> cFiles,
-    List<String> cxxFiles,
-  })
-  _collectExtensionSources(
-    String sourceRoot, {
-    required HostFileSystemInterface fs,
-    required p.Context paths,
-  }) {
-    final normalizedRoot = paths.normalize(sourceRoot);
-    final dir = fs.directory(normalizedRoot);
-    if (!dir.existsSync()) {
-      throw XcrossError(
-        'Extension source directory does not exist: $sourceRoot',
-      );
-    }
-    final swiftFiles = <String>[];
-    final objcFiles = <String>[];
-    final objcxxFiles = <String>[];
-    final cFiles = <String>[];
-    final cxxFiles = <String>[];
-
-    void scan(String logicalDir) {
-      final entries =
-          fs.directory(logicalDir).listSync(followLinks: false).toList()..sort(
-            (a, b) => paths.basename(a.path).compareTo(paths.basename(b.path)),
-          );
-      for (final entry in entries) {
-        final name = paths.basename(entry.path);
-        final childPath = paths.join(logicalDir, name);
-        if (entry is Directory) {
-          scan(childPath);
-        } else if (entry is File) {
-          switch (paths.extension(name).toLowerCase()) {
-            case '.swift':
-              swiftFiles.add(childPath);
-            case '.m':
-              objcFiles.add(childPath);
-            case '.mm':
-              objcxxFiles.add(childPath);
-            case '.c':
-              cFiles.add(childPath);
-            case '.cpp' || '.cc' || '.cxx':
-              cxxFiles.add(childPath);
-          }
-        }
-      }
-    }
-
-    scan(normalizedRoot);
-    return (
-      swiftFiles: swiftFiles,
-      objcFiles: objcFiles,
-      objcxxFiles: objcxxFiles,
-      cFiles: cFiles,
-      cxxFiles: cxxFiles,
-    );
   }
 
   String _escapeSwift(String value) =>
