@@ -374,7 +374,18 @@ class WorkflowSecurityTests(unittest.TestCase):
             self.assertIn("needs.gate.outputs.trusted == 'true'", verdict)
             suite = 'compose' if name == 'compose-verdict' else 'flutter'
             self.assertCountEqual(needs, ('gate', *integration_verdict.SUITES[suite], *integration_verdict.SHARED))
-        self.assertEqual(covered, set(jobs) - {"verdict", "compose-verdict", "simulator-report"})
+        self.assertEqual(covered, set(jobs) - {"verdict", "compose-verdict", "simulator-report", "macos-outage"})
+
+    def test_outage_wait_is_read_only_and_fork_prs_do_not_request_macos(self):
+        source = (WORKFLOWS / "integration.yml").read_text()
+        hold = job(source, "macos-outage")
+        self.assertIn("needs: [verdict, compose-verdict, simulator-report]", hold)
+        self.assertIn("/.github/workflows/integration.yml@", hold)
+        self.assertIn("needs.verdict.result == 'success' && needs.compose-verdict.result == 'success'", hold)
+        self.assertIn("needs.verdict.outputs.runner_unavailable == 'true' || needs.compose-verdict.outputs.runner_unavailable == 'true'", hold)
+        self.assertIn("permissions: {}", hold)
+        self.assertIn("- name: Report verified runner outage", hold)
+        self.assertIn("exclude: ${{ fromJSON(needs.gate.outputs.trusted != 'true'", job(source, "native-host"))
 
     def test_grouped_cases_never_cache_or_upload_an_sdk(self):
         for case in ("compose-build-case", "scene-lifecycle-case", "cross-simulator-case"):

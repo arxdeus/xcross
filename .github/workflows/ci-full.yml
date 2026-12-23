@@ -9,6 +9,9 @@ on:
       verified:
         description: Commit tested by every required suite
         value: ${{ jobs.verdict.outputs.verified }}
+      runner_unavailable:
+        description: The only blocker was a confirmed macOS allocation failure
+        value: ${{ jobs.verdict.outputs.runner_unavailable }}
 
 permissions:
   contents: read
@@ -57,6 +60,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       verified: ${{ steps.verdict.outputs.verified }}
+      runner_unavailable: ${{ steps.verdict.outputs.runner_unavailable }}
     steps:
       - name: Require every suite for this commit
         id: verdict
@@ -79,7 +83,24 @@ jobs:
             message='Full CI incomplete: GitHub did not allocate a macOS runner. Re-run failed jobs. This commit is not verified for release.'
             echo "::warning::$message"
             echo "$message" >> "$GITHUB_STEP_SUMMARY"
+            echo "runner_unavailable=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           test "$PASSED" = true
           echo "verified=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
+  macos-outage:
+    name: Hold for macOS outage cancellation
+    needs: verdict
+    if: >-
+      ${{ !cancelled() &&
+          github.workflow_ref == format('{0}/.github/workflows/ci-full.yml@{1}', github.repository, github.ref) &&
+          needs.verdict.result == 'success' && needs.verdict.outputs.runner_unavailable == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - name: Report verified runner outage
+        run: echo 'Confirmed macOS capacity failure. The protected controller will cancel this attempt.'
+      - name: Await protected cancellation
+        run: sleep 480

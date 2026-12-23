@@ -70,8 +70,7 @@ class RunJobs:
         if (job.get('conclusion') not in ('cancelled', 'failure') or job.get('labels') != [label]
                 or job.get('runner_id') != 0 or job.get('runner_name') != '' or job.get('steps') != []):
             return False
-        # A cancelled matrix aggregate is not sufficient: the independent Linux
-        # shard must have completed successfully, or its result could be hidden.
+        # A matrix aggregate can hide an independent Linux shard failure.
         if dependency == 'native-host' and self.completed(LINUX_HOST).get('conclusion') != 'success':
             return False
         check = re.search(r'/check-runs/([0-9]+)$', job.get('check_run_url') or '')
@@ -81,8 +80,12 @@ class RunJobs:
         return any(item['annotation_level'] == 'failure' and item['message'] == ALLOCATION_MESSAGE
                    for page in annotations for item in page)
 
+    def native_host_passed(self):
+        return all(self.completed(name).get('conclusion') == 'success'
+                   for name in (MAC_JOBS['native-host'][0], LINUX_HOST))
 
-def classify(suite, needs, unavailable):
+
+def classify(suite, needs, unavailable, native_host_passed):
     gate = needs.get('gate', {})
     plan = gate.get('outputs', {})
     if (gate.get('result') != 'success' or not plan.get('plan_id')
@@ -99,6 +102,14 @@ def classify(suite, needs, unavailable):
         details = needs[dependency]
         result = details.get('result')
         expected = 'success' if (shared_selected if dependency in SHARED else selected) else 'skipped'
+        if dependency == 'native-host' and expected == result == 'success':
+            # The aggregate may report success even when macOS was never assigned.
+            if not native_host_passed():
+                if unavailable(dependency):
+                    blocked.append(dependency)
+                else:
+                    errors.append('native-host: expected successful completed macOS and Linux legs')
+            continue
         if dependency == 'scene-lifecycle' and shared_selected:
             outputs = details.get('outputs', {})
             sibling = 'compose' if suite == 'flutter' else 'flutter'
@@ -122,7 +133,8 @@ def main():
     suite = sys.argv[1]
     jobs = RunJobs(int(os.environ['GITHUB_RUN_ID']), int(os.environ['GITHUB_RUN_ATTEMPT']),
                    os.environ['JOB_HEAD_SHA'])
-    errors, blocked = classify(suite, json.loads(os.environ['NEEDS']), jobs.unavailable)
+    errors, blocked = classify(suite, json.loads(os.environ['NEEDS']), jobs.unavailable,
+                               jobs.native_host_passed)
     for error in errors:
         print(f'::error::{error}')
     if errors:

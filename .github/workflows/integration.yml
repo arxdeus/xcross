@@ -2173,6 +2173,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04-arm, macos-15]
+        # Fork PRs use cross-build checks until a maintainer approves macOS testing.
+        exclude: ${{ fromJSON(needs.gate.outputs.trusted != 'true' && '[{"os":"macos-15"}]' || '[]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
 
@@ -2324,3 +2326,21 @@ jobs:
         run: |
           echo 'Integration incomplete. Re-run failed jobs when macOS runners are available.'
           echo 'confirmed=true' >> "$GITHUB_OUTPUT"
+
+  macos-outage:
+    name: Hold for macOS outage cancellation
+    needs: [verdict, compose-verdict, simulator-report]
+    # Only the top-level run is held. A reusable call reports to its caller.
+    if: >-
+      ${{ !cancelled() &&
+          github.workflow_ref == format('{0}/.github/workflows/integration.yml@{1}', github.repository, github.ref) &&
+          needs.verdict.result == 'success' && needs.compose-verdict.result == 'success' &&
+          (needs.verdict.outputs.runner_unavailable == 'true' || needs.compose-verdict.outputs.runner_unavailable == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - name: Report verified runner outage
+        run: echo 'Confirmed macOS capacity failure. The protected controller will cancel this attempt.'
+      - name: Await protected cancellation
+        run: sleep 480

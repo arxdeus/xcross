@@ -52,6 +52,13 @@ def run_jobs(*jobs, annotations=None):
     return verdict.RunJobs(RUN_ID, 2, HEAD_SHA, fetch=fetch)
 
 
+def passed_native_hosts():
+    return tuple(job(name, id=900 + index, run_attempt=1 + index, conclusion='success',
+                     labels=[label], runner_id=9, runner_name='GitHub Actions 9')
+                 for index, (name, label) in enumerate(((MAC_HOST, 'macos-15'),
+                                                       (LINUX_HOST, 'ubuntu-24.04-arm'))))
+
+
 def needs_for(suite, *, flutter='true', compose='true'):
     plan = {'plan_id': 'plan', 'flutter': flutter, 'compose': compose}
     suite_result = 'success' if plan[suite] == 'true' else 'skipped'
@@ -132,21 +139,73 @@ class RunJobsTests(unittest.TestCase):
 
 
 class VerdictTests(unittest.TestCase):
+    def test_native_host_success_requires_both_completed_legs(self):
+        mac, linux = passed_native_hosts()
+        for condition, metadata in {
+            'both passed on partial rerun': (mac, linux),
+            'macOS missing': (linux,),
+            'Linux missing': (mac,),
+            'macOS excluded': (mac | {'conclusion': 'skipped'}, linux),
+            'Linux failed': (mac, linux | {'conclusion': 'failure'}),
+            'Linux incomplete': (mac, linux | {'status': 'in_progress'}),
+            'macOS wrong attempt': (mac | {'run_attempt': 3}, linux),
+            'ambiguous macOS': (mac, linux, mac | {'id': 902}),
+        }.items():
+            with self.subTest(condition=condition):
+                jobs = run_jobs(*metadata)
+                errors, blocked = verdict.classify('flutter', needs_for('flutter'),
+                                                   jobs.unavailable, jobs.native_host_passed)
+                self.assertEqual(bool(errors), metadata != (mac, linux))
+                self.assertEqual(blocked, [])
+                jobs.fetch.assert_called_once_with(JOBS_PATH)
+
+    def test_native_host_allocation_outage_requires_linux_success_even_with_aggregate_success(self):
+        _, linux = passed_native_hosts()
+        for aggregate in ('success', 'cancelled', 'failure'):
+            for linux_passed in (True, False):
+                with self.subTest(aggregate=aggregate, linux_passed=linux_passed):
+                    needs = needs_for('compose', compose='false')
+                    needs['scene-lifecycle']['outputs']['compose'] = 'success'
+                    needs['native-host']['result'] = aggregate
+                    sibling = linux if linux_passed else linux | {'conclusion': 'failure'}
+                    jobs = run_jobs(job(MAC_HOST), sibling)
+                    errors, blocked = verdict.classify('compose', needs, jobs.unavailable,
+                                                       jobs.native_host_passed)
+                    self.assertEqual(bool(errors), not linux_passed)
+                    self.assertEqual(blocked, ['native-host'] if linux_passed else [])
+                    paths = [JOBS_PATH, ANNOTATIONS_PATH] if linux_passed else [JOBS_PATH]
+                    self.assertEqual([call.args[0] for call in jobs.fetch.call_args_list], paths)
+
+    def test_native_host_manual_cancellation_cannot_hide_behind_aggregate_success(self):
+        _, linux = passed_native_hosts()
+        jobs = run_jobs(job(MAC_HOST), linux, annotations=[[]])
+        errors, blocked = verdict.classify('flutter', needs_for('flutter'), jobs.unavailable,
+                                           jobs.native_host_passed)
+        self.assertTrue(errors)
+        self.assertEqual(blocked, [])
+
+    def test_unselected_native_host_does_not_fetch_metadata(self):
+        needs = needs_for('flutter', flutter='false', compose='false')
+        jobs = run_jobs()
+        self.assertEqual(verdict.classify('flutter', needs, jobs.unavailable, jobs.native_host_passed),
+                         ([], []))
+        jobs.fetch.assert_not_called()
+
     def flutter_reference_outage(self):
         needs = needs_for('flutter')
         needs['flutter-aot-reference']['result'] = 'cancelled'
         needs['flutter-aot-parity']['result'] = 'skipped'
-        return needs, run_jobs(job())
+        return needs, run_jobs(job(), *passed_native_hosts())
 
     def test_parity_skip_is_blocked_only_when_explained_by_the_reference(self):
         needs, jobs = self.flutter_reference_outage()
-        self.assertEqual(verdict.classify('flutter', needs, jobs.unavailable),
+        self.assertEqual(verdict.classify('flutter', needs, jobs.unavailable, jobs.native_host_passed),
                          ([], ['flutter-aot-reference', 'flutter-aot-parity']))
-        self.assertEqual(verdict.classify('flutter', needs, lambda _: False),
+        self.assertEqual(verdict.classify('flutter', needs, lambda _: False, jobs.native_host_passed),
                          (['flutter-aot-reference=cancelled (expected success)',
                            'flutter-aot-parity=skipped (expected success)'], []))
         needs['flutter-build']['result'] = 'failure'
-        self.assertEqual(verdict.classify('flutter', needs, jobs.unavailable),
+        self.assertEqual(verdict.classify('flutter', needs, jobs.unavailable, jobs.native_host_passed),
                          (['flutter-build=failure (expected success)',
                            'flutter-aot-parity=skipped (expected success)'],
                           ['flutter-aot-reference']))
@@ -177,6 +236,7 @@ class VerdictTests(unittest.TestCase):
 
     def test_shared_scene_uses_each_cases_result_and_requires_outputs(self):
         unavailable = Mock(return_value=False)
+        native_host_passed = run_jobs(*passed_native_hosts()).native_host_passed
         for passing, failing in (('flutter', 'compose'), ('compose', 'flutter')):
             for suite in (passing, failing):
                 with self.subTest(passing=passing, suite=suite):
@@ -184,15 +244,16 @@ class VerdictTests(unittest.TestCase):
                     scene = needs['scene-lifecycle']
                     scene.update(result='failure', outputs={passing: 'success', failing: 'failure'})
                     expected = [] if suite == passing else ['scene-lifecycle=failure (expected success)']
-                    self.assertEqual(verdict.classify(suite, needs, unavailable), (expected, []))
+                    self.assertEqual(verdict.classify(suite, needs, unavailable, native_host_passed),
+                                     (expected, []))
         needs = needs_for('compose', compose='false')
-        self.assertEqual(verdict.classify('compose', needs, unavailable),
+        self.assertEqual(verdict.classify('compose', needs, unavailable, native_host_passed),
                          (['scene-lifecycle=success (expected success)'], []))
         needs = needs_for('compose', flutter='false', compose='false')
-        self.assertEqual(verdict.classify('compose', needs, unavailable), ([], []))
+        self.assertEqual(verdict.classify('compose', needs, unavailable, native_host_passed), ([], []))
         needs = needs_for('flutter')
         del needs['scene-lifecycle']['outputs']
-        self.assertEqual(verdict.classify('flutter', needs, unavailable),
+        self.assertEqual(verdict.classify('flutter', needs, unavailable, native_host_passed),
                          (['scene-lifecycle=success (expected success)'], []))
 
     def test_shared_scene_runner_outage_blocks_both_suites(self):
@@ -200,8 +261,8 @@ class VerdictTests(unittest.TestCase):
             with self.subTest(suite=suite):
                 needs = needs_for(suite)
                 needs['scene-lifecycle'] = {'result': 'cancelled'}
-                jobs = run_jobs(job('iOS 27 scene lifecycle', labels=['xcode-27']))
-                self.assertEqual(verdict.classify(suite, needs, jobs.unavailable),
+                jobs = run_jobs(job('iOS 27 scene lifecycle', labels=['xcode-27']), *passed_native_hosts())
+                self.assertEqual(verdict.classify(suite, needs, jobs.unavailable, jobs.native_host_passed),
                                  ([], ['scene-lifecycle']))
 
 

@@ -366,6 +366,22 @@ jobs:
           path: ${{ matrix.asset }}.zip
           if-no-files-found: error
 
+  macos-outage:
+    name: Hold for macOS outage cancellation
+    needs: [full-ci, build, build-windows]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') &&
+          needs.full-ci.outputs.runner_unavailable == 'true' &&
+          needs.build.result == 'success' && needs.build-windows.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - name: Report verified runner outage
+        run: echo 'Confirmed macOS capacity failure. The protected controller will cancel this attempt.'
+      - name: Await protected cancellation
+        run: sleep 480
+
   verify-release:
     name: Verify tested release tag
     needs: [full-ci, build, build-windows]

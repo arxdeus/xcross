@@ -5,6 +5,7 @@
 import json
 import os
 import re
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -117,6 +118,16 @@ class PlanTests(unittest.TestCase):
                                WORKFLOW, re.S)[1].splitlines()[0]
             with tempfile.TemporaryDirectory() as tmp:
                 output = Path(tmp) / 'outputs'
+                # GitHub can report aggregate success after losing a matrix leg.
+                # The actual verdict command now checks both leg results via REST.
+                hosts = [dict(name=name, run_id=123, run_attempt=1, head_sha='a' * 40,
+                              status='completed', conclusion='success')
+                         for name in ('Native ARM64 host (macos-15)', 'Native ARM64 host (ubuntu-24.04-arm)')]
+                gh = Path(tmp) / 'gh'
+                gh.write_text('#!/bin/sh\nprintf \'%s\\n\' ' + shlex.quote(json.dumps([
+                    dict(total_count=len(hosts), jobs=hosts),
+                ])) + '\n')
+                gh.chmod(0o755)
                 for selected, valid in ((True, True), (False, True), (True, False)):
                     with self.subTest(feature=feature, selected=selected, valid=valid):
                         output.write_text('')
@@ -129,6 +140,7 @@ class PlanTests(unittest.TestCase):
                         if selected:
                             needs['scene-lifecycle']['outputs'] = dict(flutter='success', compose='success')
                         env = dict(os.environ, GITHUB_OUTPUT=str(output), NEEDS=json.dumps(needs),
+                                   GITHUB_REPOSITORY='owner/repo', PATH=f'{tmp}{os.pathsep}{os.environ["PATH"]}',
                                    GITHUB_RUN_ID='123', GITHUB_RUN_ATTEMPT='1', JOB_HEAD_SHA='a' * 40)
                         proc = subprocess.run(['bash', '-c', script], capture_output=True,
                                               cwd=ROOT.parent, env=env)

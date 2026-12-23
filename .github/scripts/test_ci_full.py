@@ -93,7 +93,7 @@ class FullWorkflowTest(unittest.TestCase):
     def test_unavailable_verdict_warns_but_never_verifies_release(self):
         script = textwrap.dedent(BLOCKS['verdict'].split('        run: |\n')[1])
         for passed, unavailable, code, verified in [('true', 'false', 0, 'verified=example\n'),
-                                                    ('false', 'true', 0, ''),
+                                                    ('false', 'true', 0, 'runner_unavailable=true\n'),
                                                     ('false', 'false', 1, '')]:
             with self.subTest(passed=passed, unavailable=unavailable), tempfile.TemporaryDirectory() as tmp:
                 output = Path(tmp) / 'output'
@@ -106,7 +106,17 @@ class FullWorkflowTest(unittest.TestCase):
                 self.assertEqual(result.returncode, code, result.stderr)
                 self.assertEqual(output.read_text(), verified)
                 if unavailable == 'true':
+                    self.assertNotIn('verified=', output.read_text())
                     self.assertIn('This commit is not verified for release.', summary.read_text())
+
+    def test_native_cancellation_hold_stays_at_the_top_level(self):
+        hold = BLOCKS['macos-outage']
+        self.assertIn('name: Hold for macOS outage cancellation', hold)
+        self.assertIn('needs: verdict', hold)
+        self.assertIn("needs.verdict.outputs.runner_unavailable == 'true'", hold)
+        self.assertIn("/.github/workflows/ci-full.yml@", hold)
+        self.assertIn('permissions: {}', hold)
+        self.assertIn('- name: Report verified runner outage', hold)
 
 
 class ReleaseGraphTest(unittest.TestCase):
@@ -155,6 +165,15 @@ class ReleaseGraphTest(unittest.TestCase):
         self.assertIn('Move the major tag', jobs['release'])
         self.assertIn('needs: release\n', jobs['website'])
         self.assertIn('ref: ${{ github.sha }}', jobs['website'])
+
+    def test_only_a_runner_outage_with_successful_release_builds_can_hold(self):
+        hold = self.jobs['macos-outage']
+        self.assertIn('name: Hold for macOS outage cancellation', hold)
+        self.assertIn('needs: [full-ci, build, build-windows]', hold)
+        self.assertIn("needs.full-ci.outputs.runner_unavailable == 'true'", hold)
+        self.assertIn("needs.build.result == 'success' && needs.build-windows.result == 'success'", hold)
+        self.assertIn('permissions: {}', hold)
+        self.assertIn('- name: Report verified runner outage', hold)
 
 
 if __name__ == '__main__':
