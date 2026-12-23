@@ -77,7 +77,7 @@ final class IosEngineCache<T extends PlatformHostInterface> {
       mode.isPrecompiled ? mode.engineArtifact : targetPolicy.engineArtifact;
   String get hostArtifactPlatform => hostTools.artifactPlatform;
   late final String hostEngineCacheDirectory = hostTools.engineCacheDirectory(
-    sdkRoot: sdkOnly ? flutterRoot : null,
+    sdkDart: sdkOnly ? dart : null,
   );
 
   String get hostArtifactsUrl =>

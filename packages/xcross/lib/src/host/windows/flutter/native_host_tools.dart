@@ -37,44 +37,12 @@ final class WindowsNativeHostTools<T extends WindowsHostInterface>
   }
 
   @override
-  String engineCacheDirectory({String? sdkRoot}) {
-    if (sdkRoot == null) return artifactPlatform;
+  String engineCacheDirectory({String? sdkDart}) {
+    if (sdkDart == null) return artifactPlatform;
+
     // DartNative 1.16 installs x64 Dart even on Windows ARM64. Inspect the
     // SDK executable, not the set of directories left by past precaches.
-    final dart = host.fileSystem.file(
-      host.paths.context.join(
-        sdkRoot,
-        'bin',
-        'cache',
-        'dart-sdk',
-        'bin',
-        'dart.exe',
-      ),
-    );
-    try {
-      final file = dart.openSync();
-      try {
-        final dos = ByteData.sublistView(file.readSync(64));
-        if (dos.lengthInBytes < 64 ||
-            dos.getUint16(0, Endian.little) != 0x5a4d) {
-          return artifactPlatform;
-        }
-        file.setPositionSync(dos.getUint32(0x3c, Endian.little));
-        final pe = ByteData.sublistView(file.readSync(6));
-        if (pe.lengthInBytes < 6 || pe.getUint32(0, Endian.little) != 0x4550) {
-          return artifactPlatform;
-        }
-        return switch (pe.getUint16(4, Endian.little)) {
-          0x8664 => 'windows-x64',
-          0xaa64 => 'windows-arm64',
-          _ => artifactPlatform,
-        };
-      } finally {
-        file.closeSync();
-      }
-    } on FileSystemException {
-      return artifactPlatform;
-    }
+    return _dartPlatform(host.fileSystem.file(sdkDart)) ?? artifactPlatform;
   }
 
   @override
@@ -138,6 +106,46 @@ final class WindowsNativeHostTools<T extends WindowsHostInterface>
 
   bool _native(String path) =>
       p.windows.basename(path).toLowerCase() == 'xcross.exe';
+}
+
+String? _dartPlatform(File executable) {
+  try {
+    final file = executable.openSync();
+    try {
+      return switch (_readPeMachine(file)) {
+        0x8664 => 'windows-x64',
+        0xaa64 => 'windows-arm64',
+        _ => null,
+      };
+    } finally {
+      file.closeSync();
+    }
+  } on FileSystemException {
+    return null;
+  }
+}
+
+int? _readPeMachine(RandomAccessFile file) {
+  const dosHeaderSize = 64;
+  const mzSignature = 0x5a4d;
+  final dos = ByteData.sublistView(file.readSync(dosHeaderSize));
+  if (dos.lengthInBytes < dosHeaderSize ||
+      dos.getUint16(0, Endian.little) != mzSignature) {
+    return null;
+  }
+
+  // The DOS header's e_lfanew field points to the PE header.
+  final peOffset = dos.getUint32(0x3c, Endian.little);
+  file.setPositionSync(peOffset);
+
+  const peSignature = 0x00004550; // PE\0\0
+  const prefixSize = 6; // Four-byte signature followed by the COFF Machine.
+  final pe = ByteData.sublistView(file.readSync(prefixSize));
+  if (pe.lengthInBytes < prefixSize ||
+      pe.getUint32(0, Endian.little) != peSignature) {
+    return null;
+  }
+  return pe.getUint16(4, Endian.little);
 }
 
 @internal

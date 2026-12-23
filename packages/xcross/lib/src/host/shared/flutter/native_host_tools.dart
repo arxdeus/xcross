@@ -14,9 +14,9 @@ abstract interface class NativeHostTools<T extends PlatformHostInterface>
   T get host;
   String get artifactPlatform;
 
-  /// SDK-only builds must use the host artifacts cached by [sdkRoot]'s Dart,
-  /// which may run under emulation even when xcross itself is native.
-  String engineCacheDirectory({String? sdkRoot});
+  /// SDK-only builds pass the [sdkDart] executable so Windows can select
+  /// snapshots for an emulated Dart runtime instead of the native host.
+  String engineCacheDirectory({String? sdkDart});
 
   /// Whether flutter_tools downloads and refreshes the Flutter SDK's iOS
   /// engine artifacts (`bin/cache/artifacts/engine/ios`) on this host.

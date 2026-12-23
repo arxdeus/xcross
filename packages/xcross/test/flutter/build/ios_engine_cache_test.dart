@@ -645,15 +645,19 @@ void main() {
             downloader: _downloader(),
           );
 
-      String writeWindowsSdkWithX64Artifacts(int machine) {
-        final pe = ByteData(0x86)
+      const x64Machine = 0x8664;
+      const arm64Machine = 0xaa64;
+      String writeWindowsSdkWithX64Artifacts(int dartMachine) {
+        const peOffset = 0x80;
+        final pe = ByteData(peOffset + 6)
           ..setUint16(0, 0x5a4d, Endian.little) // MZ
-          ..setUint32(0x3c, 0x80, Endian.little) // e_lfanew
-          ..setUint32(0x80, 0x4550, Endian.little) // PE\0\0
-          ..setUint16(0x84, machine, Endian.little);
-        File(p.join(flutterRoot, 'bin', 'cache', 'dart-sdk', 'bin', 'dart.exe'))
+          ..setUint32(0x3c, peOffset, Endian.little) // e_lfanew
+          ..setUint32(peOffset, 0x4550, Endian.little) // PE\0\0
+          ..setUint16(peOffset + 4, dartMachine, Endian.little);
+        File(windowsCache(sdkOnly: true).dart)
           ..createSync(recursive: true)
           ..writeAsBytesSync(pe.buffer.asUint8List());
+
         final x64 = p.join(sdk, 'windows-x64');
         _writeHostArtifacts(x64, windowsArm.paths.executableName);
         File(p.join(x64, 'font-subset')).createSync();
@@ -662,7 +666,7 @@ void main() {
       }
 
       test('Windows ARM64 uses the x64 Dart SDK host artifacts', () async {
-        final x64 = writeWindowsSdkWithX64Artifacts(0x8664);
+        final x64 = writeWindowsSdkWithX64Artifacts(x64Machine);
         final engine = windowsCache(sdkOnly: true);
         expect(engine.vmSnapshotData, p.join(x64, 'vm_isolate_snapshot.bin'));
         expect(engine.isolateSnapshotData, p.join(x64, 'isolate_snapshot.bin'));
@@ -675,15 +679,16 @@ void main() {
       });
 
       test('stock Flutter keeps Windows ARM64 artifacts with x64 Dart', () {
-        writeWindowsSdkWithX64Artifacts(0x8664);
+        writeWindowsSdkWithX64Artifacts(x64Machine);
         final stock = windowsCache(sdkOnly: false);
         expect(stock.hostArtifactPlatform, 'windows-arm64');
+        expect(stock.hostEngineCacheDirectory, 'windows-arm64');
         expect(p.dirname(stock.vmSnapshotData), userEngine('windows-arm64'));
         expect(p.basename(p.dirname(stock.fontSubset)), 'windows-arm64');
       });
 
       test('native Windows ARM64 Dart rejects stale x64 snapshots', () async {
-        writeWindowsSdkWithX64Artifacts(0xaa64);
+        writeWindowsSdkWithX64Artifacts(arm64Machine);
         final engine = windowsCache(sdkOnly: true);
         final arm64 = p.join(sdk, 'windows-arm64');
         expect(engine.vmSnapshotData, p.join(arm64, 'vm_isolate_snapshot.bin'));
@@ -696,6 +701,17 @@ void main() {
 
         _writeHostArtifacts(arm64, windowsArm.paths.executableName);
         await engine.ensureArtifactsAvailable();
+      });
+
+      test('missing or malformed Windows SDK Dart falls back to the host', () {
+        final dart = File(windowsCache(sdkOnly: true).dart);
+        String platform() =>
+            windowsArmTools.engineCacheDirectory(sdkDart: dart.path);
+        expect(platform(), 'windows-arm64');
+        writeWindowsSdkWithX64Artifacts(0); // Unknown COFF machine.
+        expect(platform(), 'windows-arm64');
+        dart.writeAsBytesSync([0x4d, 0x5a]); // Truncated MZ header.
+        expect(platform(), 'windows-arm64');
       });
 
       test('requires the selected simulator slice', () async {

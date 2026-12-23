@@ -33,7 +33,7 @@ final class MacOSNativeHostTools<T extends MacOSHostInterface>
   }
 
   @override
-  String engineCacheDirectory({String? sdkRoot}) => 'darwin-x64';
+  String engineCacheDirectory({String? sdkDart}) => 'darwin-x64';
   @override
   bool get flutterManagesIosEngineArtifacts => true;
   @override
