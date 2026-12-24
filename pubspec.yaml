@@ -18,6 +18,6 @@ workspace:
   - tool/repo_analyzer
 
 dev_dependencies:
-  analyzer: 14.7.0
+  analyzer: 14.8.0
   arxdeus_lints: ^1.0.1
   meta: ^1.19.0
