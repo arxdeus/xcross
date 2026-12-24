@@ -310,9 +310,7 @@ final class OmnisetteAnisetteProvider implements AnisetteProvider {
       }),
     );
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw AppleError(
-        'Omnisette get_headers failed (HTTP ${response.statusCode})',
-      );
+      throw _httpFailure('get_headers', response.statusCode);
     }
     final Object? decoded;
     try {
@@ -339,14 +337,19 @@ final class OmnisetteAnisetteProvider implements AnisetteProvider {
     );
   }
 
+  static AppleError _httpFailure(String call, int statusCode) {
+    final message = 'Omnisette $call failed (HTTP $statusCode)';
+    return statusCode >= 500
+        ? AnisetteServerError(message)
+        : AppleError(message);
+  }
+
   Future<({String clientInfo, String userAgent})> _fetchClientInfo() async {
     final cached = _clientInfo;
     if (cached != null) return cached;
     final response = await _http.get(Uri.parse('$_baseUrl/v3/client_info'));
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw AppleError(
-        'Omnisette client_info failed (HTTP ${response.statusCode})',
-      );
+      throw _httpFailure('client_info', response.statusCode);
     }
     final Object? decoded;
     try {
