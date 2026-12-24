@@ -122,8 +122,15 @@ final class KotlinNativeCaches {
           'static_cache',
           '-Xadd-cache=${node.path}',
           '-Xcache-directory=$staging',
+          // Since 2.5.0 konanc drops default platform libraries that nothing
+          // references, then rejects their `-Xcached-library` ("cache not
+          // applied"). Manifests can list unused ones: CFCGTypes names posix.
+          // Libraries passed with `-library` are always kept.
           for (final dependency in transitive) ...[
-            if (!dependency.fromDistribution) ...['-library', dependency.path],
+            if (dependency.uniqueName != 'stdlib') ...[
+              '-library',
+              dependency.path,
+            ],
             '-Xcached-library=${dependency.path},${dependency.cachePath}',
           ],
         ],

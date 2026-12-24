@@ -27,8 +27,7 @@ final class KlibCacheNode {
   /// changed library (or a changed dependency, or compiler) gets a new one.
   final String cacheRoot;
 
-  /// stdlib and platform libraries: the compiler resolves those from its own
-  /// distribution, so they are never passed with `-library`.
+  /// stdlib and platform libraries, which come with the compiler.
   final bool fromDistribution;
 
   String get cachePath => p.join(cacheRoot, '$uniqueName-cache');

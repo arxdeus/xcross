@@ -365,13 +365,25 @@ void main() {
             '-Xoverride-konan-properties=${fixture.prepared.konanPropertyOverrides}',
           ),
         );
-        // Its project dependency is passed as a library and as a cache; the
-        // distribution's own libraries only as caches.
-        expect(libB, containsAllInOrder(['-library', fixture.libA]));
-        expect(libB.where((a) => a == '-library'), hasLength(1));
         final byName = {
           for (final node in plan.libraries) node.uniqueName: node,
         };
+        // Every cached dependency but stdlib is also passed as a library:
+        // Kotlin 2.5 rejects the cache of a platform library it loaded by
+        // default and found unused.
+        expect(libB, containsAllInOrder(['-library', fixture.libA]));
+        for (final call in calls.take(5)) {
+          final cached = {
+            for (final argument in call)
+              if (argument.startsWith('-Xcached-library='))
+                argument.substring(17).split(',').first,
+          };
+          final passed = {
+            for (var i = 0; i + 1 < call.length; i++)
+              if (call[i] == '-library') call[i + 1],
+          };
+          expect(passed, cached.difference({byName['stdlib']!.path}));
+        }
         for (final name in [
           'stdlib',
           'org.jetbrains.kotlin.native.platform.Foundation',
