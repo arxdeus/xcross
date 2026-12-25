@@ -1422,14 +1422,24 @@ let package = Package(
                       ).readAsStringSync(),
                     )
                     as Map<String, dynamic>;
-            final adapter = p.join(
-              p.dirname(platforms),
-              innerHost.paths.executableName('xcross-ibtool'),
-            );
-            expect(File(adapter).existsSync(), isTrue);
             for (final section in ['DefaultProperties', 'CustomProperties']) {
               final properties = settings[section] as Map<String, dynamic>;
-              expect(properties['IBC_EXEC'], adapter.replaceAll(r'\', '/'));
+              expect(properties['ENABLE_ON_DEMAND_RESOURCES'], 'NO');
+              expect(
+                properties['ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS'],
+                'NO',
+              );
+              for (final (setting, tool) in const [
+                ('IBC_EXEC', 'xcross-ibtool'),
+                ('ASSETCATALOG_EXEC', 'xcross-actool'),
+              ]) {
+                final adapter = p.join(
+                  p.dirname(platforms),
+                  innerHost.paths.executableName(tool),
+                );
+                expect(File(adapter).existsSync(), isTrue, reason: adapter);
+                expect(properties[setting], adapter.replaceAll(r'\', '/'));
+              }
             }
             expect(arguments, isNot(contains('--swift-sdk')));
             expect(

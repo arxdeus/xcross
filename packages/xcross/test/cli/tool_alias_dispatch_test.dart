@@ -2,6 +2,7 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -15,23 +16,23 @@ import 'package:test/test.dart';
 import 'package:xcross/src/shared/tool/mach_o_slices.dart';
 import 'package:xcross/src/shared/tool/tool_alias_operation.dart';
 
+import '../apple/asset_catalog/car/assets_car_writer_test.dart';
 import '../log_fixture.dart';
 import 'runtime_fixture.dart';
 
 void main() {
-  group('Swift Build ibtool', () {
-    const marker = {'XCROSS_SWIFT_BUILD_IBTOOL': '1'};
+  void versionProbes(String tool, Map<String, String> marker) {
     for (final (windows, probe) in const [
       (true, ['--version']),
       (true, ['--version', '--output-format', 'xml1']),
       (false, ['--version', '--output-format', 'xml1']),
     ]) {
-      final name = windows ? 'xcross-ibtool.exe' : 'xcross-ibtool';
+      final name = windows ? '$tool.exe' : tool;
       test('$name $probe reports its basename in the version plist', () async {
         final runner = windows ? windowsAliasRunner() : testRuntime().runner;
         final code = await ToolAliasOperation(runner).run(
           probe,
-          executablePath: windows ? r'C:\bin\xcross-ibtool.exe' : '/bin/xcross',
+          executablePath: windows ? 'C:\\bin\\$name' : '/bin/xcross',
           environment: windows ? const {} : marker,
         );
         expect(code, 0);
@@ -49,6 +50,11 @@ void main() {
         );
       });
     }
+  }
+
+  group('Swift Build ibtool', () {
+    const marker = {'XCROSS_SWIFT_BUILD_IBTOOL': '1'};
+    versionProbes('xcross-ibtool', marker);
 
     const options = [
       '--module',
@@ -114,6 +120,132 @@ void main() {
           ),
           <String, Object>{},
         );
+      },
+    );
+  });
+
+  group('Swift Build actool', () {
+    const marker = {'XCROSS_SWIFT_BUILD_ACTOOL': '1'};
+    versionProbes('xcross-actool', marker);
+
+    Future<int?> compile(List<String> args) =>
+        ToolAliasOperation(
+          Platform.isWindows ? windowsAliasRunner() : testRuntime().runner,
+        ).run(
+          args,
+          executablePath: Platform.isWindows
+              ? r'C:\bin\xcross-actool.exe'
+              : '/bin/xcross',
+          environment: Platform.isWindows ? const {} : marker,
+        );
+
+    String catalog(String root, String name) {
+      final path = p.join(root, '$name.xcassets');
+      File(p.join(path, '$name.colorset', 'Contents.json'))
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync('''
+{"colors":[{"idiom":"universal","color":{"color-space":"srgb",
+"components":{"red":"0.2","green":"0.4","blue":"0.6","alpha":"1"}}}]}
+''');
+      return path;
+    }
+
+    const target = ['--minimum-deployment-target', '15.0'];
+    test(
+      'merges catalogs into a variant car and writes both sidecars',
+      () async {
+        final temp = Directory.systemTemp.createTempSync('xcross actool ');
+        addTearDown(() => temp.deleteSync(recursive: true));
+        final output = p.join(temp.path, 'assetcatalog_output', 'thinned');
+        final dependencies = File(
+          p.join(temp.path, 'assetcatalog_dependencies_thinned'),
+        );
+        final partial = File(
+          p.join(temp.path, 'assetcatalog_generated_info.plist_thinned'),
+        );
+        final options = [
+          '--compile',
+          output,
+          '--output-format',
+          'human-readable-text',
+          '--notices',
+          '--warnings',
+          '--export-dependency-info',
+          dependencies.path,
+          '--output-partial-info-plist',
+          partial.path,
+          '--target-device',
+          'iphone',
+          '--target-device',
+          'ipad',
+          ...target,
+          '--platform',
+          'iphoneos',
+        ];
+        Future<BomTestReader> build(List<String> inputs) async {
+          expect(await compile([...inputs, ...options]), 0);
+          final file = File(p.join(output, 'Assets.car'));
+          expect(
+            PropertyListSerialization.propertyListWithString(
+              partial.readAsStringSync(),
+            ),
+            <String, Object>{},
+          );
+          // ld64 records are an opcode and a NUL-terminated UTF-8 string.
+          final bytes = dependencies.readAsBytesSync();
+          expect(bytes.first, 0);
+          final versionEnd = bytes.indexOf(0, 1);
+          expect(versionEnd, greaterThan(1));
+          expect(bytes.skip(versionEnd + 1), [
+            for (final input in inputs) ...[0x10, ...utf8.encode(input), 0],
+            0x40,
+            ...utf8.encode(file.path),
+            0,
+          ]);
+          return BomTestReader(file.readAsBytesSync());
+        }
+
+        final car = await build([
+          catalog(temp.path, 'Background'),
+          catalog(temp.path, 'Tint'),
+        ]);
+        expect(
+          [
+            for (final (key, _) in car.tree('FACETKEYS'))
+              String.fromCharCodes(key),
+          ],
+          ['Background', 'Tint'],
+        );
+        expect(car.tree('RENDITIONS'), hasLength(2));
+        expect(
+          String.fromCharCodes(car.variable('EXTENDED_METADATA'), 260, 264),
+          '15.0',
+        );
+
+        // Swift Build reuses this directory and links everything left in it.
+        final empty = Directory(p.join(temp.path, 'Empty.xcassets'))
+          ..createSync();
+        final rebuilt = await build([empty.path]);
+        expect(rebuilt.tree('FACETKEYS'), isEmpty);
+        expect(rebuilt.tree('RENDITIONS'), isEmpty);
+      },
+    );
+
+    test(
+      'rejects missing catalogs, compile settings and input directories',
+      () async {
+        final temp = Directory.systemTemp.createTempSync('xcross actool ');
+        addTearDown(() => temp.deleteSync(recursive: true));
+        final input = catalog(temp.path, 'Tint');
+        final output = ['--compile', p.join(temp.path, 'thinned')];
+        for (final args in [
+          [...output, ...target],
+          [input, ...target],
+          [input, ...output],
+          [input, p.join(temp.path, 'Missing.xcassets'), ...output, ...target],
+        ]) {
+          expect(await compile(args), 1, reason: args.join(' '));
+        }
       },
     );
   });
@@ -294,44 +426,36 @@ void main() {
     );
   });
 
-  test(
-    testOn: '!windows',
-    'runs dsymutil normally when the mapped executable exists',
-    () async {
-      final temp = Directory.systemTemp.createTempSync('xcross_dsymutil_');
-      addTearDown(() => temp.deleteSync(recursive: true));
-      final dsymutil = File(p.join(temp.path, 'dsymutil.exe'))
-        ..writeAsStringSync('fake');
-      var invoked = false;
+  test('runs dsymutil normally when the mapped executable exists', () async {
+    final temp = Directory.systemTemp.createTempSync('xcross_dsymutil_');
+    addTearDown(() => temp.deleteSync(recursive: true));
+    final dsymutil = File(p.join(temp.path, 'dsymutil.exe'))
+      ..writeAsStringSync('fake');
 
-      final code = await ToolAliasOperation(windowsAliasRunner()).run(
-        ['framework/Binary', '-o', 'framework.dSYM'],
-        executablePath: r'C:\prepared\bin\dsymutil.exe',
-        environment: {'XCROSS_APPLE_TOOL_DSYMUTIL': dsymutil.path},
-        run: (target, arguments) async {
-          invoked = true;
-          return 0;
-        },
-      );
+    final code = await ToolAliasOperation(windowsAliasRunner()).run(
+      ['framework/Binary', '-o', 'framework.dSYM'],
+      executablePath: p.join(temp.path, 'alias', 'dsymutil.exe'),
+      environment: {'XCROSS_APPLE_TOOL_DSYMUTIL': dsymutil.path},
+      run: (target, arguments) async {
+        expect(target, dsymutil.path);
+        return 7;
+      },
+    );
 
-      expect(code, 0);
-      expect(invoked, isTrue);
-    },
-  );
+    expect(code, 7);
+  });
 
   test('no-ops dsymutil instead of failing the build when the mapped '
       'executable does not exist', () async {
-    // The swift.org Windows LLVM installer's LLVM/bin ships ld64.lld.exe
-    // and llvm-strip.exe but no dsymutil.exe (confirmed against a real
-    // CI run). Kotlin/Native's MacOSBasedLinker calls dsymutil
-    // unconditionally after every framework link and fails the whole
-    // compile on a nonzero exit, so a missing dsymutil must not crash
-    // Process.start — it should degrade to a silent success instead.
+    // Kotlin/Native calls dsymutil even when the LLVM distribution omits it.
+    // Use an empty directory: the CI host may have a complete LLVM install.
+    final temp = Directory.systemTemp.createTempSync('xcross_dsymutil_');
+    addTearDown(() => temp.deleteSync(recursive: true));
     final code = await ToolAliasOperation(windowsAliasRunner()).run(
       ['framework/Binary', '-o', 'framework.dSYM'],
-      executablePath: r'C:\prepared\bin\dsymutil.exe',
-      environment: const {
-        'XCROSS_APPLE_TOOL_DSYMUTIL': r'C:\Program Files\LLVM\bin\dsymutil.exe',
+      executablePath: p.join(temp.path, 'alias', 'dsymutil.exe'),
+      environment: {
+        'XCROSS_APPLE_TOOL_DSYMUTIL': p.join(temp.path, 'dsymutil.exe'),
       },
       run: (_, _) async => fail('must not run a nonexistent executable'),
     );
@@ -418,7 +542,9 @@ void main() {
 ProcessRunner<WindowsHostInterface> windowsAliasRunner() {
   final fixture = testRuntime();
   return ProcessRunner<WindowsHostInterface>(
-    WindowsHost(fileSystem: fixture.host.fileSystem),
+    WindowsHost(
+      fileSystem: Platform.isWindows ? null : fixture.host.fileSystem,
+    ),
     log: fixture.log,
     stdinStream: const Stream.empty(),
     stdoutSink: testByteSink(),

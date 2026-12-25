@@ -18,10 +18,19 @@ import 'package:xcross/src/shared/swiftpm/swift_build_sdk.dart';
 const swiftBuildLinkerName = 'xcross-swiftbuild-link';
 @internal
 const swiftBuildLinkerVariable = 'XCROSS_SWIFT_BUILD_LINKER';
+
+/// A native executable on Windows, or a script marking its invocation on POSIX.
 @internal
-const swiftBuildIbtoolName = 'xcross-ibtool';
-@internal
-const swiftBuildIbtoolVariable = 'XCROSS_SWIFT_BUILD_IBTOOL';
+enum SwiftBuildResourceTool {
+  ibtool('IBC_EXEC', 'xcross-ibtool', 'XCROSS_SWIFT_BUILD_IBTOOL'),
+  actool('ASSETCATALOG_EXEC', 'xcross-actool', 'XCROSS_SWIFT_BUILD_ACTOOL');
+
+  const SwiftBuildResourceTool(this.setting, this.executable, this.variable);
+
+  final String setting;
+  final String executable;
+  final String variable;
+}
 
 /// iOS build settings for a workspace on Linux or Windows.
 @internal
@@ -73,7 +82,7 @@ final class SwiftBuildDestination {
     final identity = manifestCompilerPolicyDigest({
       'sdk': iosSdk,
       'tools': configuration,
-      'schema': 3,
+      'schema': 4,
     }).substring(0, 16);
     final root = paths.join(outputDir, '.xcross', 'swb-$identity');
     final adapter = paths.join(
@@ -81,10 +90,6 @@ final class SwiftBuildDestination {
       host.paths.executableName(swiftBuildLinkerName),
     );
     final toolPath = SwiftPmFilesystem.jsonPath(adapter);
-    final ibtool = paths.join(
-      root,
-      host.paths.executableName(swiftBuildIbtoolName),
-    );
     final projected = await prepareSwiftBuildSdk(
       host: host,
       artifactFileSystem: filesystem.artifactFileSystem,
@@ -101,7 +106,14 @@ final class SwiftBuildDestination {
         'GENERATE_INTERMEDIATE_TEXT_BASED_STUBS': 'NO',
         'COMPRESS_PNG_FILES': 'NO',
         'DEBUG_INFORMATION_FORMAT': 'dwarf',
-        'IBC_EXEC': SwiftPmFilesystem.jsonPath(ibtool),
+        // SwiftPM resources ship in the package bundle, not in asset packs
+        // or as generated Swift/Objective-C sources.
+        'ENABLE_ON_DEMAND_RESOURCES': 'NO',
+        'ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS': 'NO',
+        for (final tool in SwiftBuildResourceTool.values)
+          tool.setting: SwiftPmFilesystem.jsonPath(
+            paths.join(root, host.paths.executableName(tool.executable)),
+          ),
         'LD': toolPath,
         'LDPLUSPLUS': toolPath,
         'LIBTOOL': toolPath,
@@ -115,14 +127,16 @@ final class SwiftBuildDestination {
       executable: forwarder,
       configuration: jsonEncode(configuration),
     );
-    await hostPolicy.installSwiftPmTool(
-      host,
-      name: swiftBuildIbtoolName,
-      variable: swiftBuildIbtoolVariable,
-      directory: root,
-      executable: forwarder,
-      configuration: '{}',
-    );
+    for (final tool in SwiftBuildResourceTool.values) {
+      await hostPolicy.installSwiftPmTool(
+        host,
+        name: tool.executable,
+        variable: tool.variable,
+        directory: root,
+        executable: forwarder,
+        configuration: '{}',
+      );
+    }
     return SwiftBuildDestination._(
       platforms: paths.join(root, 'Platforms'),
       sdk: projected,
