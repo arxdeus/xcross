@@ -117,7 +117,8 @@ Future<int> runNativeXcrossCli(List<String> args) async {
     if (host is WindowsHostInterface && name == swiftBuildShellName) {
       return runSwiftBuildShell(host, executable, args);
     }
-    if (name == swiftBuildLinkerName || name == swiftBuildIbtoolName) {
+    if (name == swiftBuildLinkerName ||
+        SwiftBuildResourceTool.values.any((tool) => tool.executable == name)) {
       final runner = ProcessRunner(
         host,
         log: Log(

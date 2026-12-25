@@ -158,7 +158,10 @@ final class AppResourceCompiler {
     Set<AssetIdiom> deviceFamilies = const {AssetIdiom.iphone},
     String? carCacheDirectory,
   }) async {
-    var catalog = _readCatalogs(catalogs);
+    var catalog = AssetCatalogReader(
+      fileSystem,
+      paths,
+    ).readMerged(catalogs, onWarning: _warn);
     AppIconPlist? stagedIcons;
     String? accent;
     Map<String, Object?>? uiLaunchScreen;
@@ -257,27 +260,6 @@ final class AppResourceCompiler {
       uiLaunchScreen: uiLaunchScreen,
       storyboardCompiled: storyboardCompiled,
     );
-  }
-
-  AssetCatalog _readCatalogs(List<String> catalogs) {
-    if (catalogs.isEmpty) return const AssetCatalog(path: '');
-    final reader = AssetCatalogReader(fileSystem, paths);
-    final read = <AssetCatalog>[];
-    for (final path in catalogs) {
-      final result = reader.read(path);
-      final name = paths.basename(path);
-      for (final diagnostic in result.diagnostics) {
-        _warn('Asset catalog $name: $diagnostic');
-      }
-      if (result.skipped.isNotEmpty) {
-        _warn(
-          'Asset catalog $name: skipping ${result.skipped.join(', ')}; '
-          'xcross compiles image, color and app icon sets only.',
-        );
-      }
-      read.add(result.catalog);
-    }
-    return AssetCatalog.merge(catalogs.first, read);
   }
 
   LaunchScreenSpec? _readLaunchStoryboard(String storyboard) {

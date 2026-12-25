@@ -2,7 +2,6 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
@@ -10,6 +9,7 @@ import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/swiftpm/response_arguments.dart';
+import 'package:xcross/src/shared/swiftpm/swift_build_dependency_info.dart';
 import 'package:xcross/src/shared/swiftpm/swift_build_destination.dart';
 
 const _magic = '!<arch>\n';
@@ -127,16 +127,12 @@ Future<int> runSwiftBuildLinker({
       if (code != 0) return code;
       await fresh.rename(ioFile(output).path);
       if (dependency != null) {
-        await ioFile(dependency).writeAsBytes([
-          0,
-          ...utf8.encode('xcross'),
-          0,
-          for (final input in inputs) ...[0x10, ...utf8.encode(input), 0],
-          if (accessor != null) ...[0x10, ...utf8.encode(accessor.source), 0],
-          0x40,
-          ...utf8.encode(output),
-          0,
-        ]);
+        await ioFile(dependency).writeAsBytes(
+          swiftBuildDependencyInfo(
+            inputs: [...inputs, ?accessor?.source],
+            output: output,
+          ),
+        );
       }
       return 0;
     }

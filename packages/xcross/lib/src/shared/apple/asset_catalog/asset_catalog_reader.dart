@@ -58,6 +58,30 @@ final class AssetCatalogReader {
     'gcleaderboardset',
   };
 
+  /// Reads the catalogs of a single target in build phase order.
+  AssetCatalog readMerged(
+    List<String> catalogs, {
+    required void Function(String message) onWarning,
+  }) {
+    if (catalogs.isEmpty) return const AssetCatalog(path: '');
+    final parsed = <AssetCatalog>[];
+    for (final path in catalogs) {
+      final result = read(path);
+      final name = paths.basename(path);
+      for (final diagnostic in result.diagnostics) {
+        onWarning('Asset catalog $name: $diagnostic');
+      }
+      if (result.skipped.isNotEmpty) {
+        onWarning(
+          'Asset catalog $name: skipping ${result.skipped.join(', ')}; '
+          'xcross compiles image, color and app icon sets only.',
+        );
+      }
+      parsed.add(result.catalog);
+    }
+    return AssetCatalog.merge(catalogs.first, parsed);
+  }
+
   AssetCatalogReadResult read(String xcassetsPath) {
     final root = paths.absolute(xcassetsPath);
     final images = <ImageSetAsset>[];
