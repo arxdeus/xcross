@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:apple_developer_kit/composition/apple_host.dart';
 import 'package:apple_developer_kit/shared/appstoreconnect/asc_client.dart';
+import 'package:apple_developer_kit/shared/errors/errors.dart';
 import 'package:apple_developer_kit/shared/grandslam/anisette/anisette_provider.dart';
 import 'package:cli_kit/host/macos/macos_host.dart';
 import 'package:cli_kit/host/shared/posix_privileges.dart';
@@ -37,6 +38,7 @@ void main() {
       const HttpException('closed'),
       TimeoutException('slow'),
       const AppleApiError(503, 'unavailable'),
+      const AnisetteServerError('Omnisette client_info failed (HTTP 502)'),
     ]) {
       test('treats ${error.runtimeType} as unreachable', () {
         expect(SigningServiceUnavailable.isConnectivityFailure(error), isTrue);
@@ -53,6 +55,16 @@ void main() {
         expect(SigningServiceUnavailable.isConnectivityFailure(error), isFalse);
       });
     }
+  });
+
+  test('the offline reason blames a failing anisette server, not Apple', () {
+    final unavailable = SigningServiceUnavailable.unreachable(
+      const AnisetteServerError('Omnisette client_info failed (HTTP 502)'),
+      identity: null,
+    );
+    expect(unavailable.reason, contains('anisette server is failing'));
+    expect(unavailable.reason, contains('XCROSS_ANISETTE_URL'));
+    expect(unavailable.reason, isNot(contains('Apple Developer services')));
   });
 
   group('profile device coverage', () {

@@ -6,6 +6,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:apple_developer_kit/shared/appstoreconnect/asc_client.dart';
+import 'package:apple_developer_kit/shared/errors/errors.dart';
+import 'package:apple_developer_kit/shared/grandslam/anisette/omnisette_provider.dart';
 import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/auth/signing_session.dart';
@@ -31,7 +33,10 @@ final class SigningServiceUnavailable implements Exception {
     Object cause, {
     required SigningIdentity? identity,
   }) {
-    final reason = 'Apple Developer services are unreachable ($cause)';
+    final reason = cause is AnisetteServerError
+        ? 'The anisette server is failing ($cause); if this keeps happening, '
+              'switch servers with $kAnisetteUrlEnvVar'
+        : 'Apple Developer services are unreachable ($cause)';
     return SigningServiceUnavailable(
       reason: reason,
       message: '$reason.',
@@ -61,7 +66,8 @@ final class SigningServiceUnavailable implements Exception {
     http.ClientException() ||
     TlsException() ||
     HttpException() ||
-    TimeoutException() => true,
+    TimeoutException() ||
+    AnisetteServerError() => true,
     AppleApiError(:final statusCode) => statusCode >= 500,
     _ => false,
   };

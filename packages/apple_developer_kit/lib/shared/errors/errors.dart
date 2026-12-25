@@ -15,6 +15,12 @@ base class AppleError implements Exception {
   String toString() => message;
 }
 
+/// The anisette server answered with HTTP 5xx: it is failing, and neither the
+/// saved credentials nor the request are at fault.
+final class AnisetteServerError extends AppleError {
+  const AnisetteServerError(super.message);
+}
+
 /// Apple refused a request with HTTP 429. Authentication requests must not
 /// be replayed automatically, especially requests that send a two-factor code.
 final class AppleRateLimitError extends AppleError {

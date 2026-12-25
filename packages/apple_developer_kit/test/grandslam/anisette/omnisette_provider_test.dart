@@ -578,7 +578,25 @@ void main() {
 
     await expectLater(
       provider(client).fetchAnisetteHeaders(),
-      throwsA(isA<AppleError>()),
+      throwsA(isA<AnisetteServerError>()),
     );
+  });
+
+  test('only a 5xx from client_info is an anisette server error', () async {
+    await provisionedState();
+    for (final (status, isServerError) in [(502, true), (404, false)]) {
+      final client = MockClient((_) async => http.Response('', status));
+
+      await expectLater(
+        provider(client).fetchAnisetteHeaders(),
+        throwsA(
+          isA<AppleError>().having(
+            (error) => error is AnisetteServerError,
+            'server error',
+            isServerError,
+          ),
+        ),
+      );
+    }
   });
 }
