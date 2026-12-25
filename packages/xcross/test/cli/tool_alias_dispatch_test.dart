@@ -550,7 +550,9 @@ void main() {
 ProcessRunner<WindowsHostInterface> windowsAliasRunner() {
   final fixture = testRuntime();
   return ProcessRunner<WindowsHostInterface>(
-    WindowsHost(fileSystem: fixture.host.fileSystem),
+    WindowsHost(
+      fileSystem: Platform.isWindows ? null : fixture.host.fileSystem,
+    ),
     log: fixture.log,
     stdinStream: const Stream.empty(),
     stdoutSink: testByteSink(),
