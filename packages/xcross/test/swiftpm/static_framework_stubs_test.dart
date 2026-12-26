@@ -281,8 +281,8 @@ void main() {
     });
   });
 
-  test('embeds a binary product built from source (Windows)', () async {
-    // The Windows host resolves sentry-cocoa with EXPERIMENTAL_SPM_BUILDS=1:
+  test('embeds a binary product built from source', () async {
+    // Setting EXPERIMENTAL_SPM_BUILDS=1 opts in to sentry-cocoa's source build:
     // `Sentry` is built from source through a synthesized `_xcross_Sentry`
     // target, so no Sentry.framework sits in the products directory.
     final scratch = p.join(tmp.path, 'scratch');

@@ -5639,7 +5639,6 @@ module FirebaseFirestore {
           'GIT_CONFIG_VALUE_6': 'false',
           'GIT_CONFIG_KEY_7': 'core.longpaths',
           'GIT_CONFIG_VALUE_7': 'true',
-          'EXPERIMENTAL_SPM_BUILDS': '1',
         });
       },
     );
