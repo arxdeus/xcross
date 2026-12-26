@@ -602,7 +602,7 @@ let other: [SwiftSetting] = [.unsafeFlags(["-a"])]
         );
         return SwiftPmProcessPolicy(
           host: runtime.host,
-          hostPolicy: const _StoringHostPolicy(),
+          hostPolicy: const StoringHostPolicy(),
           runner: runtime.runner,
           tools: AppleToolShimResolver(
             runtime.target,
@@ -700,8 +700,8 @@ let other: [SwiftSetting] = [.unsafeFlags(["-a"])]
   });
 }
 
-final class _StoringHostPolicy extends PosixSwiftPmHostPolicy {
-  const _StoringHostPolicy();
+final class StoringHostPolicy extends PosixSwiftPmHostPolicy {
+  const StoringHostPolicy();
   @override
   List<String> get packagePrefix => const [];
   @override
