@@ -123,6 +123,75 @@ void main() {
     final result = await fetch(cache(total: tar.length), bytes);
     expect(File(p.join(result, 'b.m')).readAsStringSync(), 'def');
   });
+  group('archive links', () {
+    // The link order puts chained links before the links they depend on.
+    Archive framework() => Archive()
+      ..addFile(ArchiveFile.symlink('F.framework/F', 'Versions/Current/F'))
+      ..addFile(
+        ArchiveFile.symlink('F.framework/Headers', 'Versions/Current/Headers'),
+      )
+      ..addFile(ArchiveFile.symlink('F.framework/Versions/Current', 'A'))
+      ..addFile(ArchiveFile.symlink('F.framework/Missing', 'nowhere'))
+      ..addFile(ArchiveFile.symlink('F.framework/Loop', '.'))
+      ..addFile(
+        ArchiveFile.bytes('F.framework/Versions/A/F', utf8.encode('bin')),
+      )
+      ..addFile(
+        ArchiveFile.bytes(
+          'F.framework/Versions/A/Headers/F.h',
+          utf8.encode('header'),
+        ),
+      );
+    List<int> zip(Archive archive) => ZipEncoder().encode(archive);
+    List<int> tarGz(Archive archive) =>
+        gzip.encode(TarEncoder().encode(archive));
+
+    for (final (format, encode) in [('ZIP', zip), ('tar.gz', tarGz)]) {
+      test('$format links become copies', () async {
+        final result = p.join(
+          await fetch(cache(total: 1 << 16, count: 20), encode(framework())),
+          'F.framework',
+        );
+        String read(String path) =>
+            File(p.join(result, path)).readAsStringSync();
+        expect(read('F'), 'bin');
+        expect(read('Headers/F.h'), 'header');
+        expect(read('Versions/Current/Headers/F.h'), 'header');
+        for (final path in ['F', 'Headers', 'Versions/Current']) {
+          expect(FileSystemEntity.isLinkSync(p.join(result, path)), isFalse);
+        }
+        for (final path in ['Missing', 'Loop']) {
+          expect(
+            FileSystemEntity.typeSync(p.join(result, path)),
+            FileSystemEntityType.notFound,
+          );
+        }
+      });
+      test('$format links cannot leave the archive', () async {
+        for (final target in ['../../x', '/etc/passwd', 'C:/x', r'..\..\x']) {
+          final archive = files()
+            ..addFile(ArchiveFile.symlink('dir/link', target));
+          await expectLater(
+            fetch(cache(total: 1 << 16), encode(archive)),
+            throwsA(
+              isA<XcrossError>().having(
+                (e) => e.message,
+                'message',
+                contains('Unsafe archive link'),
+              ),
+            ),
+            reason: target,
+          );
+        }
+      });
+    }
+    test('copies count toward the extraction limits', () async {
+      await expectLater(
+        fetch(cache(count: 8), zip(framework())),
+        throwsA(isA<XcrossError>()),
+      );
+    });
+  });
   test('invalid archives and unsafe paths are rejected', () async {
     for (final bytes in [
       utf8.encode('plain'),

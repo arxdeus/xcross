@@ -127,7 +127,7 @@ end
 `ExampleKit` is a placeholder for a native dependency. xcross supplies Flutter and reuses discovered plugin packages. For other pods, including transitive dependencies:
 
 - **Local:** xcross looks for sources in `ios/Pods/ExampleKit` and metadata in `ios/Pods/Local Podspecs/ExampleKit.podspec.json` or `ExampleKit.podspec.json` / `ExampleKit.podspec` inside the source directory. Without local metadata, installed sources need a version in `ios/Podfile.lock` so xcross can fetch the matching spec.
-- **Remote:** xcross uses the public CocoaPods CDN for specs and caches downloaded sources. Supported sources are HTTPS ZIP or tar.gz archives and tagged HTTPS GitHub repositories without submodules.
+- **Remote:** xcross uses the public CocoaPods CDN for specs and caches downloaded sources. Supported sources are HTTPS ZIP or tar.gz archives and tagged HTTPS GitHub repositories without submodules. Symbolic links inside an archive become copies of the files they name.
 - **Versions:** numeric pins from the `PODS` section of `ios/Podfile.lock` must agree with the dependency constraints and installed specs. A conflict can fail the build.
 
 Supported inputs include source and header patterns, iOS deployment targets, system frameworks and libraries, resources, resource bundles and vendored XCFrameworks. Standalone vendored libraries and plain `.framework` directories are not supported. Mixed Objective-C and Swift targets that depend on each other can fail to compile.
