@@ -20,8 +20,11 @@ import 'package:darwin_sdk_kit/host/shared/darwin_toolchain_locations.dart';
 import 'package:darwin_sdk_kit/host/windows/windows_darwin_toolchain_locations.dart';
 import 'package:darwin_sdk_kit/shared/sdk/darwin_sdk_repository.dart';
 import 'package:darwin_sdk_kit/shared/toolchain/darwin_toolchain_resolver.dart';
+import 'package:darwin_sdk_kit/target/iphone/iphone_target.dart';
+import 'package:darwin_sdk_kit/target/simulator/simulator_target.dart';
 import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
+import 'package:path/path.dart' as p;
 import 'package:xcross/src/composition/flutter/host_flutter_feature_services.dart';
 import 'package:xcross/src/composition/flutter/ios_gen_snapshot.dart';
 import 'package:xcross/src/composition/host_operations.dart';
@@ -61,13 +64,19 @@ import 'package:xcross/src/shared/swiftpm/checkout.dart';
 import 'package:xcross/src/shared/swiftpm/checkout_manifest_normalizer.dart';
 import 'package:xcross/src/shared/swiftpm/manifest_compiler.dart';
 import 'package:xcross/src/shared/swiftpm/sdk_install_identity.dart';
+import 'package:xcross/src/shared/swiftpm/swiftpm_binary_artifact_preparer.dart';
+import 'package:xcross/src/shared/swiftpm/swiftpm_binary_artifact_store.dart';
+import 'package:xcross/src/shared/swiftpm/swiftpm_binary_target.dart';
 import 'package:xcross/src/shared/tool/tool_alias_operation.dart';
 import 'package:xcross/src/shared/tools/swiftpm_gate_operation.dart';
 import 'package:xcross/src/shared/update/release_lookup.dart';
 import 'package:xcross/src/shared/xcrun/cross_xcrun.dart';
 import 'package:xcross/src/shared/xcrun/xcrun_operation.dart';
 import 'package:xcross/src/target/iphone/sdk/iphone_sdk_metadata_platform.dart';
+import 'package:xcross/src/target/iphone/swiftpm/iphone_swiftpm_target.dart';
+import 'package:xcross/src/target/shared/swiftpm/swiftpm_target_policy.dart';
 import 'package:xcross/src/target/simulator/sdk/simulator_sdk_metadata_platform.dart';
+import 'package:xcross/src/target/simulator/swiftpm/simulator_swiftpm_target.dart';
 
 @internal
 final class WindowsXcrossHostContext
@@ -174,8 +183,50 @@ final class WindowsXcrossHostContext
       ),
       sourceNormalizer: parts.sourceNormalizer,
       run: run,
+      storeBinaryTarget: (target, configuration) =>
+          _storeBinaryTarget(runner, artifactFileSystem, target, configuration),
       log: log,
     );
+  }
+
+  Future<String> _storeBinaryTarget(
+    ProcessRunner<WindowsHostInterface> runner,
+    WindowsSwiftPmArtifactFileSystem artifactFileSystem,
+    SwiftPmRemoteBinaryTarget target,
+    SwiftPmManifestCompilerConfiguration configuration,
+  ) async {
+    final directory = configuration.binaryArtifactDirectory!;
+    final policies = <SwiftPmTargetPolicy<WindowsHostInterface>>[
+      IPhoneSwiftPmTarget(IPhoneTarget(host)),
+      SimulatorSwiftPmTarget(SimulatorTarget(host)),
+    ];
+    final preparer = SwiftPmBinaryArtifactPreparer(
+      policy: policies.singleWhere(
+        (policy) => policy.binaryArtifactDirectory == directory,
+      ),
+      transport: HttpSwiftPmArchiveTransport(
+        createClient: LocalHttp(
+          host,
+          createClient: createLocalHttpClient,
+        ).client,
+      ),
+      copyPolicy: WindowsSwiftPmArtifactCopyPolicy(
+        fileSystem: artifactFileSystem,
+        startProcess: (executable, arguments) async =>
+            RunnerBinaryCopyProcess(await runner.start(executable, arguments)),
+      ),
+      store: SwiftPmBinaryArtifactStore(
+        p.join(configuration.cacheRoot, 'swiftpm', directory),
+        host: host,
+        publicationCoordinator: SwiftPmPublicationCoordinator(
+          locks: FileSwiftPmPublicationLockProvider(artifactFileSystem),
+          pathKey: host.paths.pathKey,
+        ),
+        fileSystem: artifactFileSystem,
+      ),
+    );
+    final prepared = await preparer.prepare(target);
+    return prepared.entry.artifactPath;
   }
 
   @override

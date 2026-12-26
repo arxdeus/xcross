@@ -25,6 +25,10 @@ abstract interface class SwiftPmHostPolicy {
   List<String> get fingerprintArguments;
   List<String> get gitConfiguration;
   Map<String, String> get sourceEnvironment;
+
+  /// Whether xcross, rather than SwiftPM, downloads and extracts the binary
+  /// targets of resolved packages.
+  bool get storesBinaryTargets;
   Future<Map<String, String>> hostEnvironment();
 
   Future<bool> repairBuildPlan(

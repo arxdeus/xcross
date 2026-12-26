@@ -121,13 +121,18 @@ final class BinaryTargetDeclaration {
 
 @internal
 final class SwiftManifestParser {
-  SwiftManifestParser(this.source) : _code = _buildCodeMask(source);
+  SwiftManifestParser(this.source)
+    : _code = List.filled(source.length, true),
+      _comments = List.filled(source.length, false) {
+    _markStringsAndComments();
+  }
 
   static const _binaryTargetCall = '.binaryTarget';
   static const _recognizedArguments = {'name', 'url', 'checksum'};
 
   final String source;
   final List<bool> _code;
+  final List<bool> _comments;
 
   List<BinaryTargetDeclaration> binaryTargetDeclarations() {
     final declarations = <BinaryTargetDeclaration>[];
@@ -308,7 +313,7 @@ final class SwiftManifestParser {
 
   int _skipWhitespace(int start, int end) {
     var cursor = start;
-    while (cursor < end && _isWhitespace(source.codeUnitAt(cursor))) {
+    while (cursor < end && _isTrivia(cursor)) {
       cursor++;
     }
     return cursor;
@@ -316,11 +321,15 @@ final class SwiftManifestParser {
 
   int _skipTrailingWhitespace(int start, int end) {
     var cursor = end;
-    while (cursor > start && _isWhitespace(source.codeUnitAt(cursor - 1))) {
+    while (cursor > start && _isTrivia(cursor - 1)) {
       cursor--;
     }
     return cursor;
   }
+
+  /// Whether Swift ignores the character at [index] between tokens.
+  bool _isTrivia(int index) =>
+      _comments[index] || _isWhitespace(source.codeUnitAt(index));
 
   bool _isCodeRange(int start, int end) {
     for (var index = start; index < end; index++) {
@@ -329,8 +338,7 @@ final class SwiftManifestParser {
     return true;
   }
 
-  static List<bool> _buildCodeMask(String source) {
-    final code = List<bool>.filled(source.length, true);
+  void _markStringsAndComments() {
     var index = 0;
     while (index < source.length) {
       if (source.startsWith('//', index)) {
@@ -339,7 +347,8 @@ final class SwiftManifestParser {
         while (index < source.length && source[index] != '\n') {
           index++;
         }
-        _mask(code, commentStart, index);
+        _code.fillRange(commentStart, index, false);
+        _comments.fillRange(commentStart, index, true);
         continue;
       }
       if (source.startsWith('/*', index)) {
@@ -357,7 +366,8 @@ final class SwiftManifestParser {
             index++;
           }
         }
-        _mask(code, commentStart, index);
+        _code.fillRange(commentStart, index, false);
+        _comments.fillRange(commentStart, index, true);
         continue;
       }
 
@@ -382,12 +392,11 @@ final class SwiftManifestParser {
           }
           index++;
         }
-        _mask(code, stringStart, index);
+        _code.fillRange(stringStart, index, false);
         continue;
       }
       index++;
     }
-    return code;
   }
 
   static int _rawStringHashCount(String source, int start) {
@@ -429,10 +438,4 @@ final class SwiftManifestParser {
       character == 0x09 ||
       character == 0x0a ||
       character == 0x0d;
-
-  static void _mask(List<bool> code, int start, int end) {
-    for (var index = start; index < end; index++) {
-      code[index] = false;
-    }
-  }
 }

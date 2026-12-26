@@ -31,6 +31,21 @@ let targets: [Target] = [
     );
   });
 
+  test('reads arguments with comments beside them', () {
+    final checksum = List.filled(64, 'a').join();
+    final targets = SwiftPmBinaryTargetManifest.discover('''
+.binaryTarget(
+    // The static build
+    name: "Sentry", /* released */
+    url: /* zip */ "https://example.com/Sentry.zip",
+    checksum: "$checksum" //Sentry-Static
+)
+''');
+    expect(targets.single.name, 'Sentry');
+    expect(targets.single.url, Uri.parse('https://example.com/Sentry.zip'));
+    expect(targets.single.checksum, checksum);
+  });
+
   test('ignores binaryTarget text in comments and Swift strings', () {
     const source = r'''
 // .binaryTarget(name: "Comment", url: "https://x/Comment.zip", checksum: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")

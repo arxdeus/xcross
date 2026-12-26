@@ -42,6 +42,8 @@ abstract class PosixSwiftPmHostPolicy implements SwiftPmHostPolicy {
   @override
   Map<String, String> get sourceEnvironment => const {};
   @override
+  bool get storesBinaryTargets => false;
+  @override
   Future<Map<String, String>> hostEnvironment() async => const {};
   @override
   bool get captureBuildOutput => false;

@@ -12,6 +12,7 @@ import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/swiftpm/artifact_filesystem.dart';
 import 'package:xcross/src/shared/swiftpm/checkout_manifest_normalizer.dart';
 import 'package:xcross/src/shared/swiftpm/host_source_normalizer.dart';
+import 'package:xcross/src/shared/swiftpm/swiftpm_binary_target.dart';
 
 @internal
 const String manifestCompilerName = 'xcross-manifest-swiftc';
@@ -26,6 +27,15 @@ const String manifestCompilerLogVariable = 'XCROSS_MANIFEST_COMPILER_LOG';
 typedef SwiftPmManifestCompilerRun =
     Future<int> Function(String executable, List<String> arguments);
 
+/// Downloads and verifies [target] into the artifact store named by
+/// [configuration], returning the path of its `.xcframework`.
+@internal
+typedef SwiftPmBinaryTargetStore =
+    Future<String> Function(
+      SwiftPmRemoteBinaryTarget target,
+      SwiftPmManifestCompilerConfiguration configuration,
+    );
+
 @internal
 @immutable
 final class SwiftPmManifestCompilerConfiguration {
@@ -34,6 +44,7 @@ final class SwiftPmManifestCompilerConfiguration {
     required this.cacheRoot,
     required this.policy,
     this.consumedProducts = const {},
+    this.binaryArtifactDirectory,
   });
 
   factory SwiftPmManifestCompilerConfiguration.fromJson(
@@ -47,12 +58,17 @@ final class SwiftPmManifestCompilerConfiguration {
           in ((json['consumedProducts'] as Map?) ?? const {}).entries)
         key as String: (value as List).cast<String>(),
     },
+    binaryArtifactDirectory: json['binaryArtifactDirectory'] as String?,
   );
 
   final String compiler;
   final String cacheRoot;
   final String policy;
   final Map<String, List<String>> consumedProducts;
+
+  /// Store under `<cacheRoot>/swiftpm` for the remote binary targets of
+  /// checkouts, or null to leave them to SwiftPM.
+  final String? binaryArtifactDirectory;
 
   Map<String, Object?> toJson() => {
     'compiler': compiler,
@@ -62,6 +78,7 @@ final class SwiftPmManifestCompilerConfiguration {
       for (final key in consumedProducts.keys.toList()..sort())
         key: consumedProducts[key],
     },
+    'binaryArtifactDirectory': ?binaryArtifactDirectory,
   };
 }
 
@@ -85,6 +102,7 @@ final class SwiftPmManifestCompiler {
     required this.policy,
     required this.sourceNormalizer,
     required this.run,
+    this.storeBinaryTarget,
     this.log,
   });
 
@@ -92,6 +110,7 @@ final class SwiftPmManifestCompiler {
   final SwiftPmVendoredManifestPolicy policy;
   final SwiftPmHostSourceNormalizer sourceNormalizer;
   final SwiftPmManifestCompilerRun run;
+  final SwiftPmBinaryTargetStore? storeBinaryTarget;
   final void Function(String line)? log;
 
   Future<int> compile(
@@ -169,9 +188,45 @@ final class SwiftPmManifestCompiler {
       normalized,
       directory,
     );
-    return p.basename(p.dirname(directory)) == 'checkouts'
-        ? SwiftPmHostSourceNormalizer.removeUnsafeFlags(present)
-        : present;
+    if (p.basename(p.dirname(directory)) != 'checkouts') return present;
+    final linked = await _linkStoredBinaryTargets(
+      SwiftPmHostSourceNormalizer.removeUnsafeFlags(present),
+      directory: fileSystem.processPath(directory),
+      configuration: configuration,
+    );
+    return linked;
+  }
+
+  /// Points remote binary targets at xcross's artifact store.
+  ///
+  /// SwiftPM extracts every slice of every binary target in a package. On
+  /// Windows that fails without the symlink privilege as soon as an archive
+  /// has a macOS or Catalyst framework. The store extracts just the slice
+  /// this build links. SwiftPM still handles any target the store rejects.
+  Future<String> _linkStoredBinaryTargets(
+    String manifest, {
+    required String directory,
+    required SwiftPmManifestCompilerConfiguration configuration,
+  }) async {
+    final store = storeBinaryTarget;
+    if (store == null || configuration.binaryArtifactDirectory == null) {
+      return manifest;
+    }
+    final paths = <SwiftPmRemoteBinaryTarget, String>{};
+    for (final target in SwiftPmBinaryTargetManifest.discover(manifest)) {
+      try {
+        final artifact = await store(target, configuration);
+        final relative = p.relative(artifact, from: directory);
+        // SwiftPM resolves the path against the package, so another drive
+        // is out of reach.
+        if (p.isRelative(relative)) paths[target] = relative;
+      } on Object catch (error) {
+        log?.call('unstored ${target.name}: $error');
+      }
+    }
+    return paths.isEmpty
+        ? manifest
+        : SwiftPmBinaryTargetManifest.rewriteToLocalPaths(manifest, paths);
   }
 
   SwiftPmManifestOverlay? readOverlay(List<String> arguments) {
@@ -308,6 +363,7 @@ Future<void> writeManifestCompilerFile(
   final temporary = host.fileSystem.file(
     host.paths.ioPath('$path.$pid-${DateTime.now().microsecondsSinceEpoch}'),
   );
+  await temporary.parent.create(recursive: true);
   await temporary.writeAsString(contents, flush: true);
   await temporary.rename(file.path);
 }

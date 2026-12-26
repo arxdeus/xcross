@@ -102,6 +102,8 @@ final class WindowsSwiftPmHostPolicy implements SwiftPmHostPolicy {
   @override
   Map<String, String> get sourceEnvironment => const {};
   @override
+  bool get storesBinaryTargets => true;
+  @override
   bool get captureBuildOutput => runner.log.isVerbose;
 
   /// Prime the Swift importer before parallel compilation.
