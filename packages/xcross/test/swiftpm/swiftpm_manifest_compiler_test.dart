@@ -5,10 +5,12 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/host/linux/swiftpm/swiftpm_host_policy.dart';
 import 'package:xcross/src/host/macos/flutter/native_host_tools.dart';
+import 'package:xcross/src/host/shared/swiftpm/posix_swiftpm_host_policy.dart';
 import 'package:xcross/src/shared/swiftpm/apple_tool_shims.dart';
 import 'package:xcross/src/shared/swiftpm/manifest_compiler.dart';
 import 'package:xcross/src/shared/swiftpm/process_policy.dart';
@@ -221,6 +223,65 @@ void main() {
       isNot(contains('Missing')),
     );
     expect(File(_contents(remote)).readAsStringSync(), contains('Missing'));
+  });
+
+  test('links stored binary targets into checkout manifests', () async {
+    final checksum = List.filled(64, 'a').join();
+    String target(String name) =>
+        '.binaryTarget(name: "$name", '
+        'url: "https://example.com/$name.zip", checksum: "$checksum")';
+    final manifest = '[${target('Kit')}, ${target('Rejected')}]\n';
+    final stored = p.join(root.path, 'store', 'Kit.xcframework');
+    final requested = <String>[];
+    final storing = SwiftPmManifestCompiler(
+      fileSystem: _runtime.artifactFileSystem,
+      policy: _runtime.checkoutManifestNormalizer.policy,
+      sourceNormalizer: _runtime.sourceNormalizer,
+      log: log.add,
+      run: (_, _) async => 0,
+      storeBinaryTarget: (target, configuration) async {
+        requested.add(
+          '${configuration.binaryArtifactDirectory}/${target.name}',
+        );
+        if (target.name == 'Rejected') throw StateError('no iOS slice');
+        return stored;
+      },
+    );
+    Future<String> compile(
+      String directory,
+      String temp, {
+      String? store = 'artifacts',
+    }) async {
+      final package = Directory(p.join(root.path, directory))
+        ..createSync(recursive: true);
+      final path = p.join(package.path, 'Package.swift');
+      File(path).writeAsStringSync(manifest);
+      final arguments = invocation(manifest, temp: temp, manifestPath: path);
+      await storing.compile(
+        arguments,
+        SwiftPmManifestCompilerConfiguration(
+          compiler: compiler,
+          cacheRoot: p.join(root.path, 'cache'),
+          policy: 'a',
+          binaryArtifactDirectory: store,
+        ),
+      );
+      return File(_contents(arguments)).readAsStringSync();
+    }
+
+    final checkout = p.join('scratch', 'checkouts', 'kit');
+    final relative = p.join('..', '..', '..', 'store', 'Kit.xcframework');
+    expect(
+      await compile(checkout, 'one'),
+      '[.binaryTarget(name: "Kit", path: ${jsonEncode(relative)}), '
+      '${target('Rejected')}]\n',
+    );
+    expect(requested, ['artifacts/Kit', 'artifacts/Rejected']);
+    expect(log, contains(startsWith('unstored Rejected:')));
+
+    expect(await compile(checkout, 'two', store: null), manifest);
+    expect(await compile('local', 'three'), manifest);
+    expect(requested, hasLength(2));
   });
 
   test(
@@ -516,6 +577,75 @@ let other: [SwiftSetting] = [.unsafeFlags(["-a"])]
     },
   );
 
+  test(
+    testOn: '!windows',
+    'ties Windows manifests to one lifetime of the artifact store',
+    () async {
+      final bin = Directory(p.join(root.path, 'toolchain'))..createSync();
+      for (final tool in ['swift-package', 'swiftc']) {
+        File(p.join(bin.path, tool)).writeAsStringSync('tool');
+        _runtime.host.fileSystem.makeExecutable(p.join(bin.path, tool));
+      }
+      final xcross = p.join(root.path, 'xcross');
+      File(xcross).writeAsStringSync('xcross');
+      final cache = p.join(root.path, 'cache');
+      Future<Map<String, String>> resolve(
+        String? directory, [
+        Map<String, String> extra = const {},
+      ]) {
+        final runtime = testSwiftPmRuntime(
+          environment: {
+            ...Platform.environment,
+            'PATH': bin.path,
+            'XCROSS_CACHE_DIR': cache,
+            ...extra,
+          },
+        );
+        return SwiftPmProcessPolicy(
+          host: runtime.host,
+          hostPolicy: const StoringHostPolicy(),
+          runner: runtime.runner,
+          tools: AppleToolShimResolver(
+            runtime.target,
+            runtime.runner,
+            runtime.sdkRepository,
+            runtime.toolchainResolver,
+            hostTools: MacOSNativeHostTools(runtime.host, runtime.runner),
+            executable: xcross,
+          ),
+          binaryArtifactDirectory: directory,
+        ).swiftProcessEnvironment();
+      }
+
+      String? stored(Map<String, String> environment) =>
+          SwiftPmManifestCompilerConfiguration.fromJson(
+            jsonDecode(
+                  File(
+                    '${environment['SWIFT_EXEC_MANIFEST']!}.policy.json',
+                  ).readAsStringSync(),
+                )
+                as Map<String, Object?>,
+          ).binaryArtifactDirectory;
+
+      final device = await resolve('device');
+      expect(stored(device), 'device');
+      expect(await resolve('device'), device);
+      final simulator = await resolve('simulator');
+      expect(
+        simulator[manifestPolicyVariable],
+        isNot(device[manifestPolicyVariable]),
+      );
+      final source = await resolve('device', {'EXPERIMENTAL_SPM_BUILDS': '1'});
+      expect(stored(source), isNull);
+
+      Directory(p.join(cache, 'swiftpm', 'device')).deleteSync(recursive: true);
+      expect(
+        (await resolve('device'))[manifestPolicyVariable],
+        isNot(device[manifestPolicyVariable]),
+      );
+    },
+  );
+
   test('dispatches the manifest compiler through the tool alias', () async {
     final sidecar = p.join(root.path, 'policy.json');
     File(sidecar).writeAsStringSync(jsonEncode(configuration().toJson()));
@@ -569,6 +699,17 @@ let other: [SwiftSetting] = [.unsafeFlags(["-a"])]
       [compiler, '-version'],
     ]);
   });
+}
+
+@internal
+final class StoringHostPolicy extends PosixSwiftPmHostPolicy {
+  const StoringHostPolicy();
+  @override
+  List<String> get packagePrefix => const [];
+  @override
+  String get packageTool => 'swift-package';
+  @override
+  bool get storesBinaryTargets => true;
 }
 
 String _contents(List<String> arguments) {

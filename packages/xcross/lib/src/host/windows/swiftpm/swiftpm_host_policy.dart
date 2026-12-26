@@ -79,7 +79,7 @@ final class WindowsSwiftPmHostPolicy implements SwiftPmHostPolicy {
   @override
   List<String> get linkerArguments => const [];
   // Swift 6.4 on Windows can assert in IRGenDebugInfo for optimized
-  // SentrySwift. Keep -g but skip round-tripping debug types.
+  // packages such as SentrySwift. Keep -g but skip round-tripping debug types.
   @override
   List<String> get optimizedDebugInfoArguments => const [
     '-Xswiftc',
@@ -96,10 +96,13 @@ final class WindowsSwiftPmHostPolicy implements SwiftPmHostPolicy {
     'core.longpaths',
     'true',
   ];
+  // Binary targets link as they do in Xcode. Their experimental source builds
+  // can have a different API: sentry-cocoa 8 defines SDK_V9 there, which
+  // removes `-[SentryOptions integrations]` that sentry_flutter still calls.
   @override
-  Map<String, String> get sourceEnvironment => const {
-    'EXPERIMENTAL_SPM_BUILDS': '1',
-  };
+  Map<String, String> get sourceEnvironment => const {};
+  @override
+  bool get storesBinaryTargets => true;
   @override
   bool get captureBuildOutput => runner.log.isVerbose;
 

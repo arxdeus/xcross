@@ -78,6 +78,7 @@ SwiftPmFoundation<T> prepareSwiftPmFoundation<T extends PlatformHostInterface>({
     hostPolicy: hostPolicy,
     runner: runner,
     tools: tools,
+    binaryArtifactDirectory: policy.binaryArtifactDirectory,
   );
   final sourceRepair = SwiftPmSourceRepair<T>(
     filesystem: filesystem,

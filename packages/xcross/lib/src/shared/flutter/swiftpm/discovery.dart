@@ -67,6 +67,7 @@ final class SwiftPmDiscovery<T extends PlatformHostInterface> {
       add(argument);
     }
     add(hostPolicy.fingerprintArguments.join('\u0001'));
+    add(jsonEncode(hostPolicy.sourceEnvironment));
     for (final argument in extraSwiftBuildArguments) {
       add(argument);
     }

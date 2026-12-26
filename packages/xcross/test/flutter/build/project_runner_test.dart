@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:cli_kit/host/linux/linux_host.dart';
 import 'package:cli_kit/host/windows/windows_host.dart';
@@ -1210,6 +1211,31 @@ void main() {
       },
     );
 
+    test('aligns the string table llvm-strip leaves in the Runner', () async {
+      final binary = File(p.join(project.path, 'Stripped'))
+        ..writeAsStringSync('linked');
+      final builder = ProjectRunnerBuilder.withSeams(
+        testIPhoneRuntime(),
+        extractSymbols: (_, _) async => true,
+        locateStrip: () async => '/bin/llvm-strip',
+        runChecked: (_, _, {required label}) async =>
+            binary.writeAsBytesSync(_misalignedExecutable()),
+      );
+
+      await builder.extractAndStrip(
+        binary.path,
+        p.join(project.path, 'Stripped.dSYM'),
+      );
+
+      final bytes = binary.readAsBytesSync();
+      final offset = ByteData.sublistView(bytes).getUint32(120, Endian.little);
+      expect(offset, 136);
+      expect(
+        String.fromCharCodes(bytes, offset, offset + 8),
+        '\u0000a\u0000bcde\u0000',
+      );
+    });
+
     test(
       'ObjC-only build links with ld64.lld including compilerRtIos and -lc++',
       () async {
@@ -1619,4 +1645,30 @@ final class RunnerTestFileSystem implements HostFileSystemInterface {
   @override
   Future<void> createArchiveLink(String destination, String target) =>
       Link(destination).create(target);
+}
+
+/// An unsigned `MH_EXECUTE` whose string table starts at 132 and ends the
+/// file with a single NUL, so it can only be aligned by growing the file.
+Uint8List _misalignedExecutable() {
+  final bytes = Uint8List(140);
+  final data = ByteData.sublistView(bytes);
+  void u32(int at, int value) => data.setUint32(at, value, Endian.little);
+  u32(0, 0xfeedfacf);
+  u32(4, 0x0100000c); // CPU_TYPE_ARM64
+  u32(12, 2); // MH_EXECUTE
+  u32(16, 2); // ncmds
+  u32(20, 96); // sizeofcmds
+  u32(32, 0x19); // LC_SEGMENT_64
+  u32(36, 72);
+  bytes.setAll(40, '__LINKEDIT'.codeUnits);
+  data
+    ..setUint64(64, 0x4000, Endian.little) // vmsize
+    ..setUint64(72, 128, Endian.little) // fileoff
+    ..setUint64(80, 12, Endian.little); // filesize
+  u32(104, 0x2); // LC_SYMTAB
+  u32(108, 24);
+  u32(120, 132); // stroff
+  u32(124, 8); // strsize
+  bytes.setAll(132, '\u0000a\u0000bcde\u0000'.codeUnits);
+  return bytes;
 }

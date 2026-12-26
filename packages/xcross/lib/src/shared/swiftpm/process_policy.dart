@@ -19,11 +19,16 @@ final class SwiftPmProcessPolicy<T extends PlatformHostInterface> {
     required this.hostPolicy,
     required this.runner,
     required this.tools,
+    this.binaryArtifactDirectory,
   });
   final T host;
   final SwiftPmHostPolicy hostPolicy;
   final ProcessRunner<T> runner;
   final AppleToolShimResolver<T> tools;
+
+  /// The target's artifact store directory (see
+  /// `SwiftPmTargetPolicy.binaryArtifactDirectory`).
+  final String? binaryArtifactDirectory;
 
   /// Environment for iOS package builds, excluding host tools.
   Map<String, String> swiftBuildEnvironment(
@@ -173,6 +178,7 @@ final class SwiftPmProcessPolicy<T extends PlatformHostInterface> {
             cacheRoot: base.cacheRoot,
             policy: base.policy,
             consumedProducts: products,
+            binaryArtifactDirectory: base.binaryArtifactDirectory,
           ),
         ));
     return shimEnvironment;
@@ -241,6 +247,21 @@ final class SwiftPmProcessPolicy<T extends PlatformHostInterface> {
     final cacheRoot = configured != null && configured.isNotEmpty
         ? configured
         : paths.join(host.paths.cacheRoot, 'xcross');
+    final artifactDirectory =
+        hostPolicy.storesBinaryTargets && !sourceFallbackActive
+        ? binaryArtifactDirectory
+        : null;
+    final String? artifactStore;
+    try {
+      artifactStore = artifactDirectory == null
+          ? null
+          : await _binaryStoreIdentity(
+              paths.join(cacheRoot, 'swiftpm', artifactDirectory),
+            );
+    } on FileSystemException catch (error) {
+      runner.log.logTrace('manifest compiler unavailable: $error');
+      return null;
+    }
     final stat = forwarderFile.statSync();
     final policy = manifestCompilerPolicyDigest({
       'host': host.name,
@@ -251,6 +272,8 @@ final class SwiftPmProcessPolicy<T extends PlatformHostInterface> {
       ],
       'compiler': compiler,
       'manifestArguments': hostPolicy.manifestArguments,
+      'binaryArtifacts': ?artifactDirectory,
+      'binaryArtifactStore': ?artifactStore,
     });
     return (
       forwarder: forwarder,
@@ -258,8 +281,28 @@ final class SwiftPmProcessPolicy<T extends PlatformHostInterface> {
         compiler: compiler,
         cacheRoot: cacheRoot,
         policy: policy,
+        binaryArtifactDirectory: artifactDirectory,
       ),
     );
+  }
+
+  /// Identifies one lifetime of the artifact store at [directory].
+  ///
+  /// SwiftPM caches evaluated manifests outside xcross's cache, and they
+  /// name paths in the store. Deleting the store has to invalidate them.
+  Future<String> _binaryStoreIdentity(String directory) async {
+    final file = host.fileSystem.file(
+      host.paths.ioPath(host.paths.context.join(directory, 'store-id')),
+    );
+    if (!file.existsSync()) {
+      await writeManifestCompilerFile(
+        host,
+        host.paths.context.join(directory, 'store-id'),
+        '${DateTime.now().microsecondsSinceEpoch}-$pid',
+      );
+    }
+    final identity = await file.readAsString();
+    return identity;
   }
 
   Map<String, String> _processEnvironment({

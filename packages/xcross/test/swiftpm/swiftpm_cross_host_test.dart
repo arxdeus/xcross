@@ -31,10 +31,27 @@ void main() {
     final runtime = testWindowsSwiftPmRuntime(swiftEnvironment: environment);
     final resolved = await runtime.processPolicy.swiftProcessEnvironment();
     expect(resolved['SDKROOT'], r'C:\Swift\Windows.sdk');
-    expect(resolved['EXPERIMENTAL_SPM_BUILDS'], '1');
+    expect(resolved, isNot(contains('EXPERIMENTAL_SPM_BUILDS')));
     expect(resolved['GIT_TERMINAL_PROMPT'], '0');
-    expect(runtime.processPolicy.sourceFallbackActive, isTrue);
+    expect(runtime.processPolicy.sourceFallbackActive, isFalse);
     expect(environment.calls, 1);
+  });
+
+  test('links binary targets unless the user opts in to source builds', () {
+    // sentry-cocoa 8 builds from source with SDK_V9, which drops
+    // `-[SentryOptions integrations]` that sentry_flutter calls (#339).
+    expect(
+      testWindowsSwiftPmRuntime(
+        environment: const {},
+      ).processPolicy.sourceFallbackActive,
+      isFalse,
+    );
+    expect(
+      testWindowsSwiftPmRuntime(
+        environment: const {'EXPERIMENTAL_SPM_BUILDS': '1'},
+      ).processPolicy.sourceFallbackActive,
+      isTrue,
+    );
   });
 
   test('stops before SwiftPM when the host Swift environment fails', () async {
