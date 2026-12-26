@@ -10,6 +10,7 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/build/apple_native_helpers.dart';
 import 'package:xcross/src/shared/flutter/cocoapods/pod_files.dart';
+import 'package:xcross/src/shared/flutter/cocoapods/pod_framework_slice.dart';
 import 'package:xcross/src/shared/flutter/cocoapods/pod_spec.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/plugins/plugin_class_availability_scanner.dart';
@@ -93,18 +94,41 @@ Future<void> writePodPackage({
       fail('no vendored frameworks matched ${spec.vendoredFrameworks}.');
     }
     for (final binary in binaries) {
-      if (!binary.endsWith('.xcframework')) {
-        fail('expected a vendored .xcframework, found $binary.');
+      final isXcframework = binary.endsWith('.xcframework');
+      final isFramework = binary.endsWith('.framework');
+      if (!isXcframework && !isFramework) {
+        fail('expected a vendored .xcframework or .framework, found $binary.');
       }
       final name = p.basenameWithoutExtension(binary);
       if (!RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$').hasMatch(name)) {
-        fail('invalid XCFramework module name "$name".');
+        fail('invalid framework module name "$name".');
       }
-      final path = 'Frameworks/${p.basename(binary)}';
+      if (products.contains(name)) {
+        fail('more than one vendored framework is named "$name".');
+      }
+      final path = 'Frameworks/$name.xcframework';
       final directory = fileSystem.directory(p.join(root, binary));
-      if (!fileSystem.file(p.join(root, binary, 'Info.plist')).existsSync()) {
+      PodFrameworkSlice? slice;
+      if (isFramework) {
+        final executable = fileSystem.file(p.join(directory.path, name));
+        if (!executable.existsSync()) fail('missing $binary/$name.');
+        try {
+          slice = PodFrameworkSlice.read(await executable.readAsBytes());
+        } on FormatException catch (error) {
+          fail('cannot use $binary: ${error.message}.');
+        }
+        await write(
+          p.join(path, 'Info.plist'),
+          slice.xcframeworkInfoPlist(name),
+        );
+      } else if (!fileSystem
+          .file(p.join(directory.path, 'Info.plist'))
+          .existsSync()) {
         fail('missing $binary/Info.plist.');
       }
+      final contents = slice == null
+          ? path
+          : p.join(path, slice.libraryIdentifier, '$name.framework');
       await for (final entry in directory.list(
         recursive: true,
         followLinks: false,
@@ -114,8 +138,14 @@ Future<void> writePodPackage({
         }
         if (entry is File) {
           final relative = p.relative(entry.path, from: directory.path);
-          await copy(p.join(binary, relative), p.join(path, relative));
+          if (slice != null && relative == name) continue;
+          await copy(p.join(binary, relative), p.join(contents, relative));
         }
+      }
+      if (slice != null) {
+        final executable = fileSystem.file(p.join(destination, contents, name));
+        await executable.parent.create(recursive: true);
+        await executable.writeAsBytes(slice.bytes);
       }
       targets.add(
         '.binaryTarget(name: ${_quote(name)}, path: ${_quote(path)})',

@@ -11,6 +11,7 @@ import 'package:xcross/src/shared/flutter/cocoapods/pod_spec.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/plugins/plugin_class_availability_scanner.dart';
 
+import '../../support/mach_o_fixture.dart';
 import '../../support/test_file_system.dart';
 
 void main() {
@@ -236,6 +237,60 @@ void main() {
       ),
     );
     expect(read('Frameworks/Test.xcframework/Info.plist'), 'plist');
+  });
+  test('vendored framework is staged as an XCFramework', () async {
+    source('Vendor/Test.framework/Headers/Test.h', '// header');
+    source('Vendor/Test.framework/Info.plist', 'framework plist');
+    final arm64 = machO(platform: 2);
+    File(p.join(root.path, 'Vendor/Test.framework/Test')).writeAsBytesSync(
+      universal([
+        (x86CpuType, machO(cpuType: x86CpuType)),
+        (armCpuType, arm64),
+      ]),
+    );
+    await generate(
+      const PodSpec(name: 'Test', vendoredFrameworks: ['Vendor/*.framework']),
+    );
+    expect(
+      read('Package.swift'),
+      contains(
+        '.binaryTarget(name: "Test", path: "Frameworks/Test.xcframework")',
+      ),
+    );
+    const base = 'Frameworks/Test.xcframework';
+    const framework = '$base/ios-arm64/Test.framework';
+    expect(read('$base/Info.plist'), contains('<string>ios-arm64</string>'));
+    expect(read('$framework/Headers/Test.h'), '// header');
+    expect(read('$framework/Info.plist'), 'framework plist');
+    expect(
+      File(p.join(destination, framework, 'Test')).readAsBytesSync(),
+      arm64,
+    );
+  });
+  test('unusable vendored frameworks have pod diagnostics', () async {
+    source('Empty/Test.framework/Info.plist', '');
+    source('Intel/Test.framework/Info.plist', '');
+    File(
+      p.join(root.path, 'Intel/Test.framework/Test'),
+    ).writeAsBytesSync(machO(cpuType: x86CpuType));
+    source('Twice/A/Test.xcframework/Info.plist', '');
+    source('Twice/B/Test.xcframework/Info.plist', '');
+    for (final (pattern, message) in [
+      ('Empty/*.framework', 'Test.framework/Test.'),
+      ('Intel/*.framework', 'no arm64 slice'),
+      ('Twice/*/*.xcframework', 'more than one vendored framework'),
+    ]) {
+      await expectLater(
+        generate(PodSpec(name: 'Test', vendoredFrameworks: [pattern])),
+        throwsA(
+          isA<FlutterBuildError>().having(
+            (e) => e.message,
+            'message',
+            contains(message),
+          ),
+        ),
+      );
+    }
   });
   test(
     'missing sources and unsupported binary inputs have pod diagnostics',
