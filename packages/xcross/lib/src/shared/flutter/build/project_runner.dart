@@ -13,6 +13,7 @@ import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/asset_catalog/asset_catalog.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/asset_catalog_reader.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/swift_asset_symbols.dart';
+import 'package:xcross/src/shared/apple/build/apple_native_helpers.dart';
 import 'package:xcross/src/shared/apple/build/apple_native_toolchain.dart';
 import 'package:xcross/src/shared/apple/build/native_target_compiler.dart';
 import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
@@ -580,6 +581,13 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
       );
     }
     await _run(strip, ['-S', binary, '-o', binary], label: 'llvm-strip');
+    // Before LLVM 23, llvm-strip can leave a string table iOS 27 refuses to
+    // load. The bundle's signature refresher cannot relocate an executable.
+    await AppleNativeHelpers.alignMachOFile(
+      binary,
+      fileSystem: runtime.host.fileSystem,
+      log: runtime.runner.log,
+    );
   }
 
   Future<void> _run(
