@@ -5,6 +5,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/host/linux/swiftpm/swiftpm_host_policy.dart';
@@ -700,6 +701,7 @@ let other: [SwiftSetting] = [.unsafeFlags(["-a"])]
   });
 }
 
+@internal
 final class StoringHostPolicy extends PosixSwiftPmHostPolicy {
   const StoringHostPolicy();
   @override
