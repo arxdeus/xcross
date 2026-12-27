@@ -1,3 +1,12 @@
+## 2.4.2
+
+- `xcross auth` signs in again after Apple began rejecting correct passwords with `-20970` ("Your account information was entered incorrectly") and device identities with `-29004`. An identity saved by an older version is replaced the next time you run `xcross auth`. ([#344](https://github.com/arxdeus/xcross/pull/344))
+- Signing falls back to the cached provisioning profile when the anisette server answers with a 5xx error. The warning now names the anisette server as the cause and suggests changing it with `XCROSS_ANISETTE_URL`. ([#337](https://github.com/arxdeus/xcross/pull/337))
+- Widgets and other app extensions with a Swift `@main` no longer crash at launch. They start at `NSExtensionMain`, as in Xcode. ([#329](https://github.com/arxdeus/xcross/pull/329))
+- Flutter apps using `sentry_flutter` no longer crash with an unrecognized selector when built on Windows. SwiftPM packages there now link their released binary frameworks instead of experimental source builds, and extracting them does not need Developer Mode. ([#341](https://github.com/arxdeus/xcross/pull/341))
+- Flutter plugins and SwiftPM packages with asset catalogs now build on Windows and Linux instead of failing on a missing `actool`. ([#340](https://github.com/arxdeus/xcross/pull/340))
+- Compose debug builds with Kotlin 2.5.0 no longer fail with `cache not applied` while building dependency caches. ([#336](https://github.com/arxdeus/xcross/pull/336))
+
 ## 2.4.1
 
 - Flutter plugins with a Dart implementation, such as `shared_preferences`, keep working after a hot restart in `xcross flutter run` instead of failing with `MissingPluginException`. ([#327](https://github.com/arxdeus/xcross/pull/327))
