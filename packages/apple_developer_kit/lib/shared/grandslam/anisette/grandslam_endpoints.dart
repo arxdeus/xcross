@@ -12,6 +12,7 @@
 library;
 
 import 'package:apple_developer_kit/shared/errors/errors.dart';
+import 'package:apple_developer_kit/src/shared/grandslam/anisette/anisette_headers.dart';
 import 'package:apple_developer_kit/src/shared/http/apple_http_client.dart';
 import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
@@ -90,6 +91,8 @@ final class GrandSlamEndpoints {
   /// Sends a GrandSlam request with redirects disabled - a 3xx on these
   /// endpoints would mean credentials leaving Apple's hosts.
   ///
+  /// Adds [AnisetteHeaders.grandSlamClientHeaders] to [headers].
+  ///
   /// Do not reuse connections: after the akd client-info fix, Apple's GSA
   /// can return HTTP 429 on the SRP proof when init and complete share one
   /// connection. iLoader 2.3.3 fixed this by disabling reqwest's idle pool:
@@ -107,7 +110,8 @@ final class GrandSlamEndpoints {
     final request =
         http.Request(method, validateGrandSlamUrl(url, field: operation))
           ..followRedirects = false
-          ..persistentConnection = false;
+          ..persistentConnection = false
+          ..headers.addAll(AnisetteHeaders.grandSlamClientHeaders);
     if (headers != null) request.headers.addAll(headers);
     if (body != null) request.body = body;
 

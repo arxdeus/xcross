@@ -90,6 +90,8 @@ void main() {
             'akd/1.0 CFNetwork/978.0.7 Darwin/18.7.0',
           );
           expect(request.headers['X-MMe-Client-Info'], 'fake-client-info');
+          expect(request.headers['X-Apple-Client-App-Name'], 'Xcode');
+          expect(request.headers['X-Apple-I-SRL-NO'], 'C02LKHBBFD57');
 
           final envelope =
               PropertyListSerialization.propertyListWithString(request.body)
@@ -109,6 +111,7 @@ void main() {
           expect(cpd['X-Apple-I-MD-M'], 'fake-mid');
           expect(cpd['X-Apple-I-MD-RINFO'], 84215040);
           expect(cpd['X-Apple-I-SRL-NO'], 'C02LKHBBFD57');
+          expect(cpd['capp'], 'Xcode');
           expect(cpd['X-Apple-I-TimeZone'], 'UTC');
           expect(cpd['X-Apple-Locale'], 'en_US');
           expect(cpd['X-Mme-Device-Id'], 'fake-device-id');

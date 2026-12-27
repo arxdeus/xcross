@@ -33,8 +33,9 @@ const List<String> _srpProtocols = ['s2k', 's2k_fo'];
 /// `o=complete`'s `status-code` meaning "two-factor authentication first".
 const int _twoFactorRequiredStatus = 409;
 
-/// How many replacement device identities one login tries. Roughly half of
-/// all generated identities are refused, so six make a lockout unlikely.
+/// How many replacement device identities one login tries. One is enough to
+/// get rid of an identity provisioned by a release that sent no serial number;
+/// the rest are for refusals Apple does not explain.
 const int _maxIdentityReplacements = 6;
 
 /// GrandSlam rejected the client's `M1` (the server `hamk` did not
