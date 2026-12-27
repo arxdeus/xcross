@@ -115,6 +115,7 @@ void main() {
         expect(cpd['X-Apple-I-MD-M'], 'fake-mid');
         expect(cpd['X-Apple-I-MD-RINFO'], 84215040);
         expect(cpd['X-Apple-I-SRL-NO'], 'C02LKHBBFD57');
+        expect(cpd['capp'], 'Xcode');
         expect(cpd['X-Mme-Device-Id'], 'fake-device-id');
         expect(cpd, isNot(contains('X-Apple-I-Locale')));
         expect(cpd, isNot(contains('X-MMe-Client-Info')));

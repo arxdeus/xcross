@@ -175,6 +175,20 @@ xcross auth --apple-id you@example.com
 </details>
 
 <details>
+<summary>Apple ID login fails with <code>-20970</code> or <code>-29004</code> although the password is right</summary>
+
+Since late December 2026 Apple answers this way, before it checks the password, to sign-ins from xcross 2.4.1 and older. Update xcross and sign in again:
+
+```sh
+xcross update
+xcross auth --apple-id you@example.com
+```
+
+If `-20970` ("Your account information was entered incorrectly") remains, check the email address: Apple gives the same answer for an account that does not exist.
+
+</details>
+
+<details>
 <summary>Apple ID login rejected (<code>-80045</code>, <code>-80046</code>) or the anisette server is down</summary>
 
 Apple rejects clients whose anisette does not match. xcross uses the Omnisette server `https://mac-ani.jkcoxson.com` by default. Point it at another omnisette-server v3 deployment, self-hosted or public:

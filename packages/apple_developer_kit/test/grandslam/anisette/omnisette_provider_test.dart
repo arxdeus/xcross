@@ -465,6 +465,48 @@ void main() {
     },
   );
 
+  test(
+    'a replaced identity is provisioned anew and saved only on request',
+    () async {
+      await provisionedState();
+      final sockets = <FakeOmnisetteSocket>[];
+      final p = provider(
+        otpClient(),
+        connector: (uri) async {
+          final socket = handshakeSocket();
+          sockets.add(socket);
+          return socket;
+        },
+      );
+      final before = await p.fetchAnisetteHeaders();
+      expect(before['X-Mme-Device-Id'], _uuid);
+
+      p.replaceIdentity();
+      final after = await p.fetchAnisetteHeaders();
+      final again = await p.fetchAnisetteHeaders();
+
+      expect(sockets, hasLength(1));
+      expect(
+        sockets.single.sent.first,
+        isNot(contains('ABEiM0RVRneImaq7zN3u/w==')),
+      );
+      final newId = after['X-Mme-Device-Id'];
+      expect(newId, isNot(_uuid));
+      expect(again['X-Mme-Device-Id'], newId);
+      final untouched = await stateStore().load();
+      expect(untouched.localUserUid, _uuid);
+      expect(untouched.adiPb, _b64('adi.pb-bytes'));
+
+      await p.saveReplacedIdentity();
+
+      final saved = await stateStore().load();
+      expect(saved.localUserUid, newId);
+      expect(saved.adiPb, _b64('fresh-adi.pb'));
+      expect(saved.provisioned, isTrue);
+      expect(saved.anisetteServer, _baseUrl);
+    },
+  );
+
   test('a second rejection is reported instead of looping', () async {
     await provisionedState();
     var sockets = 0;
@@ -509,6 +551,34 @@ void main() {
       expect(saved.adiPb, _b64('adi.pb-bytes'));
     },
   );
+
+  test('every Apple request of a provisioning names the app and a serial '
+      'number, and the Omnisette server gets neither', () async {
+    final inner = otpClient();
+    final apple = <String>[];
+    final client = MockClient((request) async {
+      final names = request.headers.keys.map((name) => name.toLowerCase());
+      if (request.url.host == 'gsa.apple.com') {
+        apple.add('${request.url}');
+        // Without the serial number Apple refuses the identity (-29004).
+        expect(request.headers['X-Apple-I-SRL-NO'], 'C02LKHBBFD57');
+        expect(request.headers['X-Apple-Client-App-Name'], 'Xcode');
+      } else {
+        expect(names, isNot(contains('x-apple-i-srl-no')));
+        expect(names, isNot(contains('x-apple-client-app-name')));
+      }
+      return await http.Response.fromStream(
+        await inner.send(http.Request(request.method, request.url)),
+      );
+    });
+
+    await provider(
+      client,
+      connector: (uri) async => handshakeSocket(),
+    ).fetchAnisetteHeaders();
+
+    expect(apple, [_lookupUrl, _midStartUrl, _midFinishUrl]);
+  });
 
   test('client_info is fetched once and reused for the lookup', () async {
     await provisionedState();

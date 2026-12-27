@@ -28,10 +28,28 @@ const String _defaultCountry = 'US';
 @internal
 const String anisetteAkdUserAgent = 'akd/1.0 CFNetwork/978.0.7 Darwin/18.7.0';
 
+/// The app a sign-in claims to come from. Since 2026-12-25 GrandSlam answers
+/// `o=init` with -20970 ("account information was entered incorrectly") when
+/// a request names none, whatever the account.
+@internal
+const String grandSlamAppName = 'Xcode';
+
+/// The Mac serial number sent with every GrandSlam request, including the
+/// ones that provision a device identity: Apple refuses an identity
+/// provisioned without one (-29004).
+@internal
+const String grandSlamSerialNumber = 'C02LKHBBFD57';
+
 /// Builders for the `X-Apple-*`/`X-Mme-*` header sets GrandSlam requires.
 /// Every header name, spelling, and casing below is a protocol constant.
 @internal
 abstract final class AnisetteHeaders {
+  /// Headers every GrandSlam request carries, whatever its purpose.
+  static const Map<String, String> grandSlamClientHeaders = {
+    'X-Apple-Client-App-Name': grandSlamAppName,
+    'X-Apple-I-SRL-NO': grandSlamSerialNumber,
+  };
+
   /// Headers accompanying an authenticated GrandSlam request.
   @useResult
   static Map<String, String> buildAnisetteHeaders({

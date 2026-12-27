@@ -184,6 +184,8 @@ xcross auth --apple-id you@example.com \
 
 The provisioning state lives in `anisette-state.json`. Switching backend resets it, since provisioning material never transfers between servers.
 
+Apple refuses device identities provisioned by xcross 2.4.1 and older with `GrandSlam error -29004` before it checks the password. `xcross auth` then replaces the saved identity, trying up to six new ones, and saves the one that signs in.
+
 </details>
 
 > [!IMPORTANT]

@@ -8,6 +8,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:apple_developer_kit/shared/grandslam/anisette/omnisette_provider.dart';
+import 'package:apple_developer_kit/shared/grandslam/grandslam_response.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/cli/basic/auth_command.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
@@ -112,6 +113,16 @@ void main() {
         anisetteUrl: 'https://mac-ani.example.test',
       );
       expect(message, contains('unreachable'));
+    });
+
+    test('refused device identities suggest signing in again', () {
+      final message = AuthCommand.appleIdLoginFailureMessage(
+        const GrandSlamOperationError(-29004, 'environment mismatch'),
+        anisetteUrl: 'https://mac-ani.example.test',
+      );
+      expect(message, contains('GrandSlam error -29004'));
+      expect(message, contains('Sign in again'));
+      expect(message, contains('--anisette-url'));
     });
 
     test('non-connectivity remote failure stays short', () {

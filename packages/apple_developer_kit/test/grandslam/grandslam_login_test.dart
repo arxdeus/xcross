@@ -25,6 +25,7 @@ import 'dart:typed_data';
 import 'package:apple_developer_kit/shared/errors/errors.dart';
 import 'package:apple_developer_kit/shared/grandslam/anisette/grandslam_endpoints.dart';
 import 'package:apple_developer_kit/shared/grandslam/grandslam_login.dart';
+import 'package:apple_developer_kit/shared/grandslam/grandslam_response.dart';
 import 'package:apple_developer_kit/shared/grandslam/grandslam_two_factor.dart';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:http/http.dart' as http;
@@ -89,6 +90,8 @@ void main() {
             'akd/1.0 CFNetwork/978.0.7 Darwin/18.7.0',
           );
           expect(request.headers['X-MMe-Client-Info'], 'fake-client-info');
+          expect(request.headers['X-Apple-Client-App-Name'], 'Xcode');
+          expect(request.headers['X-Apple-I-SRL-NO'], 'C02LKHBBFD57');
 
           final envelope =
               PropertyListSerialization.propertyListWithString(request.body)
@@ -108,6 +111,7 @@ void main() {
           expect(cpd['X-Apple-I-MD-M'], 'fake-mid');
           expect(cpd['X-Apple-I-MD-RINFO'], 84215040);
           expect(cpd['X-Apple-I-SRL-NO'], 'C02LKHBBFD57');
+          expect(cpd['capp'], 'Xcode');
           expect(cpd['X-Apple-I-TimeZone'], 'UTC');
           expect(cpd['X-Apple-Locale'], 'en_US');
           expect(cpd['X-Mme-Device-Id'], 'fake-device-id');
@@ -250,6 +254,162 @@ void main() {
       );
       await grandSlam.login(username: 'TEST@Example.com', password: password);
       expect(seenUsername, 'test@example.com');
+    });
+  });
+
+  group('refused device identity', () {
+    const username = 'test@example.com';
+    const password = 'hunter2';
+
+    /// Answers `o=init` with the error codes in [initErrors] in turn, null
+    /// meaning success. `o=complete` asks for 2FA until a code is validated
+    /// if [needsTwoFactor].
+    ({GrandSlamClient client, List<Object?> operations}) scriptedClient(
+      List<int?> initErrors, {
+      bool needsTwoFactor = false,
+    }) {
+      final server = FakeGsaServer(username: username, password: password);
+      final operations = <Object?>[];
+      var inits = 0;
+      var twoFactorPending = needsTwoFactor;
+      final httpClient = MockClient((request) async {
+        if (request.url.toString() == _validateCodeUrl) {
+          twoFactorPending = false;
+          return http.Response('', 200);
+        }
+        if (request.url.toString() != _gsServiceUrl) {
+          return http.Response('', 200);
+        }
+        final envelope =
+            PropertyListSerialization.propertyListWithString(request.body)
+                as Map;
+        final req = (envelope['Request']! as Map).cast<String, Object?>();
+        operations.add(req['o']);
+        if (req['o'] == 'init') {
+          final error = inits < initErrors.length ? initErrors[inits] : null;
+          inits++;
+          if (error != null) {
+            return http.Response(
+              PropertyListSerialization.stringWithPropertyList({
+                'Response': {
+                  'Status': {'ec': error, 'em': 'refused'},
+                },
+              }),
+              200,
+            );
+          }
+          server.receiveClientPublicKey(_bytesOf(req['A2k']));
+          return http.Response(
+            _operationResponse({
+              'sp': server.selectedProtocol,
+              'c': 'cookie',
+              's': _bd(server.salt),
+              'i': server.iterations,
+              'B': _bd(server.serverPublicKeyBytes),
+            }),
+            200,
+          );
+        }
+        final result = server.verifyAndRespond(_bytesOf(req['M1']))!;
+        final spd = _encryptCbc(
+          result.sessionKey,
+          utf8.encode(
+            PropertyListSerialization.stringWithPropertyList({
+              'adsid': 'the-adsid',
+              'GsIdmsToken': 'token',
+              'sk': _bd(result.sessionKey),
+              'c': _bd(Uint8List.fromList([1])),
+              if (twoFactorPending) 'status-code': 409,
+            }),
+          ),
+        );
+        return http.Response(
+          _operationResponse({
+            'M2': _bd(result.hamk),
+            'spd': _bd(spd),
+            'np': _bd(
+              _negProto(
+                sessionKey: result.sessionKey,
+                selectedProtocol: server.selectedProtocol,
+                spd: spd,
+              ),
+            ),
+          }),
+          200,
+        );
+      });
+      return (
+        client: GrandSlamClient(
+          endpoints: _testEndpoints,
+          fetchAnisetteHeaders: _fakeAnisetteHeaders,
+          httpClient: httpClient,
+        ),
+        operations: operations,
+      );
+    }
+
+    Matcher throwsCode(int code) => throwsA(
+      isA<GrandSlamOperationError>().having((e) => e.code, 'code', code),
+    );
+
+    test('is replaced until o=init passes, then login completes', () async {
+      final fake = scriptedClient([-29004, -29004, null]);
+      var replacements = 0;
+
+      final loginData = await fake.client.login(
+        username: username,
+        password: password,
+        replaceDeviceIdentity: () async => replacements++,
+      );
+
+      expect(loginData.adsid, 'the-adsid');
+      expect(replacements, 2);
+      expect(fake.operations, ['init', 'init', 'init', 'complete']);
+    });
+
+    test('is reported after six replacements', () async {
+      final fake = scriptedClient(List.filled(20, -29004));
+      var replacements = 0;
+
+      await expectLater(
+        fake.client.login(
+          username: username,
+          password: password,
+          replaceDeviceIdentity: () async => replacements++,
+        ),
+        throwsCode(-29004),
+      );
+      expect(replacements, 6);
+      expect(fake.operations, hasLength(7));
+    });
+
+    test('other o=init errors do not replace the identity', () async {
+      final fake = scriptedClient([-20970]);
+
+      await expectLater(
+        fake.client.login(
+          username: username,
+          password: password,
+          replaceDeviceIdentity: () async => fail('must not be called'),
+        ),
+        throwsCode(-20970),
+      );
+      expect(fake.operations, ['init']);
+    });
+
+    test('is not replaced once a 2FA code was accepted', () async {
+      final fake = scriptedClient([null, -29004], needsTwoFactor: true);
+
+      await expectLater(
+        fake.client.login(
+          username: username,
+          password: password,
+          fetchTwoFactorCode: (mode) async => '123456',
+          replaceDeviceIdentity: () async => fail('must not be called'),
+        ),
+        throwsCode(-29004),
+      );
+      expect(fake.operations, ['init', 'complete', 'init']);
     });
   });
 
