@@ -16,4 +16,9 @@ final class GrandSlamOperationError extends AppleError {
     : super('GrandSlam error $code: $em');
 
   final int code;
+
+  /// "Possible environment mismatch": Apple refuses the device identity the
+  /// request was made with. The answer is stable per identity, so only a
+  /// different one can get past it.
+  static const int deviceIdentityRefused = -29004;
 }

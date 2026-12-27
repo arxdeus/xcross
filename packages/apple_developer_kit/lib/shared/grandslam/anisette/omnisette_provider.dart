@@ -141,6 +141,9 @@ final class OmnisetteAnisetteProvider implements AnisetteProvider {
   final OmnisetteSocketConnector _connector;
 
   AnisetteState? _state;
+
+  /// Whether [_state] is a replacement identity that is not saved yet.
+  bool _isReplacementUnsaved = false;
   GrandSlamEndpoints? _endpoints;
   ({String clientInfo, String userAgent})? _clientInfo;
 
@@ -186,8 +189,37 @@ final class OmnisetteAnisetteProvider implements AnisetteProvider {
     );
   }
 
+  /// Switches to a newly generated identity, for when Apple refuses the
+  /// current one. The saved state stays as it is until
+  /// [saveReplacedIdentity].
+  void replaceIdentity() {
+    _log.logTrace(
+      'Apple refused this device identity; trying a newly generated one.',
+    );
+    _isReplacementUnsaved = true;
+    _state = AnisetteState(
+      localUserUid: AnisetteState.generateUuidV4(),
+      providerId: kOmnisetteProviderId,
+      anisetteServer: _baseUrl,
+    );
+  }
+
+  /// Saves the identity [replaceIdentity] switched to, once Apple accepted a
+  /// sign-in with it. Does nothing if the identity was not replaced.
+  Future<void> saveReplacedIdentity() async {
+    final state = _state;
+    if (!_isReplacementUnsaved || state == null) return;
+    await _stateStore.save(state);
+    _isReplacementUnsaved = false;
+  }
+
   @override
   void close() => _http.close();
+
+  Future<void> _saveState(AnisetteState state) async {
+    if (!_isReplacementUnsaved) await _stateStore.save(state);
+    _state = state;
+  }
 
   Future<AnisetteState> _loadState() async {
     final loaded = _state ??= await _stateStore.load();
@@ -211,8 +243,7 @@ final class OmnisetteAnisetteProvider implements AnisetteProvider {
       providerId: kOmnisetteProviderId,
       anisetteServer: _baseUrl,
     );
-    await _stateStore.save(reset);
-    _state = reset;
+    await _saveState(reset);
     return reset;
   }
 
@@ -266,8 +297,7 @@ final class OmnisetteAnisetteProvider implements AnisetteProvider {
       adiPb: adiPb,
       anisetteServer: _baseUrl,
     );
-    await _stateStore.save(provisioned);
-    _state = provisioned;
+    await _saveState(provisioned);
     return provisioned;
   }
 

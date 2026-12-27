@@ -16,6 +16,7 @@ import 'dart:convert';
 import 'package:apple_developer_kit/shared/errors/errors.dart';
 import 'package:apple_developer_kit/shared/grandslam/anisette/grandslam_endpoints.dart';
 import 'package:apple_developer_kit/shared/grandslam/grandslam_login_data.dart';
+import 'package:apple_developer_kit/shared/grandslam/grandslam_response.dart';
 import 'package:apple_developer_kit/shared/grandslam/grandslam_two_factor.dart';
 import 'package:apple_developer_kit/src/shared/grandslam/grandslam_operation.dart';
 import 'package:apple_developer_kit/src/shared/grandslam/grandslam_two_factor.dart';
@@ -31,6 +32,10 @@ const List<String> _srpProtocols = ['s2k', 's2k_fo'];
 
 /// `o=complete`'s `status-code` meaning "two-factor authentication first".
 const int _twoFactorRequiredStatus = 409;
+
+/// How many replacement device identities one login tries. Roughly half of
+/// all generated identities are refused, so six make a lockout unlikely.
+const int _maxIdentityReplacements = 6;
 
 /// GrandSlam rejected the client's `M1` (the server `hamk` did not
 /// verify - almost always a wrong password), or two-factor was still
@@ -72,14 +77,21 @@ final class GrandSlamClient {
   ///
   /// [username] is lowercased first: GrandSlam requires the same lowercased
   /// value in both the `o=...` requests' `u` field and the SRP math.
+  ///
+  /// [replaceDeviceIdentity] is called when Apple refuses the device identity
+  /// before looking at the password. It must make the Anisette headers
+  /// callback use a new identity; `o=init` is then sent again. Without it the
+  /// refusal is thrown.
   Future<GrandSlamLoginData> login({
     required String username,
     required String password,
     FetchTwoFactorCode? fetchTwoFactorCode,
+    Future<void> Function()? replaceDeviceIdentity,
   }) => _authenticate(
     username: username.toLowerCase(),
     password: password,
     fetchTwoFactorCode: fetchTwoFactorCode,
+    replaceDeviceIdentity: replaceDeviceIdentity,
     isRetry: false,
   );
 
@@ -88,6 +100,7 @@ final class GrandSlamClient {
     required String password,
     required FetchTwoFactorCode? fetchTwoFactorCode,
     required bool isRetry,
+    Future<void> Function()? replaceDeviceIdentity,
   }) async {
     // Digest sequencing, read straight out of xtool's
     // `GrandSlamAuthenticateOperation.authenticate(isRetry:)`: the offered
@@ -97,7 +110,11 @@ final class GrandSlamClient {
       ..addString(_srpProtocols.join(','))
       ..addString('|');
 
-    final challenge = await _requestSrpInit(srp, username);
+    final challenge = await _requestAcceptedSrpInit(
+      srp,
+      username,
+      replaceDeviceIdentity: replaceDeviceIdentity,
+    );
     final payload = await _completeSrpProof(
       srp: srp,
       username: username,
@@ -125,6 +142,8 @@ final class GrandSlamClient {
       loginData: GrandSlamLoginData.fromDecryptedPlist(payload),
     );
 
+    // No identity replacement here: the two-factor code was accepted for the
+    // current identity.
     final loginData = await _authenticate(
       username: username,
       password: password,
@@ -132,6 +151,28 @@ final class GrandSlamClient {
       isRetry: true,
     );
     return loginData;
+  }
+
+  /// [_requestSrpInit], replacing the device identity while Apple refuses it.
+  Future<SrpChallenge> _requestAcceptedSrpInit(
+    SrpClient srp,
+    String username, {
+    required Future<void> Function()? replaceDeviceIdentity,
+  }) async {
+    for (var replacements = 0; ; replacements++) {
+      try {
+        // A refused request leaves the `srp` digest untouched, so it can be
+        // sent again as is.
+        return await _requestSrpInit(srp, username);
+      } on GrandSlamOperationError catch (e) {
+        if (e.code != GrandSlamOperationError.deviceIdentityRefused ||
+            replaceDeviceIdentity == null ||
+            replacements >= _maxIdentityReplacements) {
+          rethrow;
+        }
+      }
+      await replaceDeviceIdentity();
+    }
   }
 
   /// `o=init`: publishes `A`, learns the salt, iteration count, chosen

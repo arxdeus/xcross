@@ -19,6 +19,7 @@ import 'package:apple_developer_kit/shared/grandslam/anisette/anisette_provider.
 import 'package:apple_developer_kit/shared/grandslam/anisette/omnisette_provider.dart';
 import 'package:apple_developer_kit/shared/grandslam/app_token_exchange.dart';
 import 'package:apple_developer_kit/shared/grandslam/grandslam_login.dart';
+import 'package:apple_developer_kit/shared/grandslam/grandslam_response.dart';
 import 'package:apple_developer_kit/shared/grandslam/grandslam_session_store.dart';
 import 'package:apple_developer_kit/shared/grandslam/grandslam_two_factor.dart';
 import 'package:build_cli_annotations/build_cli_annotations.dart';
@@ -436,7 +437,7 @@ final class AuthCommand extends ParsedCommand<AuthArgs, void> {
     // Credentials before any await: keeps interactive stdin simple on Windows.
     final (:username, :password) = _readAppleIdCredentials(appleId);
 
-    final AnisetteProvider anisette = OmnisetteAnisetteProvider(
+    final anisette = OmnisetteAnisetteProvider(
       baseUrl: anisetteUrl,
       httpClient: createHttpClient(),
       hostServices: hostServices,
@@ -460,8 +461,10 @@ final class AuthCommand extends ParsedCommand<AuthArgs, void> {
           username: username,
           password: password,
           fetchTwoFactorCode: _promptTwoFactorCode,
+          replaceDeviceIdentity: () async => anisette.replaceIdentity(),
         ),
       );
+      await anisette.saveReplacedIdentity();
       tokenExchange = GrandSlamAppTokenExchange(
         httpClient: createHttpClient(),
         endpoints: endpoints,
@@ -507,6 +510,13 @@ final class AuthCommand extends ParsedCommand<AuthArgs, void> {
       return '$base\n'
           'That Omnisette server looks unreachable. Try another from $docs '
           'with --anisette-url (or $kAnisetteUrlEnvVar).';
+    }
+    if (error is GrandSlamOperationError &&
+        error.code == GrandSlamOperationError.deviceIdentityRefused) {
+      return '$base\n'
+          'Apple refused the generated device identities. Sign in again to '
+          'try new ones, or try another Omnisette server from $docs with '
+          '--anisette-url (or $kAnisetteUrlEnvVar).';
     }
     return base;
   }
