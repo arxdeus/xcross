@@ -253,6 +253,7 @@ final class InfoPlistPipeline {
         'UISceneClassName': 'UIWindowScene',
         'UISceneConfigurationName': scene.configurationName,
         'UISceneDelegateClassName': scene.delegateClass,
+        'UISceneStoryboardFile': ?scene.storyboard,
       },
     ];
     switch (scene.mode) {

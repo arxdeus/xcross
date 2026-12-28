@@ -34,6 +34,9 @@ final class PubspecInfoReader {
     return PubspecInfo(
       name: name,
       defaultFlavor: _valueOf<String>(flutter['default-flavor']),
+      uiSceneMigration: _valueOf<bool>(
+        _valueOf<YamlMap>(flutter['config'])?['enable-uiscene-migration'],
+      ),
       usesMaterialDesign: flutter['uses-material-design'] == true,
       assetEntries: _parseAssets(flutter['assets']),
       fonts: _parseFonts(flutter['fonts']),

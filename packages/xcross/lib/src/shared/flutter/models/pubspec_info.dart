@@ -18,6 +18,7 @@ final class PubspecInfo {
     this.directDependencies = const {},
     this.dependencies = const [],
     this.defaultFlavor,
+    this.uiSceneMigration,
     this.version,
   });
 
@@ -26,6 +27,9 @@ final class PubspecInfo {
 
   /// The SDK manifest's default when the CLI does not select a flavor.
   final String? defaultFlavor;
+
+  /// `flutter: config: enable-uiscene-migration:`, if set.
+  final bool? uiSceneMigration;
 
   /// [version] when it is a valid semantic version, as flutter_tools requires
   /// (`FlutterManifest.appVersion`); `null` otherwise.

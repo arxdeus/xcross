@@ -7,7 +7,9 @@ import 'package:darwin_sdk_kit/shared/sdk/darwin_sdk.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/dart_ios/native_runner_link.dart';
 import 'package:xcross/src/shared/flutter/build/project_runner.dart';
+import 'package:xcross/src/shared/flutter/build/project_runner_sources.dart';
 import 'package:xcross/src/shared/flutter/build/runner_shim.dart';
+import 'package:xcross/src/shared/flutter/build/ui_scene_migration.dart';
 import 'package:xcross/src/shared/flutter/build/xcode_configuration.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
 import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
@@ -52,6 +54,7 @@ final class FlutterArtifactLinker<T extends PlatformHostInterface>
       outputPrefix: 'xcross-flutter',
       projectRunnerBuilder: _projectRunnerBuilder,
     );
+    UiSceneMigration? migration;
     final projectRunner = await ProjectRunner.forRuntime(
       runtime,
       projectRoot: context.projectRoot,
@@ -59,6 +62,8 @@ final class FlutterArtifactLinker<T extends PlatformHostInterface>
       flavor: options.flavor,
       warnings: context.warnings,
       compile: native.compile,
+      migrate: (sources) async =>
+          migration = await _migrateToScenes(sources, native),
     ).build(usesMainStoryboard: () => native.mainStoryboard != null);
     final binary =
         projectRunner ??
@@ -82,8 +87,44 @@ final class FlutterArtifactLinker<T extends PlatformHostInterface>
       binary,
       sceneDelegateClass: projectRunner == null
           ? null
-          : native.generatedSceneDelegateClass,
+          : native.generatedSceneDelegateClass ??
+                (migration?.isMigrated ?? false
+                    ? UiSceneMigration.delegateClass
+                    : null),
     );
     return linked;
+  }
+
+  Future<UiSceneMigration?> _migrateToScenes(
+    ProjectRunnerSources sources,
+    NativeRunnerLink<T> native,
+  ) async {
+    final runtime = context.runtime;
+    final enabled = UiSceneMigration.isEnabled(
+      environment: runtime.runner.environmentValue(
+        runtime.runner.effectiveEnvironment,
+        UiSceneMigration.environmentKey,
+      ),
+      manifest: context.request.pubspec.uiSceneMigration,
+    );
+    if (!enabled ||
+        !UiSceneMigration.isSupported(
+          native.xcframework,
+          files: runtime.host.fileSystem,
+          paths: runtime.host.paths.context,
+        )) {
+      return null;
+    }
+    final migration = await UiSceneMigration.apply(
+      sources,
+      infoPlist: await native.infoPlist(),
+      outputDir: runtime.policy.buildDirectory(
+        context.projectRoot,
+        'xcross-flutter-uiscene',
+      ),
+      files: runtime.host.fileSystem,
+      paths: runtime.host.paths.context,
+    );
+    return migration;
   }
 }

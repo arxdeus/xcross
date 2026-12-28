@@ -138,6 +138,8 @@ xcross parses a subset of Ruby syntax rather than executing Ruby. For computed b
 
 By default xcross compiles the project's Runner target, including `AppDelegate.swift` and `SceneDelegate.swift` when present. Keep the Flutter plugin registration call in the project. xcross supplies a registrant for both SwiftPM and CocoaPods plugins in place of `GeneratedPluginRegistrant.m`.
 
+iOS 27 does not launch apps built with its SDK unless they use the UIScene lifecycle. `flutter build ios` migrates projects whose `AppDelegate` still matches Flutter's template by rewriting `AppDelegate` and `Info.plist`. xcross gives the app the same migration, but only for the build: your files stay as they are. If the project differs from the template, xcross warns and you migrate it by following [Flutter's guide](https://flutter.dev/to/uiscene-migration). To turn this off, set `enable-uiscene-migration: false` under `flutter: config:` in `pubspec.yaml`.
+
 If you set `XCROSS_RUNNER=shim`, the generic Objective-C runner replaces those sources. In that mode, initialize native SDKs in a plugin or from Dart.
 
 ### Other limits

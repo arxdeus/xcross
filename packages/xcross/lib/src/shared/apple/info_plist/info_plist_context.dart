@@ -25,6 +25,7 @@ final class ScenePolicy {
   const ScenePolicy.insertRole({
     required this.delegateClass,
     required this.configurationName,
+    this.storyboard,
   }) : mode = SceneManifestMode.insertRole;
 
   /// Replaces all of `UISceneConfigurations` with the application role
@@ -32,10 +33,14 @@ final class ScenePolicy {
   const ScenePolicy.replaceConfigurations({
     required this.delegateClass,
     required this.configurationName,
-  }) : mode = SceneManifestMode.replaceConfigurations;
+  }) : storyboard = null,
+       mode = SceneManifestMode.replaceConfigurations;
 
   final String delegateClass;
   final String configurationName;
+
+  /// The storyboard UIKit creates the scene's window from, if any.
+  final String? storyboard;
   final SceneManifestMode mode;
 }
 
