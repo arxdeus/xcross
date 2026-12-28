@@ -494,9 +494,34 @@ final class FixtureProcessHandler implements HostProcessInterface {
       }
       writeModule(productName);
     } else if (ctx.basename(packagePath) == 'xcode-swiftpm-deps') {
+      const plan = 'libAppPackageDependenciesLinkPlan.dylib';
       File(
-        paths.ioPath(ctx.join(outDir, 'libAppPackageDependencies.dylib')),
+        paths.ioPath(ctx.join(outDir, 'libAppPackageDependencies.a')),
+      ).writeAsStringSync('!<arch>\n');
+      File(
+        paths.ioPath(ctx.join(outDir, plan)),
       ).writeAsBytesSync(linkableMachODylib());
+      File(
+          paths.ioPath(
+            ctx.join(
+              ctx.dirname(ctx.dirname(outDir)),
+              'Intermediates.noindex',
+              'XCBuildData',
+              'deps.xcbuilddata',
+              'manifest.json',
+            ),
+          ),
+        )
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync(
+          jsonEncode({
+            'commands': {
+              'Ld plan': {
+                'args': ['clang', '-lz', '-o', ctx.join(outDir, plan)],
+              },
+            },
+          }),
+        );
       writeModule('AppPackageDependencies');
     }
 

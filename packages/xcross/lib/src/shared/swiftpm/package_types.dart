@@ -86,6 +86,7 @@ final class SwiftPmBuildResult {
     this.resourceBundlePaths = const [],
     this.resourceBundles = const [],
     this.podResources = const [],
+    this.linkedTargets = const {},
   });
 
   final String libraryPath;
@@ -112,6 +113,10 @@ final class SwiftPmBuildResult {
 
   /// Loose CocoaPods resources, destined for the application (not a bundle).
   final List<SwiftPmBundleResource> podResources;
+
+  /// Targets in the static library at [libraryPath], to tell which
+  /// [resourceBundles] the image linking it loads. Empty when unknown.
+  final Set<String> linkedTargets;
   final String? modulesDir;
 }
 

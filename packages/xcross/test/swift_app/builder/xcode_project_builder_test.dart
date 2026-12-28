@@ -687,27 +687,21 @@ OTHER_SWIFT_FLAGS[sdk=iphonesimulator*] = $(inherited) -D SIM_ONLY
       );
 
       expect(result.bundleId, 'com.example.wsapp');
+      // The packages are linked into the app, not embedded beside it.
+      final frameworks = Directory(ctx.join(result.outputPath, 'Frameworks'));
       expect(
-        File(
-          ctx.join(
-            result.outputPath,
-            'Frameworks',
-            'libAppPackageDependencies.dylib',
-          ),
-        ).existsSync(),
-        isFalse,
+        [
+          if (frameworks.existsSync())
+            for (final entry in frameworks.listSync()) ctx.basename(entry.path),
+        ].where((name) => name.contains('AppPackageDependencies')),
+        isEmpty,
       );
-      expect(
-        File(
-          ctx.join(
-            result.outputPath,
-            'Frameworks',
-            'AppPackageDependencies.framework',
-            'AppPackageDependencies',
-          ),
-        ).existsSync(),
-        isTrue,
-      );
+      final linked = [
+        for (final invocation in harness.processHandler.invocations)
+          for (final argument in invocation.arguments)
+            if (argument.endsWith('libAppPackageDependencies.a')) argument,
+      ];
+      expect(linked, isNotEmpty);
 
       // Verify synthesized SwiftPM deps manifest included both local & remote deps and ran release config.
       final swiftBuildCall = harness.processHandler.invocations.firstWhere(
@@ -1290,7 +1284,10 @@ PRODUCT_NAME = BaseName
                       'args': [
                         'clang',
                         '-o',
-                        c.join(outDir, 'libAppPackageDependencies.dylib'),
+                        c.join(
+                          outDir,
+                          'libAppPackageDependenciesLinkPlan.dylib',
+                        ),
                       ],
                     },
                   },
