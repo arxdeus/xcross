@@ -73,7 +73,7 @@ git clone https://github.com/arxdeus/xcross && cd xcross && ./install.sh --local
 
 ### التحقق من الإصدار
 
-تحمل كل أرشيف إصدار [شهادة إثبات منشأ بناء SLSA](https://docs.github.com/actions/security-for-github-actions/using-artifact-attestations) مرتبطة بالإيداع (commit) الذي بُني منه، بالإضافة إلى ملف جانبي `.sha256` وملف `SHA256SUMS.txt`:
+يحمل كل أرشيف إصدار [شهادة إثبات منشأ بناء SLSA](https://docs.github.com/actions/security-for-github-actions/using-artifact-attestations) مرتبطة بالإيداع (commit) الذي بُني منه، بالإضافة إلى ملف جانبي `.sha256` وملف `SHA256SUMS.txt`:
 
 ```sh
 gh attestation verify xcross-linux-x64.tar.gz \
@@ -89,7 +89,7 @@ xcross update --check   # is there a newer release?
 xcross update           # download, verify, and swap it in
 ```
 
-تثبيت إصدار على وسم (tag)، فرع، أو التزام محدّد: [التحديثات](docs/updates.md).
+تثبيت إصدار على وسم (tag)، أو فرع، أو إيداع محدّد: [التحديثات](docs/updates.md).
 
 ## البدء السريع
 
@@ -134,9 +134,9 @@ xcross auth --issuer-id <uuid> --key-id <id> --private-key AuthKey.p8
 ```
 
 > [!WARNING]
-> استخدم Apple ID ثانوي، وليس الأساسي. قد تعتبر Apple عمليات تسجيل الدخول من مضيفات غير Mac نشاطاً غير معتاد وتقوم بقفل الحساب.
+> استخدم Apple ID ثانويًا، وليس الأساسي. قد تعتبر Apple عمليات تسجيل الدخول من مضيفات غير Mac نشاطاً غير معتاد وتقوم بقفل الحساب.
 
-أي اعتمادات يجب اختيارها، خوادم anisette عن بُعد، والتوقيع دون اتصال: [المصادقة](docs/authentication.md).
+أي بيانات اعتماد يجب اختيارها، خوادم anisette عن بُعد، والتوقيع دون اتصال: [المصادقة](docs/authentication.md).
 
 ### 3. فحص مشروعك
 
@@ -257,8 +257,8 @@ roots:
 | `xcross inspect crash list` / `pull` | سرد أو حفظ تقارير الأعطال (crash reports) الخاصة بـ iPhone |
 | `xcross dn doctor` | [فحص SDK الخاص بـ DartNative وإعداد iOS](docs/dartnative-doctor.md) مع أو بدون مشروع |
 | `xcross dn install` | بناء (بوضع release افتراضيًا)، وتوقيع، وتثبيت تطبيق DartNative دون تشغيله |
-| `xcross dn build` / `run` | بناء `.app` أو `.ipa` من DartNative / تشغيله على iPhone (iOS 17+) مع إعادة تحميل فوري أثناء التصحيح (debug hot reload) |
-| `xcross flutter run` | بناء، وتوقيع، وتثبيت، وتشغيل، وإعادة تحميل فوري |
+| `xcross dn build` / `run` | بناء `.app` أو `.ipa` من DartNative / تشغيله على iPhone (iOS 17+) مع إعادة تحميل ساخن أثناء التصحيح (debug hot reload) |
+| `xcross flutter run` | بناء، وتوقيع، وتثبيت، وتشغيل، وإعادة تحميل ساخن |
 | `xcross flutter build` | بناء `.app` أو `.ipa` في وضع التصحيح (debug) أو التحليل (profile) أو الإصدار النهائي (release)، غير موقّع أو موقّع |
 | `xcross flutter install` | بناء (بوضع release افتراضيًا)، وتوقيع، وتثبيت دون مُصحّح (debugger) |
 | `xcross flutter precache` / `clean` | جلب مسبق لمكونات المحرك (engine artifacts) / مسح ذاكرة التخزين المؤقت الخاصة بـ xcross لهذا المشروع |
@@ -282,8 +282,8 @@ roots:
 | الموضوع | الصفحات |
 |---|---|
 | البدء | [مقدمة](docs/introduction.md) • [المتطلبات](docs/requirements.md) • [التثبيت](docs/installation.md) • [إعداد المضيف](docs/setup.md) • [Darwin SDK](docs/darwin-sdk.md) • [بداية سريعة](docs/quick-start.md) • [NixOS](docs/nixos.md) |
-| DartNative | [البدء](docs/dartnative.md) • [Doctor](docs/dartnative-doctor.md) • [البناء](docs/dartnative-build.md) • [التشغيل وإعادة التحميل الفوري](docs/dartnative-run.md) • [التثبيت](docs/dartnative-install.md) |
-| Flutter | [flutter run](docs/flutter-run.md) • [إعادة التحميل الفوري](docs/hot-reload.md) • [flutter build](docs/flutter-build.md) • [الإضافات](docs/flutter-plugins.md) • [flutter doctor](docs/flutter-doctor.md) |
+| DartNative | [البدء](docs/dartnative.md) • [Doctor](docs/dartnative-doctor.md) • [البناء](docs/dartnative-build.md) • [التشغيل وإعادة التحميل الساخن](docs/dartnative-run.md) • [التثبيت](docs/dartnative-install.md) |
+| Flutter | [flutter run](docs/flutter-run.md) • [إعادة التحميل الساخن](docs/hot-reload.md) • [flutter build](docs/flutter-build.md) • [الإضافات](docs/flutter-plugins.md) • [flutter doctor](docs/flutter-doctor.md) |
 | Compose Multiplatform | [نظرة عامة](docs/compose.md) • [كشف المشروع](docs/compose-project.md) • [البناء والتشغيل](docs/compose-run.md) • [مضيفات SwiftUI](docs/compose-swiftui.md) • [Kotlin/Native](docs/kotlin-native.md) |
 | Swift و Xcode | [تطبيقات Swift و Xcode](docs/swift.md) • [مشاريع Xcode الأصلية](docs/swift.md#native-xcode-projects) • [تطبيقات SwiftPM](docs/swift.md#swiftpm-apps) • [بناءات المحاكي](docs/swift.md#simulator-builds) |
 | الأجهزة | [الأجهزة](docs/devices.md) • [النفق](docs/tunnel.md) • [Wi-Fi](docs/wireless.md) • [التصحيح](docs/debugging.md) • [تكامل IDE](docs/ide-integration.md) |
@@ -300,9 +300,9 @@ roots:
 <details>
 <summary><b>هل أحتاج إلى جهاز Mac أو حساب Apple مدفوع؟</b></summary>
 
-يعمل xcross على Windows و Linux. أنت مسؤول وحيد عن الامتثال [لرخصة SDK الخاصة بـ Apple](https://www.apple.com/legal/sla/docs/xcode.pdf)، والتي تحظر استخدام iOS SDK على الأجهزة غير المملوكة لعلامة Apple التجارية.
+يعمل xcross على Windows و Linux. أنت المسؤول الوحيد عن الامتثال [لترخيص SDK الخاص بـ Apple](https://www.apple.com/legal/sla/docs/xcode.pdf)، الذي يحظر استخدام iOS SDK على أجهزة لا تحمل علامة Apple التجارية.
 
-حساب Apple ID مجاني يكفي للبناء والتوقيع والتشغيل على أجهزتك الخاصة. أما TestFlight، ومتجر App Store، وتسجيل الدخول عبر مفاتيح API فيحتاجون إلى برنامج مطوري Apple المدفوع.
+حساب Apple ID مجاني يكفي للبناء والتوقيع والتشغيل على أجهزتك الخاصة. أما TestFlight، ومتجر App Store، وتسجيل الدخول عبر مفاتيح API فتحتاج إلى برنامج مطوري Apple المدفوع.
 </details>
 
 <details>
@@ -341,7 +341,7 @@ roots:
 
 ## الدعم
 
-xcross مجاني ومفتوح المصدر. إذا وفّر لك جهاز Mac، فكّر في العطاء:
+xcross مجاني ومفتوح المصدر. إذا أغناك عن شراء جهاز Mac، ففكّر في رد الجميل:
 
 - **الإسهام** - نرحب بطلبات السحب (pull requests)، من تصحيح الأخطاء المطبعية إلى الميزات الجديدة.
 - **الإبلاغ** - هل وجدت خطأً أو ميزة ناقصة؟ [افتح مشكلة](https://github.com/arxdeus/xcross/issues).
