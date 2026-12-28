@@ -6,6 +6,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
@@ -16,6 +17,7 @@ import 'package:xcross/src/shared/apple/build/apple_native_helpers.dart';
 import 'package:xcross/src/shared/apple/build/apple_native_toolchain.dart';
 import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
 import 'package:xcross/src/shared/apple/lld_linker_version.dart';
+import 'package:xcross/src/shared/apple/mach_o.dart';
 import 'package:xcross/src/shared/apple/mach_o_dylib_list.dart';
 import 'package:xcross/src/shared/apple/mach_o_validator.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
@@ -1498,6 +1500,13 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
       );
       if (matched != null) await outputFile.writeAsBytes(matched, flush: true);
     }
+    if (runner.host.paths.context.style == p.Style.windows) {
+      final output = fs.file(request.outputBinaryPath);
+      final bytes = await output.readAsBytes();
+      if (repairWindowsSwiftRpath(bytes)) {
+        await output.writeAsBytes(bytes, flush: true);
+      }
+    }
     if (request.alignMachOLinkedit) {
       await AppleNativeHelpers.alignMachOFile(
         request.outputBinaryPath,
@@ -1506,6 +1515,40 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
       );
     }
     runner.makeExecutable(request.outputBinaryPath);
+  }
+
+  /// On Windows, swift-driver writes the `/usr/lib/swift` runtime search path
+  /// as `\usr\lib\swift`, which dyld cannot resolve. Fixes it in place and
+  /// returns whether [bytes] changed.
+  @visibleForTesting
+  static bool repairWindowsSwiftRpath(Uint8List bytes) {
+    const lcRpath = 0x8000001c;
+    const broken = r'\usr\lib\swift';
+    if (bytes.length < MachOConstants.headerSize64 ||
+        ByteData.sublistView(bytes).getUint32(0, Endian.little) !=
+            MachOConstants.magic64) {
+      return false;
+    }
+    final file = MachOFile.parse(
+      bytes,
+      invalid: (message) => throw FormatException(message),
+    );
+    var changed = false;
+    for (final command in file.commands) {
+      if (command.type != lcRpath || command.size <= 12) continue;
+      final start =
+          command.offset +
+          file.data.getUint32(command.offset + 8, Endian.little);
+      final path = file.nullTerminatedString(
+        start,
+        command.offset + command.size,
+        'rpath is not null-terminated',
+      );
+      if (path != broken) continue;
+      bytes.setAll(start, broken.replaceAll(r'\', '/').codeUnits);
+      changed = true;
+    }
+    return changed;
   }
 
   static void _appendDriverProductFlags(

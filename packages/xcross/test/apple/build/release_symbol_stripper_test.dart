@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
 import 'package:test/test.dart';
+import 'package:xcross/src/shared/apple/build/native_target_compiler.dart';
 import 'package:xcross/src/shared/apple/build/release_symbol_stripper.dart';
 
 import '../support/linkable_macho_fixture.dart';
@@ -69,5 +70,22 @@ void main() {
     expect(bytes.sublist(32, 80), original.sublist(32, 80));
     expect(bytes.sublist(80, 128), original.sublist(128, 176));
     expect(bytes.sublist(128, 176), everyElement(0));
+  });
+
+  test('repairs the Swift runtime path written with Windows separators', () {
+    final bytes = Uint8List(128);
+    final data = ByteData.sublistView(bytes)
+      ..setUint32(0, 0xfeedfacf, Endian.little)
+      ..setUint32(16, 1, Endian.little)
+      ..setUint32(20, 32, Endian.little)
+      ..setUint32(32, 0x8000001c, Endian.little)
+      ..setUint32(36, 32, Endian.little)
+      ..setUint32(40, 12, Endian.little);
+    bytes.setAll(44, r'\usr\lib\swift'.codeUnits);
+
+    expect(NativeTargetCompiler.repairWindowsSwiftRpath(bytes), isTrue);
+    expect(String.fromCharCodes(bytes, 44, 58), '/usr/lib/swift');
+    expect(data.getUint32(20, Endian.little), 32);
+    expect(NativeTargetCompiler.repairWindowsSwiftRpath(bytes), isFalse);
   });
 }
