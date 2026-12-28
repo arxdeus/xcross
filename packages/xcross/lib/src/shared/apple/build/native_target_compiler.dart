@@ -867,6 +867,8 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
         args.add('-l$library');
       }
     }
+    // The compiler drivers add it on their own.
+    if (request.matchAppleDylibList) args.add('-lSystem');
     if ((request.forceLinkCpp ||
             request.cxxFiles.isNotEmpty ||
             request.objcxxFiles.isNotEmpty) &&

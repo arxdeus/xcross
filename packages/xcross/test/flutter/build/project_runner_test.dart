@@ -1285,7 +1285,7 @@ void main() {
 
         expect(result, p.join(outputDir.path, 'Runner'));
         final linkCall = invocations.singleWhere((c) => c.label == 'ld64.lld');
-        expect(linkCall.args, contains('-lc++'));
+        expect(linkCall.args, containsAll(['-lobjc', '-lSystem', '-lc++']));
         expect(
           linkCall.args,
           containsAllInOrder([
