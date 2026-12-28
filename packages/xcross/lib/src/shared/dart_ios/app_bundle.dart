@@ -464,8 +464,6 @@ abstract base class DartIosAppBundle<T extends PlatformHostInterface> {
       context: context,
       contributor: DartIosInfoPlistContributor(
         vmServiceDiscovery: options.buildMode != FlutterBuildMode.release,
-        // Carry the app's own App Groups forward so the sign/install stage
-        // can provision them alongside its extensions'.
       ),
     );
     // Before storyboard stripping: a launch storyboard that cannot be
