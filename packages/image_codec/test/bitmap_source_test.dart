@@ -42,6 +42,27 @@ void main() {
     expect(_px(s, 1, 2), [100, 160, 60, 255]);
   });
 
+  test('palettes without alpha are opaque at every depth', () {
+    for (final format in [
+      img.Format.uint1,
+      img.Format.uint2,
+      img.Format.uint4,
+      img.Format.uint8,
+    ]) {
+      final image = img.Image(
+        width: 2,
+        height: 1,
+        format: format,
+        palette: img.PaletteUint8(2, 3)..setRgb(1, 200, 30, 60),
+      );
+      image.getPixel(1, 0).index = 1;
+      final s = BitmapSource.decode(img.encodePng(image), 'a.png');
+      expect(s.opaque, isTrue, reason: '$format');
+      expect(_px(s, 0, 0), [0, 0, 0, 255], reason: '$format');
+      expect(_px(s, 1, 0), [60, 30, 200, 255], reason: '$format');
+    }
+  });
+
   test('16-bit png is scaled, not truncated', () {
     final image = img.Image(
       width: 2,
