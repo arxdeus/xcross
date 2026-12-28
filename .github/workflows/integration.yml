@@ -87,7 +87,6 @@ jobs:
         id: plan
         if: steps.gate.outputs.run == 'true'
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           TESTED_SHA: ${{ steps.gate.outputs.sha }}
@@ -95,6 +94,12 @@ jobs:
           set -euo pipefail
           policy="$RUNNER_TEMP/ci-policy"
           mkdir -p "$policy"
+          # base.sha in the event stays behind when the base branch moves on.
+          # GitHub creates this merge commit, so its first parent is the base.
+          export BASE_SHA=''
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            BASE_SHA="$(git rev-parse --verify "$GITHUB_SHA^1")"
+          fi
           control="${BASE_SHA:-$GITHUB_SHA}"
           # Bootstrap the first deployment conservatively. Never narrow a PR
           # using its own version of the routing policy.

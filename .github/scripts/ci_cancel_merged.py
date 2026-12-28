@@ -31,10 +31,16 @@ def unfinished(pr, runs):
     return ids
 
 
-def cancel_merged(event, fetch, post):
-    pr = event['pull_request']
-    if event['action'] != 'closed' or pr['merged'] is not True:
+def merged_pull(sha, pulls):
+    """The pull request whose merge created the commit sha, if any."""
+    return next((pr for pr in pulls if pr['merged_at'] and pr['merge_commit_sha'] == sha), None)
+
+
+def cancel_merged(sha, fetch, post):
+    pr = merged_pull(sha, fetch('pulls?state=closed&sort=updated&direction=desc&per_page=50'))
+    if pr is None:
         return [], []
+    print(f"{sha} merged #{pr['number']}")
     queries = (dict(event='pull_request', branch=pr['head']['ref']), dict(event='issue_comment'))
     runs = [run for query in queries
             for run in fetch('actions/runs?' + urlencode(dict(query, per_page=100)))['workflow_runs']]
@@ -46,8 +52,6 @@ def cancel_merged(event, fetch, post):
 
 def main():
     repository = os.environ['GITHUB_REPOSITORY']
-    with open(os.environ['GITHUB_EVENT_PATH'], encoding='utf-8') as event_file:
-        event = json.load(event_file)
 
     def fetch(path):
         return json.loads(subprocess.check_output(['gh', 'api', f'repos/{repository}/{path}'], timeout=45))
@@ -56,7 +60,7 @@ def main():
         return subprocess.run(['gh', 'api', '--method', 'POST', f'repos/{repository}/{path}'],
                               timeout=30).returncode == 0
 
-    cancelled, failed = cancel_merged(event, fetch, post)
+    cancelled, failed = cancel_merged(os.environ['GITHUB_SHA'], fetch, post)
     print('Cancelled runs:', cancelled or 'none')
     # A run can finish between the listing and the request.
     failed = [run_id for run_id in failed if fetch(f'actions/runs/{run_id}')['status'] != 'completed']

@@ -1,31 +1,30 @@
 name: Cancel CI of merged PRs
 
 on:
-  # pull_request gives forks a read-only token. Nothing from the pull request
-  # is checked out or run here.
-  pull_request_target:
-    types: [closed]
+  # Every merge pushes to main. pull_request gives forks a read-only token, and
+  # GitHub blocks pull_request_target in public repositories by default.
+  push:
+    branches: [main]
 
 permissions: {}
 
 jobs:
   cancel:
     name: Cancel unfinished runs
-    if: github.event.pull_request.merged == true
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       actions: write
       contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /.github/scripts/ci_cancel_merged.py
-      - name: Cancel unfinished runs of this pull request
+      - name: Cancel unfinished runs of the merged pull request
         run: python3 -I .github/scripts/ci_cancel_merged.py
         env:
           GH_TOKEN: ${{ github.token }}

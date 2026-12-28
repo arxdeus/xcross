@@ -8,6 +8,7 @@ import re
 import shlex
 import subprocess
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -60,6 +61,53 @@ class PlanTests(unittest.TestCase):
         for event in ('workflow_dispatch', 'schedule', 'issue_comment'):
             full = ci_plan.plan(dict(env, GITHUB_EVENT_NAME=event), MANIFEST)
             self.assertTrue(full['flutter'] and full['compose'] and full['cases'])
+
+    def test_plan_uses_the_base_github_merged_into(self):
+        step = WORKFLOW.split('      - name: Select affected cases from the base policy\n')[1].split('\n\n')[0]
+        self.assertNotIn('pull_request.base.sha', step)
+        script = textwrap.dedent(step.split('        run: |\n')[1])
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / 'repo'
+
+            def git(*args):
+                return subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *args], cwd=repo,
+                                      check=True, capture_output=True, text=True).stdout.strip()
+
+            def commit(path, text):
+                (repo / path).parent.mkdir(parents=True, exist_ok=True)
+                (repo / path).write_text(text)
+                git('add', '-A')
+                git('commit', '-qm', path)
+                return git('rev-parse', 'HEAD')
+
+            repo.mkdir()
+            git('init', '-q', '-b', 'main')
+            commit('.github/scripts/ci_plan.py', Path(ci_plan.__file__).read_text())
+            commit('.github/ci/cases.json', MANIFEST.decode())
+            git('checkout', '-qb', 'pr')
+            head = commit('docs/a.md', 'a')
+            git('checkout', '-q', 'main')
+            base = commit('pubspec.yaml', 'main moved on after the PR was opened')
+            git('merge', '-q', '--no-ff', '-m', 'merge', 'pr')
+            merge = git('rev-parse', 'HEAD')
+
+            def plan(event, head):
+                output = Path(tmp) / 'outputs'
+                output.write_text('')
+                result = subprocess.run(['bash', '-c', script], cwd=repo, capture_output=True, text=True, env=dict(
+                    os.environ, GITHUB_EVENT_NAME=event, GITHUB_SHA=merge, TESTED_SHA=merge, HEAD_SHA=head,
+                    PR_NUMBER='1', RUNNER_TEMP=tmp, GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=os.devnull))
+                return result, output.read_text()
+
+            result, output = plan('pull_request', head)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('flutter=false', output)
+            self.assertIn('compose=false', output)
+            result, _ = plan('pull_request', base)
+            self.assertNotEqual(result.returncode, 0)
+            result, output = plan('push', '')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('flutter=true', output)
 
     def test_full_manifest_matches_actual_platforms_and_consumers(self):
         policy = json.loads(MANIFEST)
