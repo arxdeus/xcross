@@ -52,6 +52,7 @@ final class ProjectRunnerSources {
     required this.usesImplicitEngine,
     required this.registersPluginsAtLaunch,
     required this.sceneDelegateHasCode,
+    this.definesSceneDelegateClass = false,
     this.bridgingHeader,
     this.deadCodeStripping,
     this.privateExtern,
@@ -232,6 +233,11 @@ final class ProjectRunnerSources {
             paths.basenameWithoutExtension(entry.key) == 'SceneDelegate' &&
             !isEmptySceneDelegate(entry.value),
       ),
+      definesSceneDelegateClass: anySource(
+        RegExp(
+          r'@implementation\s+SceneDelegate\b|@objc\(\s*SceneDelegate\s*\)',
+        ),
+      ),
     );
   }
 
@@ -265,6 +271,15 @@ final class ProjectRunnerSources {
 
   /// The project's `SceneDelegate` has a non-empty body; xcross replaces it.
   final bool sceneDelegateHasCode;
+
+  /// Whether the project defines an Objective-C class named `SceneDelegate`.
+  /// A Swift `SceneDelegate` has its module in the runtime name instead.
+  final bool definesSceneDelegateClass;
+
+  /// The class of the scene delegate xcross generates, named as in Flutter's
+  /// Objective-C projects unless the project has its own, which is linked too.
+  String get generatedSceneDelegateClass =>
+      definesSceneDelegateClass ? 'RunnerSceneDelegate' : 'SceneDelegate';
 
   bool get isEmpty => swift.isEmpty && objc.isEmpty;
 

@@ -426,6 +426,34 @@ void main() {
       );
     });
 
+    test('the generated scene delegate avoids the name of the project one', () {
+      templateProject();
+      String generated(String name, String source) {
+        final file = write('ios/Runner/$name', source);
+        addTearDown(() => file.existsSync() ? file.deleteSync() : null);
+        return discover().generatedSceneDelegateClass;
+      }
+
+      // Swift classes are `Runner.SceneDelegate` at run time.
+      expect(discover().generatedSceneDelegateClass, 'SceneDelegate');
+      expect(
+        generated(
+          'SceneDelegate.swift',
+          '@objc(SceneDelegate) class Scene: FlutterSceneDelegate {}',
+        ),
+        'RunnerSceneDelegate',
+      );
+      write('ios/Runner/SceneDelegate.swift', _templateSceneDelegate);
+      expect(
+        generated('Helper.m', '@implementation SceneDelegateHelper\n@end'),
+        'SceneDelegate',
+      );
+      expect(
+        generated('Helper.m', '@implementation SceneDelegate\n@end'),
+        'RunnerSceneDelegate',
+      );
+    });
+
     test('pre-UIScene registration and scene delegate code are detected', () {
       templateProject(appDelegate: _legacyAppDelegate);
       write(
@@ -662,7 +690,6 @@ void main() {
       expect(text(), isNot(contains('[build.runner_')));
       final support = ProjectRunnerBuilder.supportSource(
         registration: PluginRegistration.swiftPm,
-        useMainStoryboard: true,
       );
       expect(support, contains('@implementation GeneratedPluginRegistrant'));
       expect(support, isNot(contains('SceneDelegate')));
@@ -1599,15 +1626,17 @@ void main() {
     });
 
     test(
-      'RunnerSceneDelegate creates the window, logs first frame, and registers legacy plugins after attaching window',
+      'the generated scene delegate creates the window, logs first frame, and registers legacy plugins after attaching window',
       () {
         final source = ProjectRunnerBuilder.supportSource(
           registration: PluginRegistration.swiftPm,
+          sceneDelegateClass: 'SceneDelegate',
         );
         expect(
           source,
-          contains('@interface RunnerSceneDelegate : FlutterSceneDelegate'),
+          contains('@interface SceneDelegate : FlutterSceneDelegate'),
         );
+        expect(source, contains('@implementation SceneDelegate\n'));
         expect(source, contains('[Runner] first Flutter frame rendered'));
         expect(
           source,

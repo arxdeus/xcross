@@ -80,9 +80,9 @@ final class FlutterArtifactLinker<T extends PlatformHostInterface>
     await native.updateSymbols(binary, shim: projectRunner == null);
     final linked = await native.finish(
       binary,
-      sceneDelegateClass: projectRunner == null || native.mainStoryboard != null
+      sceneDelegateClass: projectRunner == null
           ? null
-          : ProjectRunnerBuilder.sceneDelegateClass,
+          : native.generatedSceneDelegateClass,
     );
     return linked;
   }

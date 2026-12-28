@@ -248,9 +248,6 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
   final Future<String> Function(String iosSdk)? _resolveClang;
   final Future<String> Function()? _resolveLd64Lld;
 
-  /// `UISceneDelegateClassName` for an app with a project runner.
-  static const sceneDelegateClass = 'RunnerSceneDelegate';
-
   Future<String> build({
     required ProjectRunnerSources sources,
     required DarwinSdk sdk,
@@ -310,7 +307,9 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
                   (pluginsLibrary == null
                       ? PluginRegistration.empty
                       : PluginRegistration.swiftPm),
-              useMainStoryboard: useMainStoryboard,
+              sceneDelegateClass: useMainStoryboard
+                  ? null
+                  : sources.generatedSceneDelegateClass,
             ),
           );
     }
@@ -862,7 +861,7 @@ NS_ASSUME_NONNULL_END
   ///
   /// - `GeneratedPluginRegistrant` calls the exported Swift thunks from
   ///   the linked plugin archives in Flutter discovery order.
-  /// - `RunnerSceneDelegate` creates the Flutter window, which the template
+  /// - [sceneDelegateClass] creates the Flutter window, which the template
   ///   gets from `Main.storyboard` (storyboards cannot be compiled without
   ///   Xcode). Pre-UIScene app delegates get their plugins registered on the
   ///   scene's engine after the window is attached so plugins inspecting
@@ -870,7 +869,7 @@ NS_ASSUME_NONNULL_END
   @visibleForTesting
   static String supportSource({
     required PluginRegistration registration,
-    bool useMainStoryboard = false,
+    String? sceneDelegateClass,
   }) {
     final registrant =
         '''
@@ -885,7 +884,7 @@ ${registration.calls('registry')}}
 @end
 
 ''';
-    if (useMainStoryboard) return registrant;
+    if (sceneDelegateClass == null) return registrant;
     return '''
 $registrant@interface $sceneDelegateClass : FlutterSceneDelegate
 @end
