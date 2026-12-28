@@ -146,9 +146,7 @@ void main() {
         return File(p.join(bundle, 'Info.plist')).readAsStringSync();
       }
 
-      final fromProject = await plistFor(
-        ProjectRunnerBuilder.sceneDelegateClass,
-      );
+      final fromProject = await plistFor('RunnerSceneDelegate');
       expect(fromProject, contains('<string>RunnerSceneDelegate</string>'));
       expect(fromProject, isNot(contains('<string>SceneDelegate</string>')));
 
@@ -305,10 +303,7 @@ void main() {
         );
 
         expect(shimCalled, isFalse);
-        expect(
-          linked.runner.sceneDelegateClass,
-          ProjectRunnerBuilder.sceneDelegateClass,
-        );
+        expect(linked.runner.sceneDelegateClass, 'SceneDelegate');
         expect(File(linked.runner.runnerBinary).existsSync(), isTrue);
         final binary = linked.runner.runnerBinary;
         final dsym = '$binary.dSYM';
@@ -588,10 +583,7 @@ void main() {
         main.writeAsStringSync('<unsupported/>');
         final unsupported = await linker.link(compiledArtifacts());
         expect(unsupported.runner.mainStoryboard, isNull);
-        expect(
-          unsupported.runner.sceneDelegateClass,
-          ProjectRunnerBuilder.sceneDelegateClass,
-        );
+        expect(unsupported.runner.sceneDelegateClass, 'SceneDelegate');
       },
     );
 

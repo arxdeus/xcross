@@ -43,6 +43,10 @@ final class NativeRunnerLink<T extends PlatformHostInterface> {
   final ProjectRunnerBuilder<T> projectRunnerBuilder;
   RunnerStoryboard? mainStoryboard;
   String? _moduleName;
+
+  /// The scene delegate generated for the compiled project Runner. Null when
+  /// [mainStoryboard] makes the project's own one usable.
+  String? generatedSceneDelegateClass;
   late final DarwinSdk sdk =
       runtime.sdkRepository.current() ??
       (throw FlutterBuildError(
@@ -74,6 +78,9 @@ final class NativeRunnerLink<T extends PlatformHostInterface> {
   }) async {
     mainStoryboard = await _mainStoryboard();
     _moduleName = sources.moduleName;
+    generatedSceneDelegateClass = mainStoryboard == null
+        ? sources.generatedSceneDelegateClass
+        : null;
     final binary = await projectRunnerBuilder.build(
       sources: sources,
       generateRunnerSupport: generateRunnerSupport,

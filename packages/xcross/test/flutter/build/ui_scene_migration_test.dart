@@ -140,6 +140,7 @@ void main() {
     usesImplicitEngine: false,
     registersPluginsAtLaunch: true,
     sceneDelegateHasCode: false,
+    definesSceneDelegateClass: false,
   );
 
   Future<UiSceneMigration?> apply(

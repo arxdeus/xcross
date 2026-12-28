@@ -87,11 +87,10 @@ final class FlutterArtifactLinker<T extends PlatformHostInterface>
       binary,
       sceneDelegateClass: projectRunner == null
           ? null
-          : native.mainStoryboard == null
-          ? ProjectRunnerBuilder.sceneDelegateClass
-          : migration?.isMigrated ?? false
-          ? UiSceneMigration.delegateClass
-          : null,
+          : native.generatedSceneDelegateClass ??
+                (migration?.isMigrated ?? false
+                    ? UiSceneMigration.delegateClass
+                    : null),
     );
     return linked;
   }
