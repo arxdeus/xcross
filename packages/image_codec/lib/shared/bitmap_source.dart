@@ -114,7 +114,10 @@ final class BitmapSource {
     final width = image.width;
     final height = image.height;
     final out = Uint8List(width * height * 4);
-    final gray = image.palette == null && image.numChannels <= 2;
+    final palette = image.palette;
+    final gray = palette == null && image.numChannels <= 2;
+    // Pixels of a palette without alpha claim an alpha of 0.
+    final solid = palette != null && palette.numChannels < 4;
     var opaque = true;
     var o = 0;
     for (final p in image) {
@@ -135,7 +138,7 @@ final class BitmapSource {
         g = gray ? r : _to8(p.gNormalized);
         b = gray ? r : _to8(p.bNormalized);
       }
-      final a = _to8(p.aNormalized);
+      final a = solid ? 255 : _to8(p.aNormalized);
       if (a == 255) {
         out[o] = b;
         out[o + 1] = g;

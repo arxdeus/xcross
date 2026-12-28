@@ -95,6 +95,28 @@ class T(unittest.TestCase):
                   "UILaunchStoryboardName", "associated-domains"):
             self.assertIn(s, text)
 
+    def test_tool_names(self):
+        fs = files()
+        fs["strings.bin"] = b"\0maxCrossAxisExtent\0"
+        self.assertEqual(c.check(self.app(fs), no_tool_names=True)[0], [])
+        fs["Frameworks/XcrossDeps.framework/XcrossDeps"] = b"\0/build/xcross-ios/a.o\0"
+        errors = "\n".join(c.check(self.app(fs), no_tool_names=True)[0])
+        self.assertIn("file name mentions xcross", errors)
+        self.assertIn("/build/xcross-ios/a.o", errors)
+
+    def test_project_names(self):
+        fs = files()
+        fs["lib_xcross_test.txt"] = b"\0lib_xcross_test lib-xcross-test\0"
+        fs["Frameworks/App.framework/App"] = b"\0xcross\0"
+
+        def names(own):
+            return c.tool_names(c.Bundle(self.app(fs)), own)
+
+        self.assertEqual(len(names([])), 3)
+        self.assertEqual(names(["xcross_test"]), [])
+        fs["Runner"] = b"\0/home/me/.cache/xcross/swiftpm/a.m\0"
+        self.assertIn(".cache/xcross", names(["xcross_test"])[0])
+
     def test_launch_screen_fallback_failures(self):
         info = dict(INFO, UILaunchScreen={"UIImageName": "Other"})
         text = "\n".join(self.run_check(self.app(files(info))))
@@ -250,18 +272,18 @@ SCENE = {"UIApplicationSceneManifest": {"UISceneConfigurations": {
     "UIWindowSceneSessionRoleApplication": [{
         "UISceneClassName": "UIWindowScene",
         "UISceneConfigurationName": "Default Configuration",
-        "UISceneDelegateClassName": "XcrossSceneDelegate"}]}}}
+        "UISceneDelegateClassName": "RunnerSceneDelegate"}]}}}
 
 
 class SceneT(unittest.TestCase):
     app = T.app
 
-    def scene_fs(self, info=None, exe_extra=b"\0XcrossSceneDelegate\0"):
+    def scene_fs(self, info=None, exe_extra=b"\0RunnerSceneDelegate\0"):
         fs = files(dict(INFO, **(SCENE if info is None else info)))
         fs["Runner"] += exe_extra
         return fs
 
-    def errs(self, p, cls="XcrossSceneDelegate"):
+    def errs(self, p, cls="RunnerSceneDelegate"):
         return c.check(p, expect_scene_delegate=cls, no_main_storyboard=True)[0]
 
     def role(self, **kw):
@@ -288,7 +310,7 @@ class SceneT(unittest.TestCase):
         fs.pop("Assets.car", None)
         p = self.app(fs)
         self.assertIn("missing Assets.car", self.errs(p))
-        self.assertEqual(c.check(p, expect_scene_delegate="XcrossSceneDelegate",
+        self.assertEqual(c.check(p, expect_scene_delegate="RunnerSceneDelegate",
                                  no_main_storyboard=True,
                                  allow_missing_assets_car=True)[0], [])
 
@@ -326,9 +348,9 @@ class SceneT(unittest.TestCase):
         self.assertEqual(c.main([self.app(fs), *args]), 1)
 
     def test_module_prefixed_class(self):
-        info = self.role(UISceneDelegateClassName="Runner.XcrossSceneDelegate")
+        info = self.role(UISceneDelegateClassName="Runner.RunnerSceneDelegate")
         e = self.errs(self.app(self.scene_fs(info)))
-        self.assertIn("Runner.XcrossSceneDelegate", " ".join(e))
+        self.assertIn("Runner.RunnerSceneDelegate", " ".join(e))
 
     def test_wrong_scene_class(self):
         info = self.role(UISceneClassName="UIScene")
@@ -339,7 +361,7 @@ class SceneT(unittest.TestCase):
         self.assertIn("UISceneStoryboardFile", " ".join(self.errs(self.app(self.scene_fs(info)))))
 
     def test_class_missing_from_binary(self):
-        e = self.errs(self.app(self.scene_fs(exe_extra=b"XcrossSceneDelegateX\0")))
+        e = self.errs(self.app(self.scene_fs(exe_extra=b"RunnerSceneDelegateX\0")))
         self.assertIn("not found in Runner", " ".join(e))
 
     def test_main_storyboard_present(self):
@@ -352,7 +374,7 @@ class SceneT(unittest.TestCase):
 
     def test_cli(self):
         d = self.app(self.scene_fs())
-        self.assertEqual(c.main([d, "--expect-scene-delegate", "XcrossSceneDelegate",
+        self.assertEqual(c.main([d, "--expect-scene-delegate", "RunnerSceneDelegate",
                                  "--no-main-storyboard"]), 0)
         self.assertEqual(c.main([d, "--expect-scene-delegate", "SceneDelegate"]), 1)
 

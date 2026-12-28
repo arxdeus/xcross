@@ -168,9 +168,7 @@ public class NewPlugin: NSObject, FlutterPlugin {}
     final sil = compile(['-emit-sil', '-Onone', registrant.path]);
     expect(sil.exitCode, 0, reason: '${sil.stdout}${sil.stderr}');
     final silSource = sil.stdout as String;
-    final functionStart = silSource.indexOf(
-      '// xcrossRegisterGeneratedPlugins(_:)',
-    );
+    final functionStart = silSource.indexOf('// registerGeneratedPlugins(_:)');
     expect(functionStart, isNonNegative);
     final functionEnd = silSource.indexOf(
       '} // end sil function',

@@ -53,6 +53,38 @@ void main() {
 
   tearDown(() => temp.deleteSync(recursive: true));
 
+  test('deletes only products named after xcross', () async {
+    final workspace = SwiftPmWorkspace.forProject(
+      temp.path,
+      environment: {'XCROSS_CACHE_DIR': p.join(temp.path, 'cache')},
+      policy: _swiftPmRuntime.targetPolicy,
+    );
+    await workspace.deleteRetiredProducts();
+    final products = p.join(
+      workspace.scratch,
+      'out',
+      'Products',
+      'Release-iphoneos',
+    );
+    final stale = File(p.join(products, 'libXcrossXcodeDeps.dylib'))
+      ..createSync(recursive: true);
+    final kept = File(p.join(products, 'libKit.dylib'))..createSync();
+    final legacy = Directory(
+      p.join(
+        workspace.scratch,
+        'arm64-apple-ios',
+        'debug',
+        'XcrossHostPackages.framework',
+      ),
+    )..createSync(recursive: true);
+
+    await workspace.deleteRetiredProducts();
+
+    expect(stale.existsSync(), isFalse);
+    expect(legacy.existsSync(), isFalse);
+    expect(kept.existsSync(), isTrue);
+  });
+
   test('uses a stable project key', () {
     final first = SwiftPmWorkspace.forProject(
       temp.path,

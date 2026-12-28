@@ -483,7 +483,7 @@ final class FixtureProcessHandler implements HostProcessInterface {
       ).writeAsStringSync(jsonEncode({'swiftCommands': <String, Object>{}}));
     }
     if (productName != null && productName.isNotEmpty) {
-      if (productName == 'XcrossXcodeDeps') {
+      if (productName == 'AppPackageDependencies') {
         File(
           paths.ioPath(ctx.join(outDir, 'lib$productName.dylib')),
         ).writeAsBytesSync(linkableMachODylib());
@@ -494,10 +494,35 @@ final class FixtureProcessHandler implements HostProcessInterface {
       }
       writeModule(productName);
     } else if (ctx.basename(packagePath) == 'xcode-swiftpm-deps') {
+      const plan = 'libAppPackageDependenciesLinkPlan.dylib';
       File(
-        paths.ioPath(ctx.join(outDir, 'libXcrossXcodeDeps.dylib')),
+        paths.ioPath(ctx.join(outDir, 'libAppPackageDependencies.a')),
+      ).writeAsStringSync('!<arch>\n');
+      File(
+        paths.ioPath(ctx.join(outDir, plan)),
       ).writeAsBytesSync(linkableMachODylib());
-      writeModule('XcrossXcodeDeps');
+      File(
+          paths.ioPath(
+            ctx.join(
+              ctx.dirname(ctx.dirname(outDir)),
+              'Intermediates.noindex',
+              'XCBuildData',
+              'deps.xcbuilddata',
+              'manifest.json',
+            ),
+          ),
+        )
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync(
+          jsonEncode({
+            'commands': {
+              'Ld plan': {
+                'args': ['clang', '-lz', '-o', ctx.join(outDir, plan)],
+              },
+            },
+          }),
+        );
+      writeModule('AppPackageDependencies');
     }
 
     onSwiftBuild?.call(arguments, outDir, scratchDir);

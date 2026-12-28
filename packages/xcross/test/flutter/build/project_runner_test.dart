@@ -715,7 +715,7 @@ void main() {
           subframeworks: '/sdk/iPhoneOS.sdk/System/Library/SubFrameworks',
           resourceDir: '/swift',
           sources: ['/ios/Runner/AppDelegate.swift'],
-          objects: ['/obj/0_Helper.o', '/obj/1_XcrossRunnerSupport.o'],
+          objects: ['/obj/0_Helper.o', '/obj/1_GeneratedRunnerSupport.o'],
           outputPath: '/out/Runner',
           deploymentTarget: deviceTarget,
           flutterSlice: '/engine/ios-arm64',
@@ -806,7 +806,7 @@ void main() {
           args,
           containsAllInOrder([
             '/obj/0_Helper.o',
-            '/obj/1_XcrossRunnerSupport.o',
+            '/obj/1_GeneratedRunnerSupport.o',
             '/ios/Runner/AppDelegate.swift',
             '-o',
             '/out/Runner',
@@ -1152,7 +1152,7 @@ void main() {
         );
         expect(
           File(
-            p.join(outputDir.path, 'support', 'XcrossRunnerSupport.m'),
+            p.join(outputDir.path, 'support', 'GeneratedRunnerSupport.m'),
           ).existsSync(),
           isTrue,
         );
@@ -1163,7 +1163,7 @@ void main() {
         expect(
           clangCalls,
           hasLength(3),
-        ); // Bridge.mm, main.m, XcrossRunnerSupport.m
+        ); // Bridge.mm, main.m, GeneratedRunnerSupport.m
         for (final call in clangCalls) {
           expect(call.args, contains(lldCompatibleLinkerVersionFlag));
           expect(call.args, contains('-DDEBUG=1'));
@@ -1276,7 +1276,7 @@ void main() {
               modulesDir: 'modules',
             ),
             registrant: 'libXcrossPodRegistrant.a',
-            registration: PluginRegistration(['XcrossRegisterInstalledPods']),
+            registration: PluginRegistration(['RegisterInstalledPods']),
             bundles: [],
             resources: [],
           ),
@@ -1285,7 +1285,7 @@ void main() {
 
         expect(result, p.join(outputDir.path, 'Runner'));
         final linkCall = invocations.singleWhere((c) => c.label == 'ld64.lld');
-        expect(linkCall.args, contains('-lc++'));
+        expect(linkCall.args, containsAll(['-lobjc', '-lSystem', '-lc++']));
         expect(
           linkCall.args,
           containsAllInOrder([
@@ -1577,15 +1577,12 @@ void main() {
         withPlugins,
         contains(
           [
-            'extern void XcrossRegisterGeneratedPlugins',
+            'extern void RegisterGeneratedPlugins',
             '(NSObject<FlutterPluginRegistry>* registry);',
           ].join(),
         ),
       );
-      expect(
-        withPlugins,
-        contains('  XcrossRegisterGeneratedPlugins(registry);'),
-      );
+      expect(withPlugins, contains('  RegisterGeneratedPlugins(registry);'));
       expect(
         withPlugins,
         contains('@implementation GeneratedPluginRegistrant'),
@@ -1593,7 +1590,7 @@ void main() {
       final without = ProjectRunnerBuilder.supportSource(
         registration: PluginRegistration.empty,
       );
-      expect(without, isNot(contains('XcrossRegisterGeneratedPlugins')));
+      expect(without, isNot(contains('RegisterGeneratedPlugins')));
       expect(without, contains('@implementation GeneratedPluginRegistrant'));
       expect(
         ProjectRunnerBuilder.registrantHeader,
@@ -1602,16 +1599,16 @@ void main() {
     });
 
     test(
-      'XcrossSceneDelegate creates the window, logs first frame, and registers legacy plugins after attaching window',
+      'RunnerSceneDelegate creates the window, logs first frame, and registers legacy plugins after attaching window',
       () {
         final source = ProjectRunnerBuilder.supportSource(
           registration: PluginRegistration.swiftPm,
         );
         expect(
           source,
-          contains('@interface XcrossSceneDelegate : FlutterSceneDelegate'),
+          contains('@interface RunnerSceneDelegate : FlutterSceneDelegate'),
         );
-        expect(source, contains('[xcross] first Flutter frame rendered'));
+        expect(source, contains('[Runner] first Flutter frame rendered'));
         expect(
           source,
           contains('window.rootViewController = flutterViewController;'),

@@ -297,10 +297,10 @@ const _golden = '''
 import PackageDescription
 
 let package = Package(
-    name: "XcrossHostPackages",
+    name: "AppPackageDependencies",
     platforms: [.iOS("15.0")],
     products: [
-        .library(name: "XcrossHostPackages", type: .dynamic, targets: ["XcrossHostPackages"]),
+        .library(name: "AppPackageDependencies", type: .dynamic, targets: ["AppPackageDependencies"]),
     ],
     dependencies: [
         .package(url: "https://github.com/Alamofire/Alamofire.git", from: "5.9.1"),
@@ -314,7 +314,7 @@ let package = Package(
     ],
     targets: [
         .target(
-            name: "XcrossHostPackages",
+            name: "AppPackageDependencies",
             dependencies: [
                 .product(name: "Alamofire", package: "alamofire"),
                 .product(name: "Kingfisher", package: "kingfisher"),
@@ -326,7 +326,7 @@ let package = Package(
                 .product(name: "Collections", package: "swift-collections"),
                 .product(name: "OrderedCollections", package: "swift-collections"),
             ],
-            path: "Sources/XcrossHostPackages"
+            path: "Sources/AppPackageDependencies"
         ),
     ]
 )
@@ -490,7 +490,7 @@ void main() {
         .replaceAll(r'\\', '/');
     expect(normalized, _golden);
     expect(manifest.sources.keys, [
-      'Sources/XcrossHostPackages/XcrossHostPackages.swift',
+      'Sources/AppPackageDependencies/AppPackageDependencies.swift',
     ]);
     expect(manifest.allFiles.keys.first, 'Package.swift');
   });

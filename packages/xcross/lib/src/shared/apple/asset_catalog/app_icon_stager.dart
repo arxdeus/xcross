@@ -2,15 +2,15 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:archive/archive.dart' as archive;
 import 'package:cli_kit/shared/platform/platform_host.dart';
-import 'package:image/image.dart' as img;
+import 'package:image_codec/shared/bitmap_source.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/asset_catalog/asset_catalog.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/core_graphics_scaler.dart';
+import 'package:xcross/src/shared/apple/asset_catalog/loose_icon_png.dart';
 import 'package:xcross/src/shared/artifact/plist_mutations.dart';
 
 /// `CFBundleIcons` / `CFBundleIcons~ipad` produced by [AppIconStager].
@@ -81,8 +81,8 @@ final class AppIconPlist {
 ///   `AppIcon76x76@2x~ipad.png`, both always, whatever the target devices.
 /// * Earlier targets: every slot loose (`AppIcon29x29.png`,
 ///   `AppIcon83.5x83.5@2x~ipad.png`, ...).
-/// * Explicit slots are copied byte for byte; a single-size 1024 icon is
-///   downscaled to RGBA PNGs with its alpha kept.
+/// * Explicit slots keep their pixels; a single-size 1024 icon is downscaled
+///   with its alpha kept. Either way [LooseIconPng] writes the file.
 @internal
 final class AppIconStager {
   AppIconStager(this.fileSystem, this.paths);
@@ -177,7 +177,7 @@ final class AppIconStager {
       if (bytes == null || !staged.files.add(file)) return;
       final out = fileSystem.file(paths.join(bundleDir, file));
       out.parent.createSync(recursive: true);
-      out.writeAsBytesSync(_packIcon(bytes));
+      out.writeAsBytesSync(bytes);
       (pad ? staged.pad : staged.phone).add(size);
     }
 
@@ -205,7 +205,7 @@ final class AppIconStager {
         }
         put(
           _fileName(name, e.size, e.scale, pad),
-          _asPng(fileSystem.file(e.filePath).readAsBytesSync()),
+          _packed(fileSystem.file(e.filePath).readAsBytesSync()),
           e.size,
           pad: pad,
         );
@@ -225,13 +225,17 @@ final class AppIconStager {
             .firstOrNull;
     if (source == null) return staged;
     final bytes = fileSystem.file(source.filePath).readAsBytesSync();
-    final decoded = _decode(bytes);
-    if (decoded == null) return staged;
+    final BitmapSource decoded;
+    try {
+      decoded = BitmapSource.decode(bytes, source.filePath);
+    } on FormatException {
+      return staged;
+    }
     if (!modern) {
       staged.marketing = true;
       put(
         _fileName(name, source.size, 1, false),
-        _asPng(bytes),
+        LooseIconPng.encode(decoded),
         -1,
         pad: false,
       );
@@ -269,122 +273,24 @@ final class AppIconStager {
     return '$name${s}x$s$at${pad ? '~ipad' : ''}.png';
   }
 
-  /// Downscaled RGBA PNG, alpha kept (actool does not flatten).
-  static Uint8List _resized(img.Image source, double size, int scale) {
+  /// Downscaled icon, alpha kept (actool does not flatten).
+  static Uint8List _resized(BitmapSource source, double size, int scale) {
     final px = (size * scale).round();
-    final out = img.copyResize(
-      source.numChannels == 4 ? source : source.convert(numChannels: 4),
-      width: px,
-      height: px,
-      interpolation: img.Interpolation.cubic,
-    );
-    return Uint8List.fromList(img.encodePng(out));
+    return LooseIconPng.encode(CoreGraphicsScaler.scale(source, px, px));
   }
 
-  static Uint8List _packIcon(Uint8List png) {
-    if (png.length < 45 ||
-        String.fromCharCodes(png, 12, 16) != 'IHDR' ||
-        png[24] != 8 ||
-        (png[25] != 2 && png[25] != 6) ||
-        png[28] != 0) {
-      return png;
+  /// The PNG repacked, other formats re-encoded; null if undecodable.
+  static Uint8List? _packed(Uint8List bytes) {
+    const signature = [0x89, 0x50, 0x4E, 0x47];
+    if (bytes.length > 4 &&
+        Iterable<int>.generate(4).every((i) => bytes[i] == signature[i])) {
+      return LooseIconPng.pack(bytes);
     }
-    final data = ByteData.sublistView(png);
-    final text = BytesBuilder(copy: false);
-    for (var offset = 33; offset < png.length;) {
-      if (offset + 12 > png.length) return png;
-      final end = offset + 12 + data.getUint32(offset);
-      if (end > png.length) return png;
-      switch (String.fromCharCodes(png, offset + 4, offset + 8)) {
-        case 'tEXt':
-          text.add(Uint8List.sublistView(png, offset, end));
-        case 'IDAT':
-        case 'IEND':
-          break;
-        default:
-          return png;
-      }
-      offset = end;
-    }
-    final image = _decode(png);
-    if (image == null) return png;
-    final rows = Uint8List((image.width * 4 + 1) * image.height);
-    var pos = 0;
-    for (final pixel in image) {
-      if (pixel.a != 255) return png;
-      if (pixel.x == 0) pos++;
-      rows[pos++] = pixel.b.toInt();
-      rows[pos++] = pixel.g.toInt();
-      rows[pos++] = pixel.r.toInt();
-      rows[pos++] = 255;
-    }
-    final out = BytesBuilder(copy: false)..add(png.sublist(0, 8));
-    void uint32(int n) =>
-        out.add((ByteData(4)..setUint32(0, n)).buffer.asUint8List());
-    void chunk(String tag, List<int> bytes) {
-      uint32(bytes.length);
-      out.add(tag.codeUnits);
-      out.add(bytes);
-      uint32(archive.getCrc32(bytes, archive.getCrc32(tag.codeUnits)));
-    }
-
-    chunk('CgBI', const [0x50, 0, 0x20, 6]);
-    chunk('IHDR', png.sublist(16, 29)..[9] = 6);
-    out.add(text.takeBytes());
-    final mid = image.height ~/ 2;
-    final split = mid * (image.width * 4 + 1);
-    if (mid > 0) {
-      final top = RawZLibFilter.deflateFilter(
-        raw: true,
-        level: 9,
-        strategy: ZLibOption.strategyFiltered,
-      )..process(rows, 0, split);
-      final first = BytesBuilder();
-      for (
-        var block = top.processed();
-        block != null;
-        block = top.processed()
-      ) {
-        first.add(block);
-      }
-      while (top.processed(end: true) != null) {}
-      final offsets = ByteData(28)
-        ..setUint32(0, 2)
-        ..setUint32(8, mid)
-        ..setUint32(12, 40)
-        ..setUint32(16, mid)
-        ..setUint32(20, image.height - mid)
-        ..setUint32(24, 40 + 12 + first.length);
-      chunk('iDOT', offsets.buffer.asUint8List());
-      chunk('IDAT', first.takeBytes());
-    }
-    final encoder = ZLibEncoder(
-      raw: true,
-      level: 9,
-      strategy: ZLibOption.strategyFiltered,
-    );
-    chunk('IDAT', encoder.convert(Uint8List.sublistView(rows, split)));
-    chunk('IEND', const []);
-    return out.takeBytes();
-  }
-
-  static img.Image? _decode(Uint8List bytes) {
     try {
-      return img.decodeImage(bytes);
-    } on Object {
+      return LooseIconPng.encode(BitmapSource.decode(bytes, 'icon'));
+    } on FormatException {
       return null;
     }
-  }
-
-  /// PNG bytes unchanged, other formats re-encoded; null if undecodable.
-  static Uint8List? _asPng(Uint8List bytes) {
-    const sig = [0x89, 0x50, 0x4E, 0x47];
-    if (bytes.length > 4 &&
-        [for (var i = 0; i < 4; i++) bytes[i]].toString() == sig.toString()) {
-      return bytes;
-    }
-    final decoded = _decode(bytes);
-    return decoded == null ? null : Uint8List.fromList(img.encodePng(decoded));
   }
 }
 

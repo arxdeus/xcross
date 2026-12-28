@@ -11,6 +11,7 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
 import 'package:xcross/src/shared/apple/build/native_target_compiler.dart';
+import 'package:xcross/src/shared/apple/build/release_symbol_stripper.dart';
 import 'package:xcross/src/shared/apple/build_settings/build_setting_expander.dart';
 import 'package:xcross/src/shared/apple/bundle/apple_app_bundle_assembler.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
@@ -46,6 +47,7 @@ final class SwiftPmAppBuilder<T extends PlatformHostInterface> {
     required this.resources,
     required this.infoPlist,
     required this.assembler,
+    this.symbolStripper,
   });
 
   final ProcessRunner<T> runner;
@@ -56,6 +58,7 @@ final class SwiftPmAppBuilder<T extends PlatformHostInterface> {
   final SwiftBundleResources resources;
   final SwiftInfoPlist<T> infoPlist;
   final SwiftBundleAssembler<T> assembler;
+  final ReleaseSymbolStripper<T>? symbolStripper;
 
   /// Builds [project] according to [options] and returns the packaged `.app`
   /// [PackResult].
@@ -176,6 +179,11 @@ final class SwiftPmAppBuilder<T extends PlatformHostInterface> {
         dynamicFrameworks: pods?.products.dynamicFrameworks ?? const [],
         dynamicLibraries: pods?.products.dynamicLibraries ?? const [],
         embedsEntitlements: target.embedsEntitlements,
+        stripSymbols: options.configuration == SwiftConfiguration.release
+            ? (staging) async {
+                await symbolStripper?.strip(staging, appPath: appPath);
+              }
+            : null,
         stageCustomContents: (stagingPath) async {
           await assembler.embedSwiftPmExecutableResult(
             execResult,
@@ -305,7 +313,6 @@ final class SwiftPmAppBuilder<T extends PlatformHostInterface> {
             sdkPath: toolchain.sdkPath,
             buildSettings: buildSettings,
             sourcePlist: sourcePlist,
-            extraMetadata: resolvedEntitlements.plistMetadata,
             compiledResources: compiledResources?.assetCatalogResult,
             iconPath: iconPath,
             includeDefaultLaunchScreen: !hasCustomLaunch,
@@ -623,7 +630,6 @@ let package = Package(
         sdkPath: toolchain.sdkPath,
         buildSettings: extSettings,
         sourcePlist: extSourcePlist,
-        extraMetadata: extEntitlements.plistMetadata,
       );
     }
   }

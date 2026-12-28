@@ -137,7 +137,7 @@ void main() {
         ),
       );
       expect(plan.uiLaunchScreen, {
-        'UIColorName': 'XCrossLaunchBackground',
+        'UIColorName': 'LaunchScreenBackground',
         'UIImageName': 'LaunchImage',
       });
       expect(plan.synthesizedColor, isNotNull);

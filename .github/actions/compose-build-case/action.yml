@@ -120,11 +120,11 @@ runs:
         check="$GITHUB_WORKSPACE/.github/scripts/ios_bundle_check.py"
         apps=(build/xcross-ios/*.app)
         test "${#apps[@]}" -eq 1
-        "$py" "$check" "${apps[0]}" --expect-scene-delegate XcrossSceneDelegate --no-main-storyboard --allow-missing-assets-car
+        "$py" "$check" "${apps[0]}" --expect-scene-delegate RunnerSceneDelegate --no-main-storyboard --allow-missing-assets-car
         xcross compose build --ipa --verbose
         ipas=(build/xcross-ios/*.ipa)
         test "${#ipas[@]}" -eq 1
-        "$py" "$check" "${ipas[0]}" --expect-scene-delegate XcrossSceneDelegate --no-main-storyboard --allow-missing-assets-car
+        "$py" "$check" "${ipas[0]}" --expect-scene-delegate RunnerSceneDelegate --no-main-storyboard --allow-missing-assets-car
 
     - name: Inspect SwiftUI host artifact
       if: inputs.example == 'kmp_swiftui_xcodeproj_example'

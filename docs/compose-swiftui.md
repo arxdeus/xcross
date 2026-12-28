@@ -10,7 +10,7 @@ A Compose project often ships a small SwiftUI app in `iosApp/` that imports the 
 code | `@main` App | in the iOS app folder
 archive | Swift sources | app target or folder scan
 eye | Import check | SDK + packages, before Kotlin
-package | SwiftPM | `XcrossHostPackages.framework`
+package | SwiftPM | `AppPackageDependencies.framework`
 smartphone | `.app` | host + KMP framework
 ```
 
@@ -121,9 +121,9 @@ xcross builds the packages that the **application** targets of the `*.xcodeproj`
 ```steps
 Read the Xcode project | | `XCRemoteSwiftPackageReference` and `XCLocalSwiftPackageReference`, plus folder-referenced local packages.
 Pin versions | | Xcode's `Package.resolved` from the workspace or the project's embedded workspace.
-Stage one aggregate package | | `XcrossHostPackages`, rewritten only when its content changes.
+Stage one aggregate package | | `AppPackageDependencies`, rewritten only when its content changes.
 Build | | `swift build`, incremental. Shown as `Building Swift packages (N packages)`.
-Link and embed | | `Frameworks/XcrossHostPackages.framework`, binary frameworks beside it, resource bundles in the app root.
+Link and embed | | `Frameworks/AppPackageDependencies.framework`, binary frameworks beside it, resource bundles in the app root.
 ```
 
 Supported requirement kinds: exact version, up to next major, up to next minor, version range, branch and revision.

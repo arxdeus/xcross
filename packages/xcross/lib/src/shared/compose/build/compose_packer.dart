@@ -12,6 +12,7 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/build/command_line_spiller.dart';
 import 'package:xcross/src/shared/apple/build/native_target_compiler.dart';
+import 'package:xcross/src/shared/apple/build/release_symbol_stripper.dart';
 import 'package:xcross/src/shared/cocoapods/pod_assets.dart';
 import 'package:xcross/src/shared/cocoapods/pod_build.dart';
 import 'package:xcross/src/shared/cocoapods/pod_install.dart';
@@ -596,6 +597,10 @@ final class ComposePacker<T extends PlatformHostInterface> {
             runner,
             log: log,
             sdkPath: toolchain.darwinSdkPath,
+            symbolStripper:
+                options.configuration == ComposeConfiguration.release
+                ? ReleaseSymbolStripper(runner: runner, toolchain: tools)
+                : null,
           ).assemble)(
             project: project,
             runnerPath: runnerPath,

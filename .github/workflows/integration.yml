@@ -684,7 +684,7 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          check() { python3 "$GITHUB_WORKSPACE/.github/scripts/ios_bundle_check.py" "$1" \
+          check() { python3 "$GITHUB_WORKSPACE/.github/scripts/ios_bundle_check.py" "$@" \
             --expect-icon AppIcon --expect-launch-image LaunchImage \
             --expect-entitlements aps-environment com.apple.developer.associated-domains --no-private-keys \
             --no-ib-sources --expect-scene-delegate Runner.SceneDelegate --expect-scene-storyboard Main \
@@ -712,10 +712,10 @@ jobs:
           check "${apps[0]}"
           "$RUNNER_TEMP/xcross-bundle/bin/xcross" --verbose flutter build --release --ipa
           apps=(build/xcross-ios/*.app)
-          check "${apps[0]}"
+          check "${apps[0]}" --no-tool-names --project-name xcross_test dev.xcross.
           ipas=(build/xcross-ios/*.ipa build/ios/ipa/*.ipa)
           test "${#ipas[@]}" -ge 1
-          check "${ipas[0]}"
+          check "${ipas[0]}" --no-tool-names --project-name xcross_test dev.xcross.
 
       - name: Verify bundle icons launch screen entitlements and IPA on Windows
         if: runner.os == 'Windows' && steps.darwin.outputs.available == 'true'
@@ -1570,7 +1570,7 @@ jobs:
           apps=("$RUNNER_TEMP/compose-simulator/build/xcross-ios-simulator/"*.app)
           test "${#apps[@]}" -eq 1
           python3 .github/scripts/ios_bundle_check.py "${apps[0]}" \
-            --expect-scene-delegate XcrossSceneDelegate --no-main-storyboard --allow-missing-assets-car
+            --expect-scene-delegate RunnerSceneDelegate --no-main-storyboard --allow-missing-assets-car
           python3 .github/scripts/simulator_smoke.py "${apps[0]}" \
             --output "$RUNNER_TEMP/ios-simulator-smoke/compose" \
             --require-scene-lifecycle \

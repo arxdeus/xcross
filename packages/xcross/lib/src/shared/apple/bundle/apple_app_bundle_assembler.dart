@@ -41,6 +41,7 @@ final class AppleBundleSpec {
     this.stageCustomContents,
     this.stageResourcesAndInfoPlist,
     this.validateStagedBundle,
+    this.stripSymbols,
     this.postAssemble,
     this.companion,
     this.makeExecutable,
@@ -81,6 +82,10 @@ final class AppleBundleSpec {
   stageResourcesAndInfoPlist;
 
   final void Function(String stagingAppDir)? validateStagedBundle;
+
+  /// Strips the staged binaries of a Release build. Runs before they are
+  /// aligned and signed.
+  final Future<void> Function(String stagingAppDir)? stripSymbols;
   final Future<void> Function(String stagingAppDir)? postAssemble;
   final DirectoryCompanion? companion;
   final void Function(String path)? makeExecutable;
@@ -204,6 +209,7 @@ final class AppleAppBundleAssembler {
       markExecutable(executableDest);
 
       spec.validateStagedBundle?.call(stagingPath);
+      await spec.stripSymbols?.call(stagingPath);
 
       if (spec.alignAllMachOs) {
         await embedder.alignAllMachOs(

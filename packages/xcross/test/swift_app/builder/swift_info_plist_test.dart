@@ -255,7 +255,6 @@ void main() {
         minimumOsVersion: '16.0',
         sdkPath: sdkPath,
         buildSettings: const {'PRODUCT_NAME': 'Demo'},
-        extraMetadata: appEntitlements.plistMetadata,
       );
       await plistWriter.writeAuxiliaryBundlePlist(
         bundleDir: extDir,
@@ -266,11 +265,6 @@ void main() {
         minimumOsVersion: '16.0',
         sdkPath: sdkPath,
         buildSettings: const {'PRODUCT_NAME': 'DemoWidget'},
-        extraMetadata: {
-          if (extEntitlements.appGroups.isNotEmpty)
-            AppExtensionEntitlements.appGroupsInfoKey:
-                extEntitlements.appGroups,
-        },
       );
 
       File(ctx.join(bundleDir, 'Demo')).writeAsBytesSync(linkableMachO());
@@ -341,6 +335,7 @@ void main() {
       expect(preparedAppXml, isNot(contains(AppCapabilities.infoPlistKey)));
       expect(preparedAppXml, isNot(contains(AppEntitlements.infoPlistKey)));
       expect(preparedExtXml, contains('com.signed.demo.widget'));
+      expect('$preparedAppXml$preparedExtXml', isNot(contains('XCross')));
     },
   );
 }

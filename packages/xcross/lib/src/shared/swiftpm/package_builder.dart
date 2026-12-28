@@ -84,6 +84,7 @@ final class SwiftPmPackageBuilder<T extends PlatformHostInterface> {
     bool allowModuleWarmup = true,
     List<String> extraSwiftBuildArguments = const [],
   }) async {
+    await workspace.deleteRetiredProducts();
     await engine.buildDriver.runSwiftBuild(
       workspace: workspace,
       packageDir: packageDir,
@@ -139,6 +140,7 @@ final class SwiftPmPackageBuilder<T extends PlatformHostInterface> {
     List<String> extraLinkerArguments = const [],
     List<String> extraSwiftBuildArguments = const [],
   }) async {
+    await workspace.deleteRetiredProducts();
     await engine.buildDriver.runSwiftBuild(
       workspace: workspace,
       packageDir: packageDir,

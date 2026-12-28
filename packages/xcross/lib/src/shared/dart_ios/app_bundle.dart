@@ -10,6 +10,7 @@ import 'package:apple_developer_kit/shared/signing/adhoc_signer.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
+import 'package:xcross/src/shared/apple/build/release_symbol_stripper.dart';
 import 'package:xcross/src/shared/apple/build_settings/build_setting_expander.dart';
 import 'package:xcross/src/shared/apple/build_settings/xcconfig.dart';
 import 'package:xcross/src/shared/apple/bundle/apple_app_bundle_assembler.dart';
@@ -27,7 +28,6 @@ import 'package:xcross/src/shared/apple/platform/sdk_plist_metadata.dart';
 import 'package:xcross/src/shared/apple/platform/xcode_build_metadata.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/ios_bundle_resources.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project.dart';
-import 'package:xcross/src/shared/artifact/embedded_extension.dart';
 import 'package:xcross/src/shared/cocoapods/pod_resources.dart';
 import 'package:xcross/src/shared/dart_ios/build_model.dart';
 import 'package:xcross/src/shared/flutter/build/build_warnings.dart';
@@ -135,6 +135,7 @@ abstract base class DartIosAppBundle<T extends PlatformHostInterface> {
       copier: runtime.directoryCopier,
       log: runtime.runner.log,
     );
+    var strippedSymbols = const <String>{};
     await assembler.assemble(
       AppleBundleSpec(
         destinationAppPath: dest,
@@ -148,6 +149,14 @@ abstract base class DartIosAppBundle<T extends PlatformHostInterface> {
         ),
         executableSourcePath: runner.runnerBinary,
         executableName: 'Runner',
+        // The Runner and App.framework come stripped, plugin frameworks don't.
+        stripSymbols: releaseDevice
+            ? (staging) async => strippedSymbols = await ReleaseSymbolStripper(
+                runner: runtime.runner,
+                toolchain: runtime.toolchain,
+                extractSymbols: runtime.debugSymbols.extract,
+              ).strip(staging, appPath: dest)
+            : null,
         sdkName: sdkName,
         sdkPath: sdkPath,
         stageCustomContents: (stagingAppDir) async {
@@ -318,6 +327,7 @@ abstract base class DartIosAppBundle<T extends PlatformHostInterface> {
       appFramework: appFramework,
       engineSlice: engineSlice,
       nativeAssetFrameworks: nativeAssetFrameworks,
+      written: strippedSymbols,
     );
     if (warnings.takeSummary() case final summary?) {
       runtime.runner.log.logInfo(summary);
@@ -328,12 +338,14 @@ abstract base class DartIosAppBundle<T extends PlatformHostInterface> {
 
   /// Replaces the dSYMs beside the `.app` with those of this build, as
   /// `flutter build ios` leaves them: `App.framework.dSYM`, the engine's
-  /// `Flutter.framework.dSYM`, and one per native asset framework. Debug
-  /// builds have none, so they only remove stale ones.
+  /// `Flutter.framework.dSYM`, and one per native asset framework. Those in
+  /// [written] are already there. Debug builds have none, so they only remove
+  /// stale ones.
   Future<void> _publishDebugSymbols({
     required String appFramework,
     required String engineSlice,
     required List<String> nativeAssetFrameworks,
+    required Set<String> written,
   }) async {
     final paths = runtime.host.paths.context;
     final fs = runtime.host.fileSystem;
@@ -349,7 +361,9 @@ abstract base class DartIosAppBundle<T extends PlatformHostInterface> {
     final output = fs.directory(outputDirectory);
     await for (final entity in output.list(followLinks: false)) {
       final name = paths.basename(entity.path);
-      if (name.endsWith('.framework.dSYM') && !wanted.containsKey(name)) {
+      if (name.endsWith('.framework.dSYM') &&
+          !wanted.containsKey(name) &&
+          !written.contains(name)) {
         await entity.delete(recursive: true);
         await _deleteIfExists(fs.file(_dsymStamp(name)));
       }
@@ -450,9 +464,6 @@ abstract base class DartIosAppBundle<T extends PlatformHostInterface> {
       context: context,
       contributor: DartIosInfoPlistContributor(
         vmServiceDiscovery: options.buildMode != FlutterBuildMode.release,
-        // Carry the app's own App Groups forward so the sign/install stage
-        // can provision them alongside its extensions'.
-        appGroups: _hostAppGroups(),
       ),
     );
     // Before storyboard stripping: a launch storyboard that cannot be
@@ -704,23 +715,12 @@ abstract base class DartIosAppBundle<T extends PlatformHostInterface> {
   };
 }
 
-/// Dart VM Info.plist contribution: the Debug VM Service discovery keys
-/// and the app's App Groups hand-off key.
+/// Dart VM Info.plist contribution: the Debug VM Service discovery keys.
 @internal
 final class DartIosInfoPlistContributor extends InfoPlistContributor {
-  const DartIosInfoPlistContributor({
-    required this.vmServiceDiscovery,
-    this.appGroups = const [],
-  });
+  const DartIosInfoPlistContributor({required this.vmServiceDiscovery});
 
   final bool vmServiceDiscovery;
-  final List<String> appGroups;
-
-  @override
-  InfoPlistDict extras(InfoPlistContext context) => {
-    if (appGroups.isNotEmpty)
-      AppExtensionEntitlements.appGroupsInfoKey: [...appGroups],
-  };
 
   @override
   void merge(InfoPlistDict plist, InfoPlistContext context) {

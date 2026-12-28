@@ -79,7 +79,13 @@ Future<SwiftBuildManifest> readSwiftBuildManifest(
       final index = args.indexOf('-o');
       if (index < 0 || index + 1 >= args.length) continue;
       final output = args[index + 1] as String;
-      if (!p.equals(p.dirname(output), products)) continue;
+      // Release builds for the simulator are universal: each slice is linked in
+      // its own directory before `lipo` writes the product.
+      final isSlice = p
+          .split(p.dirname(output))
+          .join('/')
+          .endsWith('/Objects-normal/arm64/Binary');
+      if (!isSlice && !p.equals(p.dirname(output), products)) continue;
       final name = p.basename(output);
       if (wanted.remove(name)) {
         links[name] = args.cast<String>();

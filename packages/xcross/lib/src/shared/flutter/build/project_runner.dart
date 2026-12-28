@@ -249,7 +249,7 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
   final Future<String> Function()? _resolveLd64Lld;
 
   /// `UISceneDelegateClassName` for an app with a project runner.
-  static const sceneDelegateClass = 'XcrossSceneDelegate';
+  static const sceneDelegateClass = 'RunnerSceneDelegate';
 
   Future<String> build({
     required ProjectRunnerSources sources,
@@ -296,7 +296,7 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
     final objectDir = p.join(outputDir, 'obj');
     await files.directory(supportDir).create(recursive: true);
     await files.directory(objectDir).create(recursive: true);
-    final supportSourcePath = p.join(supportDir, 'XcrossRunnerSupport.m');
+    final supportSourcePath = p.join(supportDir, 'GeneratedRunnerSupport.m');
     if (generateRunnerSupport) {
       await files
           .file(p.join(supportDir, 'GeneratedPluginRegistrant.h'))
@@ -427,6 +427,7 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
         orderedProducts.length == pluginProducts.length &&
         !pluginLinkArguments.contains('-Xlinker') &&
         !pluginLinkArguments.contains('-l');
+    final matchDylibs = isRelease && !orderedLink;
     final orderedInputs = <String>[
       if (orderedLink) ...[
         if (pluginLinkArguments.contains('-lc++') ||
@@ -504,10 +505,17 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
         moduleMapFiles: pluginModuleMapFiles,
         preprocessorDefinitions: [if (isDebug) 'DEBUG=1'],
         swiftConditions: [if (isDebug) 'DEBUG'],
-        linkedFrameworks: orderedLink
+        // Xcode autolinks these from the Runner's imports.
+        autolinkedFrameworks: orderedLink
             ? const []
-            : const ['Flutter', 'Foundation', 'UIKit'],
-        linkedLibraries: hasSwift ? const [] : const ['objc', 'c'],
+            : const ['Flutter', 'UIKit'],
+        linkedFrameworks: orderedLink || matchDylibs
+            ? const []
+            : const ['Foundation'],
+        linkedLibraries: hasSwift || matchDylibs
+            ? const []
+            : const ['objc', 'c'],
+        matchAppleDylibList: matchDylibs,
         // Direct ld64 links lack swiftc's search paths for Swift pod objects.
         linkSwiftRuntimePaths: !hasSwift && pods != null,
         neededFrameworks: nativeAssetFrameworks,
@@ -854,7 +862,7 @@ NS_ASSUME_NONNULL_END
   ///
   /// - `GeneratedPluginRegistrant` calls the exported Swift thunks from
   ///   the linked plugin archives in Flutter discovery order.
-  /// - `XcrossSceneDelegate` creates the Flutter window, which the template
+  /// - `RunnerSceneDelegate` creates the Flutter window, which the template
   ///   gets from `Main.storyboard` (storyboards cannot be compiled without
   ///   Xcode). Pre-UIScene app delegates get their plugins registered on the
   ///   scene's engine after the window is attached so plugins inspecting
@@ -888,7 +896,7 @@ $registrant@interface $sceneDelegateClass : FlutterSceneDelegate
   UIWindowScene* windowScene = (UIWindowScene*)scene;
   FlutterViewController* flutterViewController = [[FlutterViewController alloc] initWithProject:nil nibName:nil bundle:nil];
   [flutterViewController setFlutterViewDidRenderCallback:^{
-    NSLog(@"[xcross] first Flutter frame rendered");
+    NSLog(@"[Runner] first Flutter frame rendered");
   }];
   UIWindow* window = [[UIWindow alloc] initWithWindowScene:windowScene];
   window.rootViewController = flutterViewController;

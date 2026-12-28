@@ -58,7 +58,11 @@ base class AssetsCarWriter {
       '@(#)PROGRAM:CoreThemeDefinition  PROJECT:CoreThemeDefinition-653.4  '
       '[IIO-2784.5.4]';
   static const _mainVersion = '@(#)PROGRAM:CoreUI  PROJECT:CoreUI-975';
-  static const _versionString = 'xcross';
+
+  /// The `AssetStorageVersion` of the actool release [_mainVersion] and
+  /// [_authoringTool] come from (Xcode 26.6).
+  static const _versionString =
+      'Xcode 26.6 (17F113) via AssetCatalogSimulatorAgent';
   static const _xrSubtype = 1792;
 
   Uint8List write(
@@ -296,15 +300,11 @@ base class AssetsCarWriter {
         (_key(keyFormat, attributes), csi),
     ]..sort((a, b) => _compareBytes(a.$1, b.$1));
 
-    final bom = BomWriter();
-    bom.addVariable('CARHEADER', bom.addBlock(_carHeader(keyed.length)));
-    bom.addVariable('RENDITIONS', bom.addTree(keyed));
     final facets = [
       for (final name in names)
         if (facetParts[name] case final part?)
           (_utf8(name), _facetValue(part, identifiers[name]!)),
     ]..sort((a, b) => _compareBytes(a.$1, b.$1));
-    bom.addVariable('FACETKEYS', bom.addTree(facets));
     final appearanceEntries = [
       for (final MapEntry(:key, :value) in appearances.entries)
         (
@@ -312,9 +312,21 @@ base class AssetsCarWriter {
           Uint8List(2)..buffer.asByteData().setUint16(0, value, Endian.little),
         ),
     ]..sort((a, b) => _compareBytes(a.$1, b.$1));
+
+    // The same blocks in the same order as actool.
+    final bom = BomWriter();
+    bom.addVariable('CARHEADER', bom.addBlock(_carHeader(keyed.length)));
+    final renditionTree = bom.openTree();
+    final facetTree = bom.openTree();
+    final appearanceTree = bom.openTree();
     bom
-      ..addVariable('APPEARANCEKEYS', bom.addTree(appearanceEntries))
+      ..addVariable('RENDITIONS', renditionTree.tree)
+      ..addVariable('FACETKEYS', facetTree.tree)
+      ..addVariable('APPEARANCEKEYS', appearanceTree.tree)
+      ..fillTree(appearanceTree, appearanceEntries)
+      ..fillTree(facetTree, facets)
       ..addVariable('KEYFORMAT', bom.addBlock(_keyFormat(keyFormat)))
+      ..fillTree(renditionTree, keyed, bisect: true)
       ..addVariable(
         'EXTENDED_METADATA',
         bom.addBlock(_extendedMetadata(platformVersion)),

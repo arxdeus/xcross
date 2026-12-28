@@ -325,15 +325,15 @@ ${registration.declarations}@interface SceneDelegate : FlutterSceneDelegate
   return connectingSceneSession.configuration;
 }
 - (BOOL)application:(UIApplication*)application didFinishLaunchingWithOptions:(NSDictionary*)launchOptions {
-  ${verbose ? 'NSLog(@"[xcross] application launch started");' : ''}
+  ${verbose ? 'NSLog(@"[Runner] application launch started");' : ''}
   BOOL launched = [super application:application didFinishLaunchingWithOptions:launchOptions];
-  ${verbose ? 'NSLog(@"[xcross] FlutterAppDelegate didFinishLaunching returned: %@", launched ? @"YES" : @"NO");' : ''}
+  ${verbose ? 'NSLog(@"[Runner] FlutterAppDelegate didFinishLaunching returned: %@", launched ? @"YES" : @"NO");' : ''}
   return launched;
 }
 - (void)didInitializeImplicitFlutterEngine:(NSObject<FlutterImplicitEngineBridge>*)engineBridge {
-  ${verbose ? 'NSLog(@"[xcross] Flutter engine initialized; registering plugins");' : ''}
-${registration.calls('engineBridge.pluginRegistry')}  ${verbose && registration.symbols.isEmpty ? 'NSLog(@"[xcross] plugin registration summary: 0 attempted, 0 registered, 0 failed");' : ''}
-  ${verbose ? 'NSLog(@"[xcross] plugin registration completed");' : ''}
+  ${verbose ? 'NSLog(@"[Runner] Flutter engine initialized; registering plugins");' : ''}
+${registration.calls('engineBridge.pluginRegistry')}  ${verbose && registration.symbols.isEmpty ? 'NSLog(@"[Runner] plugin registration summary: 0 attempted, 0 registered, 0 failed");' : ''}
+  ${verbose ? 'NSLog(@"[Runner] plugin registration completed");' : ''}
 }
 @end
 
@@ -343,7 +343,7 @@ ${registration.calls('engineBridge.pluginRegistry')}  ${verbose && registration.
   UIWindowScene* windowScene = (UIWindowScene*)scene;
   FlutterViewController* flutterViewController = [[FlutterViewController alloc] initWithProject:nil nibName:nil bundle:nil];
   [flutterViewController setFlutterViewDidRenderCallback:^{
-    NSLog(@"[xcross] first Flutter frame rendered");
+    NSLog(@"[Runner] first Flutter frame rendered");
   }];
   UIWindow* window = [[UIWindow alloc] initWithWindowScene:windowScene];
   window.rootViewController = flutterViewController;

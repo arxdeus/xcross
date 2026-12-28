@@ -8,9 +8,11 @@ library;
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:darwin_sdk_kit/host/shared/darwin_toolchain_locations.dart';
+import 'package:darwin_sdk_kit/shared/toolchain/darwin_toolchain_resolver.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/build/command_line_spiller.dart';
 import 'package:xcross/src/shared/apple/build/native_target_compiler.dart';
+import 'package:xcross/src/shared/apple/build/release_symbol_stripper.dart';
 import 'package:xcross/src/shared/cocoapods/pod_install.dart';
 import 'package:xcross/src/shared/models/pack_result.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_bundle_assembler.dart';
@@ -156,6 +158,11 @@ final class SwiftAppPackOperation<T extends PlatformHostInterface> {
       log: runner.log,
     );
 
+    final symbolStripper = ReleaseSymbolStripper(
+      runner: runner,
+      toolchain: DarwinToolchainResolver(runner, darwinLocations),
+    );
+
     final PackResult packResult;
     switch (project.kind) {
       case SwiftProjectKind.swiftPackage:
@@ -168,6 +175,7 @@ final class SwiftAppPackOperation<T extends PlatformHostInterface> {
           resources: resources,
           infoPlist: infoPlist,
           assembler: assembler,
+          symbolStripper: symbolStripper,
         ).build(project, options: options);
       case SwiftProjectKind.xcodeProject || SwiftProjectKind.xcodeWorkspace:
         packResult =
@@ -180,6 +188,7 @@ final class SwiftAppPackOperation<T extends PlatformHostInterface> {
               resources: resources,
               infoPlist: infoPlist,
               assembler: assembler,
+              symbolStripper: symbolStripper,
             ).build(
               project,
               options: options,

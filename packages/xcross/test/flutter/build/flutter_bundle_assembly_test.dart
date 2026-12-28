@@ -62,10 +62,10 @@ void main() {
       final archive = File(p.join(products, 'libPlugin.a'))
         ..createSync(recursive: true)
         ..writeAsStringSync('!<arch>\n');
-      File(p.join(products, '_xcross_Kit.o')).createSync();
+      File(p.join(products, '_fallback_Kit.o')).createSync();
       final checkout = p.join(project.path, 'checkouts', 'kit');
       Directory(
-        p.join(checkout, '.xcross', '_xcross_Kit'),
+        p.join(checkout, '.xcross', '_fallback_Kit'),
       ).createSync(recursive: true);
       const privacy = '''
 <?xml version="1.0" encoding="UTF-8"?>

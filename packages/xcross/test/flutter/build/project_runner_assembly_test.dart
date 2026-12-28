@@ -133,12 +133,12 @@ void main() {
       final fromProject = await plistFor(
         ProjectRunnerBuilder.sceneDelegateClass,
       );
-      expect(fromProject, contains('<string>XcrossSceneDelegate</string>'));
+      expect(fromProject, contains('<string>RunnerSceneDelegate</string>'));
       expect(fromProject, isNot(contains('<string>SceneDelegate</string>')));
 
       final shim = await plistFor(null);
       expect(shim, contains('<string>SceneDelegate</string>'));
-      expect(shim, isNot(contains('XcrossSceneDelegate')));
+      expect(shim, isNot(contains('RunnerSceneDelegate')));
     },
   );
 
@@ -496,7 +496,7 @@ void main() {
           File(p.join(bundle, 'Info.plist')).readAsBytesSync(),
         ).toString();
         expect(plist, contains('FlutterSceneDelegate'));
-        expect(plist, isNot(contains('XcrossSceneDelegate')));
+        expect(plist, isNot(contains('RunnerSceneDelegate')));
         expect(plist, contains('UIMainStoryboardFile'));
         expect(plist, contains('UISceneStoryboardFile'));
         expect(

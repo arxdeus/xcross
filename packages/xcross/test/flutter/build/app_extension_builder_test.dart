@@ -11,7 +11,6 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:xcross/src/host/windows/apple/windows_command_line_spiller.dart';
-import 'package:xcross/src/shared/artifact/embedded_extension.dart';
 import 'package:xcross/src/shared/cocoapods/pod_products.dart';
 import 'package:xcross/src/shared/flutter/build/app_extension_builder.dart';
 import 'package:xcross/src/shared/flutter/build/ios_app_extensions.dart';
@@ -479,50 +478,6 @@ void main() {
         );
       },
     );
-  });
-
-  group('AppExtensionPlist.setAppGroups', () {
-    test(
-      testOn: '!windows',
-      'round-trips app groups through a built appex Info.plist',
-      () async {
-        final xml = AppExtensionPlist.setAppGroups('<dict>\n</dict>', const [
-          'group.com.example.Shared',
-          'group.com.example.Other',
-        ]);
-
-        final dir = await Directory.systemTemp.createTemp(
-          'xcross_appex_groups-',
-        );
-        addTearDown(() => dir.delete(recursive: true));
-        await File(p.join(dir.path, 'Info.plist')).writeAsString(xml);
-
-        // The sign/install stage recovers the groups without the Xcode project.
-        expect(
-          AppExtensionEntitlements(
-            fileSystem: testIPhoneRuntime().host.fileSystem,
-            paths: testIPhoneRuntime().host.paths,
-          ).appGroupsOf(dir.path),
-          ['group.com.example.Shared', 'group.com.example.Other'],
-        );
-      },
-    );
-
-    test('leaves the plist untouched when there are no groups', () {
-      const source = '<dict>\n</dict>';
-
-      expect(AppExtensionPlist.setAppGroups(source, const []), source);
-    });
-
-    test('replaces a previous group list instead of appending', () {
-      final once = AppExtensionPlist.setAppGroups('<dict>\n</dict>', const [
-        'group.old',
-      ]);
-      final twice = AppExtensionPlist.setAppGroups(once, const ['group.new']);
-
-      expect(twice, isNot(contains('group.old')));
-      expect(twice, contains('group.new'));
-    });
   });
 
   group('AppExtensionPlist.forceKeys', () {

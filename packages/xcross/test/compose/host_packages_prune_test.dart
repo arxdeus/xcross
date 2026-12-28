@@ -22,7 +22,7 @@ void main() {
   late String localPkg;
   setUp(() {
     tmp = Directory.systemTemp.createTempSync('xcross-hostpkg-prune-');
-    packageDir = p.join(tmp.path, 'plugins', 'XcrossHostPackages');
+    packageDir = p.join(tmp.path, 'plugins', 'AppPackageDependencies');
     debugDir = p.join(tmp.path, 'scratch', 'arm64-apple-ios', 'debug');
     localPkg = p.join(tmp.path, 'LocalPkg');
   });

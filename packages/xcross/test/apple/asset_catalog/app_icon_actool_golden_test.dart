@@ -199,9 +199,13 @@ void main() {
       ('AppIcon60x60@2x.png', 120),
       ('AppIcon76x76@2x~ipad.png', 152),
     ]) {
-      final d = img.decodePng(File(p.join(app, name)).readAsBytesSync())!;
-      expect(d.width, px);
-      expect(d.numChannels, 4, reason: 'actool writes RGBA, unflattened');
+      final bytes = File(p.join(app, name)).readAsBytesSync();
+      expect(bytes.sublist(12, 20), [
+        ...'CgBI'.codeUnits,
+        ...[0x50, 0, 0x20, 2],
+      ], reason: 'actool keeps the alpha');
+      expect(ByteData.sublistView(bytes).getUint32(32), px);
+      expect(bytes.sublist(40, 42), [8, 6]);
     }
   });
 

@@ -202,7 +202,7 @@ void main() {
         expect(nib, contains(name));
         expect(car, contains(name));
       }
-      expect(car, isNot(contains('XCrossLaunchBackground')));
+      expect(car, isNot(contains('LaunchScreenBackground')));
     },
   );
 
@@ -334,7 +334,7 @@ void main() {
     expect(xml, isNot(contains('UILaunchStoryboardName')));
     expect(xml, contains('<key>UILaunchScreen</key>'));
     expect(xml, contains('<string>LaunchImage</string>'));
-    expect(xml, contains('<string>XCrossLaunchBackground</string>'));
+    expect(xml, contains('<string>LaunchScreenBackground</string>'));
     expect(Directory(p.join(bundle.path, 'Base.lproj')).existsSync(), isFalse);
   });
 

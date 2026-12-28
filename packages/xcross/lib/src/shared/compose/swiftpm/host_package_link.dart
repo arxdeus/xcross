@@ -69,7 +69,7 @@ final class HostPackageLink {
   /// iOS than the importer, so the host and the app follow it.
   final String deploymentTarget;
 
-  /// The aggregate dynamic product (`XcrossHostPackages`).
+  /// The aggregate dynamic product (`AppPackageDependencies`).
   final String? productName;
 
   /// The aggregate dylib, already carrying the install name

@@ -8,13 +8,11 @@ import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/artifact/app_entitlements.dart';
 import 'package:xcross/src/shared/artifact/plist_mutations.dart';
 
-/// Capability types a Compose build recorded in the app's `Info.plist`.
+/// Capability types the entitlements of a built app need.
 ///
-/// The assembler writes the App Store Connect capabilities the project's
-/// entitlements need under [infoPlistKey], mirroring how the Flutter packer
-/// records App Groups. The signing stage then recovers them without re-reading
-/// the Xcode project, which may not even be present when a prebuilt `.app` is
-/// signed.
+/// They are derived from the entitlements in the executable's signature, so
+/// the signing stage does not re-read the Xcode project, which may not even be
+/// present when a prebuilt `.app` is signed.
 ///
 /// A profile only grants what the App ID has switched on, so these have to be
 /// enabled before it is issued: an entitlement that no profile backs is inert,
@@ -26,15 +24,15 @@ final class AppCapabilities {
   final HostFileSystemInterface fileSystem;
   final HostPathsInterface paths;
 
-  /// Private `Info.plist` key the Compose assembler writes the capability types
-  /// to. Not a real iOS key; it exists only between assembly and signing.
+  /// Private `Info.plist` key older releases wrote the capability types to.
+  /// Only read and stripped, never written.
   static const infoPlistKey = 'XCrossCapabilities';
 
   /// The capability types recorded for the `.app` at [appPath].
   ///
   /// Without [infoPlistKey] they are derived from the entitlements embedded in
   /// the main executable's signature (see [AppEntitlements.of]), which is how
-  /// a Flutter build hands them over.
+  /// every build hands them over.
   List<String> of(String appPath) {
     final plist = fileSystem.file(paths.context.join(appPath, 'Info.plist'));
     if (!plist.existsSync()) return const [];

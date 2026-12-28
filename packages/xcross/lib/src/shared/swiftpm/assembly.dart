@@ -88,6 +88,7 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
       headerSearchPaths: discovered.headerSearchPaths,
       resourceBundlePaths: discovered.resourceBundlePaths,
       resourceBundles: discovered.resourceBundles,
+      linkedTargets: discovered.linkedTargets,
       modulesDir: discovered.modulesPath,
     );
   }
@@ -159,6 +160,7 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
       List<String> headerSearchPaths,
       List<String> resourceBundlePaths,
       List<SwiftPmResourceBundle> resourceBundles,
+      Set<String> linkedTargets,
       String? modulesPath,
     })
   >
@@ -407,6 +409,16 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
     return (
       staticLinkArguments: staticLinkArguments,
       archiveObjects: metadata.archiveObjects,
+      linkedTargets: {
+        if (staticLinkPlanProduct != null) ...[
+          for (final object in metadata.archiveObjects)
+            p.basenameWithoutExtension(object),
+          for (final MapEntry(key: binary, value: targets)
+              in linkCommands.entries)
+            if (p.basename(binary) == 'lib$staticLinkPlanProduct.dylib')
+              ...targets,
+        ],
+      },
       dylibPaths: List<String>.unmodifiable(dylibPaths),
       dynamicProducts: dynamicProducts,
       frameworkPaths: List<String>.unmodifiable(frameworkPaths),

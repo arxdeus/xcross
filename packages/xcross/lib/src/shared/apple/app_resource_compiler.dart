@@ -230,7 +230,12 @@ final class AppResourceCompiler {
     if (launchStoryboard != null) {
       final spec = _readLaunchStoryboard(launchStoryboard);
       if (spec != null &&
-          _writeCompiledStoryboard(spec, launchStoryboard, bundleDir)) {
+          _writeCompiledStoryboard(
+            spec,
+            launchStoryboard,
+            bundleDir,
+            deploymentTarget,
+          )) {
         // Native: `UILaunchStoryboardName` stays and points at the compiled
         // `.storyboardc`, exactly as Xcode's ibtool step leaves it.
         storyboardCompiled = true;
@@ -290,8 +295,12 @@ final class AppResourceCompiler {
     LaunchScreenSpec spec,
     String storyboard,
     String bundleDir,
+    String deploymentTarget,
   ) {
-    final compiled = LaunchStoryboardCompiler.compile(spec);
+    final compiled = LaunchStoryboardCompiler.compile(
+      spec,
+      deploymentTarget: deploymentTarget,
+    );
     if (compiled == null) return false;
     final parent = paths.basename(paths.dirname(storyboard));
     final localization = paths.extension(parent) == '.lproj' ? parent : null;
@@ -329,7 +338,7 @@ final class AppResourceCompiler {
 
   /// Bumped whenever [AssetsCarWriter] output changes for the same inputs,
   /// so stale cached cars are never reused.
-  static const carCacheVersion = 6;
+  static const carCacheVersion = 8;
 
   /// Cached cars kept per cache directory (the current one and the previous
   /// one, so toggling between two states stays warm).

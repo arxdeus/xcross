@@ -5,12 +5,15 @@
 @internal
 library;
 
+import 'dart:io';
+
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
 import 'package:xcross/src/shared/apple/build/native_target_compiler.dart';
+import 'package:xcross/src/shared/apple/build/release_symbol_stripper.dart';
 import 'package:xcross/src/shared/apple/bundle/apple_app_bundle_assembler.dart';
 import 'package:xcross/src/shared/apple/bundle/apple_bundle_embedder.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project.dart';
@@ -29,6 +32,7 @@ import 'package:xcross/src/shared/swift_app/builder/swift_pods.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_toolchain.dart';
 import 'package:xcross/src/shared/swift_app/builder/xcframework_resolver.dart';
 import 'package:xcross/src/shared/swift_app/builder/xcode_build_settings.dart';
+import 'package:xcross/src/shared/swift_app/builder/xcode_package_plan.dart';
 import 'package:xcross/src/shared/swift_app/builder/xcode_swift_settings.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_build_options.dart';
 import 'package:xcross/src/shared/swift_app/project/swift_project.dart';
@@ -169,6 +173,7 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
     required this.resources,
     required this.infoPlist,
     required this.assembler,
+    this.symbolStripper,
   });
 
   final ProcessRunner<T> runner;
@@ -179,6 +184,7 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
   final SwiftBundleResources resources;
   final SwiftInfoPlist<T> infoPlist;
   final SwiftBundleAssembler<T> assembler;
+  final ReleaseSymbolStripper<T>? symbolStripper;
 
   /// Builds [project] according to [options] and returns the packaged `.app`
   /// [PackResult].
@@ -320,8 +326,9 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
         project.bundleId ??
         _fallbackBundleId(rootProductName);
 
-    final swiftPmResult = await _buildXcodeSwiftPmDependencies(
+    final packages = await _buildXcodeSwiftPmDependencies(
       buildOrder,
+      targetSettings: targetSettings,
       project: project,
       rootNode: rootNode,
       projectsByPath: projectsByPath,
@@ -407,7 +414,7 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
         intermediatesDir: intermediatesDir,
         carCacheDir: carCacheDir,
         swiftPods: pods,
-        swiftPmResult: swiftPmResult,
+        packages: packages[node.key],
         macroArgs: macroArgs,
         onDynamicFramework: embeddedDynamicFrameworks.add,
         onDynamicLibrary: embeddedDynamicLibraries.add,
@@ -418,6 +425,21 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
           if (built.isDynamicBinary && built.podHosts.isNotEmpty) {
             await assembler.embedPodBundles(
               built.podHosts.bundles,
+              appPath: bundlePath,
+              minimumOsVersion:
+                  settings.string('IPHONEOS_DEPLOYMENT_TARGET') ??
+                  rootMinimumOs,
+              sdkVersion: toolchain.sdkVersion,
+              carCacheDirectory: carCacheDir,
+            );
+          }
+          final linked = packages[node.key];
+          if (built.isDynamicBinary &&
+              built.usesSwiftPm &&
+              linked != null &&
+              linked.ownBundles.isNotEmpty) {
+            await assembler.embedPodBundles(
+              linked.ownBundles,
               appPath: bundlePath,
               minimumOsVersion:
                   settings.string('IPHONEOS_DEPLOYMENT_TARGET') ??
@@ -486,6 +508,11 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
         makeExecutable: runner.makeExecutable,
         onWarning: runner.log.logWarn,
         embedsEntitlements: target.embedsEntitlements,
+        stripSymbols: options.configuration == SwiftConfiguration.release
+            ? (staging) async {
+                await symbolStripper?.strip(staging, appPath: appPath);
+              }
+            : null,
         relativeEntitlements: bundleEntitlements,
         stageCustomContents: (stagingPath) async {
           if (rootBuilt.podHosts.isNotEmpty) {
@@ -497,9 +524,13 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
               carCacheDirectory: carCacheDir,
             );
           }
-          if (swiftPmResult != null) {
+          if (XcodePackageLink.appContents(
+                packages.values,
+                packages[rootNode.key],
+              )
+              case final contents?) {
             await assembler.embedSwiftPmBuildResult(
-              swiftPmResult,
+              contents,
               appPath: stagingPath,
               moduleName: rootBuilt.moduleName,
               minimumOsVersion: rootMinimumOs,
@@ -1029,8 +1060,18 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
     return null;
   }
 
-  Future<SwiftPmBuildResult?> _buildXcodeSwiftPmDependencies(
+  static bool _isStaticFramework(
+    PbxProductType type,
+    ResolvedTargetSettings settings,
+  ) =>
+      type == PbxProductType.framework &&
+      settings.string('MACH_O_TYPE') == 'staticlib';
+
+  /// Builds the Swift packages [buildOrder] uses and returns what each target
+  /// links, by target key.
+  Future<Map<String, XcodePackageLink>> _buildXcodeSwiftPmDependencies(
     List<XcodeTargetNode> buildOrder, {
+    required Map<String, ResolvedTargetSettings> targetSettings,
     required SwiftProject project,
     required XcodeTargetNode rootNode,
     required Map<String, PbxProject> projectsByPath,
@@ -1053,8 +1094,10 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
       paths: paths,
     );
 
+    final productsByTarget = <String, Set<String>>{};
     for (final node in buildOrder) {
       final deps = _collectTargetSwiftPmDeps(node, paths: paths);
+      final products = productsByTarget[node.key] = <String>{};
       for (final dep in deps) {
         if (dep.localPackage case final local?) {
           final identity = _packageIdentityFromPath(local.resolvedPath, paths);
@@ -1062,6 +1105,7 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
             identity,
             () => '.package(path: "${_escapeSwift(local.resolvedPath)}")',
           );
+          products.add('${dep.productName}@$identity');
           productDependencies.putIfAbsent(
             '${dep.productName}@$identity',
             () => (productName: dep.productName, identity: identity),
@@ -1072,6 +1116,7 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
             identity,
             () => _remotePackageDeclaration(remote),
           );
+          products.add('${dep.productName}@$identity');
           productDependencies.putIfAbsent(
             '${dep.productName}@$identity',
             () => (productName: dep.productName, identity: identity),
@@ -1088,6 +1133,7 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
               fallback.identity,
               () => fallback.declaration,
             );
+            products.add('${dep.productName}@${fallback.identity}');
             productDependencies.putIfAbsent(
               '${dep.productName}@${fallback.identity}',
               () => (productName: dep.productName, identity: fallback.identity),
@@ -1103,17 +1149,105 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
       }
     }
 
-    if (productDependencies.isEmpty) return null;
+    if (productDependencies.isEmpty) return const {};
+
+    // A static library cannot link packages. The image that links it does.
+    bool isArchive(XcodeTargetNode node) {
+      final type = node.project.productTypeOf(node.target);
+      return type == PbxProductType.staticLibrary ||
+          _isStaticFramework(type, targetSettings[node.key]!);
+    }
+
+    for (final node in buildOrder) {
+      final linked = [
+        for (final dep in node.project.targetDependencies(
+          node.target.id,
+          paths: paths,
+        ))
+          _resolveDependency(
+            dep,
+            currentProjectPath: node.projectPath,
+            currentProject: node.project,
+            projectsByPath: projectsByPath,
+            paths: paths,
+          ),
+        for (final framework in node.project.frameworksForTarget(
+          node.target.id,
+          paths: paths,
+        ))
+          _resolveFrameworkDependency(
+            framework,
+            currentProjectPath: node.projectPath,
+            currentProject: node.project,
+            projectsByPath: projectsByPath,
+            paths: paths,
+          ),
+      ];
+      for (final dependency in linked.nonNulls) {
+        final products = productsByTarget[dependency.key];
+        if (products != null && isArchive(dependency)) {
+          productsByTarget[node.key]!.addAll(products);
+        }
+      }
+    }
+    final plan = XcodePackagePlan.of([
+      for (final node in buildOrder)
+        if (productsByTarget[node.key]!.isNotEmpty)
+          (
+            key: node.key,
+            products: productsByTarget[node.key]!,
+            isArchive: isArchive(node),
+            sharesProcess: const {
+              PbxProductType.framework,
+              PbxProductType.dynamicLibrary,
+            }.contains(node.project.productTypeOf(node.target)),
+          ),
+    ]);
 
     final wrapperDir = paths.join(intermediatesDir, 'xcode-swiftpm-deps');
-    final sourcesDir = paths.join(wrapperDir, 'Sources', 'XcrossXcodeDeps');
-    // SwiftPM requires a public headers directory even for a C stub.
-    fs.directory(paths.join(sourcesDir, 'include')).createSync(recursive: true);
+    final products = StringBuffer();
+    final targets = StringBuffer();
+    for (final (index, group) in plan.groups.indexed) {
+      final name = XcodePackagePlan.productName(index);
+      final type = plan.isStatic ? '.static' : '.dynamic';
+      products.writeln(
+        '        .library(name: "$name", type: $type, targets: ["$name"]),',
+      );
+      if (plan.isStatic) {
+        // Its link command lists what an image linking the archive needs.
+        products.writeln(
+          '        .library(name: "${name}LinkPlan", type: .dynamic, '
+          'targets: ["$name"]),',
+        );
+      }
+      targets
+        ..writeln('        .target(')
+        ..writeln('            name: "$name",')
+        ..writeln('            dependencies: [');
+      for (final key in productDependencies.keys.where(group.contains)) {
+        final dep = productDependencies[key]!;
+        targets.writeln(
+          '                .product(name: "${_escapeSwift(dep.productName)}", '
+          'package: "${_escapeSwift(dep.identity)}"),',
+        );
+      }
+      targets
+        ..writeln('            ],')
+        ..writeln('            path: "Sources/$name"')
+        ..writeln('        ),');
 
-    final depLines = [
-      for (final dep in productDependencies.values)
-        '        .product(name: "${_escapeSwift(dep.productName)}", package: "${_escapeSwift(dep.identity)}"),',
-    ].join('\n');
+      // SwiftPM requires a public headers directory even for a C stub.
+      final sources = paths.join(wrapperDir, 'Sources', name);
+      await fs
+          .directory(paths.join(sources, 'include'))
+          .create(recursive: true);
+      await fs
+          .file(paths.join(sources, 'stub.c'))
+          .writeAsString(
+            '// Generated bridge for Xcode SwiftPM dependencies.\n',
+            flush: true,
+          );
+    }
 
     final manifest =
         '''
@@ -1121,27 +1255,15 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
 import PackageDescription
 
 let package = Package(
-    name: "XcrossXcodeDeps",
+    name: "AppPackageDependencies",
     platforms: [.iOS("${_escapeSwift(minimumOsVersion)}")],
     products: [
-        .library(
-            name: "XcrossXcodeDeps",
-            type: .dynamic,
-            targets: ["XcrossXcodeDeps"]
-        ),
-    ],
+$products    ],
     dependencies: [
 ${packageDecls.values.map((d) => '        $d,').join('\n')}
     ],
     targets: [
-        .target(
-            name: "XcrossXcodeDeps",
-            dependencies: [
-$depLines
-            ],
-            path: "Sources/XcrossXcodeDeps"
-        ),
-    ]
+$targets    ]
 )
 ''';
 
@@ -1156,31 +1278,81 @@ $depLines
       fs: fs,
       paths: paths,
     );
-    await fs
-        .file(paths.join(sourcesDir, 'stub.c'))
-        .writeAsString(
-          '// Generated bridge for Xcode SwiftPM dependencies.\n',
-          flush: true,
-        );
-
     final workspace = swiftPmBuilder.workspaceFor(
       projectRoot,
       environment: runner.effectiveEnvironment,
     );
-    final builtResult = await swiftPmBuilder.build(
-      workspace: workspace,
-      packageDir: wrapperDir,
-      productName: 'XcrossXcodeDeps',
-      allowModuleWarmup: false,
-      deploymentTarget: IosDeploymentTarget(
-        minimumOsVersion,
-        platform: target.buildPlatform,
-      ),
-      configuration: configuration == SwiftConfiguration.release
-          ? SwiftPmBuildConfiguration.release
-          : SwiftPmBuildConfiguration.debug,
+    final deploymentTarget = IosDeploymentTarget(
+      minimumOsVersion,
+      platform: target.buildPlatform,
     );
-    return builtResult;
+    final buildConfiguration = configuration == SwiftConfiguration.release
+        ? SwiftPmBuildConfiguration.release
+        : SwiftPmBuildConfiguration.debug;
+    await _removeStalePackageBuild(
+      await swiftPmBuilder.targetOutputDirectory(
+        workspace,
+        deploymentTarget,
+        configuration: buildConfiguration,
+      ),
+      manifest: manifest,
+    );
+    final links = <XcodePackageLink>[];
+    for (var index = 0; index < plan.groups.length; index++) {
+      final name = XcodePackagePlan.productName(index);
+      links.add(
+        XcodePackageLink(
+          isStatic: plan.isStatic,
+          result: await swiftPmBuilder.build(
+            workspace: workspace,
+            packageDir: wrapperDir,
+            productName: name,
+            staticLinkPlanProduct: plan.isStatic ? '${name}LinkPlan' : null,
+            allowModuleWarmup: false,
+            deploymentTarget: deploymentTarget,
+            configuration: buildConfiguration,
+          ),
+        ),
+      );
+    }
+    return {
+      for (final MapEntry(:key, value: index) in plan.groupOf.entries)
+        key: links[index],
+    };
+  }
+
+  /// Keeps link flags and embedded products from describing other packages.
+  ///
+  /// Swift Build reuses the cached plan of an earlier identical graph without
+  /// touching it, so the newest plan on disk may belong to a different one.
+  /// The products directory also keeps the libraries of removed packages.
+  Future<void> _removeStalePackageBuild(
+    String productsDirectory, {
+    required String manifest,
+  }) async {
+    final fs = runner.host.fileSystem;
+    final paths = runner.host.paths.context;
+    final plans = fs.directory(
+      paths.join(
+        paths.dirname(paths.dirname(productsDirectory)),
+        'Intermediates.noindex',
+        'XCBuildData',
+      ),
+    );
+    if (plans.existsSync()) {
+      for (final entry in plans.listSync(followLinks: false)) {
+        if (entry is Directory && entry.path.endsWith('.xcbuilddata')) {
+          await entry.delete(recursive: true);
+        }
+      }
+    }
+
+    final record = fs.file(paths.join(productsDirectory, '.package-graph'));
+    if (record.existsSync() && await record.readAsString() == manifest) return;
+    final products = fs.directory(productsDirectory);
+    if (products.existsSync()) await products.delete(recursive: true);
+    await products.create(recursive: true);
+    await record.writeAsString(manifest, flush: true);
   }
 
   List<PbxSwiftPackageProductDependency> _collectTargetSwiftPmDeps(
@@ -1428,7 +1600,7 @@ $depLines
     required String intermediatesDir,
     required String carCacheDir,
     required SwiftPods? swiftPods,
-    required SwiftPmBuildResult? swiftPmResult,
+    required XcodePackageLink? packages,
     required List<String> macroArgs,
     required void Function(String) onDynamicFramework,
     required void Function(String) onDynamicLibrary,
@@ -1566,6 +1738,7 @@ $depLines
     final linkedFrameworks = <String>[];
     final weakFrameworks = <String>[];
     final linkedLibraries = <String>[];
+    final linkOrder = <String>[];
     final targetCopyResources = <({String source, String destinationSubdir})>[];
     final xcframeworkResolver = XcframeworkResolver(
       fileSystem: fs,
@@ -1677,8 +1850,10 @@ $depLines
       switch (fw.kind) {
         case PbxFrameworkKind.systemFramework:
           (fw.isWeak ? weakFrameworks : linkedFrameworks).add(fw.linkName);
+          linkOrder.addAll(['-framework', fw.linkName]);
         case PbxFrameworkKind.systemLibrary:
           linkedLibraries.add(fw.linkName);
+          linkOrder.add('-l${fw.linkName}');
         case PbxFrameworkKind.projectTarget ||
             PbxFrameworkKind.crossProjectTarget:
           final resolved = _resolveFrameworkDependency(
@@ -1761,7 +1936,9 @@ $depLines
         extraCFlags.add('-fmodule-map-file=$map');
       }
     }
-    if (usesSwiftPm && swiftPmResult != null) {
+    final packageLinkFlags = <String>[];
+    if (usesSwiftPm && packages != null) {
+      final swiftPmResult = packages.result;
       linksSwift = true;
       if (swiftPmResult.modulesDir case final modDir?) {
         swiftIncludePaths.add(modDir);
@@ -1775,7 +1952,19 @@ $depLines
         extraCFlags.add('-fmodule-map-file=$map');
       }
       librarySearchPaths.add(paths.dirname(swiftPmResult.libraryPath));
-      linkedLibraries.add(swiftPmResult.libraryPath);
+      final isArchive =
+          productType == PbxProductType.staticLibrary ||
+          _isStaticFramework(productType, settings);
+      if (!packages.isStatic) {
+        linkedLibraries.add(swiftPmResult.libraryPath);
+      } else if (!isArchive) {
+        // Xcode links a package's objects directly, so none may be skipped.
+        packageLinkFlags.addAll([
+          '-force_load',
+          swiftPmResult.libraryPath,
+          ...swiftPmResult.staticLinkArguments,
+        ]);
+      }
     }
 
     for (final phase in project.copyFilesPhasesForTarget(
@@ -1892,7 +2081,7 @@ $depLines
         }
         fs.directory(bundleDir).createSync(recursive: true);
         binaryPath = paths.join(bundleDir, executableName);
-        isDynamicBinary = settings.string('MACH_O_TYPE') != 'staticlib';
+        isDynamicBinary = !_isStaticFramework(productType, settings);
         frameworkPublicHeadersDir = paths.join(bundleDir, 'Headers');
         await _stageFrameworkHeadersAndModuleMap(
           project: project,
@@ -1987,10 +2176,13 @@ $depLines
         otherLdFlags: [
           ...settings.list('OTHER_LDFLAGS'),
           ...podHosts.linkFlags,
+          ...packageLinkFlags,
         ],
         linkedLibraries: linkedLibraries.toSet().toList(),
         linkedFrameworks: linkedFrameworks,
         weakFrameworks: weakFrameworks,
+        linkOrder: linkOrder,
+        matchAppleDylibList: configuration == SwiftConfiguration.release,
         runtimeSearchPaths: settings.list('LD_RUNPATH_SEARCH_PATHS'),
         macroServerArguments: macroArgs,
         cLanguageStandard: settings.string('GCC_C_LANGUAGE_STANDARD'),
@@ -2211,7 +2403,6 @@ $depLines
         buildSettings: plistBuildSettings,
         sourcePlist: sourcePlist,
         generatedKeys: generatedKeys,
-        extraMetadata: resolvedEntitlements.plistMetadata,
         compiledResources: compiledResources.assetCatalogResult,
         marketingVersion: marketingVersion,
         bundleVersion: bundleVersion,
@@ -2256,7 +2447,6 @@ $depLines
       buildSettings: auxSettings,
       sourcePlist: sourcePlist,
       generatedKeys: generatedKeys,
-      extraMetadata: resolvedEntitlements.plistMetadata,
       marketingVersion: marketingVersion,
       bundleVersion: bundleVersion,
       developmentRegion: devRegion,

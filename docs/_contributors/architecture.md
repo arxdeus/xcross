@@ -38,7 +38,7 @@ xcross compose run
    │    ├─ Resolving toolchain       JDK 21+ · Kotlin/Native prebuilt
    │    ├─ Compiling Kotlin sources  Gradle → klib
    │    ├─ Building <App>.framework  konanc (fingerprinted, skipped if unchanged)
-   │    ├─ Swift packages            SwiftPM engine → XcrossHostPackages.framework
+   │    ├─ Swift packages            SwiftPM engine → AppPackageDependencies.framework
    │    ├─ Compiling Runner          ObjC or SwiftUI host → Mach-O
    │    └─ Assembling <App>.app
    ├─ in-process codesign → install

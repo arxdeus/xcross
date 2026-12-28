@@ -383,7 +383,7 @@ void main() {
       final fixture = ComposeFixture.create()..createInputs();
       addTearDown(fixture.dispose);
       final debug = p.join(fixture.root, 'swiftpm', 'debug');
-      final dylib = File(p.join(debug, 'libXcrossHostPackages.dylib'))
+      final dylib = File(p.join(debug, 'libAppPackageDependencies.dylib'))
         ..createSync(recursive: true)
         ..writeAsStringSync('dylib');
       final binary = p.join(debug, 'Tiny.framework');
@@ -399,7 +399,7 @@ void main() {
         ..createSync(recursive: true)
         ..writeAsStringSync('{}');
       final link = HostPackageLink(
-        productName: 'XcrossHostPackages',
+        productName: 'AppPackageDependencies',
         libraryPath: dylib.path,
         modulesDir: null,
         moduleMapFiles: const [],
@@ -435,10 +435,10 @@ void main() {
       final product = p.join(
         appPath,
         'Frameworks',
-        'XcrossHostPackages.framework',
+        'AppPackageDependencies.framework',
       );
       expect(
-        File(p.join(product, 'XcrossHostPackages')).readAsStringSync(),
+        File(p.join(product, 'AppPackageDependencies')).readAsStringSync(),
         'dylib',
       );
       final plist =
@@ -447,7 +447,7 @@ void main() {
               )
               as Map;
       expect(plist['CFBundlePackageType'], 'FMWK');
-      expect(plist['CFBundleExecutable'], 'XcrossHostPackages');
+      expect(plist['CFBundleExecutable'], 'AppPackageDependencies');
       expect(plist['MinimumOSVersion'], '15.0');
       expect(plist['CFBundleSupportedPlatforms'], ['iPhoneOS']);
       expect(plist['DTPlatformName'], 'iphoneos');

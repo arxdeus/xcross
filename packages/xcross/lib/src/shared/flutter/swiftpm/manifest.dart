@@ -162,14 +162,14 @@ $targetDependencies            ]
       final registration = StringBuffer();
       if (verbose) {
         registration.writeln('''
-    NSLog("[xcross] registering plugin ${plugin.name} ($pluginClass)")
+    NSLog("[Runner] registering plugin ${plugin.name} ($pluginClass)")
     if let registrar = registry.registrar(forPlugin: "$pluginClass") {
         $pluginClass.register(with: registrar)
         registered += 1
-        NSLog("[xcross] registered plugin ${plugin.name} ($pluginClass)")
+        NSLog("[Runner] registered plugin ${plugin.name} ($pluginClass)")
     } else {
         failures.append("${plugin.name} ($pluginClass): registrar unavailable")
-        NSLog("[xcross] failed plugin ${plugin.name} ($pluginClass): registrar unavailable")
+        NSLog("[Runner] failed plugin ${plugin.name} ($pluginClass): registrar unavailable")
     }''');
       } else {
         registration.writeln('''
@@ -192,7 +192,7 @@ $targetDependencies            ]
           registrations.writeln(
             '''
         failures.append("${plugin.name} ($pluginClass): requires iOS $availableFrom")
-        NSLog("[xcross] skipped plugin ${plugin.name} ($pluginClass): requires iOS $availableFrom")''',
+        NSLog("[Runner] skipped plugin ${plugin.name} ($pluginClass): requires iOS $availableFrom")''',
           );
         }
         registrations.writeln('    }');
@@ -206,11 +206,11 @@ $targetDependencies            ]
               '    var failures: [String] = []\n'
         : '';
     final diagnosticsEnd = verbose
-        ? '    NSLog("[xcross] plugin registration summary: '
+        ? '    NSLog("[Runner] plugin registration summary: '
               '$pluginCount attempted, \\(registered) registered, '
               '\\(failures.count) failed")\n'
               '    for failure in failures {\n'
-              '        NSLog("[xcross] plugin registration failure: '
+              '        NSLog("[Runner] plugin registration failure: '
               '\\(failure)")\n'
               '    }\n'
         : '';
@@ -223,7 +223,7 @@ $targetDependencies            ]
 public func $name(_ registry: FlutterPluginRegistry) {
 $diagnosticsStart$body$diagnosticsEnd}
 ''';
-    const function = 'xcrossRegisterGeneratedPlugins';
+    const function = 'registerGeneratedPlugins';
     final functions = individualRegistrants
         ? [
             for (final (index, body) in blocks.indexed)

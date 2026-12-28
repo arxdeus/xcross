@@ -6,7 +6,6 @@ import 'dart:typed_data';
 
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/csi_writer.dart';
-import 'package:xcross/src/shared/apple/asset_catalog/car/lzfse_writer.dart';
 
 import 'lzfse_writer_test.dart';
 
@@ -75,50 +74,47 @@ void main() {
     });
   }
 
-  test(
-    'lzfse chunks stay within the streaming decoder limit and decode padded',
-    () {
-      const w = 999; // 3996 bytes of pixels, 4000-byte stride
-      const h = 700;
-      final bgra = Uint8List(w * h * 4);
-      for (var i = 0; i < bgra.length; i += 4) {
-        bgra.setAll(i, [10, 20, 30, 255]);
-      }
-      final (tlv, payload) = _parse(
-        CsiWriter.image(
-          name: 'big.png',
-          width: w,
-          height: h,
-          scale: 2,
-          opaque: true,
-          bgra: bgra,
-        ),
+  test('large bitmaps are three equal chunks and the remaining rows', () {
+    const w = 999; // 3996 bytes of pixels, 4000-byte stride
+    const h = 700;
+    final bgra = Uint8List(w * h * 4);
+    for (var i = 0; i < bgra.length; i += 4) {
+      bgra.setAll(i, [10, 20, 30, 255]);
+    }
+    final (tlv, payload) = _parse(
+      CsiWriter.image(
+        name: 'big.png',
+        width: w,
+        height: h,
+        scale: 2,
+        opaque: true,
+        bgra: bgra,
+      ),
+    );
+    final stride = CsiWriter.rowBytes(w);
+    expect(tlv[0x3EF], stride);
+    final d = ByteData.sublistView(payload);
+    expect(String.fromCharCodes(payload, 0, 4), 'MLEC');
+    expect(d.getUint32(4, Endian.little), 3);
+    expect(d.getUint32(8, Endian.little), 4);
+    final chunks = d.getUint32(12, Endian.little);
+    expect(chunks, 4);
+    final all = BytesBuilder();
+    var p = 16;
+    for (var c = 0; c < chunks; c++) {
+      expect(String.fromCharCodes(payload, p, p + 4), 'KCBC');
+      final rows = d.getUint32(p + 12, Endian.little);
+      final size = d.getUint32(p + 16, Endian.little);
+      final part = LzfseTestDecoder.decode(
+        Uint8List.sublistView(payload, p + 20, p + 20 + size),
       );
-      final stride = CsiWriter.rowBytes(w);
-      expect(tlv[0x3EF], stride);
-      final d = ByteData.sublistView(payload);
-      expect(String.fromCharCodes(payload, 0, 4), 'MLEC');
-      expect(d.getUint32(4, Endian.little), 3);
-      expect(d.getUint32(8, Endian.little), 4);
-      final chunks = d.getUint32(12, Endian.little);
-      final rowsPerChunk = LzfseWriter.maxInputBytes ~/ stride;
-      expect(chunks, (h + rowsPerChunk - 1) ~/ rowsPerChunk);
-      final all = BytesBuilder();
-      var p = 16;
-      for (var c = 0; c < chunks; c++) {
-        expect(String.fromCharCodes(payload, p, p + 4), 'KCBC');
-        final rows = d.getUint32(p + 12, Endian.little);
-        final size = d.getUint32(p + 16, Endian.little);
-        final part = LzfseTestDecoder.decode(
-          Uint8List.sublistView(payload, p + 20, p + 20 + size),
-        );
-        expect(part.length, rows * stride);
-        all.add(part);
-        p += 20 + size;
-      }
-      _expectPadded(all.toBytes(), bgra, w, h);
-    },
-  );
+      expect(rows, c < 3 ? 233 : 1);
+      expect(part.length, rows * stride);
+      all.add(part);
+      p += 20 + size;
+    }
+    _expectPadded(all.toBytes(), bgra, w, h);
+  });
 
   test('deepmap2 stores tight GA8 bytes raw or in one LZFSE stream', () {
     for (final (width, height) in [(1, 1), (32, 8), (33, 8), (65536, 1)]) {
@@ -136,7 +132,7 @@ void main() {
       );
       final d = ByteData.sublistView(payload);
       if (width == 33 || width == 65536) {
-        expect(d.getUint32(8, Endian.little), 4);
+        expect(d.getUint32(8, Endian.little), width == 33 ? 1 : 4);
         continue;
       }
       expect(d.getUint32(8, Endian.little), 11);
@@ -198,7 +194,7 @@ void main() {
     ]);
   });
 
-  test('1024-wide images use 192-row chunks', () {
+  test('1024-wide images use 341-row chunks', () {
     const w = 1024;
     const h = 1024;
     final bgra = Uint8List(w * h * 4)..setAll(w * h * 4 - 4, [0, 1, 0, 255]);
@@ -213,9 +209,29 @@ void main() {
       ),
     );
     final d = ByteData.sublistView(payload);
-    // 1024 rows of 4096 bytes in chunks of at most 0xC0000 bytes.
-    expect(d.getUint32(12, Endian.little), 6);
-    expect(d.getUint32(16 + 12, Endian.little), 192);
+    expect(d.getUint32(12, Endian.little), 4);
+    expect(d.getUint32(16 + 12, Endian.little), 341);
+  });
+
+  test('large bitmaps LZFSE cannot shrink are stored uncompressed', () {
+    var state = 1;
+    final bgra = Uint8List.fromList([
+      for (var i = 0; i < 1024 * 1024 * 4; i++)
+        (state = (state * 1103515245 + 12345) & 0x7fffffff) >> 16 & 255,
+    ]);
+    final (_, payload) = _parse(
+      CsiWriter.image(
+        name: 'noise.png',
+        width: 1024,
+        height: 1024,
+        scale: 1,
+        opaque: false,
+        bgra: bgra,
+      ),
+    );
+    final d = ByteData.sublistView(payload);
+    expect(d.getUint32(8, Endian.little), 0);
+    expect(payload.sublist(16), bgra);
   });
 
   test('rejects pixel buffers of the wrong size', () {
@@ -250,29 +266,52 @@ void main() {
     expect(payload.length, 16);
   });
 
-  test('rows wider than one LZFSE chunk fall back to uncompressed', () {
-    // One padded row exceeds LzfseWriter.maxInputBytes, so no KCBC chunk
-    // can hold it.
-    const w = LzfseWriter.maxInputBytes ~/ 4 + 8;
-    const h = 2;
-    expect(CsiWriter.rowBytes(w), greaterThan(LzfseWriter.maxInputBytes));
-    final bgra = _pixels(w, h);
-    final (tlv, payload) = _parse(
+  test('tiny bitmaps store run lengths and share repeated rows', () {
+    // Four pixels are a run, three are not.
+    final row = [
+      for (final v in [1, 1, 1, 1, 2, 2, 2]) ...[v, 0, 0, 255],
+    ];
+    final (_, payload) = _parse(
       CsiWriter.image(
-        name: 'wide.png',
-        width: w,
-        height: h,
+        name: 'tiny.png',
+        width: 7,
+        height: 2,
+        scale: 1,
+        opaque: true,
+        bgra: Uint8List.fromList([...row, ...row]),
+      ),
+    );
+    final d = ByteData.sublistView(payload);
+    int word(int i) => d.getUint32(i, Endian.little);
+    expect(
+      [for (var i = 4; i < 48; i += 4) word(i)],
+      [
+        2, 1, 44, // flags, compression, length
+        4, 7, 2, // format, width, height
+        20, 20, // row offsets
+        0x80000004, 0xff000001, // run
+        3,
+      ],
+    );
+    expect(payload.length, 16 + 44);
+  });
+
+  test('bitmaps under 4096 pixels are one LZFSE stream', () {
+    final bgra = _pixels(57, 57);
+    final (_, payload) = _parse(
+      CsiWriter.image(
+        name: 'small.png',
+        width: 57,
+        height: 57,
         scale: 1,
         opaque: true,
         bgra: bgra,
       ),
     );
-    expect(tlv[0x3EF], CsiWriter.rowBytes(w));
     final d = ByteData.sublistView(payload);
-    expect(String.fromCharCodes(payload, 0, 4), 'MLEC');
-    expect(d.getUint32(4, Endian.little), 2, reason: 'opaque flag');
-    expect(d.getUint32(8, Endian.little), 0, reason: 'no compression');
-    final len = d.getUint32(12, Endian.little);
-    _expectPadded(Uint8List.sublistView(payload, 16, 16 + len), bgra, w, h);
+    expect(d.getUint32(4, Endian.little), 2);
+    expect(d.getUint32(8, Endian.little), 4);
+    expect(d.getUint32(12, Endian.little), payload.length - 16);
+    _expectPadded(LzfseTestDecoder.decode(payload.sublist(16)), bgra, 57, 57);
   });
 }

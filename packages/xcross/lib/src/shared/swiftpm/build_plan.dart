@@ -217,6 +217,22 @@ final class SwiftPmBuildPlan<T extends PlatformHostInterface> {
     return path;
   }
 
+  /// Keeps the build cache's location out of the app: packages compile paths
+  /// of their sources in through `__FILE__` and `#filePath`. Debug info of C
+  /// sources keeps the real paths.
+  @visibleForTesting
+  static List<String> releasePathArguments(List<String> directories) => [
+    for (final directory in directories)
+      for (final path in {directory, directory.replaceAll(r'\', '/')}) ...[
+        '-Xcc',
+        '-fmacro-prefix-map=$path=SourcePackages',
+        '-Xswiftc',
+        '-file-prefix-map',
+        '-Xswiftc',
+        '$path=SourcePackages',
+      ],
+  ];
+
   /// Arguments shared by Linux and Windows SwiftPM builds. SDK-owned compiler
   /// flags stay in SDK metadata; only package-specific flags belong here.
   List<String> swiftBuildArguments({
@@ -254,6 +270,8 @@ final class SwiftPmBuildPlan<T extends PlatformHostInterface> {
       '--scratch-path',
       scratchPath,
       ...hostPolicy.buildArguments(backend.commandPolicy),
+      if (configuration == SwiftPmBuildConfiguration.release)
+        ...releasePathArguments([packageDir, scratchPath]),
       ...interopSearchPaths,
       ...macroServerArguments,
       if (xcodeTarget == null) ...[
@@ -277,10 +295,11 @@ final class SwiftPmBuildPlan<T extends PlatformHostInterface> {
       // Swift Build schedules linking separately from Swift compilation.
       for (final path in frameworkSearchPaths)
         ...compatibility.linkerArgument('-F$path'),
+      // Xcode adds no `@loader_path` to an app either.
+      if (!extraSwiftBuildArguments.contains('--disable-local-rpath'))
+        '--disable-local-rpath',
       if (xcodeTarget != null) ...[
         // Only direct linker flags reach the Xcode link task.
-        if (!extraSwiftBuildArguments.contains('--disable-local-rpath'))
-          '--disable-local-rpath',
         for (final flag in [
           '-ObjC',
           '-headerpad_max_install_names',

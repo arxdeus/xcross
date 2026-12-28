@@ -131,7 +131,7 @@ xcross swift build --project MyApp.xcworkspace --scheme MyAppProd --configuratio
 ```flow vertical
 settings | Scheme + root target | `LaunchAction` runnable or `BuildAction` app target (or `--product`)
 layers | Cross-project graph | `PBXTargetDependency`, `PBXContainerItemProxy`, `PBXReferenceProxy`, `Frameworks`, `Copy Files`
-cpu | Dependency products | Static `.a` (`llvm-ar`), dynamic `.dylib` / `.framework`, `.xcframework` slices, SwiftPM `XcrossXcodeDeps.framework`
+cpu | Dependency products | Static `.a` (`llvm-ar`), dynamic `.dylib` / `.framework`, `.xcframework` slices, SwiftPM packages (static products linked in, dynamic ones embedded as frameworks)
 archive | Bundles + plugins | `.bundle` resource bundles and `.appex` app extensions in `PlugIns/`
 smartphone | Root `.app` | Main executable, `Frameworks/`, `PlugIns/`, `Assets.car`, `Info.plist`, `PkgInfo`
 ```
@@ -143,7 +143,7 @@ smartphone | Root `.app` | Main executable, `Frameworks/`, `PlugIns/`, `Assets.c
 | Static libraries & static frameworks       | Built with `llvm-ar`, propagating transitive static libraries, system libraries, frameworks and weak frameworks to consumers           |
 | Dynamic frameworks & `.dylib` targets      | Linked with `@rpath` install names, embedded into `Frameworks/`, stripped of `Headers/`, `PrivateHeaders/` and `Modules/`               |
 | `.xcframework` dependencies                | `XcframeworkResolver` picks the matching `arm64` slice (`ios` vs `ios` + `simulator`), probes `MH_DYLIB` vs static `ar`, and embeds dynamic slices |
-| SwiftPM packages in Xcode                  | Aggregates `XCRemoteSwiftPackageReference` and `XCLocalSwiftPackageReference` products across built targets into `XcrossXcodeDeps.framework` via the shared [SwiftPM engine](swiftpm.md) |
+| SwiftPM packages in Xcode                  | Collects `XCRemoteSwiftPackageReference` and `XCLocalSwiftPackageReference` products and links static ones into each app, extension, or framework that uses them, as Xcode does. Dynamic products are embedded as frameworks. When a dynamic framework and another target both use packages, they share one `AppPackageDependencies.framework`. Built by the shared [SwiftPM engine](swiftpm.md) |
 | Xcode 16 synchronized folders              | Walks `PBXFileSystemSynchronizedRootGroup` folders and honors per-target `membershipExceptions`                                       |
 | App extensions (`.appex`)                  | Compiled with `-application_extension` and entry point `_NSExtensionMain`, embedded in `PlugIns/`, given their own bundle ID and back-deploy dylibs |
 | Layered `.xcconfig` & build settings       | Evaluates project `.xcconfig` → project settings → target `.xcconfig` → target settings → CLI overrides (`--bundle-id`, `--app-name`) |

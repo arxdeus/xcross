@@ -7,7 +7,6 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:apple_developer_kit/shared/appstoreconnect/asc_capabilities.dart';
 import 'package:apple_developer_kit/shared/errors/errors.dart';
 import 'package:apple_developer_kit/shared/signing/adhoc_signer.dart';
 import 'package:cli_kit/shared/logging/logging.dart';
@@ -18,28 +17,21 @@ import 'package:xcross/src/shared/apple/build_settings/build_setting_expander.da
 import 'package:xcross/src/shared/apple/entitlements/entitlements_resolver.dart';
 import 'package:xcross/src/shared/apple/mach_o.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project.dart';
-import 'package:xcross/src/shared/artifact/app_capabilities.dart';
-import 'package:xcross/src/shared/artifact/app_entitlements.dart';
-import 'package:xcross/src/shared/artifact/embedded_extension.dart';
 
-/// Resolved entitlement dictionary, App Groups, and derived `Info.plist`
-/// hand-off metadata for one Apple bundle target.
+/// Resolved entitlement dictionary and App Groups for one Apple bundle target.
 @internal
 final class ResolvedBundleEntitlements {
   const ResolvedBundleEntitlements({
     required this.entitlements,
-    required this.plistMetadata,
     required this.appGroups,
   });
 
   static const empty = ResolvedBundleEntitlements(
     entitlements: {},
-    plistMetadata: {},
     appGroups: [],
   );
 
   final Map<String, Object?> entitlements;
-  final Map<String, Object?> plistMetadata;
   final List<String> appGroups;
 }
 
@@ -61,9 +53,8 @@ final class EntitledBundleTarget {
   final Map<String, Object?> entitlements;
 }
 
-/// Shared pure-Dart entitlement variable expansion, `Info.plist` metadata
-/// synthesis, and ad-hoc Mach-O entitlement embedding across Flutter, Compose,
-/// and Swift/Xcode bundles.
+/// Shared pure-Dart entitlement variable expansion and ad-hoc Mach-O
+/// entitlement embedding across Flutter, Compose, and Swift/Xcode bundles.
 @internal
 final class BundleEntitlementsEmbedder {
   const BundleEntitlementsEmbedder({
@@ -87,8 +78,8 @@ final class BundleEntitlementsEmbedder {
   }
 
   /// Resolves entitlements using [EntitlementsResolver], expands build settings,
-  /// drops unresolved team-scoped values (`$(AppIdentifierPrefix)`,
-  /// `$(TeamIdentifierPrefix)`), and synthesizes hand-off metadata.
+  /// and drops unresolved team-scoped values (`$(AppIdentifierPrefix)`,
+  /// `$(TeamIdentifierPrefix)`).
   ResolvedBundleEntitlements resolve({
     required String projectRoot,
     required String appName,
@@ -101,7 +92,6 @@ final class BundleEntitlementsEmbedder {
     List<String> searchFirst = const [],
     bool allowSearchFallback = true,
     Map<String, String> variables = const {},
-    bool includePlistMetadata = true,
     String subject = 'the app',
   }) {
     final resolver = EntitlementsResolver(
@@ -167,23 +157,8 @@ final class BundleEntitlementsEmbedder {
     if (expanded.isEmpty) return ResolvedBundleEntitlements.empty;
 
     final appGroups = extractAppGroups(expanded);
-    if (!includePlistMetadata) {
-      return ResolvedBundleEntitlements(
-        entitlements: expanded,
-        plistMetadata: const {},
-        appGroups: appGroups,
-      );
-    }
-    final capabilities = AscCapabilities.forEntitlements(expanded);
-    final metadata = <String, Object?>{
-      if (capabilities.isNotEmpty) AppCapabilities.infoPlistKey: capabilities,
-      AppEntitlements.infoPlistKey: expanded,
-      if (appGroups.isNotEmpty)
-        AppExtensionEntitlements.appGroupsInfoKey: appGroups,
-    };
     return ResolvedBundleEntitlements(
       entitlements: expanded,
-      plistMetadata: metadata,
       appGroups: appGroups,
     );
   }

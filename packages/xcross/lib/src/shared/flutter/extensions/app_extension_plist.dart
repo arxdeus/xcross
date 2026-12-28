@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import 'package:meta/meta.dart';
-import 'package:xcross/src/shared/artifact/embedded_extension.dart';
 import 'package:xcross/src/shared/flutter/build/ios_app_extensions.dart';
 import 'package:xcross/src/shared/flutter/build/ios_bundle_versions.dart';
 
@@ -73,30 +72,6 @@ abstract final class AppExtensionPlist {
       result = setKey(result, entry.key, entry.value);
     }
     return result;
-  }
-
-  /// Record [appGroups] under [AppExtensionEntitlements.appGroupsInfoKey].
-  static String setAppGroups(String xml, List<String> appGroups) {
-    if (appGroups.isEmpty) return xml;
-    const key = AppExtensionEntitlements.appGroupsInfoKey;
-    final entries = appGroups
-        .map((group) => '\n\t\t<string>$group</string>')
-        .join();
-
-    final existing = RegExp(
-      '<key>\\s*${RegExp.escape(key)}\\s*</key>\\s*<array>.*?</array>',
-      dotAll: true,
-    );
-    final replacement = '<key>$key</key>\n\t<array>$entries\n\t</array>';
-    if (existing.hasMatch(xml)) {
-      return xml.replaceFirst(existing, replacement);
-    }
-
-    final dictIndex = xml.indexOf('<dict>');
-    if (dictIndex == -1) return xml;
-    final insertAt = dictIndex + '<dict>'.length;
-    return '${xml.substring(0, insertAt)}\n\t$replacement'
-        '${xml.substring(insertAt)}';
   }
 
   /// Replace `<key>[key]</key><string>…</string>`, inserting when absent.

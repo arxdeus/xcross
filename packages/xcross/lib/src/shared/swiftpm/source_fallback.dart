@@ -81,7 +81,7 @@ final class SwiftPmSourceFallback<T extends PlatformHostInterface> {
     if (!_isBinaryBackedProduct(normalManifest, product)) return null;
 
     final blockText = manifest.substring(fallback.open + 1, fallback.close);
-    final synthetic = '_xcross_$product';
+    final synthetic = '_fallback_$product';
     final fallbackProducts = _fallbackProducts(blockText);
     final sourceProducts = [
       for (final entry in fallbackProducts)
@@ -154,7 +154,7 @@ final class SwiftPmSourceFallback<T extends PlatformHostInterface> {
     final source = fallbackSource(manifest, product);
     if (source == null) return manifest;
     final (:fallback, :blockText, :fallbackProducts, :sourceProduct) = source;
-    final synthetic = '_xcross_$product';
+    final synthetic = '_fallback_$product';
 
     final targets = _fallbackTargets(blockText);
     final closure = _targetClosure(

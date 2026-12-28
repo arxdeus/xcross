@@ -4,13 +4,13 @@
 
 import 'dart:io';
 
-import 'package:apple_developer_kit/shared/appstoreconnect/asc_capabilities.dart';
 import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
+import 'package:xcross/src/shared/apple/build/release_symbol_stripper.dart';
 import 'package:xcross/src/shared/apple/build_settings/build_setting_expander.dart';
 import 'package:xcross/src/shared/apple/bundle/apple_app_bundle_assembler.dart';
 import 'package:xcross/src/shared/apple/bundle/apple_bundle_embedder.dart';
@@ -21,8 +21,6 @@ import 'package:xcross/src/shared/apple/info_plist/info_plist_pipeline.dart';
 import 'package:xcross/src/shared/apple/platform/sdk_plist_metadata.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/ios_bundle_resources.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
-import 'package:xcross/src/shared/artifact/app_capabilities.dart';
-import 'package:xcross/src/shared/artifact/app_entitlements.dart';
 import 'package:xcross/src/shared/cocoapods/pod_resources.dart';
 import 'package:xcross/src/shared/compose/build/compose_entitlements.dart';
 import 'package:xcross/src/shared/compose/build/compose_info_plist.dart';
@@ -75,6 +73,7 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
     this.runner, {
     required this.log,
     this.sdkPath,
+    this.symbolStripper,
   }) : _copyDirectory = ((source, destination) => _copyDirectoryNoSymlinks(
          source,
          destination,
@@ -90,6 +89,7 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
     this.runner, {
     required this.log,
     this.sdkPath,
+    this.symbolStripper,
     ComposeCopyDirectory? copyDirectory,
     ComposeMakeExecutable? makeExecutable,
     ComposeRenameDirectory? renameDirectory,
@@ -112,6 +112,9 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
 
   final ComposeTarget<T> target;
   final ProcessRunner<T> runner;
+
+  /// Set for a Release build only.
+  final ReleaseSymbolStripper<T>? symbolStripper;
   final Log log;
 
   /// The platform SDK the app is built against (`<S>.sdk` inside the
@@ -192,6 +195,13 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
         dynamicFrameworks: packages?.pods?.dynamicFrameworks ?? const [],
         dynamicLibraries: packages?.pods?.dynamicLibraries ?? const [],
         embedsEntitlements: target.embedsEntitlements,
+        stripSymbols: switch (symbolStripper) {
+          final stripper? => (staging) => stripper.strip(
+            staging,
+            appPath: appPath,
+          ),
+          null => null,
+        },
         stageCustomContents: (stagingPath) async {
           if (!project.isStaticFramework) {
             await files
@@ -249,7 +259,6 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
               ),
         stageResourcesAndInfoPlist: (stagingPath) async {
           Map<String, Object?>? declared;
-          var capabilities = const <String>[];
           if (target.embedsEntitlements) {
             final iosApp = project.iosAppDir;
             final xcodeProject = iosApp == null
@@ -276,9 +285,6 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
                 preserveUnknown: true,
               ),
             );
-            capabilities = AscCapabilities.forEntitlements(
-              declared ?? const {},
-            );
           }
 
           final plists = ComposeInfoPlist(files, log);
@@ -288,18 +294,7 @@ final class ComposeAppAssembler<T extends PlatformHostInterface> {
             project: project,
             target: platform,
           );
-          final infoPlist = plists.resolve(
-            project: project,
-            context: context,
-            extras: {
-              if (target.embedsEntitlements && capabilities.isNotEmpty)
-                AppCapabilities.infoPlistKey: capabilities,
-              if (target.embedsEntitlements &&
-                  declared != null &&
-                  declared.isNotEmpty)
-                AppEntitlements.infoPlistKey: declared,
-            },
-          );
+          final infoPlist = plists.resolve(project: project, context: context);
           final pipeline = InfoPlistPipeline(
             fileSystem: files,
             paths: p.context,

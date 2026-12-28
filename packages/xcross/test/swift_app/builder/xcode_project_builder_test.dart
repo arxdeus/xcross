@@ -687,23 +687,21 @@ OTHER_SWIFT_FLAGS[sdk=iphonesimulator*] = $(inherited) -D SIM_ONLY
       );
 
       expect(result.bundleId, 'com.example.wsapp');
+      // The packages are linked into the app, not embedded beside it.
+      final frameworks = Directory(ctx.join(result.outputPath, 'Frameworks'));
       expect(
-        File(
-          ctx.join(result.outputPath, 'Frameworks', 'libXcrossXcodeDeps.dylib'),
-        ).existsSync(),
-        isFalse,
+        [
+          if (frameworks.existsSync())
+            for (final entry in frameworks.listSync()) ctx.basename(entry.path),
+        ].where((name) => name.contains('AppPackageDependencies')),
+        isEmpty,
       );
-      expect(
-        File(
-          ctx.join(
-            result.outputPath,
-            'Frameworks',
-            'XcrossXcodeDeps.framework',
-            'XcrossXcodeDeps',
-          ),
-        ).existsSync(),
-        isTrue,
-      );
+      final linked = [
+        for (final invocation in harness.processHandler.invocations)
+          for (final argument in invocation.arguments)
+            if (argument.endsWith('libAppPackageDependencies.a')) argument,
+      ];
+      expect(linked, isNotEmpty);
 
       // Verify synthesized SwiftPM deps manifest included both local & remote deps and ran release config.
       final swiftBuildCall = harness.processHandler.invocations.firstWhere(
@@ -722,7 +720,9 @@ OTHER_SWIFT_FLAGS[sdk=iphonesimulator*] = $(inherited) -D SIM_ONLY
       );
       final sources = ctx.join(wrapperDir, 'Sources');
       expect(
-        Directory(ctx.join(sources, 'XcrossXcodeDeps', 'include')).existsSync(),
+        Directory(
+          ctx.join(sources, 'AppPackageDependencies', 'include'),
+        ).existsSync(),
         isTrue,
       );
       expect(
@@ -1260,7 +1260,7 @@ PRODUCT_NAME = BaseName
           if (args.any(
             (a) =>
                 a.contains('xcode-swiftpm-deps') ||
-                a.contains('XcrossXcodeDeps'),
+                a.contains('AppPackageDependencies'),
           )) {
             final c = customHarness.paths;
             File(
@@ -1280,11 +1280,14 @@ PRODUCT_NAME = BaseName
                     'CompileC Demo': {
                       'args': ['clang', '-fmodule-map-file=$modMapPath'],
                     },
-                    'Ld XcrossXcodeDeps': {
+                    'Ld AppPackageDependencies': {
                       'args': [
                         'clang',
                         '-o',
-                        c.join(outDir, 'libXcrossXcodeDeps.dylib'),
+                        c.join(
+                          outDir,
+                          'libAppPackageDependenciesLinkPlan.dylib',
+                        ),
                       ],
                     },
                   },

@@ -107,8 +107,7 @@ abstract final class CsiWriter {
         gray &&
         (stride == width * 2 || height == 1) &&
         width <= 0xffff &&
-        height <= 0xffff &&
-        width * height * 2 <= LzfseWriter.maxInputBytes;
+        height <= 0xffff;
     final pixels = gray
         ? _grayRows(bgra, width, height, stride)
         : _padRows(bgra, packed, height, stride);
@@ -121,21 +120,15 @@ abstract final class CsiWriter {
         height,
         opaque,
       );
-    } else if (compress) {
-      try {
-        compressed = _lzfsePixels(
-          pixels,
-          rowBytes: stride,
-          height: height,
-          opaque: opaque,
-        );
-        // Incompressible pixels are cheaper (and faster to load) raw.
-        if (!(gray && opaque) && compressed.length >= pixels.length) {
-          compressed = null;
-        }
-      } on Object {
-        compressed = null;
-      }
+    } else if (compress && pixels.isNotEmpty) {
+      compressed = _bitmapPayload(
+        pixels,
+        width: width,
+        height: height,
+        stride: stride,
+        gray: gray,
+        opaque: opaque,
+      );
     }
     final payload =
         compressed ??
@@ -216,28 +209,32 @@ abstract final class CsiWriter {
     required int width,
     required int height,
     required int scale,
-    required Uint8List grayAlpha,
+    required bool opaque,
+    required bool gray,
+    required Uint8List pixels,
   }) {
-    if (grayAlpha.length != width * height * 2) {
-      throw ArgumentError.value(grayAlpha.length, 'grayAlpha');
+    final packed = width * (gray ? 2 : 4);
+    if (pixels.length != packed * height) {
+      throw ArgumentError.value(pixels.length, 'pixels');
     }
-    final stride = _stride(width * 2);
-    final pixels = _padRows(grayAlpha, width * 2, height, stride);
+    final stride = _stride(packed);
     return _rendition(
       name: name,
       flags: 0,
       width: width,
       height: height,
       scale: scale * 100,
-      pixelFormat: 0x47413820,
-      colorSpace: 2,
+      pixelFormat: gray ? 0x47413820 : 0x41524742,
+      colorSpace: gray ? 2 : 1,
       layout: CarLayout.packedImage,
       tlv: _imageTlv(width, height, stride: stride, atlas: true),
-      payload: _lzfsePixels(
-        pixels,
-        rowBytes: stride,
+      payload: _bitmapPayload(
+        _padRows(pixels, packed, height, stride),
+        width: width,
         height: height,
-        opaque: true,
+        stride: stride,
+        gray: gray,
+        opaque: opaque,
       ),
     );
   }
@@ -250,6 +247,7 @@ abstract final class CsiWriter {
     required int scale,
     required int idiom,
     required int dimension,
+    required bool gray,
   }) {
     final key = CarByteSink()
       ..u16(CarAttribute.element)
@@ -283,8 +281,8 @@ abstract final class CsiWriter {
       width: size,
       height: size,
       scale: scale * 100,
-      pixelFormat: 0x47413820,
-      colorSpace: 2,
+      pixelFormat: gray ? 0x47413820 : 0x41524742,
+      colorSpace: gray ? 2 : 1,
       layout: CarLayout.packedLink,
       tlv: _imageTlv(size, size, link: link.toBytes()),
       payload: Uint8List(0),
@@ -365,40 +363,71 @@ abstract final class CsiWriter {
     return out;
   }
 
-  /// Raw bytes per `KCBC` chunk. actool's `bvx2` chunks hold 341 rows of a
-  /// 1024-wide image (about 1.4 MB), but CoreUI's streaming LZFSE decoder
-  /// rejects the LZVN streams xcross writes beyond
-  /// [LzfseWriter.maxInputBytes] (192 rows at 1024 wide), leaving the rest
-  /// of each chunk black.
-  static const _chunkBytes = LzfseWriter.maxInputBytes;
+  static const _lzfseMinBytes = 4096;
+  static const _chunkedMinPixels = 4096;
+  static const _threeChunksMinBytes = 20480;
+  static const _maxExpandedBytes = 0x40000;
 
-  /// `MLEC` pixel data compressed with LZFSE, split into `KCBC` chunks of
-  /// whole rows, each its own LZFSE stream.
-  static Uint8List _lzfsePixels(
-    Uint8List bgra, {
-    required int rowBytes,
+  /// `MLEC` pixel data, compressed the way `actool` picks by size: run lengths
+  /// for tiny bitmaps, one LZFSE stream for small ones, and else two or three
+  /// `KCBC` chunks of equal height, each its own LZFSE stream, followed by one
+  /// with the remaining rows.
+  static Uint8List _bitmapPayload(
+    Uint8List pixels, {
+    required int width,
     required int height,
+    required int stride,
+    required bool gray,
     required bool opaque,
   }) {
-    final rowsPerChunk = rowBytes == 0
-        ? 1
-        : (_chunkBytes ~/ rowBytes).clamp(1, height < 1 ? 1 : height);
-    final chunks = <(int, Uint8List)>[];
+    final opaqueFlag = opaque ? 2 : 0;
+    final out = CarByteSink()..ascii('MLEC');
+    if (pixels.length < _lzfseMinBytes) {
+      final data = _runLengths(
+        pixels,
+        width: width,
+        height: height,
+        stride: stride,
+        gray: gray,
+      );
+      return (out
+            ..u32(opaqueFlag)
+            ..u32(1) // compression: run lengths
+            ..u32(data.length)
+            ..bytes(data))
+          .toBytes();
+    }
+    if (pixels.length ~/ (gray ? 2 : 4) < _chunkedMinPixels) {
+      final data = LzfseWriter.compress(pixels);
+      return (out
+            ..u32(opaqueFlag)
+            ..u32(4) // compression: LZFSE
+            ..u32(data.length)
+            ..bytes(data))
+          .toBytes();
+    }
+    final parts = pixels.length < _threeChunksMinBytes ? 2 : 3;
+    final rowsPerChunk = height < parts ? 1 : height ~/ parts;
+    out
+      ..u32(opaqueFlag | 1) // bit 0 marks chunks
+      ..u32(4)
+      ..u32((height + rowsPerChunk - 1) ~/ rowsPerChunk);
     for (var row = 0; row < height; row += rowsPerChunk) {
       final rows = row + rowsPerChunk > height ? height - row : rowsPerChunk;
-      chunks.add((
-        rows,
-        LzfseWriter.compress(
-          Uint8List.sublistView(bgra, row * rowBytes, (row + rows) * rowBytes),
-        ),
-      ));
-    }
-    final out = CarByteSink()
-      ..ascii('MLEC')
-      ..u32(opaque ? 3 : 1) // flags, as actool writes them
-      ..u32(4) // compression: lzfse
-      ..u32(chunks.length);
-    for (final (rows, data) in chunks) {
+      final data = LzfseWriter.compress(
+        Uint8List.sublistView(pixels, row * stride, (row + rows) * stride),
+      );
+      // Apple's streaming decoder, which CoreUI uses, fails on large streams
+      // that are longer than their data, even on its own.
+      if (rows * stride > _maxExpandedBytes && data.length >= rows * stride) {
+        return (CarByteSink()
+              ..ascii('MLEC')
+              ..u32(opaqueFlag)
+              ..u32(0) // compression: none
+              ..u32(pixels.length)
+              ..bytes(pixels))
+            .toBytes();
+      }
       out
         ..ascii('KCBC')
         ..u32(0)
@@ -408,6 +437,77 @@ abstract final class CsiWriter {
         ..bytes(data);
     }
     return out.toBytes();
+  }
+
+  /// Rows as packets of a pixel count followed by the pixels, or by one pixel
+  /// when bit 31 marks a run. A row equal to the one above shares its packets.
+  static Uint8List _runLengths(
+    Uint8List pixels, {
+    required int width,
+    required int height,
+    required int stride,
+    required bool gray,
+  }) {
+    final size = gray ? 2 : 4;
+    final minRun = gray ? 6 : 4;
+    final header = CarByteSink()
+      ..u32(gray ? 3 : 4)
+      ..u32(width)
+      ..u32(height);
+    final body = CarByteSink();
+    final start = 12 + 4 * height;
+    var offset = start;
+    for (var row = 0; row < height; row++) {
+      final line = Uint8List.sublistView(
+        pixels,
+        row * stride,
+        row * stride + width * size,
+      );
+      bool same(int a, int b) {
+        for (var i = 0; i < size; i++) {
+          if (line[a * size + i] != line[b * size + i]) return false;
+        }
+        return true;
+      }
+
+      if (row > 0) {
+        final above = (row - 1) * stride;
+        var repeats = true;
+        for (var i = 0; repeats && i < line.length; i++) {
+          repeats = line[i] == pixels[above + i];
+        }
+        if (repeats) {
+          header.u32(offset);
+          continue;
+        }
+      }
+      offset = start + body.length;
+      header.u32(offset);
+      var literal = 0;
+      void literals(int end) {
+        if (end == literal) return;
+        body
+          ..u32(end - literal)
+          ..bytes(Uint8List.sublistView(line, literal * size, end * size));
+      }
+
+      for (var x = 0; x < width;) {
+        var end = x + 1;
+        while (end < width && same(end, x)) {
+          end++;
+        }
+        if (end - x >= minRun) {
+          literals(x);
+          body
+            ..u32(0x80000000 | end - x)
+            ..bytes(Uint8List.sublistView(line, x * size, (x + 1) * size));
+          literal = end;
+        }
+        x = end;
+      }
+      literals(width);
+    }
+    return (header..bytes(body.toBytes())).toBytes();
   }
 
   /// A color rendition. [colorSpaceId] is CoreUI's color space number and

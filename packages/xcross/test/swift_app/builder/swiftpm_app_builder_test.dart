@@ -651,9 +651,14 @@ void main() {
         final plist =
             PropertyListSerialization.propertyListWithString(plistXml)
                 as Map<Object?, Object?>;
-        expect(plist[AppEntitlements.infoPlistKey], {
-          'aps-environment': 'production',
-        });
+        expect(plist.keys.where((key) => '$key'.startsWith('XCross')), isEmpty);
+        expect(
+          AppEntitlements(
+            fileSystem: harness.host.fileSystem,
+            paths: harness.host.paths,
+          ).of(result.outputPath),
+          {'aps-environment': 'production'},
+        );
       } finally {
         harness.dispose();
       }

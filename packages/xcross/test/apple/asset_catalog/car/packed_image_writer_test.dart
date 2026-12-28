@@ -21,6 +21,7 @@ void main() {
           scale: 1,
           idiom: 2,
           dimension: dimension,
+          gray: true,
         );
         final data = ByteData.sublistView(bytes);
         int word(int offset) => data.getUint32(offset, Endian.little);
@@ -93,7 +94,7 @@ void main() {
     expect(word(168), 68);
     expect(word(260), 4);
     final stride = word(248);
-    final pixels = LzfseTestDecoder.decode(atlas.sublist(288));
+    final pixels = LzfseTestDecoder.decode(atlas.sublist(268));
     for (final icon in links.keys) {
       final link = ByteData.sublistView(links[icon]!);
       final x = link.getUint32(264, Endian.little);
