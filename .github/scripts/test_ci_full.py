@@ -139,12 +139,28 @@ class ReleaseGraphTest(unittest.TestCase):
         self.assertIn("github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')", gate)
         self.assertIn("needs.full-ci.result == 'success' && needs.full-ci.outputs.verified == github.sha", gate)
         for name in ('release', 'packages'):
-            self.assertIn('needs: verify-release\n', jobs[name])
+            self.assertIn('needs: [verify-release, sign-windows]\n', jobs[name])
             self.assertNotIn('always()', jobs[name])
         self.assertIn('uses: ./.github/workflows/publish.yml', jobs['packages'])
         self.assertIn('Move the major tag', jobs['release'])
         self.assertIn('needs: release\n', jobs['website'])
         self.assertIn('ref: ${{ github.sha }}', jobs['website'])
+
+    def test_signing_waits_for_tests_and_never_falls_back_to_unsigned(self):
+        sign, release = self.jobs['sign-windows'], self.jobs['release']
+        self.assertIn('needs: [build-windows, verify-release]\n', sign)
+        self.assertIn("needs.verify-release.result == 'success'", sign)
+        self.assertNotIn('continue-on-error', sign)
+        self.assertRegex(sign, r'signpath/github-action-submit-signing-request@[0-9a-f]{40}\n')
+        self.assertIn("github.event_name == 'push' && 'release-signing' || 'test-signing'", sign)
+        self.assertIn('name: signed-xcross-windows\n', sign)
+        download = release.split('- name: Download signed Windows archives\n')[1].split('\n      - name:')[0]
+        self.assertIn("if: vars.SIGNPATH_ORGANIZATION_ID != ''\n", download)
+        self.assertIn('name: signed-xcross-windows\n', download)
+        self.assertLess(release.index('Download signed Windows archives'), release.index('gh attestation verify'))
+        config = (WORKFLOWS.parents[1] / '.signpath/artifact-configuration.xml').read_text()
+        for asset in ('xcross-windows-x64', 'xcross-windows-arm64'):
+            self.assertIn(f'<include path="{asset}.zip" />', config)
 
     def test_no_outage_flags_or_cancellation_holds(self):
         for workflow in (HEADER + JOBS, self.release):
