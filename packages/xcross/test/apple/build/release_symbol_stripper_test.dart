@@ -39,4 +39,35 @@ void main() {
     expect(ReleaseSymbolStripper.hasDebugMap(linkableMachO()), isFalse);
     expect(ReleaseSymbolStripper.hasDebugMap(Uint8List(4)), isFalse);
   });
+
+  test('removes only the runtime search paths asked for', () {
+    const paths = ['/usr/lib/swift', '/home/me/swift/iphoneos', '@loader_path'];
+    final bytes = Uint8List(512);
+    final data = ByteData.sublistView(bytes);
+    data.setUint32(0, 0xfeedfacf, Endian.little);
+    data.setUint32(16, paths.length, Endian.little);
+    var offset = 32;
+    for (final path in paths) {
+      data
+        ..setUint32(offset, 0x8000001c, Endian.little)
+        ..setUint32(offset + 4, 48, Endian.little)
+        ..setUint32(offset + 8, 12, Endian.little);
+      bytes.setAll(offset + 12, path.codeUnits);
+      offset += 48;
+    }
+    data.setUint32(20, offset - 32, Endian.little);
+    final original = Uint8List.fromList(bytes);
+
+    expect(ReleaseSymbolStripper.removeRpaths(bytes, (_) => false), isFalse);
+    expect(bytes, original);
+    expect(
+      ReleaseSymbolStripper.removeRpaths(bytes, (p) => p.startsWith('/home')),
+      isTrue,
+    );
+    expect(data.getUint32(16, Endian.little), 2);
+    expect(data.getUint32(20, Endian.little), 96);
+    expect(bytes.sublist(32, 80), original.sublist(32, 80));
+    expect(bytes.sublist(80, 128), original.sublist(128, 176));
+    expect(bytes.sublist(128, 176), everyElement(0));
+  });
 }

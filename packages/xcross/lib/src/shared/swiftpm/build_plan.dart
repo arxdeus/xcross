@@ -295,10 +295,11 @@ final class SwiftPmBuildPlan<T extends PlatformHostInterface> {
       // Swift Build schedules linking separately from Swift compilation.
       for (final path in frameworkSearchPaths)
         ...compatibility.linkerArgument('-F$path'),
+      // Xcode adds no `@loader_path` to an app either.
+      if (!extraSwiftBuildArguments.contains('--disable-local-rpath'))
+        '--disable-local-rpath',
       if (xcodeTarget != null) ...[
         // Only direct linker flags reach the Xcode link task.
-        if (!extraSwiftBuildArguments.contains('--disable-local-rpath'))
-          '--disable-local-rpath',
         for (final flag in [
           '-ObjC',
           '-headerpad_max_install_names',

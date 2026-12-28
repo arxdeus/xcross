@@ -14,7 +14,8 @@ import 'package:xcross/src/shared/apple/build/apple_native_helpers.dart';
 import 'package:xcross/src/shared/apple/mach_o.dart';
 
 /// Removes the debug map from the binaries of a Release bundle, as Xcode does
-/// for an archive, after saving each one's dSYM beside the app.
+/// for an archive, after saving each one's dSYM beside the app. Also removes
+/// runtime search paths that name a directory of the build machine.
 ///
 /// The debug map lists the absolute path of every object file and source
 /// directory on the build machine. A binary without one is left untouched, so
@@ -37,6 +38,7 @@ final class ReleaseSymbolStripper<T extends PlatformHostInterface> {
   final Future<String?> Function() _locateStrip;
 
   static const _objectFileStab = 0x66;
+  static const _lcRpath = 0x8000001c;
 
   /// Strips the binaries under [stagingPath]; dSYMs go beside [appPath].
   /// Returns the names of the dSYMs written.
@@ -46,14 +48,19 @@ final class ReleaseSymbolStripper<T extends PlatformHostInterface> {
   }) async {
     final files = runner.host.fileSystem;
     final paths = runner.host.paths.context;
-    final binaries = [
-      for (final entity
-          in files
-              .directory(stagingPath)
-              .listSync(recursive: true, followLinks: false))
-        if (entity is File && hasDebugMap(entity.readAsBytesSync()))
-          entity.path,
-    ]..sort();
+    final binaries = <String>[];
+    for (final entity
+        in files
+            .directory(stagingPath)
+            .listSync(recursive: true, followLinks: false)) {
+      if (entity is! File) continue;
+      final bytes = entity.readAsBytesSync();
+      if (removeRpaths(bytes, _isBuildMachineDirectory)) {
+        await entity.writeAsBytes(bytes, flush: true);
+      }
+      if (hasDebugMap(bytes)) binaries.add(entity.path);
+    }
+    binaries.sort();
     final written = <String>{};
     if (binaries.isEmpty) return written;
     final tool = await _locateStrip();
@@ -90,13 +97,65 @@ final class ReleaseSymbolStripper<T extends PlatformHostInterface> {
     return written;
   }
 
+  /// Off macOS, swift-driver adds its toolchain's library directory. Prebuilt
+  /// frameworks may name one inside Xcode, and Xcode keeps those.
+  bool _isBuildMachineDirectory(String rpath) =>
+      !rpath.startsWith('@') &&
+      !rpath.startsWith('/usr/lib/') &&
+      !rpath.startsWith('/Applications/') &&
+      runner.host.fileSystem.directory(rpath).existsSync();
+
+  /// Removes the runtime search paths [remove] accepts from the Mach-O
+  /// [bytes], in place. Returns whether any was removed.
+  @visibleForTesting
+  static bool removeRpaths(Uint8List bytes, bool Function(String) remove) {
+    if (!_isMachO64(bytes)) return false;
+    try {
+      final file = MachOFile.parse(
+        bytes,
+        invalid: (message) => throw FormatException(message),
+      );
+      final kept = BytesBuilder(copy: false);
+      var count = 0;
+      for (final command in file.commands) {
+        final end = command.offset + command.size;
+        if (command.type == _lcRpath && command.size > 12) {
+          final path = file.nullTerminatedString(
+            command.offset +
+                file.data.getUint32(command.offset + 8, Endian.little),
+            end,
+            'rpath is not null-terminated',
+          );
+          if (remove(path)) continue;
+        }
+        kept.add(Uint8List.sublistView(bytes, command.offset, end));
+        count++;
+      }
+      if (count == file.commands.length) return false;
+      final commands = Uint8List.fromList(kept.takeBytes());
+      const start = MachOConstants.headerSize64;
+      final oldEnd = start + file.data.getUint32(20, Endian.little);
+      bytes
+        ..fillRange(start, oldEnd, 0)
+        ..setAll(start, commands);
+      file.data
+        ..setUint32(16, count, Endian.little)
+        ..setUint32(20, commands.length, Endian.little);
+      return true;
+    } on FormatException {
+      return false;
+    }
+  }
+
+  static bool _isMachO64(Uint8List bytes) =>
+      bytes.length >= MachOConstants.headerSize64 &&
+      ByteData.sublistView(bytes).getUint32(0, Endian.little) ==
+          MachOConstants.magic64;
+
   /// Whether the Mach-O [bytes] name the object files they were linked from.
   @visibleForTesting
   static bool hasDebugMap(Uint8List bytes) {
-    if (bytes.length < MachOConstants.headerSize64 ||
-        ByteData.sublistView(bytes).getUint32(0, Endian.little) != 0xfeedfacf) {
-      return false;
-    }
+    if (!_isMachO64(bytes)) return false;
     try {
       final file = MachOFile.parse(
         bytes,
