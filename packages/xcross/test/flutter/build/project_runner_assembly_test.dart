@@ -525,6 +525,7 @@ void main() {
         // A project from before UIScene gets the scene Flutter migrates it to.
         File(p.join(runner, 'Info.plist')).writeAsStringSync('''
 <?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>UIMainStoryboardFile</key><string>Main</string>
 </dict></plist>''');
