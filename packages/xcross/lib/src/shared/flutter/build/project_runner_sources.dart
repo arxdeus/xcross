@@ -268,6 +268,31 @@ final class ProjectRunnerSources {
 
   bool get isEmpty => swift.isEmpty && objc.isEmpty;
 
+  /// These sources with the app delegate at [original] replaced by the one at
+  /// [replacement], which uses the implicit engine (Flutter's UIScene
+  /// template).
+  ProjectRunnerSources withAppDelegate(String original, String replacement) {
+    List<String> replaced(List<String> files) => [
+      for (final file in files)
+        if (file == original) replacement else file,
+    ];
+    return ProjectRunnerSources(
+      swift: replaced(swift),
+      objc: replaced(objc),
+      headerDirectories: headerDirectories,
+      moduleName: moduleName,
+      usesImplicitEngine: true,
+      registersPluginsAtLaunch: false,
+      sceneDelegateHasCode: sceneDelegateHasCode,
+      bridgingHeader: bridgingHeader,
+      deadCodeStripping: deadCodeStripping,
+      privateExtern: privateExtern,
+      linkObjc: linkObjc,
+      chainedFixups: chainedFixups,
+      assetCatalogs: assetCatalogs,
+    );
+  }
+
   /// Whether Swift provides top-level `main.swift` (so `swiftc` must omit
   /// `-parse-as-library`).
   bool get hasSwiftMainFile =>

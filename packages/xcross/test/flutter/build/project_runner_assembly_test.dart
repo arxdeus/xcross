@@ -28,6 +28,22 @@ import '../../apple/support/flutter_main_storyboard.dart';
 import '../../log_fixture.dart';
 import '../flutter_test_runtime.dart';
 
+const _preUiSceneAppDelegate = '''
+import UIKit
+import Flutter
+
+@UIApplicationMain
+@objc class AppDelegate: FlutterAppDelegate {
+  override func application(
+    _ application: UIApplication,
+    didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
+  ) -> Bool {
+    GeneratedPluginRegistrant.register(with: self)
+    return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+}
+''';
+
 /// Creates a minimal valid Darwin SDK bundle under [configRoot] so
 /// `DarwinSdkRepository.current()` succeeds without touching host state.
 Directory _createFakeDarwinSdk(Directory configRoot) {
@@ -505,6 +521,70 @@ void main() {
           ).listSync(),
           hasLength(3),
         );
+
+        // A project from before UIScene gets the scene Flutter migrates it to,
+        // but only with an engine that has the API.
+        File(p.join(runner, 'Info.plist')).writeAsStringSync('''
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>UIMainStoryboardFile</key><string>Main</string>
+</dict></plist>''');
+        final delegate = File(p.join(runner, 'AppDelegate.swift'));
+        final current = delegate.readAsStringSync();
+        delegate.writeAsStringSync(_preUiSceneAppDelegate);
+        final oldEngine = await linker.link(compiledArtifacts());
+        expect(oldEngine.runner.sceneDelegateClass, isNull);
+        File(
+            p.join(
+              oldEngine.runner.xcframework,
+              'ios-arm64',
+              'Flutter.framework',
+              'Headers',
+              'FlutterEngine.h',
+            ),
+          )
+          ..parent.createSync(recursive: true)
+          ..writeAsStringSync('@protocol FlutterImplicitEngineDelegate\n');
+        final migrated = await linker.link(compiledArtifacts());
+        expect(migrated.runner.sceneDelegateClass, 'FlutterSceneDelegate');
+        final migratedBundle = await FlutterBundleAssembler(
+          context,
+        ).assemble(migrated);
+        expect(
+          BundleEntitlements.parsePlist(
+            File(p.join(migratedBundle, 'Info.plist')).readAsBytesSync(),
+          ),
+          containsPair('UIApplicationSceneManifest', {
+            'UIApplicationSupportsMultipleScenes': false,
+            'UISceneConfigurations': {
+              'UIWindowSceneSessionRoleApplication': [
+                {
+                  'UISceneClassName': 'UIWindowScene',
+                  'UISceneConfigurationName': 'flutter',
+                  'UISceneDelegateClassName': 'FlutterSceneDelegate',
+                  'UISceneStoryboardFile': 'Main',
+                },
+              ],
+            },
+          }),
+        );
+        expect(delegate.readAsStringSync(), _preUiSceneAppDelegate);
+
+        // A customised one stays as it is.
+        delegate.writeAsStringSync(current);
+        final custom = await linker.link(compiledArtifacts());
+        expect(custom.runner.sceneDelegateClass, isNull);
+        final customBundle = await FlutterBundleAssembler(
+          context,
+        ).assemble(custom);
+        expect(
+          BundleEntitlements.parsePlist(
+            File(p.join(customBundle, 'Info.plist')).readAsBytesSync(),
+          ),
+          isNot(contains('UIApplicationSceneManifest')),
+        );
+
         main.writeAsStringSync('<unsupported/>');
         final unsupported = await linker.link(compiledArtifacts());
         expect(unsupported.runner.mainStoryboard, isNull);

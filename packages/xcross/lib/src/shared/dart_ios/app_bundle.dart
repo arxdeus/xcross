@@ -59,7 +59,10 @@ abstract base class DartIosAppBundle<T extends PlatformHostInterface> {
 
   final String configDirectory;
   final Map<String, String> versionSettings;
-  final ScenePolicy Function(RunnerBinary)? generatedScene;
+
+  /// The scene xcross declares for a Runner whose Info.plist lacks a usable
+  /// one, or null to keep the project's.
+  final ScenePolicy? Function(RunnerBinary)? generatedScene;
   final DartIosBuildContext<T> context;
   FlutterBuildRuntime<T> get runtime => context.runtime;
   String get projectRoot => context.projectRoot;
@@ -450,9 +453,7 @@ abstract base class DartIosAppBundle<T extends PlatformHostInterface> {
       ).keys(runtime.target.buildPlatform),
       normalizeObjCClassNames:
           generatedScene != null && runner.mainStoryboard == null,
-      scene: runner.mainStoryboard == null
-          ? generatedScene?.call(runner)
-          : null,
+      scene: generatedScene?.call(runner),
       expand: (value) => expandBuildSettings(
         value,
         substitutions,

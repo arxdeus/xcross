@@ -6,6 +6,8 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/info_plist/info_plist_context.dart';
 import 'package:xcross/src/shared/dart_ios/app_bundle.dart';
+import 'package:xcross/src/shared/flutter/build/internal/runner_binary.dart';
+import 'package:xcross/src/shared/flutter/build/ui_scene_migration.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
 
 @internal
@@ -19,10 +21,18 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
           'FLUTTER_BUILD_NAME': context.versions.shortVersion,
           'FLUTTER_BUILD_NUMBER': context.versions.bundleVersion,
         },
-        generatedScene: (runner) => ScenePolicy.insertRole(
-          delegateClass: runner.sceneDelegateClass ?? 'SceneDelegate',
-          configurationName: 'flutter',
-        ),
+        generatedScene: (runner) => switch (runner) {
+          RunnerBinary(mainStoryboard: null) => ScenePolicy.insertRole(
+            delegateClass: runner.sceneDelegateClass ?? 'SceneDelegate',
+            configurationName: 'flutter',
+          ),
+          RunnerBinary(:final sceneDelegateClass?) => ScenePolicy.insertRole(
+            delegateClass: sceneDelegateClass,
+            configurationName: 'flutter',
+            storyboard: UiSceneMigration.storyboard,
+          ),
+          _ => null,
+        },
       );
 }
 

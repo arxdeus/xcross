@@ -56,6 +56,22 @@ flutter:
     });
   });
 
+  test(testOn: '!windows', 'reads the UIScene migration setting', () {
+    bool? setting(String flutter) {
+      File(
+        p.join(tmp.path, 'pubspec.yaml'),
+      ).writeAsStringSync('name: demo\nflutter:\n$flutter');
+      return testIPhoneRuntime().pubspecs.loadSync(tmp.path).uiSceneMigration;
+    }
+
+    expect(setting('  uses-material-design: true\n'), isNull);
+    expect(
+      setting('  config:\n    enable-uiscene-migration: false\n'),
+      isFalse,
+    );
+    expect(setting('  config:\n    enable-uiscene-migration: true\n'), isTrue);
+  });
+
   test(testOn: '!windows', 'reads non-dev dependencies from pubspec.lock', () {
     File(p.join(tmp.path, 'pubspec.yaml')).writeAsStringSync('''
 name: demo

@@ -38,8 +38,9 @@ final class RunnerBinary {
   /// the `DT*` provenance keys Xcode stamps into Info.plist.
   final String? sdkPath;
 
-  /// The project's scene delegate when its Runner sources were compiled.
-  /// Null means the generic runner shim's delegate is used.
+  /// The scene delegate to declare when the project's Runner sources were
+  /// compiled. Null keeps the project's own with [mainStoryboard], and means
+  /// the generic runner shim's delegate without it.
   final String? sceneDelegateClass;
   final RunnerStoryboard? mainStoryboard;
   final String? moduleName;
