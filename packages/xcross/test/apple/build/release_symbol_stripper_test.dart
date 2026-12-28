@@ -72,6 +72,34 @@ void main() {
     expect(bytes.sublist(128, 176), everyElement(0));
   });
 
+  test('only the Swift toolchain of this machine is a toolchain path', () {
+    bool matches(String rpath, {bool exists = true}) =>
+        ReleaseSymbolStripper.isToolchainRpath(rpath, exists: (_) => exists);
+
+    for (final rpath in [
+      '/home/me/swift/usr/lib/swift-6.2/iphoneos',
+      '/usr/lib/swift-6.2/iphoneos',
+      r'C:\Swift\usr\lib\swift-6.2\iphoneos',
+      'C:/Swift/usr/lib/swift/iphoneos',
+    ]) {
+      expect(matches(rpath), isTrue, reason: rpath);
+      expect(matches(rpath, exists: false), isFalse, reason: rpath);
+    }
+    for (final rpath in [
+      '',
+      'Frameworks',
+      '@executable_path/Frameworks',
+      '/usr/lib',
+      '/usr/lib/swift',
+      '/usr/local/lib',
+      '/Library/Frameworks',
+      '/System/Library/Frameworks',
+      '/Applications/Xcode.app/Contents/Developer/usr/lib/swift-6.2/iphoneos',
+    ]) {
+      expect(matches(rpath), isFalse, reason: rpath);
+    }
+  });
+
   test('repairs the Swift runtime path written with Windows separators', () {
     final bytes = Uint8List(128);
     final data = ByteData.sublistView(bytes)

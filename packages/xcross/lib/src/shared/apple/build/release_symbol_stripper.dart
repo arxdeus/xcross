@@ -15,7 +15,7 @@ import 'package:xcross/src/shared/apple/mach_o.dart';
 
 /// Removes the debug map from the binaries of a Release bundle, as Xcode does
 /// for an archive, after saving each one's dSYM beside the app. Also removes
-/// runtime search paths that name a directory of the build machine.
+/// runtime search paths into the build machine's Swift toolchain.
 ///
 /// The debug map lists the absolute path of every object file and source
 /// directory on the build machine. A binary without one is left untouched, so
@@ -97,19 +97,31 @@ final class ReleaseSymbolStripper<T extends PlatformHostInterface> {
     return written;
   }
 
+  bool _isBuildMachineDirectory(String rpath) => isToolchainRpath(
+    rpath,
+    exists: (path) => runner.host.fileSystem.directory(path).existsSync(),
+  );
+
+  static final _toolchainRpath = RegExp(
+    r'^(.+[/\\]lib)[/\\]swift(?:-[\d.]+)?[/\\][^/\\]+$',
+  );
+
+  /// Whether [rpath] names the Swift runtime of this machine's toolchain.
+  ///
   /// Off macOS, swift-driver adds `<toolchain>/usr/lib/swift-6.2/iphoneos`,
   /// which that toolchain does not even have, so its `lib` is looked for.
-  /// Prebuilt frameworks may name one inside Xcode, and Xcode keeps those.
-  bool _isBuildMachineDirectory(String rpath) {
-    if (rpath.startsWith('@') ||
-        rpath.startsWith('/usr/lib/') ||
-        rpath.startsWith('/Applications/')) {
+  /// Every other path stays, as in Xcode: it may name a directory of the
+  /// device, or one inside Xcode in a prebuilt framework.
+  @visibleForTesting
+  static bool isToolchainRpath(
+    String rpath, {
+    required bool Function(String path) exists,
+  }) {
+    if (rpath.startsWith('@') || rpath.startsWith('/Applications/')) {
       return false;
     }
-    final paths = runner.host.paths.context;
-    return runner.host.fileSystem
-        .directory(paths.dirname(paths.dirname(rpath)))
-        .existsSync();
+    final library = _toolchainRpath.firstMatch(rpath)?.group(1);
+    return library != null && exists(library);
   }
 
   /// Removes the runtime search paths [remove] accepts from the Mach-O
