@@ -53,8 +53,8 @@ final class EntitledBundleTarget {
   final Map<String, Object?> entitlements;
 }
 
-/// Shared pure-Dart entitlement variable expansion and ad-hoc Mach-O entitlement embedding across Flutter, Compose,
-/// and Swift/Xcode bundles.
+/// Shared pure-Dart entitlement variable expansion and ad-hoc Mach-O
+/// entitlement embedding across Flutter, Compose, and Swift/Xcode bundles.
 @internal
 final class BundleEntitlementsEmbedder {
   const BundleEntitlementsEmbedder({
