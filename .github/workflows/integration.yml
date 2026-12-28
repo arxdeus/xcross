@@ -1570,7 +1570,7 @@ jobs:
           apps=("$RUNNER_TEMP/compose-simulator/build/xcross-ios-simulator/"*.app)
           test "${#apps[@]}" -eq 1
           python3 .github/scripts/ios_bundle_check.py "${apps[0]}" \
-            --expect-scene-delegate RunnerSceneDelegate --no-main-storyboard --allow-missing-assets-car
+            --expect-scene-delegate SceneDelegate --no-main-storyboard --allow-missing-assets-car
           python3 .github/scripts/simulator_smoke.py "${apps[0]}" \
             --output "$RUNNER_TEMP/ios-simulator-smoke/compose" \
             --require-scene-lifecycle \

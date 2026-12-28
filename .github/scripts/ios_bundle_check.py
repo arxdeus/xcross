@@ -315,7 +315,10 @@ def check_scene_delegate(b, info, cls, notes, storyboard=None):
         if "." in cls:
             module, name = cls.split(".", 1)
             runtime = f"_TtC{len(module)}{module}{len(name)}{name}"
-        if runtime.encode() + b"\0" not in b.read(exe):
+        # A longer name with this ending is another class: FlutterSceneDelegate
+        # is not SceneDelegate.
+        name = rb"(?<![A-Za-z0-9])" + re.escape(runtime.encode()) + rb"\0"
+        if not re.search(name, b.read(exe)):
             errors.append(f"ObjC class {runtime} not found in {exe}")
     notes.append(f"scene delegate {cls} checked")
     return errors

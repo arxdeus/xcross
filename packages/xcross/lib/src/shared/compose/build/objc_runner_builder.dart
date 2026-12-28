@@ -140,7 +140,7 @@ final class ObjcRunnerBuilder<T extends PlatformHostInterface> {
     // iOS 27 traps (SIGTRAP in
     // _UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption) for
     // apps that do not adopt the UIScene lifecycle (TN3187, #184). The
-    // runner therefore drives its window from RunnerSceneDelegate. When the
+    // runner therefore drives its window from SceneDelegate. When the
     // bundle's Info.plist has no UIApplicationSceneManifest, UIKit on iOS 26
     // and older uses the legacy app-delegate lifecycle, so the app delegate
     // keeps creating the window itself in that case.

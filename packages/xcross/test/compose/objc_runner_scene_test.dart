@@ -22,11 +22,11 @@ void main() {
   group('ObjC runner scene lifecycle (#184)', () {
     final source = ObjcRunnerBuilder.source(_project);
 
-    test('declares RunnerSceneDelegate that builds the window', () {
+    test('declares SceneDelegate that builds the window', () {
       expect(
         source,
         contains(
-          '@interface RunnerSceneDelegate : UIResponder <UIWindowSceneDelegate>',
+          '@interface SceneDelegate : UIResponder <UIWindowSceneDelegate>',
         ),
       );
       expect(source, contains('willConnectToSession:'));
@@ -48,10 +48,7 @@ void main() {
           'sessionRole:connectingSceneSession.role',
         ),
       );
-      expect(
-        source,
-        contains('config.delegateClass = [RunnerSceneDelegate class];'),
-      );
+      expect(source, contains('config.delegateClass = [SceneDelegate class];'));
       expect(source, contains('config.sceneClass = [UIWindowScene class];'));
     });
 
