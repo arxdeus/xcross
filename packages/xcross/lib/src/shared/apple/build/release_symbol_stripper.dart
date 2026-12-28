@@ -97,13 +97,20 @@ final class ReleaseSymbolStripper<T extends PlatformHostInterface> {
     return written;
   }
 
-  /// Off macOS, swift-driver adds its toolchain's library directory. Prebuilt
-  /// frameworks may name one inside Xcode, and Xcode keeps those.
-  bool _isBuildMachineDirectory(String rpath) =>
-      !rpath.startsWith('@') &&
-      !rpath.startsWith('/usr/lib/') &&
-      !rpath.startsWith('/Applications/') &&
-      runner.host.fileSystem.directory(rpath).existsSync();
+  /// Off macOS, swift-driver adds `<toolchain>/usr/lib/swift-6.2/iphoneos`,
+  /// which that toolchain does not even have, so its `lib` is looked for.
+  /// Prebuilt frameworks may name one inside Xcode, and Xcode keeps those.
+  bool _isBuildMachineDirectory(String rpath) {
+    if (rpath.startsWith('@') ||
+        rpath.startsWith('/usr/lib/') ||
+        rpath.startsWith('/Applications/')) {
+      return false;
+    }
+    final paths = runner.host.paths.context;
+    return runner.host.fileSystem
+        .directory(paths.dirname(paths.dirname(rpath)))
+        .existsSync();
+  }
 
   /// Removes the runtime search paths [remove] accepts from the Mach-O
   /// [bytes], in place. Returns whether any was removed.

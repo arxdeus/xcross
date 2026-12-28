@@ -130,7 +130,9 @@ def tool_names(b, project_names=()):
     """
     found = []
     workspace = os.environ.get("GITHUB_WORKSPACE", "").encode()
-    own = [n.encode() for n in project_names]
+    # A bundle identifier spells the underscores of a name as hyphens.
+    own = [n.encode() for name in project_names
+           for n in dict.fromkeys((name, name.replace("_", "-")))]
 
     def strip(data):
         for n in own:

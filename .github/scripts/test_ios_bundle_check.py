@@ -106,7 +106,7 @@ class T(unittest.TestCase):
 
     def test_project_names(self):
         fs = files()
-        fs["lib_xcross_test.txt"] = b"\0lib_xcross_test\0"
+        fs["lib_xcross_test.txt"] = b"\0lib_xcross_test lib-xcross-test\0"
         fs["Frameworks/App.framework/App"] = b"\0xcross\0"
 
         def names(own):
