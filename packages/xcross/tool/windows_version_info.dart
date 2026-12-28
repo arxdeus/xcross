@@ -4,6 +4,8 @@
 
 import 'dart:typed_data';
 
+import 'package:meta/meta.dart';
+
 const _rtVersion = 16;
 const _englishUnitedStates = 0x0409;
 const _unicodeCodePage = 1200;
@@ -17,6 +19,7 @@ typedef _Resource = ({int type, int name, int language, Uint8List data});
 /// snapshot through the section table, so the `.rsrc` section may grow as long
 /// as the raw offsets of the sections behind it are updated. Virtual addresses
 /// never change.
+@internal
 Uint8List stampWindowsVersionInfo(
   Uint8List image, {
   required String fileName,
