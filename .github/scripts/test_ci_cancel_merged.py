@@ -1,0 +1,78 @@
+# Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+# xcross: https://github.com/arxdeus/xcross
+# SPDX-License-Identifier: AGPL-3.0-only
+
+import re
+import unittest
+from pathlib import Path
+
+import ci_cancel_merged
+
+WORKFLOWS = Path(__file__).resolve().parents[1] / 'workflows'
+REPO, FORK = 1, 2
+
+
+def run(run_id, event='pull_request', branch='fix/a', repo=REPO, status='in_progress', title=''):
+    return dict(id=run_id, event=event, head_branch=branch, head_repository=repo and dict(id=repo),
+                status=status, display_title=title)
+
+
+def closed(merged=True, repo=REPO, branch='fix/a'):
+    return dict(action='closed', pull_request=dict(
+        number=7, merged=merged, head=dict(ref=branch, repo=repo and dict(id=repo))))
+
+
+class CancelMergedTests(unittest.TestCase):
+    def cancel(self, event, runs, accepted=True):
+        self.fetched, self.posted = [], []
+
+        def fetch(path):
+            self.fetched.append(path)
+            kind = re.search(r'event=(\w+)', path)[1]
+            return dict(workflow_runs=[r for r in runs if r['event'] == kind])
+
+        def post(path):
+            self.posted.append(path)
+            return accepted
+
+        return ci_cancel_merged.cancel_merged(event, fetch, post)
+
+    def test_cancels_only_unfinished_runs_of_the_merged_pr(self):
+        runs = [run(i, status=status) for i, status in
+                enumerate(('queued', 'in_progress', 'pending', 'waiting', 'requested', 'completed'), 1)]
+        runs += [run(10, branch='fix/b'), run(11, repo=FORK), run(12, repo=None),
+                 run(13, event='push'), run(14, event='workflow_run'),
+                 run(20, event='issue_comment', branch='main', title='Approved integration #7 /check abc'),
+                 run(21, event='issue_comment', branch='main', title='Approved integration #70 /check abc'),
+                 run(22, event='issue_comment', branch='main', title='Integration Tests')]
+        self.assertEqual(self.cancel(closed(), runs), ([1, 2, 3, 4, 5, 20], []))
+        self.assertEqual(self.posted[0], 'actions/runs/1/cancel')
+
+    def test_cancels_runs_of_a_fork(self):
+        runs = [run(1), run(2, repo=FORK)]
+        self.assertEqual(self.cancel(closed(repo=FORK), runs), ([2], []))
+
+    def test_leaves_a_pr_closed_without_merging_alone(self):
+        self.assertEqual(self.cancel(closed(merged=False), [run(1)]), ([], []))
+        self.assertEqual(self.fetched, [])
+
+    def test_reports_refused_requests_and_escapes_the_branch(self):
+        self.assertEqual(self.cancel(closed(branch='a&b#c'), [run(1, branch='a&b#c')], accepted=False), ([], [1]))
+        self.assertIn('branch=a%26b%23c', self.fetched[0])
+
+    def test_workflow_never_runs_pull_request_code(self):
+        source = (WORKFLOWS / 'ci-cancel-merged.yml').read_text()
+        self.assertIn('pull_request_target:\n    types: [closed]\n', source)
+        self.assertIn('if: github.event.pull_request.merged == true', source)
+        self.assertIn('ref: ${{ github.event.repository.default_branch }}', source)
+        self.assertEqual(source.count('uses:'), 1)
+        self.assertEqual(re.findall(r'run: (.*)', source), ['python3 -I .github/scripts/ci_cancel_merged.py'])
+        self.assertNotIn('pull_request.head', source)
+
+    def test_title_matches_the_integration_run_name(self):
+        source = (WORKFLOWS / 'integration.yml').read_text()
+        self.assertIn("format('Approved integration #{0} {1}', github.event.issue.number", source)
+
+
+if __name__ == '__main__':
+    unittest.main()
