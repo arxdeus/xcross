@@ -9,7 +9,7 @@ import 'package:test/test.dart';
 import 'package:xcross/src/shared/flutter/build/project_runner_sources.dart';
 import 'package:xcross/src/shared/flutter/build/ui_scene_migration.dart';
 
-import 'project_runner_test.dart' show RunnerTestFileSystem;
+import '../../support/test_file_system.dart';
 
 const _swift = '''
 import Flutter
@@ -149,7 +149,7 @@ void main() {
     sources,
     infoPlist: infoPlist,
     outputDir: output,
-    files: const RunnerTestFileSystem(),
+    files: const IoFileSystem(),
     paths: p.context,
   );
 
