@@ -118,13 +118,11 @@ final class SignedBundlePreparer {
     return identifiers;
   }
 
-  /// Removes the assembler's private hand-off keys from the app's `Info.plist`.
+  /// Removes the private hand-off keys older releases wrote to `Info.plist`.
   ///
-  /// [AppCapabilities.infoPlistKey] and [AppEntitlements.infoPlistKey] carry the
-  /// project's entitlements from build time to signing time, which is the only
-  /// span in which they mean anything. Leaving them in ships the app's declared
-  /// entitlements as plain text in a shipped bundle, and puts two keys iOS does
-  /// not know in the signed plist.
+  /// Current builds carry entitlements in the ad-hoc signature only. Leaving
+  /// the keys of an older bundle in would ship its declared entitlements as
+  /// plain text and put keys iOS does not know in the signed plist.
   ///
   /// Text-level, like the rest of the plist edits here: re-serializing would
   /// rewrite a plist this code did not necessarily write. The result is parsed
@@ -137,15 +135,14 @@ final class SignedBundlePreparer {
     if (!plist.existsSync()) return;
     final document = BundlePlist.decode(await plist.readAsBytes());
     final xml = document.xml;
-    if (!xml.contains(AppCapabilities.infoPlistKey) &&
-        !xml.contains(AppEntitlements.infoPlistKey)) {
-      return;
-    }
-    var stripped = xml;
-    for (final key in [
+    const keys = [
       AppCapabilities.infoPlistKey,
       AppEntitlements.infoPlistKey,
-    ]) {
+      AppExtensionEntitlements.appGroupsInfoKey,
+    ];
+    if (!keys.any(xml.contains)) return;
+    var stripped = xml;
+    for (final key in keys) {
       stripped = PlistMutations.removePlistKey(stripped, key);
     }
     if (stripped == xml) return;

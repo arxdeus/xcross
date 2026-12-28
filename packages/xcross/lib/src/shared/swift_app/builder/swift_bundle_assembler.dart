@@ -24,18 +24,15 @@ import 'package:xcross/src/target/shared/swift_app/swift_app_target.dart';
 final class SwiftResolvedEntitlements {
   const SwiftResolvedEntitlements({
     required this.entitlements,
-    required this.plistMetadata,
     required this.appGroups,
   });
 
   static const empty = SwiftResolvedEntitlements(
     entitlements: {},
-    plistMetadata: {},
     appGroups: [],
   );
 
   final Map<String, Object?> entitlements;
-  final Map<String, Object?> plistMetadata;
   final List<String> appGroups;
 }
 
@@ -70,9 +67,8 @@ final class SwiftBundleAssembler<T extends PlatformHostInterface> {
   );
 
   /// Resolves entitlements using [BundleEntitlementsEmbedder] and returns the
-  /// expanded entitlement dictionary, App Groups, and `Info.plist` hand-off
-  /// entries (`XCrossEntitlements`, `XCrossCapabilities`, and
-  /// `XCrossAppGroups`) when [target.embedsEntitlements] is true.
+  /// expanded entitlement dictionary and App Groups when
+  /// [target.embedsEntitlements] is true.
   SwiftResolvedEntitlements resolveEntitlements({
     required String projectRoot,
     required String appName,
@@ -104,41 +100,9 @@ final class SwiftBundleAssembler<T extends PlatformHostInterface> {
     );
     return SwiftResolvedEntitlements(
       entitlements: resolved.entitlements,
-      plistMetadata: resolved.plistMetadata,
       appGroups: resolved.appGroups,
     );
   }
-
-  /// Resolves entitlements and returns extra `Info.plist` entries
-  /// (`XCrossEntitlements`, `XCrossCapabilities`, and `XCrossAppGroups`)
-  /// when [target.embedsEntitlements] is true.
-  Map<String, Object?> resolveEntitlementsPlistMetadata({
-    required String projectRoot,
-    required String appName,
-    PbxProject? project,
-    PbxObject? pbxTarget,
-    String configuration = 'Debug',
-    SettingExpander? expand,
-    String? explicitEntitlementsPath,
-    String? declaredSetting,
-    List<String> searchFirst = const [],
-    bool allowSearchFallback = true,
-    Map<String, String> variables = const {},
-    String subject = 'the app',
-  }) => resolveEntitlements(
-    projectRoot: projectRoot,
-    appName: appName,
-    project: project,
-    pbxTarget: pbxTarget,
-    configuration: configuration,
-    expand: expand,
-    explicitEntitlementsPath: explicitEntitlementsPath,
-    declaredSetting: declaredSetting,
-    searchFirst: searchFirst,
-    allowSearchFallback: allowSearchFallback,
-    variables: variables,
-    subject: subject,
-  ).plistMetadata;
 
   /// Copies a dynamic `.framework` directory into `<appPath>/Frameworks/`,
   /// stripping development headers/modules and aligning its Mach-O binary.

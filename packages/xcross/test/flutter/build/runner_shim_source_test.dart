@@ -53,16 +53,16 @@ void main() {
     'both Runner modes call the same mixed thunks once in discovery order',
     () {
       const plan = PluginRegistration([
-        'XcrossRegisterInstalledPods_0',
-        'XcrossRegisterGeneratedPlugins_0',
-        'XcrossRegisterInstalledPods_1',
+        'RegisterInstalledPods_0',
+        'RegisterGeneratedPlugins_0',
+        'RegisterInstalledPods_1',
       ], individual: true);
       for (final source in [
         RunnerShim.runnerObjcSource(registration: plan, verbose: false),
         ProjectRunnerBuilder.supportSource(registration: plan),
       ]) {
         final calls = RegExp(
-          r'^  (XcrossRegister\w+)\(',
+          r'^  (Register\w+)\(',
           multiLine: true,
         ).allMatches(source).map((match) => match[1]);
         expect(calls, plan.symbols);
@@ -78,7 +78,7 @@ void main() {
       verbose: false,
     );
 
-    expect(source, contains('[xcross] first Flutter frame rendered'));
+    expect(source, contains('[Runner] first Flutter frame rendered'));
     expect(
       source,
       contains('[[UIWindow alloc] initWithWindowScene:windowScene]'),
@@ -142,16 +142,16 @@ void main() {
       verbose: true,
     );
 
-    expect(source, contains('[xcross] application launch started'));
+    expect(source, contains('[Runner] application launch started'));
     expect(
       source,
-      contains('[xcross] FlutterAppDelegate didFinishLaunching returned: %@'),
+      contains('[Runner] FlutterAppDelegate didFinishLaunching returned: %@'),
     );
     expect(
       source,
-      contains('[xcross] Flutter engine initialized; registering plugins'),
+      contains('[Runner] Flutter engine initialized; registering plugins'),
     );
-    expect(source, contains('[xcross] plugin registration completed'));
+    expect(source, contains('[Runner] plugin registration completed'));
   });
 
   test('verbose source summarizes an app without native plugins', () {
@@ -163,7 +163,7 @@ void main() {
     expect(
       source,
       contains(
-        '[xcross] plugin registration summary: '
+        '[Runner] plugin registration summary: '
         '0 attempted, 0 registered, 0 failed',
       ),
     );

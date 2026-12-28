@@ -4,6 +4,7 @@
 
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
+import 'package:xcross/src/shared/artifact/app_entitlements.dart';
 import 'package:xcross/src/shared/artifact/plist_mutations.dart';
 
 /// An app extension already embedded in a built `.app`, as seen at
@@ -44,10 +45,10 @@ final class AppExtensionEntitlements {
   /// `com.apple.security.application-groups` declared by the `.appex` at
   /// [appexPath].
   ///
-  /// The build writes the groups into the extension's `Info.plist` under
-  /// [appGroupsInfoKey] precisely so this stage can recover them without
-  /// re-reading the Xcode project, which may not even be present when a
-  /// prebuilt `.app` is signed.
+  /// The build embeds them in the executable's ad-hoc signature, so this stage
+  /// recovers them without re-reading the Xcode project, which may not even be
+  /// present when a prebuilt `.app` is signed. Bundles from older releases
+  /// carry them under [appGroupsInfoKey] instead.
   List<String> appGroupsOf(String appexPath) {
     final plist = fileSystem.file(paths.context.join(appexPath, 'Info.plist'));
     if (!plist.existsSync()) return const [];
@@ -56,7 +57,17 @@ final class AppExtensionEntitlements {
       '<key>\\s*$appGroupsInfoKey\\s*</key>\\s*<array>(.*?)</array>',
       dotAll: true,
     ).firstMatch(BundlePlist.decode(plist.readAsBytesSync()).xml);
-    if (array == null) return const [];
+    if (array == null) {
+      final declared = AppEntitlements(
+        fileSystem: fileSystem,
+        paths: paths,
+      ).of(appexPath)['com.apple.security.application-groups'];
+      return [
+        if (declared is List)
+          for (final group in declared)
+            if (group is String && _usable(group)) group.trim(),
+      ];
+    }
 
     return [
       for (final match in RegExp(
@@ -71,7 +82,7 @@ final class AppExtensionEntitlements {
     return value != null && value.isNotEmpty && !value.contains(r'$');
   }
 
-  /// Private `Info.plist` key the extension build uses to record the App
-  /// Groups from the target's entitlements file.
+  /// Private `Info.plist` key older releases recorded the App Groups under.
+  /// Only read and stripped, never written.
   static const appGroupsInfoKey = 'XCrossAppGroups';
 }

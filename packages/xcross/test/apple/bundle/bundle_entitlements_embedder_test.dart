@@ -14,9 +14,6 @@ import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/apple/bundle/bundle_entitlements_embedder.dart';
 import 'package:xcross/src/shared/apple/mach_o_code_signature.dart';
-import 'package:xcross/src/shared/artifact/app_capabilities.dart';
-import 'package:xcross/src/shared/artifact/app_entitlements.dart';
-import 'package:xcross/src/shared/artifact/embedded_extension.dart';
 
 import '../../host_operations_fixtures.dart';
 import '../support/linkable_macho_fixture.dart';
@@ -64,56 +61,31 @@ void main() {
     },
   );
 
-  test(
-    'resolve synthesizes metadata when includePlistMetadata is true and omits when false',
-    () {
-      final entitlementsPath = p.join(root.path, 'App.entitlements');
-      File(entitlementsPath).writeAsStringSync(
-        plistXml({
-          'aps-environment': 'production',
-          'com.apple.security.application-groups': [r'group.$(PRODUCT_NAME)'],
-          'com.apple.developer.associated-domains': ['applinks:example.com'],
-        }),
-      );
+  test('resolve expands variables and reports app groups', () {
+    final entitlementsPath = p.join(root.path, 'App.entitlements');
+    File(entitlementsPath).writeAsStringSync(
+      plistXml({
+        'aps-environment': 'production',
+        'com.apple.security.application-groups': [r'group.$(PRODUCT_NAME)'],
+        'com.apple.developer.associated-domains': ['applinks:example.com'],
+      }),
+    );
 
-      final embedder = BundleEntitlementsEmbedder(
-        fileSystem: const NativeTestFileSystem(),
-        paths: p.context,
-        log: fixtureLog(),
-      );
+    final embedder = BundleEntitlementsEmbedder(
+      fileSystem: const NativeTestFileSystem(),
+      paths: p.context,
+      log: fixtureLog(),
+    );
 
-      final withMeta = embedder.resolve(
-        projectRoot: root.path,
-        appName: 'Demo',
-        explicitEntitlementsPath: entitlementsPath,
-        variables: const {'PRODUCT_NAME': 'demo'},
-      );
-      expect(withMeta.entitlements['aps-environment'], 'production');
-      expect(withMeta.appGroups, ['group.demo']);
-      expect(
-        withMeta.plistMetadata[AppCapabilities.infoPlistKey],
-        containsAll(['PUSH_NOTIFICATIONS', 'APP_GROUPS', 'ASSOCIATED_DOMAINS']),
-      );
-      expect(
-        withMeta.plistMetadata[AppEntitlements.infoPlistKey],
-        withMeta.entitlements,
-      );
-      expect(
-        withMeta.plistMetadata[AppExtensionEntitlements.appGroupsInfoKey],
-        ['group.demo'],
-      );
-
-      final withoutMeta = embedder.resolve(
-        projectRoot: root.path,
-        appName: 'Demo',
-        explicitEntitlementsPath: entitlementsPath,
-        variables: const {'PRODUCT_NAME': 'demo'},
-        includePlistMetadata: false,
-      );
-      expect(withoutMeta.plistMetadata, isEmpty);
-      expect(withoutMeta.appGroups, ['group.demo']);
-    },
-  );
+    final resolved = embedder.resolve(
+      projectRoot: root.path,
+      appName: 'Demo',
+      explicitEntitlementsPath: entitlementsPath,
+      variables: const {'PRODUCT_NAME': 'demo'},
+    );
+    expect(resolved.entitlements['aps-environment'], 'production');
+    expect(resolved.appGroups, ['group.demo']);
+  });
 
   test(
     'embedMap signs nested appex before host app and skips non-Mach-O binaries',

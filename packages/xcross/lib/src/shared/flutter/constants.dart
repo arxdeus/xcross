@@ -33,8 +33,8 @@ abstract final class IosDeploymentConstants {
 @internal
 abstract final class GeneratedPluginsConstants {
   /// `@_cdecl` symbol the generated Swift registrant exports.
-  static const String podRegistrantSymbol = 'XcrossRegisterInstalledPods';
-  static const String registrantSymbol = 'XcrossRegisterGeneratedPlugins';
+  static const String podRegistrantSymbol = 'RegisterInstalledPods';
+  static const String registrantSymbol = 'RegisterGeneratedPlugins';
 }
 
 /// Default values written into an iOS app bundle's Info.plist.

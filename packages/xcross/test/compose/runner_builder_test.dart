@@ -441,14 +441,14 @@ void main() {
     }
 
     const link = HostPackageLink(
-      productName: 'XcrossHostPackages',
-      libraryPath: '/ws/debug/libXcrossHostPackages.dylib',
+      productName: 'AppPackageDependencies',
+      libraryPath: '/ws/debug/libAppPackageDependencies.dylib',
       modulesDir: '/ws/debug/Modules',
       moduleMapFiles: [_numericsMap],
       frameworkSearchPaths: ['/ws/debug'],
       build: SwiftPmBuildResult(
-        libraryPath: '/ws/debug/libXcrossHostPackages.dylib',
-        dylibPaths: ['/ws/debug/libXcrossHostPackages.dylib'],
+        libraryPath: '/ws/debug/libAppPackageDependencies.dylib',
+        dylibPaths: ['/ws/debug/libAppPackageDependencies.dylib'],
         modulesDir: '/ws/debug/Modules',
         moduleMapFiles: [_numericsMap],
         headerSearchPaths: ['/ws/checkouts/transitive/Core/Public'],
@@ -473,7 +473,7 @@ void main() {
       '-F',
       '/ws/debug',
       '-Xlinker',
-      '/ws/debug/libXcrossHostPackages.dylib',
+      '/ws/debug/libAppPackageDependencies.dylib',
     ];
     // The package flags go right before the sources; nothing else moves.
     final sources = without.indexOf(fixture.swiftProject.swiftSources.first);

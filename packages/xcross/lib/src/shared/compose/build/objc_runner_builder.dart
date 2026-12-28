@@ -140,7 +140,7 @@ final class ObjcRunnerBuilder<T extends PlatformHostInterface> {
     // iOS 27 traps (SIGTRAP in
     // _UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption) for
     // apps that do not adopt the UIScene lifecycle (TN3187, #184). The
-    // runner therefore drives its window from XcrossSceneDelegate. When the
+    // runner therefore drives its window from RunnerSceneDelegate. When the
     // bundle's Info.plist has no UIApplicationSceneManifest, UIKit on iOS 26
     // and older uses the legacy app-delegate lifecycle, so the app delegate
     // keeps creating the window itself in that case.
@@ -151,7 +151,7 @@ final class ObjcRunnerBuilder<T extends PlatformHostInterface> {
         // transparent, and an uncoloured UIWindow shows through as pure
         // black, which reads as "the app launched to a black screen".
         // Both lifecycles call this, so the window is coloured either way.
-        'static void XcrossInstallRoot(UIWindow *window) {\n'
+        'static void InstallRootViewController(UIWindow *window) {\n'
         '    window.backgroundColor = [UIColor systemBackgroundColor];\n'
         '    window.rootViewController = [$objcClass $selector];\n'
         '    [window makeKeyAndVisible];\n'
@@ -163,7 +163,7 @@ final class ObjcRunnerBuilder<T extends PlatformHostInterface> {
         '- (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)connectionOptions {\n'
         '    if (![scene isKindOfClass:[UIWindowScene class]]) { return; }\n'
         '    self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];\n'
-        '    XcrossInstallRoot(self.window);\n'
+        '    InstallRootViewController(self.window);\n'
         '}\n'
         '@end\n'
         '@interface AppDelegate : UIResponder <UIApplicationDelegate>\n'
@@ -173,7 +173,7 @@ final class ObjcRunnerBuilder<T extends PlatformHostInterface> {
         '- (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {\n'
         '    if ([[NSBundle mainBundle] objectForInfoDictionaryKey:@"UIApplicationSceneManifest"] != nil) { return YES; }\n'
         '    self.window = [[UIWindow alloc] initWithFrame:[[UIScreen mainScreen] bounds]];\n'
-        '    XcrossInstallRoot(self.window);\n'
+        '    InstallRootViewController(self.window);\n'
         '    return YES;\n'
         '}\n'
         // Pins the application-role scene delegate to the class in this

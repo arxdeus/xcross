@@ -8,7 +8,7 @@ import 'package:xcross/src/shared/swiftpm/module_warmup.dart';
 
 /// Default product/target name of the aggregate package.
 @internal
-const defaultHostPackagesProductName = 'XcrossHostPackages';
+const defaultHostPackagesProductName = 'AppPackageDependencies';
 
 /// The aggregate package's files, relative to its root.
 @internal

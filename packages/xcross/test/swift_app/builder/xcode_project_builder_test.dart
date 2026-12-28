@@ -689,7 +689,11 @@ OTHER_SWIFT_FLAGS[sdk=iphonesimulator*] = $(inherited) -D SIM_ONLY
       expect(result.bundleId, 'com.example.wsapp');
       expect(
         File(
-          ctx.join(result.outputPath, 'Frameworks', 'libXcrossXcodeDeps.dylib'),
+          ctx.join(
+            result.outputPath,
+            'Frameworks',
+            'libAppPackageDependencies.dylib',
+          ),
         ).existsSync(),
         isFalse,
       );
@@ -698,8 +702,8 @@ OTHER_SWIFT_FLAGS[sdk=iphonesimulator*] = $(inherited) -D SIM_ONLY
           ctx.join(
             result.outputPath,
             'Frameworks',
-            'XcrossXcodeDeps.framework',
-            'XcrossXcodeDeps',
+            'AppPackageDependencies.framework',
+            'AppPackageDependencies',
           ),
         ).existsSync(),
         isTrue,
@@ -722,7 +726,9 @@ OTHER_SWIFT_FLAGS[sdk=iphonesimulator*] = $(inherited) -D SIM_ONLY
       );
       final sources = ctx.join(wrapperDir, 'Sources');
       expect(
-        Directory(ctx.join(sources, 'XcrossXcodeDeps', 'include')).existsSync(),
+        Directory(
+          ctx.join(sources, 'AppPackageDependencies', 'include'),
+        ).existsSync(),
         isTrue,
       );
       expect(
@@ -1260,7 +1266,7 @@ PRODUCT_NAME = BaseName
           if (args.any(
             (a) =>
                 a.contains('xcode-swiftpm-deps') ||
-                a.contains('XcrossXcodeDeps'),
+                a.contains('AppPackageDependencies'),
           )) {
             final c = customHarness.paths;
             File(
@@ -1280,11 +1286,11 @@ PRODUCT_NAME = BaseName
                     'CompileC Demo': {
                       'args': ['clang', '-fmodule-map-file=$modMapPath'],
                     },
-                    'Ld XcrossXcodeDeps': {
+                    'Ld AppPackageDependencies': {
                       'args': [
                         'clang',
                         '-o',
-                        c.join(outDir, 'libXcrossXcodeDeps.dylib'),
+                        c.join(outDir, 'libAppPackageDependencies.dylib'),
                       ],
                     },
                   },

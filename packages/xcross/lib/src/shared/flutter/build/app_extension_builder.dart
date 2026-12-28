@@ -424,8 +424,6 @@ final class AppExtensionBuilder<T extends PlatformHostInterface> {
       minimumOsVersion: deploymentTarget.version,
       versions: versions,
     );
-    // Record the target's App Groups so the sign/install stage can provision
-    // them without re-reading the Xcode project.
     xml = runtime.policy.transformPlist(
       xml,
       sdkName: sdkName,
@@ -437,7 +435,6 @@ final class AppExtensionBuilder<T extends PlatformHostInterface> {
               sdkPath,
             ),
     );
-    xml = AppExtensionPlist.setAppGroups(xml, extension.appGroups);
 
     await runtime.host.fileSystem
         .file(p.join(bundleDir, 'Info.plist'))

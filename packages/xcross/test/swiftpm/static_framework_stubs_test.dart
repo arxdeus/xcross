@@ -217,7 +217,7 @@ void main() {
     String checkout(String product, {bool marker = true}) {
       final package = p.join(tmp.path, 'checkouts', product.toLowerCase());
       if (marker) {
-        write(p.join(package, '.xcross', '_xcross_$product', 'stub.m'), '');
+        write(p.join(package, '.xcross', '_fallback_$product', 'stub.m'), '');
       }
       write(p.join(package, 'Sources', 'PrivacyInfo.xcprivacy'), product);
       return package;
@@ -233,7 +233,7 @@ void main() {
       'recovers checkout version and privacy from a product object',
       () async {
         final package = checkout('Kit');
-        write(p.join(productsDir, '_xcross_Kit.o'), 'object');
+        write(p.join(productsDir, '_fallback_Kit.o'), 'object');
         write(p.join(tmp.path, 'workspace-state.json'), '''
 {"object": {"dependencies": [{"packageRef": {"identity": "kit", "name": "Kit"},
  "subpath": "kit", "state": {"checkoutState": {"version": "2.3.4"}}}]}}''');
@@ -258,10 +258,10 @@ void main() {
     test('requires both a synthetic object and its checkout marker', () async {
       checkout('Unbuilt');
       checkout('Unmarked', marker: false);
-      write(p.join(productsDir, '_xcross_Unmarked.o'), 'object');
+      write(p.join(productsDir, '_fallback_Unmarked.o'), 'object');
       checkout('Other');
       write(p.join(productsDir, 'Other.o'), 'object');
-      write(p.join(productsDir, '_xcross_Other.txt'), 'unrelated');
+      write(p.join(productsDir, '_fallback_Other.txt'), 'unrelated');
       expect(await stubs.discoverSourceFallbacks([library]), isEmpty);
     });
 
@@ -270,9 +270,9 @@ void main() {
       final nativeLibrary = p.join(native, 'libNative.dylib');
       write(nativeLibrary, 'dylib');
       checkout('Native');
-      Directory(p.join(native, '_xcross_Native.build')).createSync();
+      Directory(p.join(native, '_fallback_Native.build')).createSync();
       checkout('Kit');
-      write(p.join(productsDir, '_xcross_Kit.o'), 'object');
+      write(p.join(productsDir, '_fallback_Kit.o'), 'object');
       final found = await stubs.discoverSourceFallbacks([
         nativeLibrary,
         library,
@@ -283,13 +283,13 @@ void main() {
 
   test('embeds a binary product built from source', () async {
     // Setting EXPERIMENTAL_SPM_BUILDS=1 opts in to sentry-cocoa's source build:
-    // `Sentry` is built from source through a synthesized `_xcross_Sentry`
+    // `Sentry` is built from source through a synthesized `_fallback_Sentry`
     // target, so no Sentry.framework sits in the products directory.
     final scratch = p.join(tmp.path, 'scratch');
     final debug = p.join(scratch, 'arm64-apple-ios', 'debug');
     write(p.join(debug, 'libFlutterPluginsGenerated.dylib'), 'dylib');
     Directory(
-      p.join(debug, '_xcross_Sentry.build'),
+      p.join(debug, '_fallback_Sentry.build'),
     ).createSync(recursive: true);
     final checkout = p.join(scratch, 'checkouts', 'sentry-cocoa');
     write(
@@ -297,7 +297,7 @@ void main() {
       'let package = Package(name: "Sentry", platforms: [.iOS(.v15)])',
     );
     write(
-      p.join(checkout, '.xcross', '_xcross_Sentry', '_xcross_Sentry.m'),
+      p.join(checkout, '.xcross', '_fallback_Sentry', '_fallback_Sentry.m'),
       '',
     );
     write(

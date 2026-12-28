@@ -396,7 +396,7 @@ void main() {
 
   group('scene manifest, replaceConfigurations', () {
     const compose = ScenePolicy.replaceConfigurations(
-      delegateClass: 'XcrossSceneDelegate',
+      delegateClass: 'RunnerSceneDelegate',
       configurationName: 'Default Configuration',
     );
 
@@ -415,7 +415,7 @@ void main() {
             {
               'UISceneClassName': 'UIWindowScene',
               'UISceneConfigurationName': 'Default Configuration',
-              'UISceneDelegateClassName': 'XcrossSceneDelegate',
+              'UISceneDelegateClassName': 'RunnerSceneDelegate',
             },
           ],
         },

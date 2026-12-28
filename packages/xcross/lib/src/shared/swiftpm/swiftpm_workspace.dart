@@ -54,6 +54,37 @@ final class SwiftPmWorkspace {
   String get packages => p.join(root, 'plugins');
   String get scratch => p.join(root, 'scratch');
 
+  /// Aggregate products of releases that named them after xcross.
+  static const _retiredProducts = ['XcrossXcodeDeps', 'XcrossHostPackages'];
+
+  /// Deletes built products of [_retiredProducts]. SwiftPM keeps outputs of
+  /// targets that no longer exist, and dynamic products found in the output
+  /// directory are embedded in the app.
+  Future<void> deleteRetiredProducts() async {
+    final files = policy.target.host.fileSystem;
+    List<Directory> children(String path) {
+      final directory = files.directory(path);
+      if (!directory.existsSync()) return const [];
+      return [
+        for (final entity in directory.listSync(followLinks: false))
+          if (entity is Directory) entity,
+      ];
+    }
+
+    final outputs = [
+      ...children(p.join(scratch, 'out', 'Products')),
+      for (final triple in children(scratch)) ...children(triple.path),
+    ];
+    for (final output in outputs) {
+      if (!output.existsSync()) continue;
+      for (final entity in output.listSync(followLinks: false)) {
+        if (_retiredProducts.any(p.basename(entity.path).contains)) {
+          await entity.delete(recursive: true);
+        }
+      }
+    }
+  }
+
   static String _canonicalProjectPath(
     String projectRoot,
     SwiftPmTargetPolicy policy,

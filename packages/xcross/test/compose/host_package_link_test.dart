@@ -29,13 +29,13 @@ void main() {
       'then the aggregate library', () {
     const maps = ['/c/a/module.modulemap', '/c/b/module.modulemap'];
     const link = HostPackageLink(
-      productName: 'XcrossHostPackages',
-      libraryPath: '/d/libXcrossHostPackages.dylib',
+      productName: 'AppPackageDependencies',
+      libraryPath: '/d/libAppPackageDependencies.dylib',
       modulesDir: '/d/Modules',
       moduleMapFiles: maps,
       frameworkSearchPaths: ['/d'],
       build: SwiftPmBuildResult(
-        libraryPath: '/d/libXcrossHostPackages.dylib',
+        libraryPath: '/d/libAppPackageDependencies.dylib',
         dylibPaths: [],
         modulesDir: '/d/Modules',
         moduleMapFiles: maps,
@@ -58,7 +58,7 @@ void main() {
       '-F',
       '/d',
       '-Xlinker',
-      '/d/libXcrossHostPackages.dylib',
+      '/d/libAppPackageDependencies.dylib',
     ]);
   });
 

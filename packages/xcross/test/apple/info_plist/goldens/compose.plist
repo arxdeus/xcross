@@ -61,7 +61,7 @@
 					<key>UISceneConfigurationName</key>
 					<string>Default Configuration</string>
 					<key>UISceneDelegateClassName</key>
-					<string>XcrossSceneDelegate</string>
+					<string>RunnerSceneDelegate</string>
 				</dict>
 			</array>
 		</dict>

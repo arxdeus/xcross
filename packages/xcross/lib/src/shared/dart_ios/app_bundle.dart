@@ -27,7 +27,6 @@ import 'package:xcross/src/shared/apple/platform/sdk_plist_metadata.dart';
 import 'package:xcross/src/shared/apple/platform/xcode_build_metadata.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/ios_bundle_resources.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project.dart';
-import 'package:xcross/src/shared/artifact/embedded_extension.dart';
 import 'package:xcross/src/shared/cocoapods/pod_resources.dart';
 import 'package:xcross/src/shared/dart_ios/build_model.dart';
 import 'package:xcross/src/shared/flutter/build/build_warnings.dart';
@@ -452,7 +451,6 @@ abstract base class DartIosAppBundle<T extends PlatformHostInterface> {
         vmServiceDiscovery: options.buildMode != FlutterBuildMode.release,
         // Carry the app's own App Groups forward so the sign/install stage
         // can provision them alongside its extensions'.
-        appGroups: _hostAppGroups(),
       ),
     );
     // Before storyboard stripping: a launch storyboard that cannot be
@@ -704,23 +702,12 @@ abstract base class DartIosAppBundle<T extends PlatformHostInterface> {
   };
 }
 
-/// Dart VM Info.plist contribution: the Debug VM Service discovery keys
-/// and the app's App Groups hand-off key.
+/// Dart VM Info.plist contribution: the Debug VM Service discovery keys.
 @internal
 final class DartIosInfoPlistContributor extends InfoPlistContributor {
-  const DartIosInfoPlistContributor({
-    required this.vmServiceDiscovery,
-    this.appGroups = const [],
-  });
+  const DartIosInfoPlistContributor({required this.vmServiceDiscovery});
 
   final bool vmServiceDiscovery;
-  final List<String> appGroups;
-
-  @override
-  InfoPlistDict extras(InfoPlistContext context) => {
-    if (appGroups.isNotEmpty)
-      AppExtensionEntitlements.appGroupsInfoKey: [...appGroups],
-  };
 
   @override
   void merge(InfoPlistDict plist, InfoPlistContext context) {

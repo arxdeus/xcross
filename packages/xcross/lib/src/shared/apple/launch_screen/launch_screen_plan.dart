@@ -31,7 +31,7 @@ final class LaunchScreenPlanner {
   /// [fileSystem] is only needed to decode solid-color background images.
   const LaunchScreenPlanner({this.fileSystem});
 
-  static const synthesizedColorName = 'XCrossLaunchBackground';
+  static const synthesizedColorName = 'LaunchScreenBackground';
 
   final HostFileSystemInterface? fileSystem;
 

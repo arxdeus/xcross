@@ -25,7 +25,7 @@ typedef ComposeSwiftPmBuilder<T extends PlatformHostInterface> =
     SwiftPmPackageBuilder<T> Function();
 
 /// Builds the Swift packages a SwiftUI host's Xcode project declares as one
-/// aggregate dynamic product (`XcrossHostPackages`) through the SwiftPM
+/// aggregate dynamic product (`AppPackageDependencies`) through the SwiftPM
 /// engine Flutter plugins build with.
 @internal
 final class HostPackagesBuilder<T extends PlatformHostInterface> {

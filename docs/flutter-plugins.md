@@ -64,7 +64,7 @@ if let registrar = registry.registrar(forPlugin: "FLTSharedPreferencesPlugin") {
 
 It is isolated to the main actor, so plugins whose `register(with:)` is `@MainActor` compile. Plugins without a native `pluginClass` (facades like `path_provider`, pure-Dart or FFI-only packages) stay SwiftPM dependencies but get no import or registration call.
 
-With `-v`, the registrant logs each step to the device log: `[xcross] registered plugin <name> (<class>)`, failures, and a registration summary.
+With `-v`, the registrant logs each step to the device log: `[Runner] registered plugin <name> (<class>)`, failures, and a registration summary.
 
 Dart-side plugins that register through `dartPluginClass` are handled by the generated Dart plugin registrant, as in `flutter build`, so federated plugins work at first use.
 
@@ -153,7 +153,7 @@ If you set `XCROSS_RUNNER=shim`, the generic Objective-C runner replaces those s
 
 Check for a warning that a plugin declares native iOS code but has no manifest or podspec. Verify the package version and the platform directory (`darwin/` for `sharedDarwinSource: true`, otherwise `ios/`).
 
-Run with `-v` and read the `[xcross]` plugin registration lines in the device log.
+Run with `-v` and read the `[Runner]` plugin registration lines in the device log.
 
 </details>
 

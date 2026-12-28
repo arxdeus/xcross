@@ -17,7 +17,7 @@ import 'package:xcross/src/shared/swiftpm/recursive_directory_copy.dart';
 import 'package:xcross/src/shared/swiftpm/resource_manifest.dart';
 
 /// A binary product SwiftPM built from source (a synthesized
-/// `_xcross_<name>` target) instead of linking its static xcframework.
+/// `_fallback_<name>` target) instead of linking its static xcframework.
 @internal
 @immutable
 final class StaticSourceFallback {
@@ -133,7 +133,7 @@ final class StaticFrameworkStubs {
 
   /// Prefix of the target xcross synthesizes when it builds a binary
   /// product from source (see `SwiftPmSourceFallback`).
-  static const sourceFallbackPrefix = '_xcross_';
+  static const sourceFallbackPrefix = '_fallback_';
 
   /// Checkout directories never holding a product's own resources.
   static const nonProductDirectories = {

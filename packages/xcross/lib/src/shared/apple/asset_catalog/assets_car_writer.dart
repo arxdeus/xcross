@@ -58,7 +58,11 @@ base class AssetsCarWriter {
       '@(#)PROGRAM:CoreThemeDefinition  PROJECT:CoreThemeDefinition-653.4  '
       '[IIO-2784.5.4]';
   static const _mainVersion = '@(#)PROGRAM:CoreUI  PROJECT:CoreUI-975';
-  static const _versionString = 'xcross';
+
+  /// The `AssetStorageVersion` of the actool release [_mainVersion] and
+  /// [_authoringTool] come from (Xcode 26.6).
+  static const _versionString =
+      'Xcode 26.6 (17F113) via AssetCatalogSimulatorAgent';
   static const _xrSubtype = 1792;
 
   Uint8List write(

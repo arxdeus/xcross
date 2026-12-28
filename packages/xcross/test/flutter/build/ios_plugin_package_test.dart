@@ -1235,12 +1235,14 @@ framework module PublicSDK {
       expect(output, contains('.target(name: "HeaderImpl"'));
       expect(
         output,
-        contains('.library(name: "PublicSDK", targets: ["_xcross_PublicSDK"])'),
+        contains(
+          '.library(name: "PublicSDK", targets: ["_fallback_PublicSDK"])',
+        ),
       );
       expect(
         output,
         contains(
-          '.target(name: "_xcross_PublicSDK", dependencies: '
+          '.target(name: "_fallback_PublicSDK", dependencies: '
           '["RootImpl", "SwiftImpl", "HeaderImpl"]',
         ),
       );
@@ -1249,7 +1251,7 @@ framework module PublicSDK {
           p.join(
             tmp.path,
             '.xcross',
-            '_xcross_PublicSDK',
+            '_fallback_PublicSDK',
             'include',
             'PublicSDK.h',
           ),
@@ -1265,7 +1267,7 @@ framework module PublicSDK {
         p.join(
           tmp.path,
           '.xcross',
-          '_xcross_PublicSDK',
+          '_fallback_PublicSDK',
           'include',
           'module.modulemap',
         ),
@@ -1299,7 +1301,7 @@ framework module PublicSDK {
           p.join(
             tmp.path,
             '.xcross',
-            '_xcross_PublicSDK',
+            '_fallback_PublicSDK',
             'include',
             'PublicSDK.h',
           ),
@@ -1332,8 +1334,8 @@ framework module PublicSDK {
         await _swiftPmRuntime.sourceFallback
             .synthesizeBinaryFallbackCompatibility(
               retained.replaceFirst(
-                '"_xcross_PublicSDK"]',
-                '"_xcross_PublicSDK", "_xcross_PublicSDK"]',
+                '"_fallback_PublicSDK"]',
+                '"_fallback_PublicSDK", "_fallback_PublicSDK"]',
               ),
               packageDir: tmp.path,
               consumedProducts: {'PublicSDK'},
@@ -1458,7 +1460,7 @@ let package = Package(name: "dependency", products: products, targets: targets)
             ),
           );
       final synthetic = RegExp(
-        'path: "([^"]*_xcross_PublicSDK[^"]*)"',
+        'path: "([^"]*_fallback_PublicSDK[^"]*)"',
       ).firstMatch(text);
       expect(synthetic, isNotNull);
       final syntheticPath = synthetic!.group(1)!;
@@ -1587,11 +1589,11 @@ framework module FallbackKit {
         expect(fallbackSwiftModules, {
           'FallbackKit': ['FallbackKitSwift'],
         });
-        expect(output, contains('.target(name: "_xcross_FallbackKit"'));
+        expect(output, contains('.target(name: "_fallback_FallbackKit"'));
         final include = p.join(
           physical,
           '.xcross',
-          '_xcross_FallbackKit',
+          '_fallback_FallbackKit',
           'include',
         );
         expect(
@@ -2904,12 +2906,12 @@ let package = Package(targets: [
       expect(
         source,
         contains(
-          '@_cdecl("XcrossRegisterGeneratedPlugins")\n'
-          'public func xcrossRegisterGeneratedPlugins(_ registry: '
+          '@_cdecl("RegisterGeneratedPlugins")\n'
+          'public func registerGeneratedPlugins(_ registry: '
           'FlutterPluginRegistry)',
         ),
       );
-      expect(source, isNot(contains('[xcross] registering plugin')));
+      expect(source, isNot(contains('[Runner] registering plugin')));
     });
 
     test(
@@ -2929,14 +2931,14 @@ let package = Package(targets: [
         );
         expect(order.individual, isTrue);
         expect(order.symbols, [
-          'XcrossRegisterInstalledPods_0',
-          'XcrossRegisterGeneratedPlugins_0',
-          'XcrossRegisterInstalledPods_1',
+          'RegisterInstalledPods_0',
+          'RegisterGeneratedPlugins_0',
+          'RegisterInstalledPods_1',
         ]);
         final manifest = _plugins.staging.manifest;
         final podSource = manifest.registrantSource(
           [first, ffi, second],
-          registrantSymbol: 'XcrossRegisterInstalledPods',
+          registrantSymbol: 'RegisterInstalledPods',
           individualRegistrants: order.individual,
         );
         final swiftSource = manifest.registrantSource([
@@ -2946,7 +2948,7 @@ let package = Package(targets: [
           expect(
             (index == 1 ? swiftSource : podSource),
             contains(
-              '@_cdecl("$symbol")\npublic func xcrossRegisterGeneratedPlugins_',
+              '@_cdecl("$symbol")\npublic func registerGeneratedPlugins_',
             ),
           );
         }
@@ -2956,7 +2958,7 @@ let package = Package(targets: [
             [first, ffi],
             installedPods: {'first'},
           ).symbols,
-          ['XcrossRegisterInstalledPods'],
+          ['RegisterInstalledPods'],
         );
         final framework = Directory(p.join(tmp.path, 'Flutter.xcframework'))
           ..createSync();
@@ -3000,9 +3002,9 @@ let package = Package(targets: [
       );
       final registrant = _plugins.staging.manifest.registrantSource([
         plugin,
-      ], registrantSymbol: 'XcrossRegisterInstalledPods');
+      ], registrantSymbol: 'RegisterInstalledPods');
       expect(registrant, contains('import LegacyModule'));
-      expect(registrant, contains('@_cdecl("XcrossRegisterInstalledPods")'));
+      expect(registrant, contains('@_cdecl("RegisterInstalledPods")'));
       expect(registrant, contains('if #available(iOS 17.0, *) {'));
     });
 
@@ -3301,13 +3303,13 @@ API_AVAILABLE(macos(10.15), ios(17.0))
 
       expect(
         source,
-        contains('[xcross] registering plugin plugin_a (PluginA)'),
+        contains('[Runner] registering plugin plugin_a (PluginA)'),
       );
-      expect(source, contains('[xcross] registered plugin plugin_a (PluginA)'));
+      expect(source, contains('[Runner] registered plugin plugin_a (PluginA)'));
       expect(
         source,
         contains(
-          '[xcross] failed plugin plugin_a (PluginA): registrar unavailable',
+          '[Runner] failed plugin plugin_a (PluginA): registrar unavailable',
         ),
       );
       expect(source, contains(r'1 attempted, \(registered) registered'));
@@ -3327,7 +3329,7 @@ API_AVAILABLE(macos(10.15), ios(17.0))
         expect(
           source,
           contains(
-            'public func xcrossRegisterGeneratedPlugins(_ registry: '
+            'public func registerGeneratedPlugins(_ registry: '
             'FlutterPluginRegistry) {\n}',
           ),
         );

@@ -822,13 +822,13 @@ kotlin {
           xcodeprojPath: '/proj/iosApp/iosApp.xcodeproj',
         );
         const link = HostPackageLink(
-          productName: 'XcrossHostPackages',
-          libraryPath: '/ws/debug/libXcrossHostPackages.dylib',
+          productName: 'AppPackageDependencies',
+          libraryPath: '/ws/debug/libAppPackageDependencies.dylib',
           modulesDir: '/ws/debug/Modules',
           moduleMapFiles: [],
           frameworkSearchPaths: ['/ws/debug'],
           build: SwiftPmBuildResult(
-            libraryPath: '/ws/debug/libXcrossHostPackages.dylib',
+            libraryPath: '/ws/debug/libAppPackageDependencies.dylib',
             dylibPaths: [],
             modulesDir: '/ws/debug/Modules',
           ),
@@ -1156,7 +1156,7 @@ kotlin {
                   events.add('packages');
                   return Future.value(
                     const HostPackageLink(
-                      productName: 'XcrossHostPackages',
+                      productName: 'AppPackageDependencies',
                       libraryPath: '/l',
                       modulesDir: null,
                       moduleMapFiles: [],

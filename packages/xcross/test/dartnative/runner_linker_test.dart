@@ -199,7 +199,7 @@ void main() {
         for (final name in ['AppDelegate.swift', 'SceneDelegate.swift']) {
           expect(args, contains(p.join(runner, name)));
         }
-        expect(args.join(' '), isNot(contains('XcrossRunnerSupport')));
+        expect(args.join(' '), isNot(contains('GeneratedRunnerSupport')));
         expect(args, isNot(contains('-dead_strip')));
         expect(args, isNot(contains(endsWith('libXcrossPodRegistrant.a'))));
         expect(args, isNot(contains('-fvisibility=hidden')));
@@ -224,7 +224,7 @@ void main() {
           expect(plist, contains('<string>Runner.SceneDelegate</string>'));
           expect(plist, contains('<string>Default Configuration</string>'));
           expect(plist, contains('<string>2.3.4+17</string>'));
-          expect(plist, isNot(contains('XcrossSceneDelegate')));
+          expect(plist, isNot(contains('RunnerSceneDelegate')));
         }
         for (final name in ['AppDelegate.swift', 'SceneDelegate.swift']) {
           File(p.join(runner, name)).deleteSync();

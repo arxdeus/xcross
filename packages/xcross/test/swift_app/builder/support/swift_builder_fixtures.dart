@@ -483,7 +483,7 @@ final class FixtureProcessHandler implements HostProcessInterface {
       ).writeAsStringSync(jsonEncode({'swiftCommands': <String, Object>{}}));
     }
     if (productName != null && productName.isNotEmpty) {
-      if (productName == 'XcrossXcodeDeps') {
+      if (productName == 'AppPackageDependencies') {
         File(
           paths.ioPath(ctx.join(outDir, 'lib$productName.dylib')),
         ).writeAsBytesSync(linkableMachODylib());
@@ -495,9 +495,9 @@ final class FixtureProcessHandler implements HostProcessInterface {
       writeModule(productName);
     } else if (ctx.basename(packagePath) == 'xcode-swiftpm-deps') {
       File(
-        paths.ioPath(ctx.join(outDir, 'libXcrossXcodeDeps.dylib')),
+        paths.ioPath(ctx.join(outDir, 'libAppPackageDependencies.dylib')),
       ).writeAsBytesSync(linkableMachODylib());
-      writeModule('XcrossXcodeDeps');
+      writeModule('AppPackageDependencies');
     }
 
     onSwiftBuild?.call(arguments, outDir, scratchDir);

@@ -92,17 +92,16 @@ Enabling is additive and idempotent. An App ID that already has the capabilities
 
 ```flow vertical
 code | Build | entitlements embedded in the ad-hoc signature
-eye | Read back | from the binary (Flutter) or Info.plist (Compose)
+eye | Read back | from the signature of the binary
 key | Enable | missing capabilities on each App ID
 archive | Issue profile | grants what is enabled
 lock | Merge | profile values win, wildcards take your values
 ```
 
 <details>
-<summary>How Flutter and Compose hand entitlements to the signer</summary>
+<summary>How a build hands entitlements to the signer</summary>
 
-- **Flutter**: device builds embed the `CODE_SIGN_ENTITLEMENTS` file in the ad-hoc signature of `Runner`, and each extension's own file in its signature. At sign time xcross reads them back from the main executable, so no private key has to ship inside an unsigned `.ipa`.
-- **Compose**: the assembler records declared entitlements and capability types under private `Info.plist` keys, `XCrossEntitlements` and `XCrossCapabilities`. They exist only between assembly and signing.
+Device builds embed the `CODE_SIGN_ENTITLEMENTS` file in the ad-hoc signature of the main executable, and each extension's own file in its signature. At sign time xcross reads them back from there, so `Info.plist` carries no private keys, not even in an unsigned `.ipa`. Keys written by older releases are still read, then removed before signing.
 
 A plist xcross cannot parse is treated as "nothing declared" rather than failing the install. Signing still works off the profile.
 

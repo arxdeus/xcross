@@ -10,29 +10,28 @@ import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:xcross/src/shared/apple/mach_o_code_signature.dart';
 import 'package:xcross/src/shared/artifact/plist_mutations.dart';
 
-/// The entitlements a Compose build recorded in the app's `Info.plist`.
+/// The entitlements a build recorded in the app's ad-hoc code signature.
 ///
 /// A provisioning profile grants some keys generically - `associated-domains` as
 /// `*`, for instance - so signing with the profile's dictionary alone leaves the
 /// app declaring Apple's wildcard instead of the domains it actually needs, and
 /// an `ASWebAuthenticationSession` callback for one of those domains is refused.
-/// The assembler writes the app target's own entitlements here so the signer can
-/// prefer them, without needing the Xcode project at signing time.
+/// The build embeds the app target's own entitlements so the signer can prefer
+/// them, without needing the Xcode project at signing time.
 @internal
 final class AppEntitlements {
   const AppEntitlements({required this.fileSystem, required this.paths});
   final HostFileSystemInterface fileSystem;
   final HostPathsInterface paths;
 
-  /// Private `Info.plist` key the Compose assembler writes the declared
-  /// entitlements to. Not an iOS key; it exists only between assembly and
-  /// signing.
+  /// Private `Info.plist` key older releases wrote the declared entitlements
+  /// to. Only read and stripped, never written.
   static const infoPlistKey = 'XCrossEntitlements';
 
   /// The declared entitlements recorded for the `.app` at [appPath].
   ///
-  /// Absence is the normal case: only a Compose build writes [infoPlistKey],
-  /// while this runs on the shared install path that also signs Flutter and
+  /// Absence is the normal case: only bundles from older releases have
+  /// [infoPlistKey], and this runs on the shared install path that also signs
   /// prebuilt apps. Those bundles are read but never parsed - the key is looked
   /// for as text first - and a plist that cannot be parsed yields "nothing
   /// declared" rather than failing the install. The XML parser throws on a
@@ -41,7 +40,7 @@ final class AppEntitlements {
   /// these values only ever refine it.
   ///
   /// Without the key, the entitlements embedded in the main executable's
-  /// code signature are used: a Flutter build writes the project's
+  /// code signature are used: a build writes the project's
   /// `CODE_SIGN_ENTITLEMENTS` there (ad-hoc) so that external re-signers see
   /// them, and reading them back here means no private key has to ship in an
   /// unsigned `.ipa`.

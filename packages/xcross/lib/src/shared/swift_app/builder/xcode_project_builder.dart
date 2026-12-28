@@ -11,6 +11,7 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
 import 'package:xcross/src/shared/apple/build/native_target_compiler.dart';
+import 'package:xcross/src/shared/apple/build/release_symbol_stripper.dart';
 import 'package:xcross/src/shared/apple/bundle/apple_app_bundle_assembler.dart';
 import 'package:xcross/src/shared/apple/bundle/apple_bundle_embedder.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project.dart';
@@ -169,6 +170,7 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
     required this.resources,
     required this.infoPlist,
     required this.assembler,
+    this.symbolStripper,
   });
 
   final ProcessRunner<T> runner;
@@ -179,6 +181,7 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
   final SwiftBundleResources resources;
   final SwiftInfoPlist<T> infoPlist;
   final SwiftBundleAssembler<T> assembler;
+  final ReleaseSymbolStripper<T>? symbolStripper;
 
   /// Builds [project] according to [options] and returns the packaged `.app`
   /// [PackResult].
@@ -486,6 +489,11 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
         makeExecutable: runner.makeExecutable,
         onWarning: runner.log.logWarn,
         embedsEntitlements: target.embedsEntitlements,
+        stripSymbols: options.configuration == SwiftConfiguration.release
+            ? (staging) async {
+                await symbolStripper?.strip(staging, appPath: appPath);
+              }
+            : null,
         relativeEntitlements: bundleEntitlements,
         stageCustomContents: (stagingPath) async {
           if (rootBuilt.podHosts.isNotEmpty) {
@@ -1106,7 +1114,11 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
     if (productDependencies.isEmpty) return null;
 
     final wrapperDir = paths.join(intermediatesDir, 'xcode-swiftpm-deps');
-    final sourcesDir = paths.join(wrapperDir, 'Sources', 'XcrossXcodeDeps');
+    final sourcesDir = paths.join(
+      wrapperDir,
+      'Sources',
+      'AppPackageDependencies',
+    );
     // SwiftPM requires a public headers directory even for a C stub.
     fs.directory(paths.join(sourcesDir, 'include')).createSync(recursive: true);
 
@@ -1121,13 +1133,13 @@ final class XcodeProjectBuilder<T extends PlatformHostInterface> {
 import PackageDescription
 
 let package = Package(
-    name: "XcrossXcodeDeps",
+    name: "AppPackageDependencies",
     platforms: [.iOS("${_escapeSwift(minimumOsVersion)}")],
     products: [
         .library(
-            name: "XcrossXcodeDeps",
+            name: "AppPackageDependencies",
             type: .dynamic,
-            targets: ["XcrossXcodeDeps"]
+            targets: ["AppPackageDependencies"]
         ),
     ],
     dependencies: [
@@ -1135,11 +1147,11 @@ ${packageDecls.values.map((d) => '        $d,').join('\n')}
     ],
     targets: [
         .target(
-            name: "XcrossXcodeDeps",
+            name: "AppPackageDependencies",
             dependencies: [
 $depLines
             ],
-            path: "Sources/XcrossXcodeDeps"
+            path: "Sources/AppPackageDependencies"
         ),
     ]
 )
@@ -1170,7 +1182,7 @@ $depLines
     final builtResult = await swiftPmBuilder.build(
       workspace: workspace,
       packageDir: wrapperDir,
-      productName: 'XcrossXcodeDeps',
+      productName: 'AppPackageDependencies',
       allowModuleWarmup: false,
       deploymentTarget: IosDeploymentTarget(
         minimumOsVersion,
@@ -2211,7 +2223,6 @@ $depLines
         buildSettings: plistBuildSettings,
         sourcePlist: sourcePlist,
         generatedKeys: generatedKeys,
-        extraMetadata: resolvedEntitlements.plistMetadata,
         compiledResources: compiledResources.assetCatalogResult,
         marketingVersion: marketingVersion,
         bundleVersion: bundleVersion,
@@ -2256,7 +2267,6 @@ $depLines
       buildSettings: auxSettings,
       sourcePlist: sourcePlist,
       generatedKeys: generatedKeys,
-      extraMetadata: resolvedEntitlements.plistMetadata,
       marketingVersion: marketingVersion,
       bundleVersion: bundleVersion,
       developmentRegion: devRegion,

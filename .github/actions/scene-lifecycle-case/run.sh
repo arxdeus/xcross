@@ -63,7 +63,7 @@ if [[ "$APP" == compose ]]; then
     xcross --verbose compose build --target-platform simulator 2>&1 | tee "$logs/build.log"
   )
   apps=("$root/compose-simulator/build/xcross-ios-simulator/"*.app)
-  static=(--expect-scene-delegate XcrossSceneDelegate --no-main-storyboard --allow-missing-assets-car)
+  static=(--expect-scene-delegate RunnerSceneDelegate --no-main-storyboard --allow-missing-assets-car)
   smoke=(--ready-marker XCROSS_COMPOSE_READY)
 else
   (
