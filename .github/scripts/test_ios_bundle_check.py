@@ -104,6 +104,19 @@ class T(unittest.TestCase):
         self.assertIn("file name mentions xcross", errors)
         self.assertIn("/build/xcross-ios/a.o", errors)
 
+    def test_project_names(self):
+        fs = files()
+        fs["lib_xcross_test.txt"] = b"\0lib_xcross_test\0"
+        fs["Frameworks/App.framework/App"] = b"\0xcross\0"
+
+        def names(own):
+            return c.tool_names(c.Bundle(self.app(fs)), own)
+
+        self.assertEqual(len(names([])), 3)
+        self.assertEqual(names(["xcross_test"]), [])
+        fs["Runner"] = b"\0/home/me/.cache/xcross/swiftpm/a.m\0"
+        self.assertIn(".cache/xcross", names(["xcross_test"])[0])
+
     def test_launch_screen_fallback_failures(self):
         info = dict(INFO, UILaunchScreen={"UIImageName": "Other"})
         text = "\n".join(self.run_check(self.app(files(info))))

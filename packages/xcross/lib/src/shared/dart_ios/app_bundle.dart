@@ -10,6 +10,7 @@ import 'package:apple_developer_kit/shared/signing/adhoc_signer.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/app_resource_compiler.dart';
+import 'package:xcross/src/shared/apple/build/release_symbol_stripper.dart';
 import 'package:xcross/src/shared/apple/build_settings/build_setting_expander.dart';
 import 'package:xcross/src/shared/apple/build_settings/xcconfig.dart';
 import 'package:xcross/src/shared/apple/bundle/apple_app_bundle_assembler.dart';
@@ -134,6 +135,7 @@ abstract base class DartIosAppBundle<T extends PlatformHostInterface> {
       copier: runtime.directoryCopier,
       log: runtime.runner.log,
     );
+    var strippedSymbols = const <String>{};
     await assembler.assemble(
       AppleBundleSpec(
         destinationAppPath: dest,
@@ -147,6 +149,14 @@ abstract base class DartIosAppBundle<T extends PlatformHostInterface> {
         ),
         executableSourcePath: runner.runnerBinary,
         executableName: 'Runner',
+        // The Runner and App.framework come stripped, plugin frameworks don't.
+        stripSymbols: releaseDevice
+            ? (staging) async => strippedSymbols = await ReleaseSymbolStripper(
+                runner: runtime.runner,
+                toolchain: runtime.toolchain,
+                extractSymbols: runtime.debugSymbols.extract,
+              ).strip(staging, appPath: dest)
+            : null,
         sdkName: sdkName,
         sdkPath: sdkPath,
         stageCustomContents: (stagingAppDir) async {
@@ -317,6 +327,7 @@ abstract base class DartIosAppBundle<T extends PlatformHostInterface> {
       appFramework: appFramework,
       engineSlice: engineSlice,
       nativeAssetFrameworks: nativeAssetFrameworks,
+      written: strippedSymbols,
     );
     if (warnings.takeSummary() case final summary?) {
       runtime.runner.log.logInfo(summary);
@@ -327,12 +338,14 @@ abstract base class DartIosAppBundle<T extends PlatformHostInterface> {
 
   /// Replaces the dSYMs beside the `.app` with those of this build, as
   /// `flutter build ios` leaves them: `App.framework.dSYM`, the engine's
-  /// `Flutter.framework.dSYM`, and one per native asset framework. Debug
-  /// builds have none, so they only remove stale ones.
+  /// `Flutter.framework.dSYM`, and one per native asset framework. Those in
+  /// [written] are already there. Debug builds have none, so they only remove
+  /// stale ones.
   Future<void> _publishDebugSymbols({
     required String appFramework,
     required String engineSlice,
     required List<String> nativeAssetFrameworks,
+    required Set<String> written,
   }) async {
     final paths = runtime.host.paths.context;
     final fs = runtime.host.fileSystem;
@@ -348,7 +361,9 @@ abstract base class DartIosAppBundle<T extends PlatformHostInterface> {
     final output = fs.directory(outputDirectory);
     await for (final entity in output.list(followLinks: false)) {
       final name = paths.basename(entity.path);
-      if (name.endsWith('.framework.dSYM') && !wanted.containsKey(name)) {
+      if (name.endsWith('.framework.dSYM') &&
+          !wanted.containsKey(name) &&
+          !written.contains(name)) {
         await entity.delete(recursive: true);
         await _deleteIfExists(fs.file(_dsymStamp(name)));
       }

@@ -60,7 +60,7 @@ final class SwiftPmDiscovery<T extends PlatformHostInterface> {
       input.add(const [0]);
     }
 
-    add('xcross-swiftpm-build-v9-open-apple-macros');
+    add('xcross-swiftpm-build-v10-source-paths');
     add(objectiveCLinkerSwiftDriverArguments.join('\u0001'));
     add(backend.name);
     for (final argument in hostPolicy.buildArguments(backend.commandPolicy)) {

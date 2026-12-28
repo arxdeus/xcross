@@ -8,7 +8,7 @@
 Usage:
   ios_bundle_check.py <app|ipa> [--expect-entitlements key ...]
       [--expect-launch-image NAME] [--expect-icon NAME] [--no-private-keys]
-      [--no-tool-names]
+      [--no-tool-names] [--project-name NAME ...]
       [--no-loose-dylibs] [--expect-device-family 1,2]
       [--expect-framework-file PATH ...]
       [--expect-scene-delegate CLASS] [--expect-scene-storyboard NAME] [--no-main-storyboard]
@@ -120,20 +120,32 @@ def entitlements_from_superblob(blob):
     raise ValueError("no entitlements slot in code signature")
 
 
-def tool_names(b):
+def tool_names(b, project_names=()):
     """Every file whose path or content names the tool that built the app.
 
     Dart embeds the project path, and this repository's checkout is itself
-    called xcross, so the workspace path does not count.
+    called xcross, so the workspace path does not count. Neither do names the
+    project itself uses. With those given, App.framework is skipped as well: it
+    holds the project's own Dart code and strings.
     """
     found = []
     workspace = os.environ.get("GITHUB_WORKSPACE", "").encode()
+    own = [n.encode() for n in project_names]
+
+    def strip(data):
+        for n in own:
+            data = data.replace(n, b"")
+        return data
+
     for name in sorted(b.names):
-        if TOOL_NAME.search(name.encode()):
+        if own and name == "Frameworks/App.framework/App":
+            continue
+        if TOOL_NAME.search(strip(name.encode())):
             found.append(f"file name mentions xcross: {name}")
         data = b.read(name)
         if workspace:
             data = data.replace(workspace, b"")
+        data = strip(data)
         if m := TOOL_NAME.search(data):
             found.append(f"{name} mentions xcross: {m.group().decode('latin-1')!r}")
     return found
@@ -144,11 +156,11 @@ def check(path, entitlements=(), launch_image=None, icon=None,
           expect_lf=(), no_loose_dylibs=False, expect_device_family=None,
           expect_framework_file=(), expect_scene_delegate=None,
           no_main_storyboard=False, allow_missing_assets_car=False,
-          expect_scene_storyboard=None, no_tool_names=False):
+          expect_scene_storyboard=None, no_tool_names=False, project_names=()):
     errors, notes = [], []
     b = Bundle(path)
     if no_tool_names:
-        errors += tool_names(b)
+        errors += tool_names(b, project_names)
     try:
         info = plistlib.loads(b.read("Info.plist"))
     except Exception as e:
@@ -486,6 +498,8 @@ def main(argv):
     p.add_argument("--no-private-keys", action="store_true")
     p.add_argument("--no-tool-names", action="store_true",
                    help="fail when a Release bundle mentions xcross")
+    p.add_argument("--project-name", nargs="*", default=[],
+                   help="names of the project itself that --no-tool-names allows")
     p.add_argument("--expect-bundle-file", nargs="*", default=[])
     p.add_argument("--no-ib-sources", action="store_true")
     p.add_argument("--expect-lf", nargs="*", default=[])
@@ -507,7 +521,8 @@ def main(argv):
                           a.no_loose_dylibs, a.expect_device_family,
                           a.expect_framework_file, a.expect_scene_delegate,
                           a.no_main_storyboard, a.allow_missing_assets_car,
-                          a.expect_scene_storyboard, a.no_tool_names)
+                          a.expect_scene_storyboard, a.no_tool_names,
+                          a.project_name)
     for n in notes:
         print(n)
     for e in errors:

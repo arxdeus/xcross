@@ -707,10 +707,10 @@ jobs:
           check "${apps[0]}"
           "$RUNNER_TEMP/xcross-bundle/bin/xcross" --verbose flutter build --release --ipa
           apps=(build/xcross-ios/*.app)
-          check "${apps[0]}" --no-tool-names
+          check "${apps[0]}" --no-tool-names --project-name xcross_test dev.xcross.
           ipas=(build/xcross-ios/*.ipa build/ios/ipa/*.ipa)
           test "${#ipas[@]}" -ge 1
-          check "${ipas[0]}" --no-tool-names
+          check "${ipas[0]}" --no-tool-names --project-name xcross_test dev.xcross.
 
       - name: Verify bundle icons launch screen entitlements and IPA on Windows
         if: runner.os == 'Windows' && steps.darwin.outputs.available == 'true'

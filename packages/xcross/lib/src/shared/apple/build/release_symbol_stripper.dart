@@ -10,6 +10,7 @@ import 'package:cli_kit/shared/process/process.dart';
 import 'package:darwin_sdk_kit/shared/toolchain/darwin_toolchain_resolver.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/build/apple_debug_symbols.dart';
+import 'package:xcross/src/shared/apple/build/apple_native_helpers.dart';
 import 'package:xcross/src/shared/apple/mach_o.dart';
 
 /// Removes the debug map from the binaries of a Release bundle, as Xcode does
@@ -38,7 +39,11 @@ final class ReleaseSymbolStripper<T extends PlatformHostInterface> {
   static const _objectFileStab = 0x66;
 
   /// Strips the binaries under [stagingPath]; dSYMs go beside [appPath].
-  Future<void> strip(String stagingPath, {required String appPath}) async {
+  /// Returns the names of the dSYMs written.
+  Future<Set<String>> strip(
+    String stagingPath, {
+    required String appPath,
+  }) async {
     final files = runner.host.fileSystem;
     final paths = runner.host.paths.context;
     final binaries = [
@@ -49,7 +54,8 @@ final class ReleaseSymbolStripper<T extends PlatformHostInterface> {
         if (entity is File && hasDebugMap(entity.readAsBytesSync()))
           entity.path,
     ]..sort();
-    if (binaries.isEmpty) return;
+    final written = <String>{};
+    if (binaries.isEmpty) return written;
     final tool = await _locateStrip();
     for (final binary in binaries) {
       final parent = paths.dirname(binary);
@@ -58,10 +64,8 @@ final class ReleaseSymbolStripper<T extends PlatformHostInterface> {
           : const {'.framework', '.appex'}.contains(paths.extension(parent))
           ? paths.basename(parent)
           : paths.basename(binary);
-      await _extractSymbols(
-        binary,
-        paths.join(paths.dirname(appPath), '$name.dSYM'),
-      );
+      final dsym = paths.join(paths.dirname(appPath), '$name.dSYM');
+      if (await _extractSymbols(binary, dsym)) written.add('$name.dSYM');
       if (tool == null) continue;
       await runner.runChecked(tool, [
         '-S',
@@ -69,6 +73,13 @@ final class ReleaseSymbolStripper<T extends PlatformHostInterface> {
         '-o',
         binary,
       ], label: 'llvm-strip');
+      // Before LLVM 23, llvm-strip can leave a string table iOS 27 refuses to
+      // load.
+      await AppleNativeHelpers.alignMachOFile(
+        binary,
+        fileSystem: files,
+        log: runner.log,
+      );
     }
     if (tool == null) {
       runner.log.logWarn(
@@ -76,6 +87,7 @@ final class ReleaseSymbolStripper<T extends PlatformHostInterface> {
         'its debug map. Install LLVM to remove them.',
       );
     }
+    return written;
   }
 
   /// Whether the Mach-O [bytes] name the object files they were linked from.
