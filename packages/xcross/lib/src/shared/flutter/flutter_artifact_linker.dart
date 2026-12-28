@@ -108,7 +108,14 @@ final class FlutterArtifactLinker<T extends PlatformHostInterface>
       ),
       manifest: context.request.pubspec.uiSceneMigration,
     );
-    if (!enabled) return null;
+    if (!enabled ||
+        !UiSceneMigration.isSupported(
+          native.xcframework,
+          files: runtime.host.fileSystem,
+          paths: runtime.host.paths.context,
+        )) {
+      return null;
+    }
     final migration = await UiSceneMigration.apply(
       sources,
       infoPlist: await native.infoPlist(),

@@ -522,7 +522,8 @@ void main() {
           hasLength(3),
         );
 
-        // A project from before UIScene gets the scene Flutter migrates it to.
+        // A project from before UIScene gets the scene Flutter migrates it to,
+        // but only with an engine that has the API.
         File(p.join(runner, 'Info.plist')).writeAsStringSync('''
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -532,6 +533,19 @@ void main() {
         final delegate = File(p.join(runner, 'AppDelegate.swift'));
         final current = delegate.readAsStringSync();
         delegate.writeAsStringSync(_preUiSceneAppDelegate);
+        final oldEngine = await linker.link(compiledArtifacts());
+        expect(oldEngine.runner.sceneDelegateClass, isNull);
+        File(
+            p.join(
+              oldEngine.runner.xcframework,
+              'ios-arm64',
+              'Flutter.framework',
+              'Headers',
+              'FlutterEngine.h',
+            ),
+          )
+          ..parent.createSync(recursive: true)
+          ..writeAsStringSync('@protocol FlutterImplicitEngineDelegate\n');
         final migrated = await linker.link(compiledArtifacts());
         expect(migrated.runner.sceneDelegateClass, 'FlutterSceneDelegate');
         final migratedBundle = await FlutterBundleAssembler(

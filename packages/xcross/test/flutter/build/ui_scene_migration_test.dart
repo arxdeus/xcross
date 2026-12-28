@@ -240,6 +240,37 @@ void main() {
     }
   });
 
+  test('only an engine with the implicit engine API is supported', () {
+    final xcframework = p.join(root.path, 'Flutter.xcframework');
+    bool isSupported() => UiSceneMigration.isSupported(
+      xcframework,
+      files: const IoFileSystem(),
+      paths: p.context,
+    );
+
+    expect(isSupported(), isFalse);
+    File(p.join(xcframework, 'Info.plist'))
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync('');
+    expect(isSupported(), isFalse);
+    final header =
+        File(
+            p.join(
+              xcframework,
+              'ios-arm64',
+              'Flutter.framework',
+              'Headers',
+              'FlutterEngine.h',
+            ),
+          )
+          ..parent.createSync(recursive: true)
+          // Flutter 3.35 has FlutterSceneDelegate, but not the protocol.
+          ..writeAsStringSync('@interface FlutterSceneDelegate : UIResponder');
+    expect(isSupported(), isFalse);
+    header.writeAsStringSync('@protocol FlutterImplicitEngineDelegate\n');
+    expect(isSupported(), isTrue);
+  });
+
   test('the environment wins over pubspec.yaml, and the default is on', () {
     expect(UiSceneMigration.isEnabled(), isTrue);
     expect(UiSceneMigration.isEnabled(manifest: false), isFalse);

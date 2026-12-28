@@ -2,6 +2,8 @@
 // xcross: https://github.com/arxdeus/xcross
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import 'dart:io';
+
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
@@ -42,6 +44,31 @@ final class UiSceneMigration {
       environment == null
       ? manifest ?? true
       : environment.toLowerCase() == 'true';
+
+  /// Whether the engine in [xcframework] has the API the new `AppDelegate`
+  /// uses. Flutter 3.38 added it, and older versions do not migrate.
+  static bool isSupported(
+    String xcframework, {
+    required HostFileSystemInterface files,
+    required p.Context paths,
+  }) {
+    final root = files.directory(xcframework);
+    if (!root.existsSync()) return false;
+    for (final slice in root.listSync().whereType<Directory>()) {
+      final headers = files.directory(
+        paths.join(slice.path, 'Flutter.framework', 'Headers'),
+      );
+      if (!headers.existsSync()) continue;
+      return headers.listSync().whereType<File>().any(
+        (header) =>
+            header.path.endsWith('.h') &&
+            header.readAsStringSync().contains(
+              '@protocol FlutterImplicitEngineDelegate',
+            ),
+      );
+    }
+    return false;
+  }
 
   /// Migrates [sources] into [outputDir], or returns null when the app already
   /// declares its scenes in [infoPlist] or has none to migrate.
