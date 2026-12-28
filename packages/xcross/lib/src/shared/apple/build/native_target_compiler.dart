@@ -1491,11 +1491,13 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
             else
               '-l$library',
           ...request.linkerInputPaths,
+          // The order in which Xcode's clang driver appends them.
+          ...const ['-framework', 'Foundation', '-lobjc'],
           if (request.forceLinkCpp ||
               request.cxxFiles.isNotEmpty ||
               request.objcxxFiles.isNotEmpty)
             '-lc++',
-          ...const ['-framework', 'Foundation', '-lobjc', '-lSystem'],
+          '-lSystem',
         ]),
         readStub: names.readStub,
         movedSwiftLibraries: names.swiftLibraries(),
