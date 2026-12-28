@@ -4,6 +4,10 @@
 
 part of 'pod_build.dart';
 
+final _publicHeadersPath = RegExp(
+  r'^\$[({]PUBLIC_HEADERS_FOLDER_PATH[)}](?:/(.*))?$',
+);
+
 /// Recreate Xcode's flattened framework header layout without symlinks.
 /// Forwarding headers preserve quoted includes relative to the source file.
 String? _prepareHeaders(
@@ -14,14 +18,18 @@ String? _prepareHeaders(
   String module,
   String work,
   List<PbxHeaderFile> headers,
+  List<PbxCopyFilesPhase> copyPhases,
   String? moduleMap,
   bool swift, {
   required bool distribution,
 }) {
   final dir = paths.join(include, module);
   fs.directory(dir).createSync(recursive: true);
-  void forward(String path) {
-    final header = fs.file(paths.join(dir, paths.basename(path)));
+  void forward(String path, [String subdirectory = '.']) {
+    final header = fs.file(
+      paths.normalize(paths.join(dir, subdirectory, paths.basename(path))),
+    );
+    header.parent.createSync(recursive: true);
     header.writeAsStringSync('#include "${path.replaceAll(r'\', '/')}"\n');
   }
 
@@ -33,6 +41,16 @@ String? _prepareHeaders(
     if (header.role == PbxHeaderRole.private) continue;
     forward(header.resolvedPath);
     exposed.add(paths.basename(header.resolvedPath));
+  }
+  // With header_mappings_dir, CocoaPods copies public headers into nested
+  // folders and its umbrella imports them by that path. Last, so they win over
+  // a flattened project header of the same name.
+  for (final phase in copyPhases) {
+    final match = _publicHeadersPath.firstMatch(phase.dstPath);
+    if (match == null) continue;
+    for (final file in phase.files) {
+      if (file.resolvedPath case final path?) forward(path, match[1] ?? '.');
+    }
   }
   // Swift's separate .swiftinterface compilation needs to discover the
   // underlying Clang module by directory, not just -fmodule-map-file.

@@ -89,7 +89,7 @@ final class NativeTargetRequest {
     this.swiftConditions = const [],
     this.otherCFlags = const [],
     this.otherCxxFlags = const [],
-    this.cxxStandardBySource = const {},
+    this.compilerFlagsBySource = const {},
     this.otherSwiftFlags = const [],
     this.useObjectRuntimeAutolinking = false,
     this.orderedRuntimeInputs = const [],
@@ -161,7 +161,7 @@ final class NativeTargetRequest {
   final List<String> swiftConditions;
   final List<String> otherCFlags;
   final List<String> otherCxxFlags;
-  final Map<String, String> cxxStandardBySource;
+  final Map<String, List<String>> compilerFlagsBySource;
   final List<String> otherSwiftFlags;
   final bool useObjectRuntimeAutolinking;
   final List<String> orderedRuntimeInputs;
@@ -542,10 +542,8 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
     args.addAll(request.otherCFlags);
     if (useCxx) {
       args.addAll(request.otherCxxFlags);
-      if (request.cxxStandardBySource[sourcePath] case final standard?) {
-        args.add('-std=$standard');
-      }
     }
+    args.addAll(request.compilerFlagsBySource[sourcePath] ?? const []);
     if (request.emitLldCompatibleLinkerVersion) {
       args.add(lldCompatibleLinkerVersionFlag);
     }

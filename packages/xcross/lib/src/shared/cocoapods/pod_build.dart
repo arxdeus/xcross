@@ -205,22 +205,29 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
       module,
       work,
       podHeaders,
+      project.copyFilesPhasesForTarget(id, paths: paths),
       settings['MODULEMAP_FILE'],
       swift.isNotEmpty,
       distribution: distribution,
     );
+    // The implicit folders below stand in for Xcode's header maps. A pod that
+    // turns those off may name a header like the SDK's: BoringSSL's time.h in
+    // -I would shadow <time.h> and make the SDK modules cyclic. Give it only
+    // the search paths it declares, and keep its folder from its dependents.
+    final headerMap = settings['USE_HEADERMAP'] != 'NO';
     if (map != null) {
       maps.add(map);
-      flattened.add(paths.join(include, module));
+      if (headerMap) flattened.add(paths.join(include, module));
     }
     final prefix = settings['GCC_PREFIX_HEADER'];
     final cFlags = _compileFlags(list('OTHER_CFLAGS'));
     final cxxFlags = _compileFlags(list('OTHER_CPLUSPLUSFLAGS'));
     final cxxModulesRequested =
         cFlags.contains('-fcxx-modules') || cxxFlags.contains('-fcxx-modules');
-    // Swift needs a discoverable module.modulemap, but importing it in C++
-    // or ObjC++ can hide macros from FlexLayout's Yoga forwarding headers.
-    if (distribution && map != null && !cxxModulesRequested) {
+    // Like Xcode, keep C++ and ObjC++ includes textual unless a pod opts in.
+    // Importing them as modules hides macros from FlexLayout's Yoga headers
+    // and builds umbrellas that are not self-contained, such as BoringSSL's.
+    if (!cxxModulesRequested) {
       cxxFlags.insert(0, '-fno-cxx-modules');
     }
     final result = await compiler.compileAndLink(
@@ -249,13 +256,16 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
         objcArcEnabled: settings['CLANG_ENABLE_OBJC_ARC'] != 'NO',
         headerSearchPaths: {
           ...headers,
-          paths.join(include, module),
+          if (headerMap) paths.join(include, module),
           paths.join(root, 'Headers', 'Private', name),
           ...search('HEADER_SEARCH_PATHS'),
-          for (final s in sources) paths.dirname(s),
-          for (final h in podHeaders) paths.dirname(h.resolvedPath),
+          if (headerMap) ...[
+            for (final s in sources) paths.dirname(s),
+            for (final h in podHeaders) paths.dirname(h.resolvedPath),
+          ],
           ...flattened,
         }.toList(),
+        userHeaderSearchPaths: search('USER_HEADER_SEARCH_PATHS'),
         frameworkSearchPaths: frameworks.toList(),
         swiftIncludePaths: [modulesDir, ...search('SWIFT_INCLUDE_PATHS')],
         moduleMapFiles: [...maps],
@@ -283,7 +293,7 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
           ...cFlags,
         ],
         otherCxxFlags: cxxFlags,
-        cxxStandardBySource: _cxxStandards(project, target, paths),
+        compilerFlagsBySource: _sourceFlags(project, target, paths),
         cLanguageStandard: settings['GCC_C_LANGUAGE_STANDARD'],
         cxxLanguageStandard: settings['CLANG_CXX_LANGUAGE_STANDARD'],
         macroServerArguments: macroArgs,
@@ -318,36 +328,42 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
 }
 
 // CocoaPods writes a podspec's compiler_flags on individual PBXBuildFiles.
-// For example, FlexLayout's Yoga sources require C++20 even when the Pods
-// project defaults to gnu++14. Apply these only to C++ and Objective-C++.
-Map<String, String> _cxxStandards(
+// For example, BoringSSL needs -DOPENSSL_NO_ASM and its symbol prefix, and
+// FlexLayout's Yoga needs C++20 when the Pods project defaults to gnu++14.
+Map<String, List<String>> _sourceFlags(
   PbxProject project,
   PbxObject target,
   p.Context paths,
 ) {
-  final result = <String, String>{};
+  final result = <String, List<String>>{};
   for (final phaseId in target.stringList('buildPhases')) {
     final phase = project.object(phaseId);
     if (phase == null || phase.isa != 'PBXSourcesBuildPhase') continue;
     for (final id in phase.stringList('files')) {
       final file = project.object(id);
       if (file == null) continue;
-      final flags = file.map('settings')['COMPILER_FLAGS'];
-      if (flags is! String || !flags.contains('-std=')) continue;
+      final value = file.map('settings')['COMPILER_FLAGS'];
+      if (value is! String) continue;
       final path = project.resolveFileReference(
         file.string('fileRef'),
         paths: paths,
       );
       if (path == null) continue;
-      for (final flag in SwiftBuildHelpers.splitSettingList(flags)) {
-        if (flag.startsWith('-std=c++') || flag.startsWith('-std=gnu++')) {
-          result[path] = flag.substring(5);
-        }
-      }
+      // One podspec entry covers every language, but clang rejects a C++
+      // standard for C and Objective-C.
+      final cxx = !const {'.c', '.m'}.contains(paths.extension(path));
+      result[path] = [
+        for (final flag in _compileFlags(
+          SwiftBuildHelpers.splitSettingList(value),
+        ))
+          if (cxx || !_cxxStandard.hasMatch(flag)) flag,
+      ];
     }
   }
   return result;
 }
+
+final _cxxStandard = RegExp(r'^-std=(?:c|gnu)\+\+');
 
 // CocoaPods emits references to Xcode's derived module maps. The maps
 // prepared for the static archives replace these for both clang and Swift.
