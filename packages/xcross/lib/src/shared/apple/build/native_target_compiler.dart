@@ -16,6 +16,7 @@ import 'package:xcross/src/shared/apple/build/apple_native_helpers.dart';
 import 'package:xcross/src/shared/apple/build/apple_native_toolchain.dart';
 import 'package:xcross/src/shared/apple/darwin_toolchain_paths.dart';
 import 'package:xcross/src/shared/apple/lld_linker_version.dart';
+import 'package:xcross/src/shared/apple/mach_o_dylib_list.dart';
 import 'package:xcross/src/shared/apple/mach_o_validator.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 
@@ -99,6 +100,9 @@ final class NativeTargetRequest {
     this.linkedFrameworks = const [],
     this.weakFrameworks = const [],
     this.neededFrameworks = const [],
+    this.autolinkedFrameworks = const [],
+    this.matchAppleDylibList = false,
+    this.linkOrder = const [],
     this.linkerInputPaths = const [],
     this.runtimeSearchPaths = const [],
     this.macroServerArguments = const [],
@@ -171,6 +175,20 @@ final class NativeTargetRequest {
   final List<String> linkedFrameworks;
   final List<String> weakFrameworks;
   final List<String> neededFrameworks;
+
+  /// Frameworks passed to the linker because the sources use them, although
+  /// the project does not name them. As with autolinking, an unused one leaves
+  /// no load command under [matchAppleDylibList].
+  final List<String> autolinkedFrameworks;
+
+  /// Whether the linked image lists the dylibs Apple's linker would (see
+  /// `matchAppleDylibList`), including the Foundation and Objective-C runtime
+  /// that Xcode always links.
+  final bool matchAppleDylibList;
+
+  /// Linker flags for the project's frameworks and libraries in the order it
+  /// lists them, which [matchAppleDylibList] keeps.
+  final List<String> linkOrder;
   final List<String> linkerInputPaths;
   final List<String> runtimeSearchPaths;
   final List<String> macroServerArguments;
@@ -689,7 +707,7 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
     for (final dir in request.librarySearchPaths) {
       args.addAll(['-L', dir]);
     }
-    for (final framework in request.linkedFrameworks) {
+    for (final framework in _frameworks(request)) {
       args.addAll(['-framework', _frameworkName(framework, paths)]);
     }
     for (final framework in request.weakFrameworks) {
@@ -733,7 +751,7 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
     for (final rpath in _resolvedRuntimeSearchPaths(request)) {
       args.addAll(['-Xlinker', '-rpath', '-Xlinker', rpath]);
     }
-    for (final library in request.linkedLibraries) {
+    for (final library in _libraries(request)) {
       if (library.startsWith('-l') || _isPathLibrary(library)) {
         args.add(library);
       } else {
@@ -825,7 +843,7 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
         _frameworkName(framework, paths),
       ]);
     }
-    for (final framework in request.linkedFrameworks) {
+    for (final framework in _frameworks(request)) {
       args.addAll(['-framework', _frameworkName(framework, paths)]);
     }
     for (final framework in request.weakFrameworks) {
@@ -840,7 +858,7 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
         ]);
       }
     }
-    for (final library in request.linkedLibraries) {
+    for (final library in _libraries(request)) {
       if (library.startsWith('-l') || _isPathLibrary(library)) {
         args.add(library);
       } else {
@@ -1348,7 +1366,7 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
       args.addAll(['-F', dir]);
     }
 
-    for (final framework in request.linkedFrameworks) {
+    for (final framework in _frameworks(request)) {
       args.addAll(['-framework', _frameworkName(framework, paths)]);
     }
     for (final framework in request.weakFrameworks) {
@@ -1372,7 +1390,7 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
       ]);
     }
 
-    for (final library in request.linkedLibraries) {
+    for (final library in _libraries(request)) {
       if (library.startsWith('-l') || _isPathLibrary(library)) {
         args.add(library);
       } else {
@@ -1443,6 +1461,42 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
     }
     if (request.validateMachO64Header) {
       MachOValidator(fs).validate64BitExecutable(request.outputBinaryPath);
+    }
+    if (request.matchAppleDylibList) {
+      final names = ExplicitDylibNames(
+        sdkPath: toolchain.sdkPath,
+        fileSystem: fs,
+        paths: runner.host.paths.context,
+      );
+      final matched = matchAppleDylibList(
+        await outputFile.readAsBytes(),
+        explicit: names.resolve([
+          ..._normalizeLinkerFlags(request.otherLdFlags, useSwiftDriver: false),
+          ...request.linkOrder,
+          for (final framework in [
+            ...request.linkedFrameworks,
+            ...request.weakFrameworks,
+            ...request.neededFrameworks,
+          ]) ...[
+            '-framework',
+            _frameworkName(framework, runner.host.paths.context),
+          ],
+          for (final library in request.linkedLibraries)
+            if (_isPathLibrary(library) || library.startsWith('-l'))
+              library
+            else
+              '-l$library',
+          ...request.linkerInputPaths,
+          if (request.forceLinkCpp ||
+              request.cxxFiles.isNotEmpty ||
+              request.objcxxFiles.isNotEmpty)
+            '-lc++',
+          ...const ['-framework', 'Foundation', '-lobjc', '-lSystem'],
+        ]),
+        readStub: names.readStub,
+        movedSwiftLibraries: names.swiftLibraries(),
+      );
+      if (matched != null) await outputFile.writeAsBytes(matched, flush: true);
     }
     if (request.alignMachOLinkedit) {
       await AppleNativeHelpers.alignMachOFile(
@@ -1535,6 +1589,21 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
 
     return rpaths;
   }
+
+  static List<String> _frameworks(NativeTargetRequest request) => [
+    ...request.linkedFrameworks,
+    ...request.autolinkedFrameworks,
+    if (request.matchAppleDylibList &&
+        !request.linkedFrameworks.contains('Foundation'))
+      'Foundation',
+  ];
+
+  static List<String> _libraries(NativeTargetRequest request) => [
+    ...request.linkedLibraries,
+    if (request.matchAppleDylibList &&
+        !request.linkedLibraries.contains('objc'))
+      'objc',
+  ];
 
   static String _frameworkName(String raw, p.Context paths) {
     final trimmed = raw.trim();

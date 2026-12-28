@@ -427,6 +427,7 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
         orderedProducts.length == pluginProducts.length &&
         !pluginLinkArguments.contains('-Xlinker') &&
         !pluginLinkArguments.contains('-l');
+    final matchDylibs = isRelease && !orderedLink;
     final orderedInputs = <String>[
       if (orderedLink) ...[
         if (pluginLinkArguments.contains('-lc++') ||
@@ -504,10 +505,17 @@ final class ProjectRunnerBuilder<T extends PlatformHostInterface> {
         moduleMapFiles: pluginModuleMapFiles,
         preprocessorDefinitions: [if (isDebug) 'DEBUG=1'],
         swiftConditions: [if (isDebug) 'DEBUG'],
-        linkedFrameworks: orderedLink
+        // Xcode autolinks these from the Runner's imports.
+        autolinkedFrameworks: orderedLink
             ? const []
-            : const ['Flutter', 'Foundation', 'UIKit'],
-        linkedLibraries: hasSwift ? const [] : const ['objc', 'c'],
+            : const ['Flutter', 'UIKit'],
+        linkedFrameworks: orderedLink || matchDylibs
+            ? const []
+            : const ['Foundation'],
+        linkedLibraries: hasSwift || matchDylibs
+            ? const []
+            : const ['objc', 'c'],
+        matchAppleDylibList: matchDylibs,
         // Direct ld64 links lack swiftc's search paths for Swift pod objects.
         linkSwiftRuntimePaths: !hasSwift && pods != null,
         neededFrameworks: nativeAssetFrameworks,
