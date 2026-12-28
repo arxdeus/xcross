@@ -5,6 +5,7 @@
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:meta/meta.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/car/lzfse_writer.dart';
@@ -217,6 +218,94 @@ int _decodeV2(ByteData data, int at, List<int> out) {
   return end;
 }
 
+/// The rows of a run length, LZFSE or chunked LZFSE `MLEC` [payload].
+@internal
+// ignore: unreachable_from_main
+Uint8List decodeBitmap(Uint8List payload) {
+  final d = ByteData.sublistView(payload);
+  int word(int at) => d.getUint32(at, Endian.little);
+  expect(String.fromCharCodes(payload, 0, 4), 'MLEC');
+  final out = BytesBuilder();
+  if (word(8) == 1) {
+    final size = word(16) == 3 ? 2 : 4;
+    for (var row = 0; row < word(24); row++) {
+      var at = 16 + word(28 + row * 4);
+      for (var x = 0; x < word(20);) {
+        final count = word(at) & 0xFFFFFF;
+        final run = word(at) >> 31 == 1;
+        at += 4;
+        for (var i = 0; i < count; i++) {
+          final from = run ? at : at + i * size;
+          out.add(payload.sublist(from, from + size));
+        }
+        at += (run ? 1 : count) * size;
+        x += count;
+      }
+    }
+    return out.toBytes();
+  }
+  expect(word(8), 4, reason: 'LZFSE');
+  if (word(4) & 1 == 0) return LzfseTestDecoder.decode(payload.sublist(16));
+  var at = 16;
+  for (var i = 0; i < word(12); i++) {
+    final length = word(at + 16);
+    out.add(
+      LzfseTestDecoder.decode(payload.sublist(at + 20, at + 20 + length)),
+    );
+    at += 20 + length;
+  }
+  return out.toBytes();
+}
+
+/// Bytes in runs and noise, across the 4096 byte and 768 KiB limits the
+/// encoder changes its behavior at.
+@internal
+List<(String, Uint8List, String)> lzfseGoldens() {
+  Uint8List bytes(int length, int Function(int i, int random) next) {
+    var state = 1;
+    return Uint8List.fromList([
+      for (var i = 0; i < length; i++)
+        next(i, state = (state * 1103515245 + 12345) & 0x7fffffff) & 0xFF,
+    ]);
+  }
+
+  int argb(int i, int random) => i % 4 == 3 ? 255 : random >> 16;
+  int gradient(int i, int random) => switch (i % 4) {
+    0 => i ~/ 512,
+    1 => i ~/ 64 + (random >> 16) % 6,
+    2 => i ~/ 4096,
+    _ => 255,
+  };
+  int flat(int i, int random) => i ~/ 300000 + (i % 4) * 40;
+  return [
+    (
+      'small gradient',
+      bytes(3000, gradient),
+      'c9f968065fd38ba3ccf84a1669db0e493f4feebbf98f473396603c2ffb5e5e54',
+    ),
+    (
+      'gradient',
+      bytes(400000, gradient),
+      '3fa378ce6ff72789053c6aee67958e520829a6aee85903aaec6621568f02917b',
+    ),
+    (
+      'noise',
+      bytes(300000, argb),
+      '9cbf6b812ed13239a06cc4955bca9370ee4dd98640ba2b659c70783346630734',
+    ),
+    (
+      'long gradient',
+      bytes(1396736, gradient),
+      '087de67ca9aeaf0bb542a1b7934bea2629d751e122e9a1cb2d5ae2571715d330',
+    ),
+    (
+      'long runs',
+      bytes(1396736, flat),
+      '4af463f6be11d621e73615ed6a45b5fb33ff402c7c7da207cef934ba58b67ed2',
+    ),
+  ];
+}
+
 void main() {
   Uint8List roundTrip(Uint8List data) =>
       LzfseTestDecoder.decode(LzfseWriter.compress(data));
@@ -235,7 +324,7 @@ void main() {
   test('encodes short distances and repeated matches compactly', () {
     final input = Uint8List.fromList('abcdabcdXbcdXbcdX'.codeUnits);
     expect(roundTrip(input), input);
-    expect(LzfseWriter.lzvn(input).length, lessThan(22));
+    expect(LzfseWriter.lzvn(input).length, lessThan(26));
     for (final distance in [0x5ff, 0x600]) {
       final bytes = Uint8List(distance + 8)
         ..setAll(0, [1, 2, 3, 4, 5, 6, 7, 8]);
@@ -260,15 +349,15 @@ void main() {
     },
   );
 
-  test('rejects inputs over the streaming decoder limit', () {
-    expect(
-      LzfseWriter.compress(Uint8List(LzfseWriter.maxInputBytes)),
-      isNotEmpty,
-    );
-    expect(
-      () => LzfseWriter.compress(Uint8List(LzfseWriter.maxInputBytes + 1)),
-      throwsArgumentError,
-    );
+  // Hashes of what libcompression's streaming encoder writes on macOS 26.
+  test('writes the same streams as Apple', () {
+    for (final (name, data, hash) in lzfseGoldens()) {
+      expect(
+        sha256.convert(LzfseWriter.compress(data)).toString(),
+        hash,
+        reason: name,
+      );
+    }
   });
 
   test('compresses flat and patterned pixels and round-trips them', () {

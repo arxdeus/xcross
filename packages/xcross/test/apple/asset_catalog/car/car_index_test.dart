@@ -145,7 +145,10 @@ void main() {
             Uint8List.fromList([i & 0xFF]),
           ),
       ];
-      bom.addVariable('RENDITIONS', bom.addTree(entries));
+      final tree = bom.openTree();
+      bom
+        ..fillTree(tree, entries, bisect: true)
+        ..addVariable('RENDITIONS', tree.tree);
       final read = BomTestReader(bom.build()).tree('RENDITIONS');
       expect([for (final (k, _) in read) k], [for (final (k, _) in entries) k]);
     });

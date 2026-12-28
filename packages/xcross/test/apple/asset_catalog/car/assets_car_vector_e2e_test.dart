@@ -56,15 +56,7 @@ String _format(Uint8List csi) => String.fromCharCodes(csi, 24, 28);
 /// Decoded premultiplied BGRA of an LZFSE (`MLEC`/`KCBC`) bitmap rendition.
 Uint8List _pixels(Uint8List csi) {
   final payload = csi.sublist(184 + _u32(csi, 168));
-  expect(String.fromCharCodes(payload, 0, 4), 'MLEC');
-  final out = BytesBuilder();
-  var p = 16;
-  for (var i = 0; i < _u32(payload, 12); i++) {
-    final length = _u32(payload, p + 16);
-    out.add(LzfseTestDecoder.decode(payload.sublist(p + 20, p + 20 + length)));
-    p += 20 + length;
-  }
-  final rows = out.toBytes();
+  final rows = decodeBitmap(payload);
   final width = _u32(csi, 12);
   final height = _u32(csi, 16);
   final stride = rows.length ~/ height;
