@@ -253,7 +253,10 @@ $extraSettings
       expect(products.moduleMaps.single, endsWith('module.modulemap'));
       expect(
         File(products.moduleMaps.single).readAsStringSync(),
-        startsWith('module Plugin'),
+        allOf(
+          startsWith('module Plugin'),
+          contains('module Plugin.Swift {\n  header "Plugin-Swift.h"'),
+        ),
       );
       expect(
         products.headerPaths,
@@ -289,10 +292,13 @@ $extraSettings
         shimArgs,
         containsAllInOrder([
           '-fmodules',
-          '-fmodule-map-file=${products.moduleMaps.single}',
           '-fmodule-name=Plugin',
           '-fno-cxx-modules',
         ]),
+      );
+      expect(
+        shimArgs,
+        isNot(contains('-fmodule-map-file=${products.moduleMaps.single}')),
       );
     });
   }
@@ -388,6 +394,19 @@ $extraSettings
       File(h.paths.join(module, 'Shim.h')).readAsStringSync(),
       endsWith('/Pods/include/Shim.h"\n'),
     );
+  });
+  test('forwards Objective-C headers with #import', () async {
+    // One header is reached by its real path and through the forwarder, and
+    // has no include guard. A second #include would redefine its classes.
+    setupProject(basePhases: 'CS,CH');
+    write('Base.h', '#include <stdint.h>\n');
+    write('Shim.h', '#import <Foundation/Foundation.h>\n@interface Shim\n@end');
+    final products = await build('App');
+    String header(String module, String name) => File(
+      h.paths.join(products.headerPaths.first, module, name),
+    ).readAsStringSync();
+    expect(header('Plugin', 'Shim.h'), startsWith('#import "'));
+    expect(header('Base', 'Base.h'), startsWith('#include "'));
   });
   test('USE_HEADERMAP=NO searches only declared header paths', () async {
     // BoringSSL's time.h would otherwise shadow the SDK's <time.h>.

@@ -5,6 +5,8 @@
 @internal
 library;
 
+import 'dart:convert';
+
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/process/process.dart';
 import 'package:meta/meta.dart';
@@ -300,6 +302,16 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
       ),
     );
     libraries.add(result.binaryPath);
+    // Like Xcode, let dependents @import the Swift half of a mixed framework.
+    // Only now: the pod's own Swift imports this map before the header exists.
+    if (swift.isNotEmpty && map != null && paths.isWithin(include, map)) {
+      final header = '$module-Swift.h';
+      final file = fs.file(map);
+      file.writeAsStringSync(
+        '${file.readAsStringSync()}\n'
+        'module $module.Swift {\n  header "$header"\n  requires objc\n}\n',
+      );
+    }
     modules[name] = module;
   }
   // Preserve aggregate weak links and add only missing framework pairs.

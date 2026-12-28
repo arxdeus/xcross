@@ -8,6 +8,11 @@ final _publicHeadersPath = RegExp(
   r'^\$[({]PUBLIC_HEADERS_FOLDER_PATH[)}](?:/(.*))?$',
 );
 
+final _objcHeader = RegExp(
+  r'^[ \t]*(?:#[ \t]*import\b|@(?:import|interface|protocol|class)\b)',
+  multiLine: true,
+);
+
 /// Recreate Xcode's flattened framework header layout without symlinks.
 /// Forwarding headers preserve quoted includes relative to the source file.
 String? _prepareHeaders(
@@ -30,7 +35,17 @@ String? _prepareHeaders(
       paths.normalize(paths.join(dir, subdirectory, paths.basename(path))),
     );
     header.parent.createSync(recursive: true);
-    header.writeAsStringSync('#include "${path.replaceAll(r'\', '/')}"\n');
+    // Objective-C headers rely on #import instead of include guards, and one
+    // may be reached both here and by its real path. C headers and .inc files
+    // may be meant to be included repeatedly.
+    final target = fs.file(path);
+    // Latin-1 because older pods have headers that are not valid UTF-8.
+    final objc =
+        target.existsSync() &&
+        _objcHeader.hasMatch(latin1.decode(target.readAsBytesSync()));
+    header.writeAsStringSync(
+      '#${objc ? 'import' : 'include'} "${path.replaceAll(r'\', '/')}"\n',
+    );
   }
 
   // A classic ObjC plugin shim can import <Pod/Pod-Swift.h> during this
@@ -54,19 +69,22 @@ String? _prepareHeaders(
   }
   // Swift's separate .swiftinterface compilation needs to discover the
   // underlying Clang module by directory, not just -fmodule-map-file.
-  final map = fs.file(
-    paths.join(dir, distribution ? 'module.modulemap' : '$module.modulemap'),
+  final mapPath = paths.join(
+    dir,
+    distribution ? 'module.modulemap' : '$module.modulemap',
   );
+  final map = fs.file(mapPath);
   if (moduleMap != null && moduleMap.isNotEmpty) {
-    final source = fs.file(paths.join(root, moduleMap));
+    final sourcePath = paths.join(root, moduleMap);
+    final source = fs.file(sourcePath);
     if (source.existsSync()) {
       final text = source.readAsStringSync();
-      if (!text.contains('framework module')) return source.path;
+      if (!text.contains('framework module')) return sourcePath;
       // Framework maps search Headers/ in an enclosing framework. Use
       // sibling headers instead when building the framework as an archive.
       for (final match in RegExp(r'header\s+"([^"/\\]+)"').allMatches(text)) {
         final name = match[1]!;
-        final path = paths.join(source.parent.path, name);
+        final path = paths.join(paths.dirname(sourcePath), name);
         if (!fs.file(path).existsSync()) continue;
         // CocoaPods' generated umbrella uses quoted sibling imports. A
         // forwarding include would resolve those in Target Support Files
@@ -78,7 +96,7 @@ String? _prepareHeaders(
         }
       }
       map.writeAsStringSync(text.replaceAll('framework module', 'module'));
-      return map.path;
+      return mapPath;
     }
   }
   if (exposed.isEmpty) return null;
@@ -90,5 +108,5 @@ String? _prepareHeaders(
       '}',
     ].join('\n'),
   );
-  return map.path;
+  return mapPath;
 }

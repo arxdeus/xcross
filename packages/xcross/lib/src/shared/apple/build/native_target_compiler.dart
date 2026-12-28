@@ -535,8 +535,12 @@ final class NativeTargetCompiler<T extends PlatformHostInterface> {
     for (final dir in expandedFrameworkDirs) {
       args.addAll(['-F', dir]);
     }
-    for (final map in request.moduleMapFiles) {
-      args.add('-fmodule-map-file=$map');
+    // Clang consults explicit module maps even with modules off, and rejects a
+    // header they own when it is included inside a namespace, as abseil does.
+    if (!useCxx || !request.otherCxxFlags.contains('-fno-cxx-modules')) {
+      for (final map in request.moduleMapFiles) {
+        args.add('-fmodule-map-file=$map');
+      }
     }
 
     args.addAll(request.otherCFlags);
