@@ -39,6 +39,167 @@ final class XibView {
   String get tag => element.name.local;
 }
 
+/// The only scene of a launch storyboard, reduced to what decides its view
+/// nib besides the view element itself.
+@internal
+@immutable
+final class LaunchStoryboardScene {
+  const LaunchStoryboardScene({
+    required this.view,
+    required this.controllerId,
+    required this.viewId,
+    required this.size,
+    required this.rootKeepsItsSize,
+    required this.colorMatched,
+    required this.hasLayoutGuides,
+    required this.hasSafeArea,
+    required this.systemColors,
+  });
+
+  /// Reads the scene of the document [root] as compiled for a minimum iOS
+  /// version of [deploymentTarget].
+  factory LaunchStoryboardScene.parse(
+    XmlElement root, {
+    required String deploymentTarget,
+  }) {
+    XmlElement only(XmlElement parent, String name) {
+      final found = parent.findElements(name).toList();
+      if (found.length != 1) {
+        throw XibUnsupported(
+          '${found.length} <$name> in <${parent.localName}>',
+        );
+      }
+      return found.single;
+    }
+
+    void checkAttributes(XmlElement e, Set<String> known) {
+      for (final a in e.attributes) {
+        if (!known.contains(a.localName)) {
+          throw XibUnsupported('<${e.localName}> attribute ${a.localName}');
+        }
+      }
+    }
+
+    String id(XmlElement e) {
+      final value = e.getAttribute('id') ?? '';
+      // Both ids become file names.
+      if (!RegExp(r'^[A-Za-z0-9_-]{1,64}$').hasMatch(value)) {
+        throw XibUnsupported('<${e.localName}> id "$value"');
+      }
+      return value;
+    }
+
+    if (root.getAttribute('useAutolayout') != 'YES') {
+      throw const XibUnsupported('document without useAutolayout="YES"');
+    }
+    final objects = only(only(only(root, 'scenes'), 'scene'), 'objects');
+    for (final e in objects.childElements) {
+      if (e.localName != 'viewController' && e.localName != 'placeholder') {
+        throw XibUnsupported('<${e.localName}> in the scene');
+      }
+    }
+    final controller = only(objects, 'viewController');
+    checkAttributes(controller, const {'id', 'sceneMemberID', 'userLabel'});
+    for (final e in controller.childElements) {
+      if (e.localName != 'layoutGuides' && e.localName != 'view') {
+        throw XibUnsupported('<${e.localName}> in the view controller');
+      }
+    }
+    final view = only(controller, 'view');
+    final hasSafeArea =
+        root.getAttribute('useSafeAreas') == 'YES' ||
+        view.findElements('viewLayoutGuide').isNotEmpty;
+    final major = int.tryParse(deploymentTarget.split('.').first) ?? 0;
+    final size = _size(root, keepsUnknown: major >= 17);
+    final frame = view.findElements('rect').firstOrNull;
+    double? side(String name) =>
+        double.tryParse(frame?.getAttribute(name) ?? '');
+    return LaunchStoryboardScene(
+      view: view,
+      controllerId: id(controller),
+      viewId: id(view),
+      size: size,
+      rootKeepsItsSize:
+          size == null ||
+          (side('width') == size.$1 && side('height') == size.$2),
+      colorMatched: root.getAttribute('colorMatched') == 'YES',
+      hasLayoutGuides:
+          !hasSafeArea || controller.findElements('layoutGuides').isNotEmpty,
+      hasSafeArea: hasSafeArea,
+      systemColors: {
+        for (final resources in root.findElements('resources'))
+          for (final color in resources.findElements('systemColor'))
+            color.getAttribute('name') ?? '': color,
+      },
+    );
+  }
+
+  /// Portrait sizes of the devices Interface Builder simulates.
+  static const _devices = <String, (double, double)>{
+    'retina4_0': (320, 568),
+    'retina4_7': (375, 667),
+    'retina5_5': (414, 736),
+    'retina5_9': (375, 812),
+    'retina6_0': (390, 844),
+    'retina6_1': (414, 896),
+    'retina6_12': (393, 852),
+    'retina6_3': (402, 874),
+    'retina6_5': (414, 896),
+    'retina6_7': (430, 932),
+    'retina6_9': (440, 956),
+  };
+
+  /// Devices that are always simulated at the default size.
+  static const _defaultSized = {'retina3_5', 'retina6_72'};
+
+  /// The iPads, which need a document with `useTraitCollections`.
+  static const _pads = <String, (double, double)>{
+    'ipad7_9': (744, 1133),
+    'ipad9_7': (768, 1024),
+    'ipad10_2': (810, 1080),
+    'ipad10_9rounded': (820, 1180),
+    'ipad11_0rounded': (834, 1210),
+    'ipad12_9rounded': (1024, 1366),
+  };
+
+  static (double, double)? _size(
+    XmlElement root, {
+    required bool keepsUnknown,
+  }) {
+    final traits = root.getAttribute('useTraitCollections') == 'YES';
+    final device = root.findElements('device').firstOrNull;
+    final id = device?.getAttribute('id');
+    final size = _devices[id] ?? (traits ? _pads[id] : null);
+    // `ibtool` ignores a device it does not know.
+    if (size == null) {
+      if (_defaultSized.contains(id) || _pads.containsKey(id)) {
+        return (393, 852);
+      }
+      if (keepsUnknown) return null;
+      return traits ? (600, 600) : (393, 852);
+    }
+    return device?.getAttribute('orientation') == 'landscape'
+        ? (size.$2, size.$1)
+        : size;
+  }
+
+  final XmlElement view;
+  final String controllerId;
+  final String viewId;
+
+  /// Size of the simulated device, which the root view is resized to. Null
+  /// when the root view keeps the frame of the document, as it does without
+  /// a known device from iOS 17 on.
+  final (double, double)? size;
+
+  /// Whether the document already stores the root view at that size.
+  final bool rootKeepsItsSize;
+  final bool colorMatched;
+  final bool hasLayoutGuides;
+  final bool hasSafeArea;
+  final Map<String, XmlElement> systemColors;
+}
+
 /// Turns a `.xib` document into the object graph `ibtool --compile`
 /// archives. One instance compiles one document.
 @internal
@@ -47,6 +208,10 @@ final class XibNibBuilder {
 
   final XmlDocument document;
   final String module;
+
+  /// Set while compiling the view of a launch storyboard, whose documents
+  /// `ibtool` treats differently from a `.xib` in a few places.
+  LaunchStoryboardScene? _scene;
   final XibValuePool pool = XibValuePool();
 
   final Map<String, XibView> _views = {};
@@ -175,6 +340,45 @@ final class XibNibBuilder {
     return XibGraphWriter.write(nibRoot);
   }
 
+  /// The view nib of a launch storyboard's only scene, as `ibtool` writes it
+  /// into the `.storyboardc`.
+  Uint8List buildLaunchView(LaunchStoryboardScene scene) {
+    _scene = scene;
+    _systemColors.addAll(scene.systemColors);
+    final view = _parseView(scene.view, null);
+    _topViews.add(view);
+    _collectConstrained(view);
+    _buildView(view);
+    final owner = XibNode('UIProxyObject')
+      ..ref('UIProxiedObjectIdentifier', pool.string('IBFilesOwner'));
+    final responder = XibNode('UIProxyObject')
+      ..ref('UIProxiedObjectIdentifier', pool.string('IBFirstResponder'));
+    final topNodes = [owner, responder, view.node];
+    final outlet = XibNode('UIRuntimeOutletConnection')
+      ..ref('UILabel', pool.string('view'))
+      ..ref('UISource', owner)
+      ..ref('UIDestination', view.node);
+    final nibRoot = XibNode('NSObject')
+      ..ref('UINibTopLevelObjectsKey', XibNode('NSArray')..inlined(topNodes))
+      ..ref(
+        'UINibObjectsKey',
+        XibNode('NSArray')..inlined(_objectList(topNodes)),
+      )
+      ..ref('UINibConnectionsKey', XibNode('NSArray')..inlined([outlet]))
+      ..ref('UINibVisibleWindowsKey', pool.emptyArray)
+      ..ref('UINibAccessibilityConfigurationsKey', pool.emptyArray)
+      ..ref('UINibTraitStorageListsKey', pool.emptyArray)
+      ..ref('UINibKeyValuePairsKey', pool.emptyArray);
+    if (scene.hasLayoutGuides || _views.values.any((v) => v.tag != 'view')) {
+      return XibGraphWriter.write(nibRoot);
+    }
+    nibRoot.scalar(NibValue.integer('IBUINibLNEVersionKey', 1));
+    return Uint8List.fromList([
+      ...XibGraphWriter.write(nibRoot),
+      ...'LNE\x00'.codeUnits,
+    ]);
+  }
+
   // ---------------------------------------------------------------------
   // Parsing.
 
@@ -184,16 +388,23 @@ final class XibNibBuilder {
     final rect = e.childElements.where(
       (c) => c.name.local == 'rect' && c.getAttribute('key') == 'frame',
     );
-    if (rect.isEmpty) throw XibUnsupported('$id has no frame');
-    final r = rect.first;
-    final item = XibLayoutItem(
-      id,
-      _num(r, 'x'),
-      _num(r, 'y'),
-      _num(r, 'width'),
-      _num(r, 'height'),
-      parent?.item,
-    );
+    final XibLayoutItem item;
+    if (_scene?.size case final size? when parent == null) {
+      item = XibLayoutItem(id, 0, 0, size.$1, size.$2, null);
+    } else if (rect.isEmpty) {
+      if (_scene == null) throw XibUnsupported('$id has no frame');
+      item = XibLayoutItem(id, 0, 0, 1000, 1000, parent?.item);
+    } else {
+      final r = rect.first;
+      item = XibLayoutItem(
+        id,
+        _num(r, 'x'),
+        _num(r, 'y'),
+        _num(r, 'width'),
+        _num(r, 'height'),
+        parent?.item,
+      );
+    }
     final view = XibView(e, item, parent);
     if (_views.containsKey(id)) throw XibUnsupported('duplicate id $id');
     _views[id] = view;
@@ -371,6 +582,7 @@ final class XibNibBuilder {
 
   final Map<XibView, List<XibNode>> _ownedConstraints = Map.identity();
   final Map<XibView, XibNode> _guideStubs = Map.identity();
+  List<XibNode> _controllerGuides = const [];
 
   List<XibNode> _objectList(List<XibNode> topNodes) {
     final out = List.of(topNodes);
@@ -380,6 +592,7 @@ final class XibNibBuilder {
       final guide = _guideStubs[v];
       if (guide != null) out.add(guide);
       out.addAll(_ownedConstraints[v] ?? const []);
+      if (v.parent == null) out.addAll(_controllerGuides);
       for (final s in v.subviews) {
         out.add(s.node);
         queue.add(s);
@@ -455,6 +668,11 @@ final class XibNibBuilder {
     },
   };
 
+  static const _launchAttributes = {
+    'view': {'key', 'multipleTouchEnabled'},
+    'imageView': {'image', 'multipleTouchEnabled'},
+  };
+
   static const _uiClassNames = {
     'view': 'UIView',
     'label': 'UILabel',
@@ -468,7 +686,9 @@ final class XibNibBuilder {
     final tag = v.tag;
     for (final a in e.attributes) {
       final n = a.name.local;
-      if (!_commonAttributes.contains(n) && !_tagAttributes[tag]!.contains(n)) {
+      if (!_commonAttributes.contains(n) &&
+          !_tagAttributes[tag]!.contains(n) &&
+          (_scene == null || !(_launchAttributes[tag]?.contains(n) ?? false))) {
         throw XibUnsupported('<$tag> attribute $n');
       }
     }
@@ -505,20 +725,19 @@ final class XibNibBuilder {
           if (_constrainedIds.contains(guideId)) {
             throw const XibUnsupported('constraints to the safe area guide');
           }
-          _guideStubs[v] = XibNode('UILayoutGuide')
-            ..scalar(const NibValue.nil('UILayoutGuideOwningView'))
-            ..ref('UILayoutGuideIdentifier', pool.string(''))
-            ..scalar(const NibValue.no('UILayoutGuideOwningViewIsLocked'))
-            ..scalar(const NibValue.no('UILayoutGuideShouldBeArchived'))
-            ..scalar(
-              const NibValue.no('UILayoutGuideAllowsNegativeDimensions'),
-            );
+          _guideStubs[v] = _safeAreaStub();
         default:
           if (key == null || children.containsKey(key)) {
             throw XibUnsupported('<$tag> child <${c.name.local}>');
           }
           children[key] = c;
       }
+    }
+
+    final scene = v.parent == null ? _scene : null;
+    if (scene != null) {
+      if (scene.hasSafeArea) _guideStubs[v] ??= _safeAreaStub();
+      if (scene.hasLayoutGuides) _controllerGuides = _layoutGuides(node);
     }
 
     final f = v.item;
@@ -530,11 +749,12 @@ final class XibNibBuilder {
           _point(f.x + f.width / 2, f.y + f.height / 2),
         ),
       );
-    if (v.subviews.isNotEmpty) {
+    final guides = scene == null ? const <XibNode>[] : _controllerGuides;
+    if (v.subviews.isNotEmpty || guides.isNotEmpty) {
       node.ref(
         'UISubviews',
         XibNode('NSMutableArray')
-          ..inlined([for (final s in v.subviews) s.node]),
+          ..inlined([for (final s in v.subviews) s.node, ...guides]),
       );
     }
     final background = colors.remove('backgroundColor');
@@ -553,10 +773,21 @@ final class XibNibBuilder {
     if (e.getAttribute('userInteractionEnabled') == 'NO') {
       node.scalar(const NibValue.yes('UIUserInteractionDisabled'));
     }
+    if (_yes(e, 'multipleTouchEnabled')) {
+      node.scalar(const NibValue.yes('UIMultipleTouchEnabled'));
+    }
     node.scalar(const NibValue.yes('UIAutoresizeSubviews'));
     final tamic = e.getAttribute('translatesAutoresizingMaskIntoConstraints');
-    final mask = hasAutoresizingMask ? autoresizingMask : 36;
-    if (!hasAutoresizingMask && tamic != 'NO') {
+    final constrained = _scene != null && v.parent != null && tamic == 'NO';
+    final mask = hasAutoresizingMask && !constrained ? autoresizingMask : 36;
+    if (_scene case final scene? when v.parent != null && hasAutoresizingMask) {
+      // `ibtool` resizes the root view to the device before archiving, which
+      // moves subviews whose mask does not pin them to the top left.
+      if (autoresizingMask & 27 != 0 && !scene.rootKeepsItsSize) {
+        throw XibUnsupported('$tag ${v.id} resized with its superview');
+      }
+    }
+    if (!hasAutoresizingMask && tamic != 'NO' && _scene == null) {
       throw XibUnsupported('$tag ${v.id} without autoresizingMask');
     }
     if (mask != 0) node.scalar(NibValue.integer('UIAutoresizingMask', mask));
@@ -590,11 +821,14 @@ final class XibNibBuilder {
       );
     }
     final constraints = _constraints(v);
-    if (constraints.isNotEmpty) {
-      _ownedConstraints[v] = constraints;
+    if (constraints.isNotEmpty) _ownedConstraints[v] = constraints;
+    if (constraints.isNotEmpty || guides.isNotEmpty) {
       node.ref(
         'UIViewAutolayoutConstraints',
-        XibNode('NSMutableArray')..inlined(constraints),
+        XibNode('NSMutableArray')..inlined([
+          if (guides.isNotEmpty) ..._guideConstraints,
+          ...constraints,
+        ]),
       );
     }
     _priorityPair(
@@ -628,6 +862,9 @@ final class XibNibBuilder {
         _label(v, children, colors);
       case 'button':
         _button(v, children);
+      case 'imageView' when _scene != null:
+        final image = e.getAttribute('image');
+        if (image != null) node.ref('UIImage', _imagePlaceholder(image));
       case 'stackView':
         node
           ..ref(
@@ -662,6 +899,101 @@ final class XibNibBuilder {
         ..ref('UIClassName', pool.string(className))
         ..ref('UIOriginalClassName', pool.string(_uiClassNames[tag]!));
     }
+  }
+
+  // ---------------------------------------------------------------------
+  // Launch storyboard scenes.
+
+  XibNode _safeAreaStub() => XibNode('UILayoutGuide')
+    ..scalar(const NibValue.nil('UILayoutGuideOwningView'))
+    ..ref('UILayoutGuideIdentifier', pool.string(''))
+    ..scalar(const NibValue.no('UILayoutGuideOwningViewIsLocked'))
+    ..scalar(const NibValue.no('UILayoutGuideShouldBeArchived'))
+    ..scalar(const NibValue.no('UILayoutGuideAllowsNegativeDimensions'));
+
+  XibNode _imagePlaceholder(String image) => pool.keyed(
+    'image $image',
+    () => XibNode('UIImageNibPlaceholder')
+      ..scalar(const NibValue.float('UIImageWidth', 1))
+      ..scalar(const NibValue.float('UIImageHeight', 1))
+      ..ref('UIResourceName', pool.string(image))
+      ..scalar(const NibValue.nil('UISystemSymbolResourceName'))
+      ..scalar(const NibValue.nil('UISymbolImageConfiguration'))
+      ..scalar(const NibValue.nil('UIResourceCatalogName')),
+  );
+
+  /// The constraints that hold [_layoutGuides] in place, in archive order.
+  List<XibNode> _guideConstraints = const [];
+
+  /// The hidden views that stand for a controller's top and bottom layout
+  /// guides inside its [root] view.
+  List<XibNode> _layoutGuides(XibNode root) {
+    XibNode pin(XibNode first, int attribute, [XibNode? second]) {
+      final node = XibNode('NSLayoutConstraint')
+        ..ref('NSFirstItem', first)
+        ..scalar(NibValue.integer('NSFirstAttributeV2', attribute))
+        ..scalar(NibValue.integer('NSFirstAttribute', attribute));
+      if (second != null) {
+        node
+          ..ref('NSSecondItem', second)
+          ..scalar(NibValue.integer('NSSecondAttributeV2', attribute))
+          ..scalar(NibValue.integer('NSSecondAttribute', attribute));
+      }
+      return node..scalar(const NibValue.yes('NSShouldBeArchived'));
+    }
+
+    final leading = _attributes['leading']!;
+    final height = _attributes['height']!;
+    final top = XibNode('_UILayoutGuide', superclasses: const ['UIView']);
+    final bottom = XibNode('_UILayoutGuide', superclasses: const ['UIView']);
+    final topPins = [
+      pin(top, leading, root),
+      pin(top, _attributes['top']!, root),
+      pin(top, height),
+    ];
+    final bottomPins = [
+      pin(bottom, leading, root),
+      pin(bottom, height),
+      pin(root, _attributes['bottom']!, bottom),
+    ];
+    void fill(XibNode guide, String identifier, List<XibNode> pins) {
+      final support =
+          XibNode(
+              '_UILayoutSupportConstraint',
+              superclasses: const ['NSLayoutConstraint'],
+            )
+            ..ref('NSFirstItem', guide)
+            ..scalar(const NibValue.int8('NSFirstAttributeV2', 7))
+            ..scalar(const NibValue.int8('NSFirstAttribute', 7))
+            ..scalar(const NibValue.yes('NSShouldBeArchived'))
+            ..scalar(const NibValue.int16('NSPriority', 999));
+      guide
+        ..scalar(const NibValue.yes('UIDeepDrawRect'))
+        ..scalar(const NibValue.yes('UIOpaque'))
+        ..scalar(const NibValue.yes('UIHidden'))
+        ..scalar(const NibValue.yes('UIAutoresizeSubviews'))
+        ..scalar(
+          const NibValue.yes(
+            'UIViewDoesNotTranslateAutoresizingMaskIntoConstraints',
+          ),
+        )
+        ..ref(
+          'UIViewAutolayoutConstraints',
+          XibNode('NSMutableArray')..inlined([support]),
+        )
+        ..scalar(const NibValue.int8('UIViewSemanticContentAttribute', 0))
+        ..scalar(const NibValue.nil('UIViewLargeContentStoredProperties'))
+        ..ref('_UILayoutGuideIdentifier', pool.string(identifier))
+        ..ref(
+          '_UILayoutGuideConstraintsToRemove',
+          XibNode('NSArray')..inlined(pins),
+        );
+    }
+
+    fill(top, '_UIViewControllerTop', topPins);
+    fill(bottom, '_UIViewControllerBottom', bottomPins);
+    _guideConstraints = [...topPins, ...bottomPins];
+    return [top, bottom];
   }
 
   static String _mangle(String module, String cls) =>
@@ -813,6 +1145,12 @@ final class XibNibBuilder {
             oc.firstAttribute != 7 &&
             oc.firstAttribute != 8) {
           throw XibUnsupported('absolute ${k.getAttribute('firstAttribute')}');
+        }
+        if (_scene != null &&
+            !identical(first, v) &&
+            (second == null || identical(second, first))) {
+          // `ibtool` moves these to the view they belong to.
+          throw XibUnsupported('constraint ${oc.id} outside its view');
         }
         parsed.add(oc);
         elements[oc] = k;
@@ -1185,7 +1523,13 @@ final class XibNibBuilder {
         ? e.getAttribute('customColorSpace')
         : e.getAttribute('colorSpace');
     final alpha = _num(e, 'alpha');
+    if (_scene case final scene? when !scene.colorMatched) {
+      return _legacyColor(e, space, alpha, systemName);
+    }
     switch (space) {
+      case 'calibratedWhite' when _scene != null:
+        final white = XibColorTransform.genericGrayToSrgb(_num(e, 'white'));
+        return _grayColor(white, alpha, name: systemName);
       case 'genericGamma22GrayColorSpace':
         return _grayColor(_num(e, 'white'), alpha, name: systemName);
       case 'sRGB':
@@ -1213,6 +1557,26 @@ final class XibNibBuilder {
       default:
         throw XibUnsupported('color space $space');
     }
+  }
+
+  /// Documents without `colorMatched` archive calibrated components as they
+  /// are, always as RGB. The other spaces are converted to calibrated RGB
+  /// first, which only leaves black and white unchanged.
+  XibNode _legacyColor(
+    XmlElement e,
+    String? space,
+    double alpha,
+    String? name,
+  ) {
+    final white = e.getAttribute('white') == null ? null : _num(e, 'white');
+    final rgb = white != null
+        ? List.filled(3, tenDigits(f32(white)))
+        : [_num(e, 'red'), _num(e, 'green'), _num(e, 'blue')];
+    final extreme = rgb.every((c) => c == 0) || rgb.every((c) => c == 1);
+    if (!extreme && space != 'calibratedWhite' && space != 'calibratedRGB') {
+      throw XibUnsupported('$space color without colorMatched');
+    }
+    return _rgbColor(rgb[0], rgb[1], rgb[2], alpha, name: name);
   }
 
   XibNode _grayColor(double white, double alpha, {String? name}) {
@@ -1259,11 +1623,17 @@ final class XibNibBuilder {
     return node;
   });
 
-  static void _component(XibNode node, String key, double value) {
+  void _component(XibNode node, String key, double value) {
     final single = f32(value);
-    node.scalar(NibValue.float(key, single));
-    if (single != value) node.scalar(NibValue.double('$key-Double', value));
+    // Storyboards keep ten significant digits of a component, `.xib` files
+    // keep all of them.
+    final full = single == value || _scene == null ? value : tenDigits(value);
+    node.scalar(NibValue.float(key, f32(full)));
+    if (f32(full) != full) node.scalar(NibValue.double('$key-Double', full));
   }
+
+  @visibleForTesting
+  static double tenDigits(double v) => double.parse(v.toStringAsPrecision(10));
 
   static String _components(List<double> values, double alpha) => [
     for (final v in values) formatG3(f32(v)),

@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/asset_catalog/asset_catalog.dart';
 import 'package:xcross/src/shared/apple/interface_builder/xib_key_table_order.dart';
+import 'package:xcross/src/shared/apple/interface_builder/xib_nib_builder.dart';
 import 'package:xcross/src/shared/apple/launch_screen/launch_storyboard_reader.dart';
 import 'package:xcross/src/shared/apple/launch_screen/storyboardc/binary_plist.dart';
 import 'package:xcross/src/shared/apple/launch_screen/storyboardc/nib_archive.dart';
@@ -56,8 +57,43 @@ final class LaunchStoryboardCompiler {
               _contentModes.containsKey(spec.imageContentMode)));
 
   /// Returns null when [spec] is outside the supported shapes.
-  static CompiledStoryboard? compile(LaunchScreenSpec spec) {
+  /// [deploymentTarget] is the minimum iOS version of the app.
+  static CompiledStoryboard? compile(
+    LaunchScreenSpec spec, {
+    String deploymentTarget = '13.0',
+  }) {
     if (!canCompile(spec)) return null;
+    return _compileDocument(spec, deploymentTarget) ?? _compileSpec(spec);
+  }
+
+  /// Compiles the storyboard [spec] was read from the way `ibtool` does.
+  /// Null when it uses something that cannot be reproduced exactly.
+  static CompiledStoryboard? _compileDocument(
+    LaunchScreenSpec spec,
+    String deploymentTarget,
+  ) {
+    final document = spec.document;
+    if (document == null) return null;
+    try {
+      final scene = LaunchStoryboardScene.parse(
+        document.rootElement,
+        deploymentTarget: deploymentTarget,
+      );
+      return _storyboard(
+        scene.controllerId,
+        scene.viewId,
+        XibNibBuilder(document, '').buildLaunchView(scene),
+      );
+    } on XibUnsupported {
+      return null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  /// Compiles only what [spec] itself describes, around the default Flutter
+  /// launch storyboard.
+  static CompiledStoryboard _compileSpec(LaunchScreenSpec spec) {
     final color = spec.backgroundColor!;
     final imageName = spec.imageName;
     final template = switch ((spec.backgroundImageName, imageName)) {
@@ -88,31 +124,42 @@ final class LaunchStoryboardCompiler {
           objects.add(o);
       }
     }
-    Uint8List encode(List<NibObject> graph) => NibArchiveWriter.write(
-      graph,
-      keyOrder: spec.backgroundImageName == null
-          ? null
-          : (_) => _keyOrder(graph),
-    );
-    const viewNib = '$controllerId-view-$viewId';
+    return _storyboard(controllerId, viewId, _encode(objects));
+  }
+
+  static CompiledStoryboard _storyboard(
+    String controllerId,
+    String viewId,
+    Uint8List view,
+  ) {
+    final viewNib = '$controllerId-view-$viewId';
+    final controller = 'UIViewController-$controllerId';
+    const defaultViewNib =
+        '${LaunchStoryboardCompiler.controllerId}-view-'
+        '${LaunchStoryboardCompiler.viewId}';
     return CompiledStoryboard({
-      '$viewNib.nib': encode(objects),
-      'UIViewController-$controllerId.nib': spec.backgroundImageName == null
-          ? encode(controllerObjects)
-          : Uint8List.fromList([
-              ...encode(controllerObjects),
-              ...'LNE\x00'.codeUnits,
-            ]),
+      '$viewNib.nib': view,
+      '$controller.nib': Uint8List.fromList([
+        ..._encode([
+          for (final o in controllerObjects)
+            if (o.className == 'NSString' &&
+                o.values.first.stringValue == defaultViewNib)
+              o.withValues([NibValue.string('NS.bytes', viewNib)])
+            else
+              o,
+        ]),
+        ...'LNE\x00'.codeUnits,
+      ]),
       'Info.plist': BinaryPlist.write({
-        'UIViewControllerIdentifiersToNibNames': {
-          'UIViewController-$controllerId': 'UIViewController-$controllerId',
-        },
-        'UIStoryboardDesignatedEntryPointIdentifier':
-            'UIViewController-$controllerId',
+        'UIViewControllerIdentifiersToNibNames': {controller: controller},
+        'UIStoryboardDesignatedEntryPointIdentifier': controller,
         'UIStoryboardVersion': 1,
       }),
     });
   }
+
+  static Uint8List _encode(List<NibObject> graph) =>
+      NibArchiveWriter.write(graph, keyOrder: (_) => _keyOrder(graph));
 
   static List<String> _keyOrder(List<NibObject> graph) {
     final keys = <String>{};

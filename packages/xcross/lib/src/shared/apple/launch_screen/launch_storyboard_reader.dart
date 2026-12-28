@@ -19,6 +19,7 @@ final class LaunchScreenSpec {
     this.imageContentMode = 'scaleToFill',
     this.backgroundImageName,
     this.unsupported = const [],
+    this.document,
   });
 
   /// Inline background color, when the storyboard has one.
@@ -41,6 +42,10 @@ final class LaunchScreenSpec {
 
   /// Human readable descriptions of elements that cannot be reproduced.
   final List<String> unsupported;
+
+  /// The storyboard this was read from, for the details `UILaunchScreen`
+  /// has no notion of but a compiled storyboard keeps.
+  final XmlDocument? document;
 }
 
 @internal
@@ -213,6 +218,7 @@ final class LaunchStoryboardReader {
       imageContentMode: imageMode,
       backgroundImageName: backgroundImage,
       unsupported: unsupported,
+      document: doc,
     );
   }
 

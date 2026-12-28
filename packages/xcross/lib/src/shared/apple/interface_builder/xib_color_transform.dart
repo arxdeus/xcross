@@ -36,6 +36,12 @@ final class XibColorTransform {
   static List<double> displayP3ToSrgb(double r, double g, double b) =>
       _convert([f32(r), f32(g), f32(b)], _srgbDecode, _p3ToSrgb, _srgbEncode);
 
+  /// Generic gray (gamma 1.8) to the sRGB curve, clamped to white.
+  static double genericGrayToSrgb(double white) {
+    final v = _srgbEncode.apply(_genericDecode.apply(f32(white)));
+    return v > 1 ? 1 : v;
+  }
+
   static List<double> _convert(
     List<double> input,
     XibGammaCurve decode,
