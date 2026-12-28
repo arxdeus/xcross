@@ -6,7 +6,9 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:darwin_sdk_kit/shared/sdk/darwin_sdk.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/apple/info_plist/info_plist_context.dart';
 import 'package:xcross/src/shared/apple/interface_builder/main_storyboard_compiler.dart';
+import 'package:xcross/src/shared/apple/xcodeproj/ios_bundle_resources.dart';
 import 'package:xcross/src/shared/dart_ios/build_model.dart';
 import 'package:xcross/src/shared/flutter/build/app_extension_builder.dart';
 import 'package:xcross/src/shared/flutter/build/internal/runner_binary.dart';
@@ -184,13 +186,22 @@ final class NativeRunnerLink<T extends PlatformHostInterface> {
     return builtExtensions;
   }
 
+  late final Future<StagedIosResources> _storyboardInputs = runtime.resources
+      .storyboardInputs(
+        projectRoot: projectRoot,
+        configuration: context.xcodeConfiguration,
+      );
+  Future<InfoPlistDict?>? _infoPlist;
+
+  /// The project's Info.plist, before its settings are expanded.
+  Future<InfoPlistDict?> infoPlist() => _infoPlist ??= _storyboardInputs.then(
+    (inputs) => context.loadPlistTemplate(inputs.infoPlistPath),
+  );
+
   Future<RunnerStoryboard?> _mainStoryboard() async {
-    final inputs = await runtime.resources.storyboardInputs(
-      projectRoot: projectRoot,
-      configuration: context.xcodeConfiguration,
-    );
+    final inputs = await _storyboardInputs;
     if (inputs.storyboards.isEmpty) return null;
-    final plist = await context.loadPlistTemplate(inputs.infoPlistPath);
+    final plist = await infoPlist();
     if (plist == null) return null;
     final names = <String>{};
     if (plist['UIMainStoryboardFile'] case final String name) names.add(name);

@@ -21,6 +21,7 @@ import 'package:xcross/src/shared/flutter/build/build_warnings.dart';
 import 'package:xcross/src/shared/flutter/build/internal/native_asset_linkage.dart';
 import 'package:xcross/src/shared/flutter/build/plugin_registration.dart';
 import 'package:xcross/src/shared/flutter/build/project_runner_sources.dart';
+import 'package:xcross/src/shared/flutter/build/ui_scene_migration.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
@@ -32,6 +33,12 @@ import 'package:xcross/src/shared/swiftpm/ios_deployment_target.dart';
 @internal
 typedef ProjectRunnerCompile =
     Future<String> Function(ProjectRunnerSources sources);
+
+/// Migrates the discovered sources to the UIScene lifecycle, or returns null
+/// when there is nothing to migrate.
+@internal
+typedef ProjectRunnerMigrate =
+    Future<UiSceneMigration?> Function(ProjectRunnerSources sources);
 
 /// Runs a compiler or linker command for [ProjectRunnerBuilder].
 @internal
@@ -50,6 +57,7 @@ final class ProjectRunner {
     required this.compile,
     required this.warnings,
     required this.log,
+    this.migrate,
   });
 
   /// The coordinator for a real build of the project at [projectRoot].
@@ -59,6 +67,7 @@ final class ProjectRunner {
     required String baseConfiguration,
     required BuildWarnings warnings,
     required ProjectRunnerCompile compile,
+    ProjectRunnerMigrate? migrate,
     String? flavor,
   }) => ProjectRunner(
     environmentValue: (name) => runtime.runner.environmentValue(
@@ -75,6 +84,7 @@ final class ProjectRunner {
       flavor: flavor,
     ),
     compile: compile,
+    migrate: migrate,
     warnings: warnings,
     log: runtime.runner.log,
   );
@@ -82,6 +92,9 @@ final class ProjectRunner {
   final String? Function(String name) environmentValue;
   final ProjectRunnerSources Function() discover;
   final ProjectRunnerCompile compile;
+
+  /// Applies Flutter's UIScene migration. Null skips it.
+  final ProjectRunnerMigrate? migrate;
   final BuildWarnings warnings;
   final Log log;
 
@@ -104,7 +117,7 @@ final class ProjectRunner {
     if (parsed.mode != RunnerMode.project) {
       return null;
     }
-    final ProjectRunnerSources sources;
+    ProjectRunnerSources sources;
     try {
       sources = discover();
     } on Exception catch (error) {
@@ -114,6 +127,15 @@ final class ProjectRunner {
     if (sources.isEmpty) {
       _failed('the app target has no Swift or Objective-C sources');
       return null;
+    }
+    final migration = await migrate?.call(sources);
+    if (migration != null) sources = migration.sources;
+    if (migration?.isMigrated ?? false) {
+      log.logInfo(
+        '$_subject: using the UIScene lifecycle, as Flutter migrates this '
+        'project. Its files are unchanged. '
+        'See https://flutter.dev/to/uiscene-migration',
+      );
     }
     log.logStatus(
       'Runner: compiling the project sources '
@@ -129,7 +151,24 @@ final class ProjectRunner {
         'Runner: project compilation failed:\n${errors.join('\n')}',
       );
     }
-    if (usesMainStoryboard?.call() ?? false) return runnerPath;
+    if (usesMainStoryboard?.call() ?? false) {
+      if (migration != null && !migration.isMigrated) {
+        warnings.warn(
+          'build.runner_uiscene_migration',
+          subject: _subject,
+          message:
+              '$_subject: The app does not use the UIScene lifecycle, and iOS '
+              '27 does not launch such apps built with its SDK. AppDelegate '
+              "or Info.plist differs from Flutter's template, so it cannot be "
+              'migrated automatically.',
+          hint:
+              'Follow https://flutter.dev/to/uiscene-migration, or set '
+              '`enable-uiscene-migration: false` under `flutter: config:` in '
+              'pubspec.yaml to hide this warning.',
+        );
+      }
+      return runnerPath;
+    }
     if (sources.registersPluginsAtLaunch && !sources.usesImplicitEngine) {
       warnings.warn(
         'build.runner_legacy_registration',

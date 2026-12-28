@@ -26,6 +26,7 @@ import 'package:xcross/src/shared/flutter/build/build_warnings.dart';
 import 'package:xcross/src/shared/flutter/build/plugin_registration.dart';
 import 'package:xcross/src/shared/flutter/build/project_runner.dart';
 import 'package:xcross/src/shared/flutter/build/project_runner_sources.dart';
+import 'package:xcross/src/shared/flutter/build/ui_scene_migration.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_steps.dart';
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart';
@@ -648,6 +649,62 @@ void main() {
         );
       },
     );
+
+    test('compiles the migrated sources, or says why it cannot', () async {
+      Future<List<String>> build(
+        String appDelegate, {
+        required bool usesMainStoryboard,
+      }) async {
+        compiled.clear();
+        output.messages.clear();
+        templateProject(appDelegate: appDelegate);
+        final log = Log(output: output);
+        await ProjectRunner(
+          environmentValue: (_) => null,
+          discover: discover,
+          migrate: (sources) => UiSceneMigration.apply(
+            sources,
+            infoPlist: const {'UIMainStoryboardFile': 'Main'},
+            outputDir: p.join(project.path, 'out'),
+            files: fileSystem,
+            paths: p.context,
+          ),
+          compile: (sources) async {
+            compiled.add(sources);
+            return '/out/Runner';
+          },
+          warnings: BuildWarnings(log),
+          log: log,
+        ).build(usesMainStoryboard: () => usesMainStoryboard);
+        return compiled.single.swift;
+      }
+
+      final migrated = p.join(project.path, 'out', 'AppDelegate.swift');
+      for (final usesMainStoryboard in [true, false]) {
+        expect(
+          await build(
+            _legacyAppDelegate,
+            usesMainStoryboard: usesMainStoryboard,
+          ),
+          contains(migrated),
+        );
+        expect(text(), contains('using the UIScene lifecycle'));
+        expect(text(), isNot(contains('[build.runner_')));
+      }
+
+      const custom = '$_legacyAppDelegate// changed';
+      expect(
+        await build(custom, usesMainStoryboard: true),
+        isNot(contains(migrated)),
+      );
+      expect(text(), contains('[build.runner_uiscene_migration]'));
+      expect(text(), contains('https://flutter.dev/to/uiscene-migration'));
+
+      // xcross's own scene delegate gives the app a scene.
+      await build(custom, usesMainStoryboard: false);
+      expect(text(), isNot(contains('[build.runner_uiscene_migration]')));
+      expect(text(), contains('[build.runner_legacy_registration]'));
+    });
 
     test('storyboard keeps project scene and registration', () async {
       templateProject(appDelegate: _legacyAppDelegate);
