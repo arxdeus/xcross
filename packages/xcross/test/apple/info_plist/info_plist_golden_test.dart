@@ -153,7 +153,7 @@ final class FlutterStyle extends InfoPlistContributor {
 final class ComposeStyle extends InfoPlistContributor {
   const ComposeStyle();
   static const scene = ScenePolicy.replaceConfigurations(
-    delegateClass: 'RunnerSceneDelegate',
+    delegateClass: 'SceneDelegate',
     configurationName: 'Default Configuration',
   );
   @override

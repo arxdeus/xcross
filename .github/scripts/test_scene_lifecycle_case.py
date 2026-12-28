@@ -87,7 +87,7 @@ class SceneLifecycleTests(unittest.TestCase):
         self.assertIn('--source examples/compose_app', compose)
         self.assertIn('xcross --verbose compose setup', compose)
         self.assertIn('xcross --verbose compose build --target-platform simulator', compose)
-        self.assertIn('--expect-scene-delegate RunnerSceneDelegate --no-main-storyboard --allow-missing-assets-car', compose)
+        self.assertIn('--expect-scene-delegate SceneDelegate --no-main-storyboard --allow-missing-assets-car', compose)
         self.assertIn('--ready-marker XCROSS_COMPOSE_READY', compose)
         self.assertIn('--target aarch64-apple-ios-sim --target aarch64-apple-ios', flutter)
         self.assertIn('xcross --verbose flutter build --target-platform simulator --debug', flutter)

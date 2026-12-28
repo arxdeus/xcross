@@ -363,6 +363,12 @@ class SceneT(unittest.TestCase):
     def test_class_missing_from_binary(self):
         e = self.errs(self.app(self.scene_fs(exe_extra=b"RunnerSceneDelegateX\0")))
         self.assertIn("not found in Runner", " ".join(e))
+        info = self.role(UISceneDelegateClassName="SceneDelegate")
+        for extra, found in ((b"\0FlutterSceneDelegate\0", False),
+                             (b"\0SceneDelegate\0", True),
+                             (b"_OBJC_CLASS_$_SceneDelegate\0", True)):
+            e = self.errs(self.app(self.scene_fs(info, extra)), cls="SceneDelegate")
+            self.assertEqual(e == [], found, (extra, e))
 
     def test_main_storyboard_present(self):
         for k in ("UIMainStoryboardFile", "UIMainStoryboardFile~ipad",
