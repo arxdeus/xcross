@@ -160,7 +160,7 @@ $extraSettings
       final products = await build('App', enginePod: 'EngineStub');
       final yogaArgs = h.processHandler.invocations.first.arguments;
       expect(yogaArgs, contains('-std=c++20'));
-      expect(yogaArgs, isNot(contains('-fno-cxx-modules')));
+      expect(yogaArgs, contains('-fno-cxx-modules'));
       expect(products.libraries.single, endsWith('libFlexLayout.a'));
       expect(products.linkFlags, ['-framework', 'vendor_ios', '-lc++']);
       expect(products.frameworkPaths, contains(endsWith('ios-arm64')));
@@ -253,7 +253,10 @@ $extraSettings
       expect(products.moduleMaps.single, endsWith('module.modulemap'));
       expect(
         File(products.moduleMaps.single).readAsStringSync(),
-        startsWith('module Plugin'),
+        allOf(
+          startsWith('module Plugin'),
+          contains('module Plugin.Swift {\n  header "Plugin-Swift.h"'),
+        ),
       );
       expect(
         products.headerPaths,
@@ -289,10 +292,13 @@ $extraSettings
         shimArgs,
         containsAllInOrder([
           '-fmodules',
-          '-fmodule-map-file=${products.moduleMaps.single}',
           '-fmodule-name=Plugin',
           '-fno-cxx-modules',
         ]),
+      );
+      expect(
+        shimArgs,
+        isNot(contains('-fmodule-map-file=${products.moduleMaps.single}')),
       );
     });
   }
@@ -305,6 +311,144 @@ $extraSettings
       expect(shimArgs, isNot(contains('-fno-cxx-modules')));
     });
   }
+  for (final (shim, flags) in [
+    ('Shim.m', ['-DNO_ASM', '-w', '-fno-objc-arc']),
+    ('Shim.mm', ['-DNO_ASM', '-w', '-std=c++20', '-fno-objc-arc']),
+  ]) {
+    test('applies podspec compiler flags to $shim', () async {
+      setupProject(shim: shim);
+      final project = File(
+        h.paths.join(
+          h.rootDir.path,
+          'Pods',
+          'Pods.xcodeproj',
+          'project.pbxproj',
+        ),
+      );
+      write(
+        'Pods.xcodeproj/project.pbxproj',
+        project.readAsStringSync().replaceFirst(
+          'fileRef = OF;',
+          'fileRef = OF; settings = {COMPILER_FLAGS = "-DNO_ASM -w -std=c++20 -fno-objc-arc";};',
+        ),
+      );
+      await build('App');
+      final args = h.processHandler.invocations[3].arguments;
+      expect(args, containsAllInOrder(['-fobjc-arc', ...flags]));
+      expect(args.contains('-std=c++20'), flags.contains('-std=c++20'));
+      expect(
+        h.processHandler.invocations[0].arguments,
+        isNot(contains('-DNO_ASM')),
+      );
+    });
+  }
+  test('keeps C++ textual without library evolution', () async {
+    setupProject(
+      shim: 'Shim.mm',
+      extraSettings: 'BUILD_LIBRARY_FOR_DISTRIBUTION = NO',
+    );
+    await build('App');
+    expect(
+      h.processHandler.invocations[3].arguments,
+      contains('-fno-cxx-modules'),
+    );
+  });
+  test('stages nested public headers at their copy destination', () async {
+    setupProject();
+    final project = File(
+      h.paths.join(h.rootDir.path, 'Pods', 'Pods.xcodeproj', 'project.pbxproj'),
+    );
+    write(
+      'Pods.xcodeproj/project.pbxproj',
+      project
+          .readAsStringSync()
+          .replaceFirst(
+            'buildPhases = (BS,BH);',
+            'buildPhases = (BS,BH,NP,NV,RP);',
+          )
+          .replaceFirst(' S = {isa = PBXBuildFile;', r'''
+ NP = {isa = PBXCopyFilesBuildPhase; dstPath = "$(PUBLIC_HEADERS_FOLDER_PATH)/crypto/aes"; dstSubfolderSpec = 16; files = (N);};
+ NV = {isa = PBXCopyFilesBuildPhase; dstPath = "$(PRIVATE_HEADERS_FOLDER_PATH)/crypto"; dstSubfolderSpec = 16; files = (V);};
+ RP = {isa = PBXCopyFilesBuildPhase; dstPath = "$(PUBLIC_HEADERS_FOLDER_PATH)/."; dstSubfolderSpec = 16; files = (R);};
+ N = {isa = PBXBuildFile; fileRef = NF;};
+ V = {isa = PBXBuildFile; fileRef = VF;};
+ R = {isa = PBXBuildFile; fileRef = RF;};
+ NF = {isa = PBXFileReference; path = src/crypto/aes/aes.c.inc; sourceTree = SOURCE_ROOT;};
+ VF = {isa = PBXFileReference; path = src/crypto/internal.h; sourceTree = SOURCE_ROOT;};
+ RF = {isa = PBXFileReference; path = include/Shim.h; sourceTree = SOURCE_ROOT;};
+ S = {isa = PBXBuildFile;'''),
+    );
+    final products = await build('App');
+    final module = h.paths.join(products.headerPaths.first, 'Plugin');
+    expect(
+      File(
+        h.paths.join(module, 'crypto', 'aes', 'aes.c.inc'),
+      ).readAsStringSync(),
+      endsWith('/Pods/src/crypto/aes/aes.c.inc"\n'),
+    );
+    expect(
+      File(h.paths.join(module, 'crypto', 'internal.h')).existsSync(),
+      isFalse,
+    );
+    expect(
+      File(h.paths.join(module, 'Shim.h')).readAsStringSync(),
+      endsWith('/Pods/include/Shim.h"\n'),
+    );
+  });
+  test(
+    'a folder shadowing an SDK header resolves quoted includes only',
+    () async {
+      // On Windows leveldb's block.h answers the SDK's <Block.h>.
+      setupProject(basePhases: 'CS,CH');
+      final sdk = h.resolveSyncFixtureToolchain(h.iphoneTarget()).sdkPath;
+      File(h.paths.join(sdk, 'usr', 'include', 'Base.h'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('');
+      write('base.h', '');
+      final products = await build('App');
+      final module = h.paths.join(products.headerPaths.first, 'Base');
+      final pods = h.paths.join(h.rootDir.path, 'Pods');
+      final args = h.processHandler.invocations.first.arguments;
+      for (final dir in [module, pods]) {
+        expect(args, containsAllInOrder(['-iquote', dir]));
+        expect(args.indexOf(dir), args.lastIndexOf(dir));
+      }
+      expect(products.headerPaths, isNot(contains(module)));
+    },
+  );
+  test('forwards Objective-C headers with #import', () async {
+    // One header is reached by its real path and through the forwarder, and
+    // has no include guard. A second #include would redefine its classes.
+    setupProject(basePhases: 'CS,CH');
+    write('Base.h', '#include <stdint.h>\n');
+    write('Shim.h', '#import <Foundation/Foundation.h>\n@interface Shim\n@end');
+    final products = await build('App');
+    String header(String module, String name) => File(
+      h.paths.join(products.headerPaths.first, module, name),
+    ).readAsStringSync();
+    expect(header('Plugin', 'Shim.h'), startsWith('#import "'));
+    expect(header('Base', 'Base.h'), startsWith('#include "'));
+  });
+  test('USE_HEADERMAP=NO searches only declared header paths', () async {
+    // BoringSSL's time.h would otherwise shadow the SDK's <time.h>.
+    setupProject(
+      extraSettings: r'''
+USE_HEADERMAP = NO
+USER_HEADER_SEARCH_PATHS = "$(PODS_ROOT)/Plugin/src"
+''',
+    );
+    final products = await build('App');
+    final module = h.paths.join(products.headerPaths.first, 'Plugin');
+    final pods = h.paths.join(h.rootDir.path, 'Pods');
+    final args = h.processHandler.invocations[3].arguments;
+    expect(args, isNot(contains(module)));
+    expect(args, isNot(contains(pods)));
+    expect(
+      args,
+      containsAllInOrder(['-iquote', h.paths.join(pods, 'Plugin', 'src')]),
+    );
+    expect(products.headerPaths, isNot(contains(module)));
+  });
   test("searches a pod's own headers before another pod's", () async {
     setupProject(basePhases: 'CS,CH');
     write('Base.h', '');
