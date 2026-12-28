@@ -52,7 +52,7 @@ final class ProjectRunnerSources {
     required this.usesImplicitEngine,
     required this.registersPluginsAtLaunch,
     required this.sceneDelegateHasCode,
-    this.definesSceneDelegateClass = false,
+    required this.definesSceneDelegateClass,
     this.bridgingHeader,
     this.deadCodeStripping,
     this.privateExtern,
