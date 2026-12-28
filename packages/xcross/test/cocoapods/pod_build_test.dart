@@ -395,6 +395,27 @@ $extraSettings
       endsWith('/Pods/include/Shim.h"\n'),
     );
   });
+  test(
+    'a folder shadowing an SDK header resolves quoted includes only',
+    () async {
+      // On Windows leveldb's block.h answers the SDK's <Block.h>.
+      setupProject(basePhases: 'CS,CH');
+      final sdk = h.resolveSyncFixtureToolchain(h.iphoneTarget()).sdkPath;
+      File(h.paths.join(sdk, 'usr', 'include', 'Base.h'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('');
+      write('base.h', '');
+      final products = await build('App');
+      final module = h.paths.join(products.headerPaths.first, 'Base');
+      final pods = h.paths.join(h.rootDir.path, 'Pods');
+      final args = h.processHandler.invocations.first.arguments;
+      for (final dir in [module, pods]) {
+        expect(args, containsAllInOrder(['-iquote', dir]));
+        expect(args.indexOf(dir), args.lastIndexOf(dir));
+      }
+      expect(products.headerPaths, isNot(contains(module)));
+    },
+  );
   test('forwards Objective-C headers with #import', () async {
     // One header is reached by its real path and through the forwarder, and
     // has no include guard. A second #include would redefine its classes.

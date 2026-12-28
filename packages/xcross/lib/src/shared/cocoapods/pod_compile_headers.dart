@@ -26,6 +26,7 @@ String? _prepareHeaders(
   List<PbxCopyFilesPhase> copyPhases,
   String? moduleMap,
   bool swift, {
+  required Set<String> sdkHeaders,
   required bool distribution,
 }) {
   final dir = paths.join(include, module);
@@ -54,8 +55,15 @@ String? _prepareHeaders(
   final exposed = <String>[];
   for (final header in headers) {
     if (header.role == PbxHeaderRole.private) continue;
+    final name = paths.basename(header.resolvedPath);
+    // Xcode does not copy project headers. Tolerate imports of them, unless
+    // that would keep the whole folder from being searched for <Name.h>.
+    if (header.role == PbxHeaderRole.project &&
+        sdkHeaders.contains(name.toLowerCase())) {
+      continue;
+    }
     forward(header.resolvedPath);
-    exposed.add(paths.basename(header.resolvedPath));
+    exposed.add(name);
   }
   // With header_mappings_dir, CocoaPods copies public headers into nested
   // folders and its umbrella imports them by that path. Last, so they win over

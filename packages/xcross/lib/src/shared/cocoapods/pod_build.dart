@@ -79,6 +79,15 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
   final maps = [...binaries.moduleMaps];
   final frameworks = {...frameworkSearchPaths, ...binaries.frameworkPaths};
   final sdk = compiler.toolchain.buildPlatform.sdkName;
+  final sdkHeaders = _headerNames(
+    fs,
+    paths,
+    paths.join(compiler.toolchain.sdkPath, 'usr', 'include'),
+  );
+  // A pod header named like the SDK's must not answer <time.h>, or the SDK
+  // modules import the pod's and become cyclic.
+  bool shadowsSdk(String dir) =>
+      _headerNames(fs, paths, dir).any(sdkHeaders.contains);
   final flags = <String>[];
   final linkedFrameworks = <String>{};
   var usesCpp = false;
@@ -210,16 +219,28 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
       project.copyFilesPhasesForTarget(id, paths: paths),
       settings['MODULEMAP_FILE'],
       swift.isNotEmpty,
+      sdkHeaders: sdkHeaders,
       distribution: distribution,
     );
-    // The implicit folders below stand in for Xcode's header maps. A pod that
-    // turns those off may name a header like the SDK's: BoringSSL's time.h in
-    // -I would shadow <time.h> and make the SDK modules cyclic. Give it only
-    // the search paths it declares, and keep its folder from its dependents.
+    // The implicit folders stand in for Xcode's header maps, so a pod that
+    // turns those off gets only the search paths it declares. Folders that
+    // shadow the SDK resolve quoted includes only.
     final headerMap = settings['USE_HEADERMAP'] != 'NO';
+    final moduleDir = paths.join(include, module);
+    final quoted = <String>{};
+    final ownDirs = <String>{};
+    if (headerMap) {
+      for (final dir in {
+        moduleDir,
+        for (final s in sources) paths.dirname(s),
+        for (final h in podHeaders) paths.dirname(h.resolvedPath),
+      }) {
+        (shadowsSdk(dir) ? quoted : ownDirs).add(dir);
+      }
+    }
     if (map != null) {
       maps.add(map);
-      if (headerMap) flattened.add(paths.join(include, module));
+      if (ownDirs.contains(moduleDir)) flattened.add(moduleDir);
     }
     final prefix = settings['GCC_PREFIX_HEADER'];
     final cFlags = _compileFlags(list('OTHER_CFLAGS'));
@@ -258,16 +279,16 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
         objcArcEnabled: settings['CLANG_ENABLE_OBJC_ARC'] != 'NO',
         headerSearchPaths: {
           ...headers,
-          if (headerMap) paths.join(include, module),
+          if (ownDirs.contains(moduleDir)) moduleDir,
           paths.join(root, 'Headers', 'Private', name),
           ...search('HEADER_SEARCH_PATHS'),
-          if (headerMap) ...[
-            for (final s in sources) paths.dirname(s),
-            for (final h in podHeaders) paths.dirname(h.resolvedPath),
-          ],
+          ...ownDirs,
           ...flattened,
         }.toList(),
-        userHeaderSearchPaths: search('USER_HEADER_SEARCH_PATHS'),
+        userHeaderSearchPaths: {
+          ...search('USER_HEADER_SEARCH_PATHS'),
+          ...quoted,
+        }.toList(),
         frameworkSearchPaths: frameworks.toList(),
         swiftIncludePaths: [modulesDir, ...search('SWIFT_INCLUDE_PATHS')],
         moduleMapFiles: [...maps],
@@ -337,6 +358,21 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
     modules: modules,
     linkFlags: [...flags, if (usesCpp && !flags.contains('-lc++')) '-lc++'],
   );
+}
+
+// Lowercase on every host, because Windows finds block.h for <Block.h>.
+Set<String> _headerNames(
+  HostFileSystemInterface fs,
+  p.Context paths,
+  String dir,
+) {
+  final directory = fs.directory(dir);
+  if (!directory.existsSync()) return const {};
+  return {
+    for (final entry in directory.listSync())
+      if (paths.extension(entry.path) == '.h')
+        paths.basename(entry.path).toLowerCase(),
+  };
 }
 
 // CocoaPods writes a podspec's compiler_flags on individual PBXBuildFiles.
