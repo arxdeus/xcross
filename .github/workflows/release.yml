@@ -377,6 +377,8 @@ jobs:
   # Authenticode signing through SignPath, see docs/code-signing-policy.md.
   # Off until the SIGNPATH_ORGANIZATION_ID repository variable is set.
   # Package publication does not wait for signing; GitHub release and website do.
+  # On a release tag, signing failure falls back to unsigned Windows binaries
+  # instead of failing the release pipeline.
   # A manual run on main uses the test certificate and publishes nothing.
   sign-windows:
     name: Sign Windows executables
@@ -385,9 +387,11 @@ jobs:
       !cancelled() && needs.build-windows.result == 'success' &&
       (needs.verify-release.result == 'success' ||
        (github.event_name == 'workflow_dispatch' && vars.SIGNPATH_ORGANIZATION_ID != ''))
+    continue-on-error: ${{ github.event_name == 'push' }}
     runs-on: windows-2022
     timeout-minutes: 30
     outputs:
+      signed: ${{ steps.signed.outcome == 'success' && steps.signed.outputs.artifact-id != '' }}
       artifact: ${{ steps.signed.outputs.artifact-id }}
     permissions:
       actions: read
@@ -517,6 +521,10 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+      - name: Warn on signing failure
+        if: failure() && github.event_name == 'push'
+        run: Write-Host '::warning::Windows signing failed; release will fall back to unsigned Windows binaries.'
+
   packages:
     needs: verify-release
     permissions:
@@ -529,6 +537,9 @@ jobs:
   release:
     name: Publish GitHub release
     needs: [verify-release, sign-windows]
+    if: >-
+      !cancelled() && needs.verify-release.result == 'success' &&
+      needs.sign-windows.result != 'cancelled'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -550,16 +561,8 @@ jobs:
           path: dist
           merge-multiple: true
 
-      # Fails when signing is on but its artifact is missing, so a release
-      # never falls back to unsigned Windows executables.
-      - name: Require signed Windows artifact
-        if: vars.SIGNPATH_ORGANIZATION_ID != ''
-        env:
-          ARTIFACT_ID: ${{ needs.sign-windows.outputs.artifact }}
-        run: test -n "$ARTIFACT_ID"
-
       - name: Download signed Windows archives
-        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        if: needs.sign-windows.outputs.signed == 'true' && needs.sign-windows.outputs.artifact != ''
         # v8
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
@@ -567,8 +570,14 @@ jobs:
           path: dist
           merge-multiple: true
 
+      - name: Report unsigned Windows fallback
+        if: >-
+          vars.SIGNPATH_ORGANIZATION_ID != '' &&
+          (needs.sign-windows.outputs.signed != 'true' || needs.sign-windows.outputs.artifact == '')
+        run: echo '::warning::Windows signing did not produce verified signed archives; publishing unsigned Windows binaries.'
+
       - name: Download unsigned Windows archives
-        if: vars.SIGNPATH_ORGANIZATION_ID == ''
+        if: needs.sign-windows.outputs.signed != 'true' || needs.sign-windows.outputs.artifact == ''
         # v8
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:

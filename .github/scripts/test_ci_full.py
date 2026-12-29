@@ -156,14 +156,15 @@ class ReleaseGraphTest(unittest.TestCase):
         sign = self.jobs['sign-windows']
         self.assertIn('needs: [build-windows, verify-release]\n', sign)
         self.assertIn("needs.verify-release.result == 'success'", sign)
+        self.assertIn("continue-on-error: ${{ github.event_name == 'push' }}\n", sign)
         self.assertIn('wait-for-completion: false\n', sign)
         self.assertIn('REQUEST_ID: ${{ steps.signpath.outputs.signing-request-id }}', sign)
         self.assertRegex(sign, r'signpath/github-action-submit-signing-request@[0-9a-f]{40}\n')
         self.assertIn("github.event_name == 'push' && 'release-signing' || 'test-signing'", sign)
         self.assertIn('name: signed-xcross-windows\n', sign)
+        self.assertIn("signed: ${{ steps.signed.outcome == 'success' && steps.signed.outputs.artifact-id != '' }}", sign)
         self.assertIn('artifact: ${{ steps.signed.outputs.artifact-id }}', sign)
         self.assertEqual(self.release.count('secrets.SIGNPATH_APPROVER_TOKEN'), 1)
-        self.assertNotIn('continue-on-error', sign)
         stages = [
             'gh attestation verify "unsigned/$asset"',
             'signpath/github-action-submit-signing-request@',
@@ -184,18 +185,19 @@ class ReleaseGraphTest(unittest.TestCase):
         self.assertFalse((WORKFLOWS / 'signpath-complete.yml').exists())
         release = self.jobs['release']
         self.assertNotIn('SIGNPATH_APPROVER_TOKEN', release)
+        self.assertIn("needs.verify-release.result == 'success'", release)
+        self.assertIn("needs.sign-windows.result != 'cancelled'", release)
         stages = [
             'pattern: release-xcross-linux-*',
-            'ARTIFACT_ID: ${{ needs.sign-windows.outputs.artifact }}',
+            "if: needs.sign-windows.outputs.signed == 'true' && needs.sign-windows.outputs.artifact != ''",
             'artifact-ids: ${{ needs.sign-windows.outputs.artifact }}',
+            "if: needs.sign-windows.outputs.signed != 'true' || needs.sign-windows.outputs.artifact == ''",
             'pattern: release-xcross-windows-*',
             'gh attestation verify "dist/$asset"',
             'gh release create "$RELEASE_TAG"',
         ]
         offsets = [release.index(step) for step in stages]
         self.assertEqual(offsets, sorted(offsets))
-        self.assertIn("if: vars.SIGNPATH_ORGANIZATION_ID != ''", release)
-        self.assertIn("if: vars.SIGNPATH_ORGANIZATION_ID == ''", release)
 
     def test_no_outage_flags_or_cancellation_holds(self):
         for workflow in (HEADER + JOBS, self.release):
