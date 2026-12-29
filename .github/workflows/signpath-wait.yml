@@ -17,7 +17,8 @@ permissions: {}
 
 # GitHub waits BEFORE assigning a runner. Configure the wait timers under
 # Settings > Environments (see .signpath/README.md). Only a pending request
-# schedules another check. Keep this in the original tag run for pub.dev OIDC.
+# schedules another check. Keep the tag identity for signed attestations.
+# Check frequently for six hours, then every six hours, then daily for a week.
 jobs:
   first:
     environment: &short
@@ -125,6 +126,100 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     outputs: *result
+    steps: *probe
+
+  hour6:
+    needs: ninth
+    if: needs.ninth.outputs.state != 'Completed'
+    environment: *hour
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs: *result
+    steps: *probe
+
+  hour12:
+    needs: hour6
+    if: needs.hour6.outputs.state != 'Completed'
+    environment: &six-hours
+      name: signpath-360m
+      deployment: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs: *result
+    steps: *probe
+
+  hour18:
+    needs: hour12
+    if: needs.hour12.outputs.state != 'Completed'
+    environment: *six-hours
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs: *result
+    steps: *probe
+
+  day1:
+    needs: hour18
+    if: needs.hour18.outputs.state != 'Completed'
+    environment: *six-hours
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs: *result
+    steps: *probe
+
+  day2:
+    needs: day1
+    if: needs.day1.outputs.state != 'Completed'
+    environment: &daily
+      name: signpath-1440m
+      deployment: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs: *result
+    steps: *probe
+
+  day3:
+    needs: day2
+    if: needs.day2.outputs.state != 'Completed'
+    environment: *daily
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs: *result
+    steps: *probe
+
+  day4:
+    needs: day3
+    if: needs.day3.outputs.state != 'Completed'
+    environment: *daily
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs: *result
+    steps: *probe
+
+  day5:
+    needs: day4
+    if: needs.day4.outputs.state != 'Completed'
+    environment: *daily
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs: *result
+    steps: *probe
+
+  day6:
+    needs: day5
+    if: needs.day5.outputs.state != 'Completed'
+    environment: *daily
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs: *result
+    steps: *probe
+
+  day7:
+    needs: day6
+    if: needs.day6.outputs.state != 'Completed'
+    environment: *daily
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs: *result
     steps:
       - *read-status
       - name: Stop if the approval window elapsed
@@ -134,7 +229,8 @@ jobs:
           exit 1
 
   verdict:
-    needs: [first, second, third, fourth, fifth, sixth, seventh, eighth, ninth]
+    needs: [first, second, third, fourth, fifth, sixth, seventh, eighth, ninth,
+            hour6, hour12, hour18, day1, day2, day3, day4, day5, day6, day7]
     if: ${{ !cancelled() && !failure() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2

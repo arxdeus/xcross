@@ -375,7 +375,7 @@ jobs:
     uses: ./.github/workflows/ci-release-preflight.yml
 
   # Authenticode signing through SignPath, see docs/code-signing-policy.md.
-  # Submit once, then release the runner while the approver reviews the tag.
+  # Release, package publication and website deployment never wait for signing.
   # A manual run on main uses the test certificate and publishes nothing.
   submit-windows:
     name: Request Windows signatures
@@ -494,6 +494,8 @@ jobs:
       needs.await-signatures.result == 'success' && needs.await-signatures.outputs.ready == 'true'
     runs-on: windows-2022
     timeout-minutes: 20
+    outputs:
+      artifact: ${{ steps.signed.outputs.artifact-id }}
     permissions:
       actions: read
       contents: read
@@ -525,7 +527,7 @@ jobs:
             -RequireTrusted:($env:IS_RELEASE -eq 'true')
 
       # Signing changes the digests, so the signed archives need their own
-      # attestation. The release job verifies it.
+      # attestation. The replacement job verifies it before changing the release.
       - name: Attest signed archives
         if: github.event_name == 'push'
         # v4.1.1
@@ -534,6 +536,7 @@ jobs:
           subject-path: signed/*.zip
 
       - name: Upload signed archives
+        id: signed
         # v7
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
@@ -542,19 +545,8 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  # The tag could have moved while SignPath was pending. Recheck it using main.
-  publish-gate:
-    needs: [verify-release, submit-windows, sign-windows]
-    if: >-
-      !cancelled() && needs.verify-release.result == 'success' &&
-      needs.submit-windows.result == 'success' &&
-      ((vars.SIGNPATH_ORGANIZATION_ID == '' && needs.submit-windows.outputs.request == '' && needs.sign-windows.result == 'skipped') ||
-       (vars.SIGNPATH_ORGANIZATION_ID != '' && needs.sign-windows.result == 'success'))
-    uses: ./.github/workflows/ci-release-preflight.yml
-
   packages:
-    needs: publish-gate
-    if: "!cancelled() && needs.publish-gate.result == 'success'"
+    needs: verify-release
     permissions:
       contents: read
       id-token: write
@@ -564,8 +556,9 @@ jobs:
 
   release:
     name: Publish GitHub release
-    needs: publish-gate
-    if: "!cancelled() && needs.publish-gate.result == 'success'"
+    outputs:
+      release-id: ${{ steps.publish.outputs.id }}
+    needs: verify-release
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -579,27 +572,20 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Download binaries
+      - &originals
+        name: Download binaries
         # v8
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
-          pattern: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' && 'release-xcross-linux-*' || 'release-xcross-*' }}
+          pattern: release-xcross-*
           path: dist
           merge-multiple: true
-
-      # Never stage unsigned Windows archives when signing is on.
-      - name: Download signed Windows archives
-        if: vars.SIGNPATH_ORGANIZATION_ID != ''
-        # v8
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
-        with:
-          name: signed-xcross-windows
-          path: dist
 
       # Gate: refuse to publish anything that is not provably the output of
       # this workflow, built from this commit. A hand-uploaded or swapped
       # artifact has no matching attestation and fails here.
-      - name: Verify build provenance of downloaded artifacts
+      - &verify-originals
+        name: Verify build provenance of downloaded artifacts
         env:
           SOURCE_DIGEST: ${{ github.sha }}
           SOURCE_REF: ${{ github.ref }}
@@ -647,6 +633,7 @@ jobs:
           --title title.txt
 
       - name: Create and publish release
+        id: publish
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
@@ -663,6 +650,9 @@ jobs:
             dist/SHA256SUMS.txt \
             --title "$(cat title.txt)" \
             --notes-file notes.md
+          release_id=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" --jq '.id')
+          [[ "$release_id" =~ ^[1-9][0-9]*$ ]]
+          echo "id=$release_id" >> "$GITHUB_OUTPUT"
 
       # `uses: arxdeus/xcross@v2` (action.yml) follows the newest v2 release.
       # GITHUB_TOKEN may not move a ref across commits that change
@@ -700,8 +690,7 @@ jobs:
           fi
           echo "$major -> $GITHUB_SHA ($RELEASE_TAG)"
 
-  # Runs only once everything above succeeded: binaries built and attested,
-  # the GitHub release published for the pushed tag. Rebuilds xcross.sh from
+  # Once the GitHub release is published, rebuild xcross.sh from
   # the website skeleton (arxdeus/xcross_website) plus docs/ at this tag.
   website:
     name: Publish xcross.sh
@@ -714,3 +703,51 @@ jobs:
       ref: ${{ github.sha }}
     secrets:
       XCROSS_WEBSITE_DEPLOY_KEY: ${{ secrets.XCROSS_WEBSITE_DEPLOY_KEY }}
+
+  # Keep the original run's tag identity for both attestations. Never publish
+  # test signatures, and never repeat package publication or website deployment.
+  replace-windows:
+    name: Replace Windows archives and checksums
+    needs: [release, sign-windows]
+    if: >-
+      !cancelled() && github.event_name == 'push' &&
+      needs.release.result == 'success' && needs.sign-windows.result == 'success' &&
+      needs.release.outputs.release-id != '' && needs.sign-windows.outputs.artifact != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      attestations: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_ID: ${{ needs.release.outputs.release-id }}
+    steps:
+      # Always use the current protected policy, even for an older release.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - *originals
+      - *verify-originals
+      - name: Download signed Windows archives
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          artifact-ids: ${{ needs.sign-windows.outputs.artifact }}
+          merge-multiple: true
+          path: signed
+      - name: Verify provenance of both signed archives
+        run: |
+          set -euo pipefail
+          for asset in xcross-windows-x64.zip xcross-windows-arm64.zip; do
+            gh attestation verify "signed/$asset" \
+              --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+              --source-digest "$GITHUB_SHA" \
+              --source-ref "$GITHUB_REF" \
+              --deny-self-hosted-runners
+          done
+      - name: Recheck the live tag and protected main ancestry after approval
+        run: python3 -I .github/scripts/verify_release_ci.py
+      - name: Stage and verify replacements before swapping public names
+        run: python3 -I .github/scripts/replace_windows_assets.py
