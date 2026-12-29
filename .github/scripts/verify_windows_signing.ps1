@@ -39,6 +39,9 @@ try {
     Expand-Archive (Join-Path $Signed "$asset.zip") $after
     $old = Get-Files $before
     $new = Get-Files $after
+    foreach ($name in $executables) {
+      if (-not $new.ContainsKey($name)) { throw "${asset}: $name is missing" }
+    }
     $difference = Compare-Object @($old.Keys) @($new.Keys)
     if ($difference) {
       throw "${asset}: signing changed the file list: $($difference.InputObject)"
@@ -65,11 +68,6 @@ try {
   }
 
   # The runner is x64. A signed executable must still find its AOT snapshot.
-  foreach ($name in $executables) {
-    if (-not (Test-Path (Join-Path $work "xcross-windows-x64/signed/$name"))) {
-      throw "xcross-windows-x64: $name is missing"
-    }
-  }
   & (Join-Path $work 'xcross-windows-x64/signed/bin/xcross.exe') --help | Out-Null
   if ($LASTEXITCODE -ne 0) { throw 'signed xcross.exe --help failed' }
 } finally {

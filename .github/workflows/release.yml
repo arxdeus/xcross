@@ -375,24 +375,24 @@ jobs:
     uses: ./.github/workflows/ci-release-preflight.yml
 
   # Authenticode signing through SignPath, see docs/code-signing-policy.md.
-  # Off until the SIGNPATH_ORGANIZATION_ID repository variable is set. A tag
-  # waits here for a manual approval in SignPath, after all tests have passed.
+  # Submit once, then release the runner while the approver reviews the tag.
   # A manual run on main uses the test certificate and publishes nothing.
-  sign-windows:
-    name: Sign Windows executables
+  submit-windows:
+    name: Request Windows signatures
     needs: [build-windows, verify-release]
     if: >-
       !cancelled() && needs.build-windows.result == 'success' &&
       (needs.verify-release.result == 'success' ||
        (github.event_name == 'workflow_dispatch' && vars.SIGNPATH_ORGANIZATION_ID != ''))
-    runs-on: windows-2022
-    # The wait for approval below plus time to download, check and attest.
-    timeout-minutes: 350
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      request: ${{ steps.signpath.outputs.signing-request-id }}
+      artifact: ${{ steps.unsigned.outputs.artifact-id }}
     permissions:
       actions: read
       contents: read
-      id-token: write
-      attestations: write
+      attestations: read
     env:
       SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
       IS_RELEASE: ${{ github.event_name == 'push' }}
@@ -400,13 +400,7 @@ jobs:
     steps:
       - name: Report disabled signing
         if: env.SIGNPATH_ORGANIZATION_ID == ''
-        run: Write-Host '::warning::SIGNPATH_ORGANIZATION_ID is not set. Windows executables stay unsigned.'
-
-      - name: Checkout
-        if: env.SIGNPATH_ORGANIZATION_ID != ''
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
+        run: echo '::warning::SIGNPATH_ORGANIZATION_ID is not set. Windows executables stay unsigned.'
 
       - name: Download unsigned archives
         if: env.SIGNPATH_ORGANIZATION_ID != ''
@@ -458,6 +452,7 @@ jobs:
           fi
 
       - name: Sign with SignPath
+        id: signpath
         if: env.SIGNPATH_ORGANIZATION_ID != ''
         # v3.3
         uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb
@@ -467,16 +462,63 @@ jobs:
           project-slug: xcross
           signing-policy-slug: ${{ github.event_name == 'push' && 'release-signing' || 'test-signing' }}
           github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
-          wait-for-completion: true
-          # Five hours to approve. Re-run the failed job after a timeout.
-          wait-for-completion-timeout-in-seconds: 18000
-          output-artifact-directory: signed
+          wait-for-completion: false
           parameters: |
             version: ${{ toJSON(steps.version.outputs.value) }}
 
-      - name: Verify signed archives
+      - name: Link to the signing request
         if: env.SIGNPATH_ORGANIZATION_ID != ''
+        env:
+          REQUEST: ${{ steps.signpath.outputs.signing-request-id }}
+          URL: ${{ steps.signpath.outputs.signing-request-web-url }}
+        run: |
+          test -n "$REQUEST"
+          echo "[Review both Windows packages in SignPath]($URL)" >> "$GITHUB_STEP_SUMMARY"
+
+  await-signatures:
+    needs: submit-windows
+    if: >-
+      !cancelled() && needs.submit-windows.result == 'success' &&
+      vars.SIGNPATH_ORGANIZATION_ID != ''
+    uses: ./.github/workflows/signpath-wait.yml
+    with:
+      request: ${{ needs.submit-windows.outputs.request }}
+    secrets:
+      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+
+  sign-windows:
+    name: Verify Windows signatures
+    needs: [submit-windows, await-signatures]
+    if: >-
+      !cancelled() && needs.submit-windows.result == 'success' &&
+      needs.await-signatures.result == 'success' && needs.await-signatures.outputs.ready == 'true'
+    runs-on: windows-2022
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Download the exact signing input
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          artifact-ids: ${{ needs.submit-windows.outputs.artifact }}
+          merge-multiple: true
+          path: unsigned
+      - name: Download the completed request
+        env:
+          REQUEST_ID: ${{ needs.submit-windows.outputs.request }}
+          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+        run: python -I .github/scripts/download_signpath.py
+      - name: Verify signed archives
         shell: pwsh
+        env:
+          IS_RELEASE: ${{ github.event_name == 'push' }}
         run: |
           .github/scripts/verify_windows_signing.ps1 `
             -Unsigned unsigned -Signed signed `
@@ -485,14 +527,13 @@ jobs:
       # Signing changes the digests, so the signed archives need their own
       # attestation. The release job verifies it.
       - name: Attest signed archives
-        if: env.SIGNPATH_ORGANIZATION_ID != '' && env.IS_RELEASE == 'true'
+        if: github.event_name == 'push'
         # v4.1.1
         uses: actions/attest-build-provenance@0f67c3f4856b2e3261c31976d6725780e5e4c373
         with:
           subject-path: signed/*.zip
 
       - name: Upload signed archives
-        if: env.SIGNPATH_ORGANIZATION_ID != ''
         # v7
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
@@ -501,8 +542,19 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # The tag could have moved while SignPath was pending. Recheck it using main.
+  publish-gate:
+    needs: [verify-release, submit-windows, sign-windows]
+    if: >-
+      !cancelled() && needs.verify-release.result == 'success' &&
+      needs.submit-windows.result == 'success' &&
+      ((vars.SIGNPATH_ORGANIZATION_ID == '' && needs.submit-windows.outputs.request == '' && needs.sign-windows.result == 'skipped') ||
+       (vars.SIGNPATH_ORGANIZATION_ID != '' && needs.sign-windows.result == 'success'))
+    uses: ./.github/workflows/ci-release-preflight.yml
+
   packages:
-    needs: [verify-release, sign-windows]
+    needs: publish-gate
+    if: "!cancelled() && needs.publish-gate.result == 'success'"
     permissions:
       contents: read
       id-token: write
@@ -512,7 +564,8 @@ jobs:
 
   release:
     name: Publish GitHub release
-    needs: [verify-release, sign-windows]
+    needs: publish-gate
+    if: "!cancelled() && needs.publish-gate.result == 'success'"
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -530,12 +583,11 @@ jobs:
         # v8
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
-          pattern: release-xcross-*
+          pattern: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' && 'release-xcross-linux-*' || 'release-xcross-*' }}
           path: dist
           merge-multiple: true
 
-      # Replaces the unsigned Windows archives. Fails when signing is on but
-      # its artifact is missing, so a release never falls back to unsigned.
+      # Never stage unsigned Windows archives when signing is on.
       - name: Download signed Windows archives
         if: vars.SIGNPATH_ORGANIZATION_ID != ''
         # v8
@@ -654,6 +706,7 @@ jobs:
   website:
     name: Publish xcross.sh
     needs: release
+    if: "!cancelled() && needs.release.result == 'success'"
     permissions:
       contents: write
     uses: ./.github/workflows/website.yml
