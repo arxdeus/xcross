@@ -258,3 +258,5 @@
           label: What is stored where
         - hash: network-endpoints
           label: Network endpoints
+    - slug: code-signing-policy
+      label: Code signing policy

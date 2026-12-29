@@ -13,6 +13,8 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/update/semver.dart';
 
+import 'windows_version_info.dart';
+
 // Release builds inject these with -D; see release.yml.
 // ignore: do_not_use_environment
 const _encodedVersion = String.fromEnvironment(
@@ -151,6 +153,23 @@ Future<int> buildXcross({
         final ownedByXcrun = p.basename(entity.path).contains('dartaotxcrun');
         if (!ownedByXcrun && File(target).existsSync()) continue;
         await entity.copy(target);
+      }
+    }
+    if (runner.host.name == 'windows') {
+      for (final (name, description) in const [
+        ('xcross.exe', 'Build and run iOS apps without a Mac'),
+        ('xcrun.exe', 'xcrun shim for xcross'),
+      ]) {
+        final file = File(p.join(xcrossBuild, 'bundle', 'bin', name));
+        await file.writeAsBytes(
+          stampWindowsVersionInfo(
+            await file.readAsBytes(),
+            fileName: name,
+            description: description,
+            version: version,
+          ),
+          flush: true,
+        );
       }
     }
     if (bundleMacros) {

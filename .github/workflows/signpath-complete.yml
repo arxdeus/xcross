@@ -1,0 +1,47 @@
+name: Collect signed Windows archives
+
+# SignPath posts its completion webhook to the GitHub Pages build endpoint, the
+# only GitHub API that accepts the fixed SignPath payload. That rebuilds the
+# unchanged site and starts this workflow.
+on:
+  workflow_run:
+    # GitHub names its own Pages workflow either way. A finished release is
+    # checked too, in case the approval arrived while it was still running.
+    workflows: [pages-build-deployment, pages build and deployment, Release xcross]
+    types: [completed]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: signpath-complete
+  cancel-in-progress: false
+
+jobs:
+  resume:
+    name: Resume approved releases
+    if: >-
+      vars.SIGNPATH_ORGANIZATION_ID != '' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      (github.event_name == 'workflow_dispatch' ||
+       github.event.workflow_run.head_repository.id == github.event.repository.id)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/scripts/signpath_complete.py
+      - name: Re-run signature collection for completed requests
+        run: python3 -I .github/scripts/signpath_complete.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          TRIGGER: ${{ github.event.workflow_run.path }}

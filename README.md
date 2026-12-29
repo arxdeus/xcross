@@ -82,6 +82,12 @@ gh attestation verify xcross-linux-x64.tar.gz \
   --source-digest <commit-sha-from-the-release-notes>
 ```
 
+### Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). Windows releases through 2.4.2 have no Authenticode signatures. See the [Code signing policy](docs/code-signing-policy.md) for team roles, signature checks and privacy.
+
+To remove xcross, see [Uninstall](docs/installation.md#uninstall).
+
 ### Updating
 
 ```sh
