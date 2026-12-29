@@ -6,7 +6,7 @@ description: Who may sign the Windows release of xcross, what the signature cove
 This page covers the Authenticode signature of xcross itself. For signing the iOS apps you build, see [Code signing](code-signing.md).
 
 > [!NOTE]
-> xcross is applying for a certificate. Releases up to 2.4.2 are not signed. [Build provenance](installation.md#verify-a-release) covers every release, signed or not.
+> Windows releases through 2.4.2 have no Authenticode signatures. [Build provenance](installation.md#verify-a-release) covers every release, signed or not.
 
 Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
 
@@ -17,7 +17,7 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 | Committers and reviewers | [arxdeus](https://github.com/arxdeus) |
 | Approvers                | [arxdeus](https://github.com/arxdeus) |
 
-Changes from anyone else arrive as pull requests and are reviewed by a committer before they are merged. Every release needs a manual approval before it is signed.
+Changes from anyone else arrive as pull requests and are reviewed by a committer before they are merged. For each release, GitHub Actions submits one signing request covering both Windows architectures. Once the approver confirms that request in SignPath, signing, verification and publication proceed automatically.
 
 ## What is signed
 
