@@ -156,8 +156,8 @@ class ReleaseGraphTest(unittest.TestCase):
         self.assertIn("needs.verify-release.result == 'success'", submit)
         self.assertIn('wait-for-completion: false', submit)
         self.assertIn('request: ${{ steps.signpath.outputs.signing-request-id }}', submit)
-        self.assertIn('request: ${{ needs.submit-windows.outputs.request }}', self.jobs['await-signatures'])
-        self.assertIn("needs.await-signatures.outputs.ready == 'true'", sign)
+        self.assertIn('name: signpath-request-${{ steps.signpath.outputs.signing-request-id }}', submit)
+        self.assertIn("needs.signature-status.outputs.ready == 'true'", sign)
         self.assertIn('REQUEST_ID: ${{ needs.submit-windows.outputs.request }}', sign)
         self.assertIn('artifact-ids: ${{ needs.submit-windows.outputs.artifact }}', sign)
         self.assertLess(sign.index('download_signpath.py'), sign.index('verify_windows_signing.ps1'))
@@ -190,26 +190,26 @@ class ReleaseGraphTest(unittest.TestCase):
         offsets = [replace.index(step) for step in stages]
         self.assertEqual(offsets, sorted(offsets))
 
-    def test_approval_window_and_early_completion(self):
-        wait = (WORKFLOWS / 'signpath-wait.yml').read_text()
-        probes, verdict = wait.split('\n  verdict:')
-        names = re.findall(r'^  (\w+):$', probes.split('\njobs:')[1], re.M)
-        self.assertEqual(re.search(r'needs: \[(.*?)\]', verdict, re.S)[1].replace(',', ' ').split(), names)
-        for prev in names[:-1]:
-            self.assertIn(f"needs: {prev}\n    if: needs.{prev}.outputs.state != 'Completed'", probes)
-        anchors = dict(re.findall(r'environment: &(\S+)\n      name: signpath-(\d+)m', probes))
-        delays = [int(anchors[key] if key else minutes) for key, minutes in re.findall(
-            r'environment:(?: \*(\S+)|(?: &\S+)?\s+name: signpath-(\d+)m)', probes)]
-        self.assertEqual(delays, [5, 5, 10, 10, 30] + [60] * 5 + [360] * 3 + [1440] * 6)
-        self.assertEqual(sum(delays), 7 * 24 * 60)
+    def test_webhook_resumes_the_original_run_without_polling(self):
+        self.assertNotIn('environment:', self.release)
+        self.assertFalse((WORKFLOWS / 'signpath-wait.yml').exists())
+        complete = (WORKFLOWS / 'signpath-complete.yml').read_text()
+        self.assertNotIn('schedule:', complete)
+        self.assertNotIn('sleep ', complete)
+        self.assertIn('workflows: [pages-build-deployment, pages build and deployment, Release xcross]', complete)
+        self.assertIn('  workflow_dispatch:\n', complete)
+        self.assertIn("github.ref == 'refs/heads/main' && github.ref_protected", complete)
+        self.assertIn('ref: refs/heads/main\n', complete)
+        script = (WORKFLOWS.parent / 'scripts/signpath_complete.py').read_text()
+        for constant, job in (('STATUS', 'signature-status'), ('VERIFY', 'sign-windows'), ('REPLACE', 'replace-windows')):
+            name = re.search(rf"^{constant} = '(.*)'$", script, re.M)[1]
+            self.assertIn(f'    name: {name}\n', self.jobs[job])
 
     def test_signpath_probe_is_read_only_and_fails_closed(self):
-        wait = (WORKFLOWS / 'signpath-wait.yml').read_text()
-        self.assertNotIn('sleep ', wait)
-        self.assertNotIn('continue-on-error', wait)
-        self.assertIn("if: steps.check.outputs.state != 'Completed'", wait)
-        self.assertIn("contains(needs.*.outputs.state, 'Completed')", wait)
-        script = textwrap.dedent(wait.split('        run: |\n')[1].split('\n\n')[0])
+        status_job = self.jobs['signature-status']
+        self.assertNotIn('sleep ', status_job)
+        self.assertNotIn('continue-on-error', status_job)
+        script = textwrap.dedent(status_job.split('        run: |\n')[1])
         request = '12345678-4321-1234-5678-abcdef123456'
         stub = '''curl() {
           [[ "${!#}" == "https://app.signpath.io/Api/v1/$ORG/SigningRequests/$REQUEST/Status" ]] || return 1
@@ -228,7 +228,8 @@ class ReleaseGraphTest(unittest.TestCase):
                                                  GITHUB_OUTPUT=str(output), REPLY_JSON=json.dumps(data)))
                 ok = status in ('WaitingForApproval', 'InProgress', 'Completed')
                 self.assertEqual(result.returncode == 0, ok, result.stderr)
-                self.assertEqual(output.read_text(), f'state={status}\n' if ok else '')
+                ready = 'true' if status == 'Completed' else 'false'
+                self.assertEqual(output.read_text(), f'ready={ready}\n' if ok else '')
 
     def test_no_outage_flags_or_cancellation_holds(self):
         for workflow in (HEADER + JOBS, self.release):

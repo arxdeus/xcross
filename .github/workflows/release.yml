@@ -473,25 +473,62 @@ jobs:
           URL: ${{ steps.signpath.outputs.signing-request-web-url }}
         run: |
           test -n "$REQUEST"
+          echo "$REQUEST" > signpath-request.txt
           echo "[Review both Windows packages in SignPath]($URL)" >> "$GITHUB_STEP_SUMMARY"
 
-  await-signatures:
+      # The webhook carries no run id. signpath-complete.yml finds the request
+      # of a run by the name of this artifact.
+      - name: Record the signing request
+        if: env.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: signpath-request-${{ steps.signpath.outputs.signing-request-id }}
+          path: signpath-request.txt
+          if-no-files-found: error
+
+  # Asks once and never waits: right after submission the answer is "pending"
+  # and the jobs below are skipped. The SignPath webhook makes
+  # signpath-complete.yml re-run this job, and with it everything below, in the
+  # same run. The tag, commit, outputs and artifacts stay those of the release.
+  signature-status:
+    name: Check signing status
     needs: submit-windows
     if: >-
       !cancelled() && needs.submit-windows.result == 'success' &&
-      vars.SIGNPATH_ORGANIZATION_ID != ''
-    uses: ./.github/workflows/signpath-wait.yml
-    with:
-      request: ${{ needs.submit-windows.outputs.request }}
-    secrets:
-      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+      needs.submit-windows.outputs.request != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - name: Read signing status once
+        id: check
+        env:
+          ORG: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          REQUEST: ${{ needs.submit-windows.outputs.request }}
+          TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          uuid='^[a-fA-F0-9]{8}-([a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}$'
+          [[ "$ORG" =~ $uuid && "$REQUEST" =~ $uuid && -n "$TOKEN" ]]
+          state=$(curl -fsS --max-time 20 --retry 2 --retry-max-time 60 \
+            -H "Authorization: Bearer $TOKEN" \
+            "https://app.signpath.io/Api/v1/$ORG/SigningRequests/$REQUEST/Status" |
+            jq -er --arg id "$REQUEST" 'select((.signingRequestId | ascii_downcase) == ($id | ascii_downcase)) | .status')
+          case "$state" in
+            Completed) echo 'ready=true' >> "$GITHUB_OUTPUT" ;;
+            WaitingForApproval|InProgress) echo 'ready=false' >> "$GITHUB_OUTPUT" ;;
+            Denied|Canceled|Failed) echo "::error::SignPath: $state"; exit 1 ;;
+            *) echo '::error::Unexpected SignPath response'; exit 1 ;;
+          esac
 
   sign-windows:
     name: Verify Windows signatures
-    needs: [submit-windows, await-signatures]
+    needs: [submit-windows, signature-status]
     if: >-
       !cancelled() && needs.submit-windows.result == 'success' &&
-      needs.await-signatures.result == 'success' && needs.await-signatures.outputs.ready == 'true'
+      needs.signature-status.result == 'success' && needs.signature-status.outputs.ready == 'true'
     runs-on: windows-2022
     timeout-minutes: 20
     outputs:
