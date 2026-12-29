@@ -65,7 +65,7 @@ Run `xcross --help` for the available commands and `xcross flutter doctor` or `x
 
 ## Download xcross {version}
 
-[Code signing policy]({blob}/docs/code-signing-policy.md)
+Windows archives are published unsigned. After signing, the Windows ZIPs and checksums change at the same URLs. See the [Code signing policy]({blob}/docs/code-signing-policy.md).
 
 |  File  | Platform | Checksum |
 |--------|----------|----------|
