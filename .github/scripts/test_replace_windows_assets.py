@@ -1,3 +1,7 @@
+# Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+# xcross: https://github.com/arxdeus/xcross
+# SPDX-License-Identifier: AGPL-3.0-only
+
 import hashlib
 import importlib.util
 import json
@@ -44,12 +48,25 @@ class SwapTests(unittest.TestCase):
         self.writes = []
         self.fail = None
         self.corrupt = False
-        env = patch.dict(os.environ, GITHUB_REPOSITORY='a/b', GITHUB_REF_NAME='v1.2.3',
+        env = patch.dict(os.environ, GH_TOKEN='fake', GITHUB_REPOSITORY='a/b', GITHUB_REF_NAME='v1.2.3',
                          RELEASE_ID='42', GITHUB_RUN_ID='123')
         gh = patch.object(swap.subprocess, 'check_output', self.gh)
+        https = patch.object(swap, 'HTTPSConnection')
+        self.https = https.start()
+        self.addCleanup(https.stop)
+        self.https.return_value.request.side_effect = self.upload
+        self.https.return_value.getresponse.return_value.status = 201
         for mock in (env, gh):
             mock.start()
             self.addCleanup(mock.stop)
+
+    def upload(self, method, url, body, headers):
+        self.https.assert_called_with('uploads.github.com', timeout=300)
+        self.assertEqual(headers['Authorization'], 'Bearer fake')
+        data = body.read()
+        self.assertEqual(headers['Content-Length'], str(len(data)))
+        self.assertEqual(method, 'POST')
+        self.gh(['gh', 'api', '--method', method, url, data])
 
     def gh(self, command):
         self.assertEqual(command[:3], ['gh', 'api', '--method'])
@@ -63,11 +80,12 @@ class SwapTests(unittest.TestCase):
             return json.dumps(dict(self.release, assets=assets))
         self.writes.append(method)
         if method == 'POST':
-            prefix = 'https://uploads.github.com/' + base + '/42/assets?name='
+            prefix = '/' + base + '/42/assets?name='
             self.assertTrue(url.startswith(prefix))
             name = url[len(prefix):]
             self.assertNotIn(name, dict(self.files.values()))
-            data = Path(args[args.index('--input') + 1]).read_bytes()
+            self.assertTrue(name.endswith('.tmp'))
+            data, = args
             self.files[max(self.files) + 1] = (name, b'bad' if self.corrupt else data)
         else:
             i = int(url.split('/')[-1])
@@ -82,6 +100,7 @@ class SwapTests(unittest.TestCase):
             else:
                 self.assertEqual(method, 'DELETE')
                 self.assertTrue(old.startswith('backup-123-'))
+                self.assertTrue(old.endswith('.tmp'))
                 del self.files[i]
         if len(self.writes) == self.fail:
             raise RuntimeError('lost response')
@@ -121,8 +140,8 @@ class SwapTests(unittest.TestCase):
         swap.main()
         for i, (name, data) in list(self.files.items()):
             if name == swap.SUMS:
-                self.files[i] = ('stage-123-' + name, data)
-                self.files[99] = ('backup-123-' + name, expected(False)[name])
+                self.files[i] = ('stage-123-' + name + '.tmp', data)
+                self.files[99] = ('backup-123-' + name + '.tmp', expected(False)[name])
         self.writes.clear()
         swap.main()
         self.assertEqual(self.writes, ['PATCH', 'DELETE'])

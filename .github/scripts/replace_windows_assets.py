@@ -1,3 +1,7 @@
+# Copyright (c) 2026 Artemis Kushner <hello@arxdeus.dev>
+# xcross: https://github.com/arxdeus/xcross
+# SPDX-License-Identifier: AGPL-3.0-only
+
 """Publish verified signed Windows archives without deleting live assets first."""
 
 import hashlib
@@ -8,6 +12,8 @@ import re
 import subprocess
 import sys
 import tempfile
+from contextlib import closing
+from http.client import HTTPSConnection
 
 
 LINUX = ('xcross-linux-x64.tar.gz', 'xcross-linux-arm64.tar.gz')
@@ -47,6 +53,21 @@ def api(method, endpoint, *args):
     return json.loads(data) if data else None
 
 
+def upload(endpoint, path):
+    headers = {
+        'Authorization': 'Bearer ' + os.environ['GH_TOKEN'],
+        'User-Agent': 'xcross-release',
+        'Content-Type': 'application/octet-stream',
+        'Content-Length': str(path.stat().st_size),
+    }
+    with closing(HTTPSConnection('uploads.github.com', timeout=300)) as conn:
+        with path.open('rb') as body:
+            conn.request('POST', endpoint, body, headers)
+        response = conn.getresponse()
+        if response.status != 201:
+            raise RuntimeError(f'Upload failed for {path.name}: HTTP {response.status}')
+
+
 def publish(original, desired):
     repo = os.environ['GITHUB_REPOSITORY']
     tag = os.environ['GITHUB_REF_NAME']
@@ -59,8 +80,8 @@ def publish(original, desired):
     base = f'repos/{repo}/releases'
     targets = (*WINDOWS, *(n + '.sha256' for n in WINDOWS), SUMS)
     changes = [n for n in targets if original[n][1] != desired[n][1]]
-    stage = {name: f'stage-{run}-{name}' for name in changes}
-    backup = {name: f'backup-{run}-{name}' for name in changes}
+    stage = {name: f'stage-{run}-{name}.tmp' for name in changes}
+    backup = {name: f'backup-{run}-{name}.tmp' for name in changes}
 
     def snapshot():
         release = api('GET', f'{base}/{release_id}')
@@ -90,9 +111,7 @@ def publish(original, desired):
     pending = [n for n in changes if assets.get(n, {}).get('digest') != desired[n][1]]
     for name in pending:
         if stage[name] not in assets:
-            url = f'https://uploads.github.com/{base}/{release_id}/assets?name={stage[name]}'
-            api('POST', url, '-H', 'Content-Type: application/octet-stream',
-                '--input', str(desired[name][0]))
+            upload(f'/{base}/{release_id}/assets?name={stage[name]}', desired[name][0])
 
     # Re-read all staged digests before touching any public name. Run-scoped
     # names let a retry resume even if killed between two PATCH requests.
