@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Artifact configuration of the SignPath project `xcross`. SignPath does not
+  read this file: paste it into the project after every change.
+
+  release.yml submits both Windows release archives as one artifact, so each
+  release needs one approval. Only executables built from this repository are
+  signed. The OpenAppleMacros server and the Swift and MSVC runtime DLLs are
+  upstream binaries and stay as they are.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <zip-file-set>
+      <include path="xcross-windows-x64.zip" />
+      <include path="xcross-windows-arm64.zip" />
+      <for-each>
+        <pe-file-set product-name="xcross" product-version="${version}">
+          <include path="bin/xcross.exe" />
+          <include path="bin/xcrun.exe" />
+          <for-each>
+            <authenticode-sign description="xcross" description-url="https://xcross.sh" />
+          </for-each>
+        </pe-file-set>
+      </for-each>
+    </zip-file-set>
+  </zip-file>
+</artifact-configuration>

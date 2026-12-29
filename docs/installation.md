@@ -96,6 +96,8 @@ The installer never runs `xcross setup` itself.
 
 ## Verify a release
 
+For Windows executable signatures, see the [Code signing policy](code-signing-policy.md).
+
 Every archive carries a SLSA build provenance attestation tying it to the commit it was built from. `SHA256SUMS.txt` sits next to the archives for plain integrity checks.
 
 ```sh
@@ -113,6 +115,29 @@ xcross completion >> ~/.bashrc     # or ~/.zshrc
 
 > [!TIP]
 > On NixOS, skip the installer and use the flake. See [NixOS](nixos.md).
+
+## Uninstall
+
+`xcross auth clean` deletes your Apple sessions, certificates and private keys. Run it before you remove the binary.
+
+```powershell tab="Windows"
+xcross auth clean
+Remove-Item -Recurse "$env:LOCALAPPDATA\xcross"   # xcross and its caches
+Remove-Item -Recurse "$env:APPDATA\xcross"        # config and Darwin SDK
+$path = [Environment]::GetEnvironmentVariable('Path', 'User') -split ';'
+$path = $path | Where-Object { $_ -ne "$env:LOCALAPPDATA\xcross\bin" }
+[Environment]::SetEnvironmentVariable('Path', ($path -join ';'), 'User')
+```
+
+```sh tab="Linux"
+xcross auth clean
+sudo rm /usr/local/bin/xcross /usr/local/bin/xcrun
+sudo rm /usr/local/lib/libdartaotxcross.so /usr/local/lib/libdartaotxcrun.so /usr/local/lib/OpenAppleMacrosServer
+sudo rm -r /usr/local/share/licenses/xcross
+rm -r ~/.cache/xcross ~/.config/xcross       # caches, config and Darwin SDK
+```
+
+Adjust the paths if you installed elsewhere. On Linux, also remove the `PATH` line the installer added to your shell profile if you chose a directory that was not on `PATH`. Toolchains installed by `xcross setup` stay. Remove them with the package manager that installed them.
 
 ## Related
 
