@@ -1,3 +1,10 @@
+## 2.4.3
+
+- Flutter projects that still match Flutter's older template are built with the UIScene lifecycle, which iOS 27 requires, as `flutter build ios` does. The project files are not changed. Customized projects get a warning with a link to Flutter's migration guide. Set `enable-uiscene-migration: false` in `pubspec.yaml` to turn it off. ([#347](https://github.com/arxdeus/xcross/pull/347))
+- Flutter apps using Firestore through CocoaPods, and other apps that depend on `BoringSSL-GRPC`, now build on Windows and Linux. Pods whose `.mm` files use `@import` must set `-fcxx-modules`, as in Xcode. ([#352](https://github.com/arxdeus/xcross/pull/352))
+- Release apps no longer contain xcross names in generated classes, frameworks and `Assets.car`, or toolchain and cache paths from the build machine. Swift and Compose Release builds write dSYMs beside the `.app` and strip local paths from the binaries. ([#346](https://github.com/arxdeus/xcross/pull/346), [#348](https://github.com/arxdeus/xcross/pull/348), [#349](https://github.com/arxdeus/xcross/pull/349))
+- App icons and launch storyboards are compiled more closely to Xcode's output, and static Swift packages are linked into each app or extension instead of an embedded framework where possible. ([#346](https://github.com/arxdeus/xcross/pull/346))
+
 ## 2.4.2
 
 - `xcross auth` signs in again after Apple began rejecting correct passwords with `-20970` ("Your account information was entered incorrectly") and device identities with `-29004`. An identity saved by an older version is replaced the next time you run `xcross auth`. ([#344](https://github.com/arxdeus/xcross/pull/344))
