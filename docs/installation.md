@@ -96,6 +96,8 @@ The installer never runs `xcross setup` itself.
 
 ## Verify a release
 
+For Windows executable signatures, see the [Code signing policy](code-signing-policy.md).
+
 Every archive carries a SLSA build provenance attestation tying it to the commit it was built from. `SHA256SUMS.txt` sits next to the archives for plain integrity checks.
 
 ```sh

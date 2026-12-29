@@ -65,6 +65,8 @@ Run `xcross --help` for the available commands and `xcross flutter doctor` or `x
 
 ## Download xcross {version}
 
+[Code signing policy]({blob}/docs/code-signing-policy.md)
+
 |  File  | Platform | Checksum |
 |--------|----------|----------|
 {rows}
