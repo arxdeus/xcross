@@ -45,8 +45,8 @@ class RenderTest(unittest.TestCase):
     def test_download_table_links_archives_and_sidecars(self):
         _, notes = render("v2.1.3", REPO, SHA, CHANGELOG)
         self.assertIn("## Download xcross 2.1.3", notes)
-        self.assertIn('Windows archives are published unsigned', notes)
-        self.assertIn('Windows ZIPs and checksums change', notes)
+        self.assertIn("[Code signing policy](https://github.com/owner/repo/blob/v2.1.3/docs/code-signing-policy.md)", notes)
+        self.assertNotIn("published unsigned", notes)
         base = "https://github.com/owner/repo/releases/download/v2.1.3"
         for name, platform in ASSETS:
             self.assertIn(

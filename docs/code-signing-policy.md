@@ -17,9 +17,7 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 | Committers and reviewers | [arxdeus](https://github.com/arxdeus) |
 | Approvers                | [arxdeus](https://github.com/arxdeus) |
 
-Changes from anyone else arrive as pull requests and are reviewed by a committer before they are merged. GitHub publishes the release without waiting for SignPath. Both Windows archives initially contain unsigned executables. After one approval covering both architectures, GitHub Actions verifies the signed files and replaces the Windows archives and checksums under the same tag. If signing fails or is declined, the unsigned files remain available.
-
-Earlier downloads do not acquire a signature automatically. To get signed executables, download the archives again after signing. If a checksum changes during the switch, fetch both the archive and checksum again and verify them before use. Never ignore a mismatch.
+Changes from anyone else arrive as pull requests and are reviewed by a committer before they are merged. Only commits on protected `main` tagged for release can use the release signing policy. After all tests pass, GitHub Actions submits both Windows archives to SignPath, verifies the signed executables and build provenance, and publishes the signed archives directly in the GitHub release.
 
 ## What is signed
 
