@@ -125,7 +125,7 @@ gh attestation verify xcross-linux-x64.tar.gz \
   --source-digest <commit-sha-from-the-release-notes>
 ```
 
-Windows archives are published before signing. After approval, the archives and checksums are replaced with versions containing Authenticode-signed xcross executables. See the [Code signing policy](code-signing-policy.md).
+The xcross executables in the Windows archives also carry Authenticode signatures. See the [Code signing policy](code-signing-policy.md).
 
 ### Self-update
 
