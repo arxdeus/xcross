@@ -17,7 +17,7 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 | Committers and reviewers | [arxdeus](https://github.com/arxdeus) |
 | Approvers                | [arxdeus](https://github.com/arxdeus) |
 
-Changes from anyone else arrive as pull requests and are reviewed by a committer before they are merged. Only commits on protected `main` tagged for release can use the release signing policy. After all tests pass, GitHub Actions submits both Windows archives to SignPath, verifies the signed executables and build provenance, and publishes the signed archives directly in the GitHub release. If signing fails, the release still publishes with unsigned Windows executables, which remain covered by build provenance attestations.
+Changes from anyone else arrive as pull requests and are reviewed by a committer before they are merged. Only commits on protected `main` tagged for release can use the release signing policy. After all tests pass, GitHub Actions submits both Windows archives to SignPath in one request. An approver reviews and approves every release request by hand in SignPath. The workflow waits up to five hours for that, then verifies the signed executables and build provenance, and publishes the signed archives directly in the GitHub release. If signing fails or the request is denied or not approved in time, the release still publishes with unsigned Windows executables, which remain covered by build provenance attestations.
 
 ## What is signed
 

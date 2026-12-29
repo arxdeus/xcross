@@ -8,10 +8,15 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import wait_signpath
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / 'workflows'
 HEADER, JOBS = (WORKFLOWS / 'ci-full.yml').read_text().split('\njobs:\n')
@@ -164,11 +169,14 @@ class ReleaseGraphTest(unittest.TestCase):
         self.assertIn('name: signed-xcross-windows\n', sign)
         self.assertIn("signed: ${{ steps.signed.outcome == 'success' && steps.signed.outputs.artifact-id != '' }}", sign)
         self.assertIn('artifact: ${{ steps.signed.outputs.artifact-id }}', sign)
-        self.assertEqual(self.release.count('secrets.SIGNPATH_APPROVER_TOKEN'), 1)
+        # SignPath Foundation requires a person to approve every release.
+        self.assertNotIn('SIGNPATH_APPROVER_TOKEN', self.release)
+        wait = int(re.search(r'timeout-minutes: ([0-9]+)', sign)[1]) * 60
+        self.assertGreater(wait, wait_signpath.TIMEOUT)
         stages = [
             'gh attestation verify "unsigned/$asset"',
             'signpath/github-action-submit-signing-request@',
-            'approve_signpath.py',
+            'wait_signpath.py',
             'download_signpath.py',
             'verify_windows_signing.ps1',
             'attest-build-provenance',
@@ -184,7 +192,6 @@ class ReleaseGraphTest(unittest.TestCase):
             self.assertNotIn(removed, self.release)
         self.assertFalse((WORKFLOWS / 'signpath-complete.yml').exists())
         release = self.jobs['release']
-        self.assertNotIn('SIGNPATH_APPROVER_TOKEN', release)
         self.assertIn("needs.verify-release.result == 'success'", release)
         self.assertIn("needs.sign-windows.result != 'cancelled'", release)
         stages = [
