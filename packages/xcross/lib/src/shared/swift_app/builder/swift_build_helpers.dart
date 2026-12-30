@@ -56,6 +56,8 @@ abstract final class SwiftBuildHelpers {
     return tokens;
   }
 
+  static final _windowsPath = RegExp(r'^(?:[A-Za-z]:[\\/]|\\\\)');
+
   /// Splits Xcode list build settings (`HEADER_SEARCH_PATHS`,
   /// `GCC_PREPROCESSOR_DEFINITIONS`, etc.) where entries may contain quoted
   /// spaces. A backslash escapes only a following quote or, in a run before a
@@ -65,6 +67,7 @@ abstract final class SwiftBuildHelpers {
     final current = StringBuffer();
     var inToken = false;
     String? quote;
+    var quoteStart = 0;
 
     for (var i = 0; i < raw.length; i++) {
       final char = raw[i];
@@ -81,7 +84,10 @@ abstract final class SwiftBuildHelpers {
             escapable &&
             count.isOdd &&
             quote != null &&
-            !raw.contains(quote, end + 1);
+            (!raw.contains(quote, end + 1) ||
+                _windowsPath.hasMatch(
+                  current.toString().substring(quoteStart),
+                ));
         if (escapable && !closes) {
           current.write(r'\' * (count ~/ 2));
           if (count.isOdd) {
@@ -107,6 +113,7 @@ abstract final class SwiftBuildHelpers {
 
       if (char == '"' || char == "'") {
         quote = char;
+        quoteStart = current.length;
         inToken = true;
         continue;
       }

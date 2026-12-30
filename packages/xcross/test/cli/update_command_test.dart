@@ -36,6 +36,7 @@ void main() {
       final runtime = testRuntime();
       final command = UpdateCommand.withSeams(
         runtime,
+        refreshSetupScript: () async {},
         latestTagLookup: () async => '1.3.0',
         currentVersion: () => '1.2.0',
       );
@@ -57,6 +58,7 @@ void main() {
       final runtime = testRuntime();
       final command = UpdateCommand.withSeams(
         runtime,
+        refreshSetupScript: () async {},
         resolveRef: (ref) async => const GitUpdateRef(
           kind: GitUpdateRefKind.branch,
           displayName: 'main',
@@ -87,6 +89,7 @@ void main() {
         var assetNameCalls = 0;
         final command = UpdateCommand.withSeams(
           testRuntime(),
+          refreshSetupScript: () async {},
           latestTagLookup: () async {
             latestLookups++;
             return '1.3.0';
@@ -144,6 +147,7 @@ void main() {
       final assetNameCalls = <String>[];
       final command = UpdateCommand.withSeams(
         testRuntime(),
+        refreshSetupScript: () async {},
         resolveRef: (ref) async {
           resolvedRefs.add(ref);
           return const GitUpdateRef(
@@ -179,6 +183,7 @@ void main() {
       var assetNameCalls = 0;
       final command = UpdateCommand.withSeams(
         testRuntime(),
+        refreshSetupScript: () async {},
         resolveRef: (ref) async => const GitUpdateRef(
           kind: GitUpdateRefKind.branch,
           displayName: 'main',
@@ -210,6 +215,7 @@ void main() {
       final sourceInstalls = <GitUpdateRef>[];
       final command = UpdateCommand.withSeams(
         testRuntime(),
+        refreshSetupScript: () async {},
         resolveRef: (ref) async => const GitUpdateRef(
           kind: GitUpdateRefKind.commit,
           displayName: 'feature-head',
@@ -245,6 +251,7 @@ void main() {
         final reports = <({String requestedRef, GitUpdateRef resolvedRef})>[];
         final command = UpdateCommand.withSeams(
           testRuntime(),
+          refreshSetupScript: () async {},
           resolveRef: (ref) async => const GitUpdateRef(
             kind: GitUpdateRefKind.branch,
             displayName: 'stable',
@@ -289,6 +296,7 @@ void main() {
       () async {
         final command = UpdateCommand.withSeams(
           testRuntime(),
+          refreshSetupScript: () async {},
           resolveRef: (ref) async => const GitUpdateRef(
             kind: GitUpdateRefKind.tag,
             displayName: 'nightly',
@@ -322,6 +330,7 @@ void main() {
         final releaseTags = <String>[];
         final command = UpdateCommand.withSeams(
           testRuntime(),
+          refreshSetupScript: () async {},
           resolveRef: (ref) async => const GitUpdateRef(
             kind: GitUpdateRefKind.tag,
             displayName: '1.2.0',
@@ -350,6 +359,7 @@ void main() {
         final sourceInstalls = <GitUpdateRef>[];
         final command = UpdateCommand.withSeams(
           testRuntime(),
+          refreshSetupScript: () async {},
           resolveRef: (ref) async => const GitUpdateRef(
             kind: GitUpdateRefKind.branch,
             displayName: 'main',
@@ -382,6 +392,7 @@ void main() {
         final installed = <String>[];
         final command = UpdateCommand.withSeams(
           testRuntime(),
+          refreshSetupScript: () async {},
           latestTagLookup: () async => '1.2.1',
           resolveInstallLayout: () => _layout,
           assetName: () => 'xcross-linux-x64.tar.gz',
@@ -406,6 +417,7 @@ void main() {
         var releaseInstalls = 0;
         final command = UpdateCommand.withSeams(
           testRuntime(),
+          refreshSetupScript: () async {},
           latestTagLookup: () async {
             latestLookups++;
             return '1.2.0';
@@ -434,6 +446,7 @@ void main() {
         final installed = <String>[];
         final command = UpdateCommand.withSeams(
           testRuntime(),
+          refreshSetupScript: () async {},
           latestTagLookup: () async => '1.2.0',
           resolveInstallLayout: () => _layout,
           assetName: () => 'xcross-linux-x64.tar.gz',
