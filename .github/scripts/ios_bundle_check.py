@@ -13,7 +13,6 @@ Usage:
       [--expect-framework-file PATH ...]
       [--expect-scene-delegate CLASS] [--expect-scene-storyboard NAME] [--no-main-storyboard]
       [--allow-missing-assets-car]
-  ios_bundle_check.py add-entitlements <ios-dir>   (CI fixture helper)
 """
 import argparse
 import io
@@ -456,45 +455,7 @@ def check_resource_bundles(b, expect_bundle_files, notes, no_ib_sources=False,
     return errors
 
 
-FIXTURE = """<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-\t<key>aps-environment</key>
-\t<string>development</string>
-\t<key>com.apple.developer.associated-domains</key>
-\t<array>
-\t\t<string>applinks:example.com</string>
-\t</array>
-</dict>
-</plist>
-"""
-
-
-def add_entitlements(ios_dir):
-    with open(os.path.join(ios_dir, "Runner", "Runner.entitlements"), "w") as f:
-        f.write(FIXTURE)
-    pbx = os.path.join(ios_dir, "Runner.xcodeproj", "project.pbxproj")
-    with open(pbx) as f:
-        text = f.read()
-    # Runner target configs are the ones with the app bundle identifier.
-    pat = re.compile(r"(\t\t\t\tPRODUCT_BUNDLE_IDENTIFIER = [^;]*;\n)")
-    def sub(m):
-        line = m.group(1)
-        if ".RunnerTests" in line:
-            return line
-        return "\t\t\t\tCODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;\n" + line
-    new = pat.sub(sub, text)
-    if new == text:
-        raise SystemExit("::error::no Runner build configuration patched")
-    with open(pbx, "w") as f:
-        f.write(new)
-
-
 def main(argv):
-    if argv and argv[0] == "add-entitlements":
-        add_entitlements(argv[1])
-        return 0
     p = argparse.ArgumentParser()
     p.add_argument("path")
     p.add_argument("--expect-entitlements", nargs="*", default=[])
