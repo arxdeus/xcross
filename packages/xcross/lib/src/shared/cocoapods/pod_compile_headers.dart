@@ -34,11 +34,11 @@ String? _prepareHeaders(
   // Real headers by forwarder name, relative to the module folder.
   final staged = <String, String>{};
   void forward(String path, [String subdirectory = '.']) {
-    final header = fs.file(
-      paths.normalize(paths.join(dir, subdirectory, paths.basename(path))),
+    final name = paths.normalize(
+      paths.join(subdirectory, paths.basename(path)),
     );
-    staged[paths.split(paths.relative(header.path, from: dir)).join('/')] =
-        path;
+    final header = fs.file(paths.join(dir, name));
+    staged[paths.split(name).join('/')] = path;
     header.parent.createSync(recursive: true);
     // Objective-C headers rely on #import instead of include guards, and one
     // may be reached both here and by its real path. C headers and .inc files
