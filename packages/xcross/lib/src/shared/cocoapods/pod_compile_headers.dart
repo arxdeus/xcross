@@ -31,10 +31,14 @@ String? _prepareHeaders(
 }) {
   final dir = paths.join(include, module);
   fs.directory(dir).createSync(recursive: true);
+  // Real headers by forwarder name, relative to the module folder.
+  final staged = <String, String>{};
   void forward(String path, [String subdirectory = '.']) {
-    final header = fs.file(
-      paths.normalize(paths.join(dir, subdirectory, paths.basename(path))),
+    final name = paths.normalize(
+      paths.join(subdirectory, paths.basename(path)),
     );
+    final header = fs.file(paths.join(dir, name));
+    staged[paths.split(name).join('/')] = path;
     header.parent.createSync(recursive: true);
     // Objective-C headers rely on #import instead of include guards, and one
     // may be reached both here and by its real path. C headers and .inc files
@@ -51,7 +55,11 @@ String? _prepareHeaders(
 
   // A classic ObjC plugin shim can import <Pod/Pod-Swift.h> during this
   // same request: NativeTargetCompiler runs swiftc before the clang units.
-  if (swift) forward(paths.join(work, 'generated-headers', '$module-Swift.h'));
+  if (swift) {
+    forward(paths.join(work, 'generated-headers', '$module-Swift.h'));
+    // It gets a submodule of its own once the pod is compiled.
+    staged.clear();
+  }
   final exposed = <String>[];
   for (final header in headers) {
     if (header.role == PbxHeaderRole.private) continue;
@@ -99,11 +107,20 @@ String? _prepareHeaders(
         // instead of the flattened public headers, breaking dependent pods.
         if (name.endsWith('-umbrella.h')) {
           fs.file(path).copySync(paths.join(dir, name));
+          staged[name] = path;
         } else {
           forward(path);
         }
       }
-      map.writeAsStringSync(text.replaceAll('framework module', 'module'));
+      map.writeAsStringSync(
+        mergeInferredSubmodules(
+          text.replaceAll('framework module', 'module'),
+          module: module,
+          staged: staged,
+          fileSystem: fs,
+          paths: paths,
+        ),
+      );
       return mapPath;
     }
   }

@@ -17,6 +17,7 @@ import 'package:xcross/src/shared/apple/xcodeproj/pbx_project.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project_reader.dart';
 import 'package:xcross/src/shared/cocoapods/pod_aggregate.dart';
 import 'package:xcross/src/shared/cocoapods/pod_binaries.dart';
+import 'package:xcross/src/shared/cocoapods/pod_module_maps.dart';
 import 'package:xcross/src/shared/cocoapods/pod_products.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/swift_app/builder/swift_build_helpers.dart';
@@ -306,6 +307,9 @@ Future<PodProducts> buildPods<T extends PlatformHostInterface>({
           ..._compileFlags(list('OTHER_SWIFT_FLAGS')),
         ],
         otherCFlags: [
+          // LLVM reports as an error what Apple Clang only warns about. First,
+          // so a pod's own flags still win.
+          '-Wno-error=incompatible-pointer-types',
           // As Xcode does for a target with a module: its own headers stay
           // textual instead of loading as the module being built.
           if (map != null) '-fmodule-name=$module',

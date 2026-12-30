@@ -92,7 +92,10 @@ void main() {
           headerMappingsDir: 'Classes',
           requiresArc: false,
           compilerFlags: ['-Wall -Wextra'],
-          xcconfig: {'GCC_PREPROCESSOR_DEFINITIONS': r'$(inherited) FEATURE=1'},
+          xcconfig: {
+            'GCC_PREPROCESSOR_DEFINITIONS':
+                r'$(inherited) FEATURE=1 LIBRARY_NAME=\"fcm\"',
+          },
           frameworks: ['UIKit'],
           weakFrameworks: ['StoreKit'],
           libraries: ['z'],
@@ -103,6 +106,7 @@ void main() {
         '-fno-objc-arc',
         '"-Wall", "-Wextra"',
         '-DFEATURE=1',
+        r'"-DLIBRARY_NAME=\"fcm\""',
         'COCOAPODS',
         '.linkedFramework("UIKit")',
         '-weak_framework',

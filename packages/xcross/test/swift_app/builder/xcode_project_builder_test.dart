@@ -907,6 +907,22 @@ PRODUCT_NAME = BaseName
     },
   );
 
+  test('tokenizeShellWords unescapes quotes and keeps path separators', () {
+    for (final (raw, tokens) in [
+      (r'NAME=\"fcm\" V=\"17.2.0\"', ['NAME="fcm"', 'V="17.2.0"']),
+      (r'"NAME=\"two words\"" B=1', ['NAME="two words"', 'B=1']),
+      (r"""'NAME=\"raw\"' C=\'x\'""", [r'NAME=\"raw\"', "C='x'"]),
+      (r'NAME=\\\"twice\\\"', [r'NAME=\"twice\"']),
+      (r'"C:\My Headers\"', [r'C:\My Headers\']),
+      (r'"C:\My Headers\\" D:\x', [r'C:\My Headers\', r'D:\x']),
+      (r'\\server\share C:\a\', [r'\\server\share', r'C:\a\']),
+      (r'"C:\open', [r'C:\open']),
+      (r'"C:\open\', [r'C:\open\']),
+    ]) {
+      expect(SwiftBuildHelpers.tokenizeShellWords(raw), tokens, reason: raw);
+    }
+  });
+
   test(
     'XcframeworkResolver detects dynamic vs static inside fat 0xCAFEBABE Mach-O slices',
     () {
