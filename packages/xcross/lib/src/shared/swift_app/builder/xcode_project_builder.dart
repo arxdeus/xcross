@@ -1962,7 +1962,7 @@ $targets    ]
         packageLinkFlags.addAll([
           '-force_load',
           swiftPmResult.libraryPath,
-          ...swiftPmResult.staticLinkArguments,
+          ...swiftPmOrderedLinkFlags(swiftPmResult.staticLinkArguments),
         ]);
       }
     }
