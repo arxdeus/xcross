@@ -14,6 +14,11 @@ import 'package:xcross/src/shared/swiftpm/swift_build_destination.dart';
 
 const _magic = '!<arch>\n';
 
+/// Libraries built only so their link command can be read from the manifest.
+final _linkPlan = RegExp(
+  r'^lib(?:AppPackageDependencies\d*|FlutterPluginsGenerated)LinkPlan\.dylib$',
+);
+
 @internal
 Future<int> runSwiftBuildLinker({
   required ProcessRunner<PlatformHostInterface> runner,
@@ -161,10 +166,14 @@ Future<int> runSwiftBuildLinker({
     const stripDuplicates = '--dead-strip-duplicates';
     final flags = [
       if (usesSwiftDriver && !args.contains('-arch')) ...['-arch', 'arm64'],
-      if (args.contains('--ld-path=${tools['linker']}') &&
+      if (args.any((arg) => _selectsLinker(arg, tools['linker']!)) &&
           hasLinkerFlag('-dead_strip') &&
           !hasLinkerFlag(stripDuplicates))
         stripDuplicates,
+      // A dylib exports every symbol, so dead stripping would keep duplicates
+      // that the app's own link drops.
+      if (output != null && _linkPlan.hasMatch(p.windows.basename(output)))
+        '-no_exported_symbols',
       // Cross-host clang can emit only the legacy -iphoneos_version_min.
       if (!args.contains('-platform_version')) ...[
         '-platform_version',
@@ -185,6 +194,10 @@ Future<int> runSwiftBuildLinker({
     await scratch?.delete(recursive: true);
   }
 }
+
+// On Windows Swift Build spells the configured path with forward slashes.
+bool _selectsLinker(String argument, String linker) =>
+    argument.replaceAll(r'\', '/') == '--ld-path=$linker'.replaceAll(r'\', '/');
 
 // Swift Build can select this driver wrapper as clang's linker too. Replace
 // only our own wrapper, leaving an explicitly chosen linker untouched.
