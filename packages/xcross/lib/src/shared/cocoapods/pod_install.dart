@@ -59,7 +59,7 @@ Future<bool> installPods<T extends PlatformHostInterface>({
         // Archives made on macOS can hold AppleDouble files (._Name) that only
         // its own tar consumes. Elsewhere one lands beside the top folder, so
         // CocoaPods does not flatten the pod and then deletes all its files.
-        // GNU tar reads the first variable and bsdtar, as on Windows, the other.
+        // GNU tar reads the first variable and bsdtar the other.
         'TAR_OPTIONS': [?env('TAR_OPTIONS'), '--exclude=._*'].join(' '),
         'TAR_READER_OPTIONS': [
           ?env('TAR_READER_OPTIONS'),
@@ -90,16 +90,17 @@ const _helper = r'''
 require 'json'
 require 'open3'
 
-# CocoaPods passes --force-local to every tar.exe. Only GNU tar knows it, and
-# the bsdtar that ships with Windows fails on it.
+# CocoaPods expects GNU tar on Windows and passes --force-local to any tar.exe.
+# The one from MSYS fails on symlinks listed before their target, which macOS
+# frameworks have. Use the bsdtar that ships with Windows, without that flag.
 if Gem.win_platform?
   module XcrossPodTar
     def popen3(*command, **options, &block)
-      if command.last == '--force-local' &&
-         Open3.capture2e(command.first, '--version').first.include?('bsdtar')
-        command.pop
+      tar = File.join(ENV['SystemRoot'].to_s, 'System32', 'tar.exe')
+      if command.last == '--force-local' && File.file?(tar)
+        command = [tar, *command[1...-1]]
       end
-      super
+      super(*command, **options, &block)
     end
   end
   Open3.singleton_class.prepend(XcrossPodTar)
