@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:apple_developer_kit/shared/signing/bundle_signer.dart';
 import 'package:path/path.dart' as p;
+import 'package:propertylistserialization/propertylistserialization.dart';
 import 'package:test/test.dart';
 
 import '../support/host_services.dart';
@@ -37,7 +38,21 @@ void main() {
         'TESTTEAM123.*',
         hostServices: testHostServices,
       );
-      final signer = BundleSigner(asset, hostServices: testHostServices);
+      // Like a device run, give every app extension its own profile.
+      final extensionAssets = {
+        for (final (index, identifier) in _extensionIdentifiers(app).indexed)
+          identifier: await createTestSigningAsset(
+            temporary,
+            'extension$index',
+            'TESTTEAM123.$identifier',
+            hostServices: testHostServices,
+          ),
+      };
+      final signer = BundleSigner(
+        asset,
+        hostServices: testHostServices,
+        extensionAssets: extensionAssets,
+      );
       await signer.signApp(app);
 
       // The app and every embedded framework and extension must be sealed.
@@ -69,6 +84,18 @@ void main() {
     timeout: const Timeout(Duration(minutes: 5)),
   );
 }
+
+List<String> _extensionIdentifiers(String app) => [
+  for (final entity in Directory(
+    app,
+  ).listSync(recursive: true, followLinks: false))
+    if (entity is Directory && entity.path.endsWith('.appex'))
+      (PropertyListSerialization.propertyListWithString(
+                File(p.join(entity.path, 'Info.plist')).readAsStringSync(),
+              )
+              as Map)['CFBundleIdentifier']
+          as String,
+];
 
 String _findApp(String target) {
   final normalized = p.normalize(p.absolute(target));

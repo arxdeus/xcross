@@ -569,13 +569,6 @@ jobs:
             ${{ runner.os == 'Windows' && '~/AppData/Local' || '~/.cache' }}/xcross/open-apple-macros/*/OpenAppleMacrosServer*
           key: open-apple-macros-${{ runner.os }}-${{ runner.arch }}-swift-${{ env.SWIFT_VERSION }}-${{ hashFiles('.gitmodules', 'packages/xcross/lib/src/shared/swiftpm/open_apple_macros.dart') }}
 
-      - name: Add entitlements fixture to Flutter example
-        if: steps.darwin.outputs.available == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 .github/scripts/ios_bundle_check.py add-entitlements examples/flutter_example/ios
-
       - name: Build Flutter example on Linux
         if: runner.os == 'Linux' && steps.darwin.outputs.available == 'true'
         shell: bash
@@ -686,9 +679,11 @@ jobs:
           shopt -s nullglob
           check() { python3 "$GITHUB_WORKSPACE/.github/scripts/ios_bundle_check.py" "$@" \
             --expect-icon AppIcon --expect-launch-image LaunchImage \
-            --expect-entitlements aps-environment com.apple.developer.associated-domains --no-private-keys \
+            --expect-entitlements aps-environment com.apple.developer.associated-domains com.apple.security.application-groups --no-private-keys \
             --no-ib-sources --expect-scene-delegate Runner.SceneDelegate --expect-scene-storyboard Main \
             --expect-bundle-file SDWebImage_SDWebImage.bundle/PrivacyInfo.xcprivacy \
+            PlugIns/ShareExtension.appex/ShareExtension \
+            asset_catalog_plugin_asset_catalog_plugin.bundle/Assets.car \
             google_mobile_ads_google_mobile_ads.bundle/GADTSmallTemplateView.nib \
             google_mobile_ads_google_mobile_ads.bundle/GADTMediumTemplateView.nib \
             google_mobile_ads_google_mobile_ads.bundle/GADTFullScreenTemplateView.nib \
@@ -726,9 +721,11 @@ jobs:
           $checker = Join-Path $env:GITHUB_WORKSPACE '.github/scripts/ios_bundle_check.py'
           function Check($path) {
             python $checker $path --expect-icon AppIcon --expect-launch-image LaunchImage `
-              --expect-entitlements aps-environment com.apple.developer.associated-domains --no-private-keys `
+              --expect-entitlements aps-environment com.apple.developer.associated-domains com.apple.security.application-groups --no-private-keys `
               --no-ib-sources --expect-scene-delegate Runner.SceneDelegate --expect-scene-storyboard Main `
               --expect-bundle-file SDWebImage_SDWebImage.bundle/PrivacyInfo.xcprivacy `
+              PlugIns/ShareExtension.appex/ShareExtension `
+              asset_catalog_plugin_asset_catalog_plugin.bundle/Assets.car `
               google_mobile_ads_google_mobile_ads.bundle/GADTSmallTemplateView.nib `
               google_mobile_ads_google_mobile_ads.bundle/GADTMediumTemplateView.nib `
               google_mobile_ads_google_mobile_ads.bundle/GADTFullScreenTemplateView.nib `

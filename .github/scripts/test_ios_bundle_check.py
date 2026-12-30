@@ -255,18 +255,6 @@ class T(unittest.TestCase):
             self.assertIn("Fat.framework/Fat: LINKEDIT string pool at 0x21c", text)
             self.assertNotIn("Good.framework", text)
 
-    def test_add_entitlements(self):
-        d = tempfile.mkdtemp()
-        os.makedirs(os.path.join(d, "Runner"))
-        os.makedirs(os.path.join(d, "Runner.xcodeproj"))
-        pbx = os.path.join(d, "Runner.xcodeproj", "project.pbxproj")
-        with open(pbx, "w") as f:
-            f.write("\t\t\t\tPRODUCT_BUNDLE_IDENTIFIER = a.b;\n\t\t\t\tPRODUCT_BUNDLE_IDENTIFIER = a.b.RunnerTests;\n")
-        c.add_entitlements(d)
-        with open(pbx) as f:
-            self.assertEqual(f.read().count("CODE_SIGN_ENTITLEMENTS"), 1)
-
-
 
 SCENE = {"UIApplicationSceneManifest": {"UISceneConfigurations": {
     "UIWindowSceneSessionRoleApplication": [{
