@@ -347,59 +347,59 @@ commands:
     },
   );
 
-  test(
-    'archives only objects linked by the selected SwiftPM 6.2 product',
-    () async {
-      final inputs = [product('Plugins.o').path, product('Plugin A.o').path];
-      final archive = product('libPlugins.a');
-      final manifest = await File(
-        p.join(
-          out,
-          'Intermediates.noindex',
-          'XCBuildData',
-          'sample.xcbuilddata',
-          'manifest.json',
-        ),
-      ).create(recursive: true);
-      await manifest.writeAsString(
-        jsonEncode({
-          'commands': {
-            'Other': {
-              'args': ['clang', '-o', product('libOther.dylib').path],
-              'inputs': [product('Other.o').path],
-            },
-            'Plan': {
-              'args': ['swiftc', '-lz', '-o', product('libPlan.dylib').path],
-              'inputs': [
-                ...inputs,
-                inputs.first,
-                product('Plan.LinkFileList').path,
-                p.join(out, 'Products', 'Release-iphoneos', 'Stale.o'),
-              ],
-            },
+  test('archives only objects linked by the selected product', () async {
+    final inputs = [product('Plugins.o').path, product('Plugin A.o').path];
+    final archive = product('libPlugins.a');
+    final manifest = await File(
+      p.join(
+        out,
+        'Intermediates.noindex',
+        'XCBuildData',
+        'sample.xcbuilddata',
+        'manifest.json',
+      ),
+    ).create(recursive: true);
+    await manifest.writeAsString(
+      jsonEncode({
+        'commands': {
+          'Other': {
+            'args': ['clang', '-o', product('libOther.dylib').path],
+            'inputs': [product('Other.o').path],
           },
-        }),
-      );
-      var calls = 0;
-      Future<SwiftPmBuildResult> discover() =>
-          assembly.discoverAndRewriteDylibs(
-            products,
-            productName: 'Plugins',
-            staticLinkPlanProduct: 'Plan',
-            promotedProducts: const {'Other'},
-            layout: const SwiftBuildProductLayout(),
-            writeArchive: (output, objects) async {
-              calls++;
-              expect(output, archive.path);
-              expect(objects, inputs);
-              await archive.writeAsString('!<arch>\n');
-            },
-          );
-      expect((await discover()).libraryPath, archive.path);
-      expect((await discover()).staticLinkArguments, ['-lz']);
-      expect(calls, 1);
-    },
-  );
+          'Plan': {
+            'args': ['swiftc', '-lz', '-o', product('libPlan.dylib').path],
+            'inputs': [
+              ...inputs,
+              inputs.first,
+              product('Plan.LinkFileList').path,
+              p.join(out, 'Products', 'Release-iphoneos', 'Stale.o'),
+            ],
+          },
+        },
+      }),
+    );
+    var calls = 0;
+    Future<SwiftPmBuildResult> discover() => assembly.discoverAndRewriteDylibs(
+      products,
+      productName: 'Plugins',
+      staticLinkPlanProduct: 'Plan',
+      promotedProducts: const {'Other'},
+      layout: const SwiftBuildProductLayout(),
+      writeArchive: (output, objects) async {
+        calls++;
+        expect(output, archive.path);
+        expect(objects, inputs);
+        await archive.writeAsString('!<arch>\n');
+      },
+    );
+    expect((await discover()).libraryPath, archive.path);
+    expect((await discover()).staticLinkArguments, ['-lz']);
+    expect(calls, 1);
+    // libtool has merged a library that the plan links, so archive again.
+    product('libz.a').createSync();
+    expect((await discover()).staticLinkArguments, ['-lz']);
+    expect(calls, 2);
+  });
 
   test('rejects missing executable and empty archive before staging', () async {
     await expectLater(

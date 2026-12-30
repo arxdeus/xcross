@@ -55,11 +55,8 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
       );
     }
 
-    final needsArchive =
-        staticLinkPlanProduct != null &&
-        writeArchive != null &&
-        !aggregateFile.existsSync();
-    if (!needsArchive) requireAggregate();
+    final canArchive = staticLinkPlanProduct != null && writeArchive != null;
+    if (!canArchive) requireAggregate();
     final discovered = await _discoverProducts(
       targetDebugDir,
       productName: productName,
@@ -72,8 +69,21 @@ final class SwiftPmAssembly<T extends PlatformHostInterface> {
         manifestName: manifestName,
       ),
     );
-    if (needsArchive) {
-      if (discovered.archiveObjects.isNotEmpty) {
+    if (canArchive) {
+      // SwiftPM 6.2 does not emit the archive of a static product. Later ones
+      // do, but Apple's libtool copies a static library into it once for every
+      // target that links it, and force-loading then defines its symbols twice.
+      // The sibling dynamic product links the same objects.
+      final rewrite =
+          !aggregateFile.existsSync() ||
+          discovered.staticLinkArguments.any(
+            (flag) =>
+                flag.startsWith('-l') &&
+                fileSystem
+                    .file(p.join(targetDebugDir, 'lib${flag.substring(2)}.a'))
+                    .existsSync(),
+          );
+      if (rewrite && discovered.archiveObjects.isNotEmpty) {
         await writeArchive(libraryPath, discovered.archiveObjects);
       }
       requireAggregate();

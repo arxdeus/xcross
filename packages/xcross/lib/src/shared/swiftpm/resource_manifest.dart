@@ -339,36 +339,6 @@ List<String> swiftPmDependencyFlags(List<String> args, p.Context paths) {
   return flags;
 }
 
-/// [flags] with every library passed through `-Xlinker`.
-///
-/// swiftc moves a bare `-l` or archive ahead of `-Xlinker -force_load`. Apple's
-/// libtool has already merged such libraries into the force-loaded archive, so
-/// loading them first would define their symbols twice.
-@internal
-List<String> swiftPmOrderedLinkFlags(List<String> flags) {
-  final ordered = <String>[];
-  for (var i = 0; i < flags.length; i++) {
-    final flag = flags[i];
-    if (i + 1 < flags.length && flag == '-l') {
-      ordered.addAll(['-Xlinker', '-l${flags[++i]}']);
-    } else if (i + 1 < flags.length &&
-        const {
-          '-Xlinker',
-          '-framework',
-          '-weak_framework',
-          '-F',
-          '-L',
-        }.contains(flag)) {
-      ordered.addAll([flag, flags[++i]]);
-    } else if (flag.startsWith('-l') || flag.endsWith('.a')) {
-      ordered.addAll(['-Xlinker', flag]);
-    } else {
-      ordered.add(flag);
-    }
-  }
-  return ordered;
-}
-
 @internal
 bool swiftPmUsesDynamicLookup(List<String> arguments) {
   for (var i = 0; i + 3 < arguments.length; i++) {
