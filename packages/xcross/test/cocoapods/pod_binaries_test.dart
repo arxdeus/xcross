@@ -144,6 +144,15 @@ void main() {
       },
     );
   }
+  test('skips a module map clang cannot parse, but links its framework', () {
+    const map =
+        'Selected Kit.xcframework/device/Selected Kit.framework/Modules/module.modulemap';
+    file(map).writeAsStringSync('framework module gRPC-C++ { export * }');
+    final result = plan('device');
+    expect(result.moduleMaps, hasLength(1));
+    expect(result.linkFlags, contains('Selected Kit'));
+    expect(result.embedFrameworks, hasLength(1));
+  });
   test('missing binary fails before linking', () {
     file('Direct.xcframework/device/Direct.framework/Direct').deleteSync();
     expect(() => plan('device'), throwsA(isA<XcrossError>()));

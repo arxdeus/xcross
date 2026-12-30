@@ -27,6 +27,11 @@ Future<bool> installPods<T extends PlatformHostInterface>({
     root,
     environment: environment,
   );
+  final base = runner.host.environment.overlay(
+    runner.effectiveEnvironment,
+    environment,
+  );
+  String? env(String key) => runner.environmentValue(base, key);
   try {
     await runner.runTool(
       command.executable,
@@ -43,6 +48,15 @@ Future<bool> installPods<T extends PlatformHostInterface>({
         ))
           'COCOAPODS_SKIP_CACHE': '1',
         ...environment,
+        // Archives made on macOS can hold AppleDouble files (._Name) that only
+        // its own tar consumes. Elsewhere one lands beside the top folder, so
+        // CocoaPods does not flatten the pod and then deletes all its files.
+        // GNU tar reads the first variable and bsdtar, as on Windows, the other.
+        'TAR_OPTIONS': [?env('TAR_OPTIONS'), '--exclude=._*'].join(' '),
+        'TAR_READER_OPTIONS': [
+          ?env('TAR_READER_OPTIONS'),
+          'tar:mac-ext',
+        ].join(','),
       },
       label: 'pod install',
     );

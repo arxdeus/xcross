@@ -416,6 +416,54 @@ $extraSettings
       expect(products.headerPaths, isNot(contains(module)));
     },
   );
+  test('passes escaped string macros with their quotes', () async {
+    setupProject(
+      extraSettings: r'''
+GCC_PREPROCESSOR_DEFINITIONS = $(inherited) LIBRARY_VERSION=\"17.2.0\" LIBRARY_NAME=\"flutter-fire-fcm\"
+''',
+    );
+    await build('App');
+    for (final call in h.processHandler.invocations.skip(2).take(2)) {
+      expect(
+        call.arguments,
+        containsAll([
+          '-DLIBRARY_VERSION="17.2.0"',
+          '-DLIBRARY_NAME="flutter-fire-fcm"',
+        ]),
+      );
+    }
+  });
+  test('pod flags override the relaxed pointer conversion error', () async {
+    setupProject(
+      extraSettings: 'OTHER_CFLAGS = -Werror=incompatible-pointer-types',
+    );
+    await build('App');
+    expect(
+      h.processHandler.invocations[3].arguments,
+      containsAllInOrder([
+        '-Wno-error=incompatible-pointer-types',
+        '-Werror=incompatible-pointer-types',
+      ]),
+    );
+  });
+  test('merges submodules inferred for forwarding headers', () async {
+    setupProject();
+    write('Plugin.modulemap', '''
+framework module Plugin {
+  umbrella header "Plugin-umbrella.h"
+  export *
+  module * { export * }
+}
+''');
+    var products = await build('App');
+    String map() => File(products.moduleMaps.single).readAsStringSync();
+    expect(map(), isNot(contains('module *')));
+    expect(map(), isNot(contains('textual')));
+    expect(map(), contains('module Plugin.Swift {'));
+    write('Plugin-umbrella.h', '');
+    products = await build('App');
+    expect(map(), contains('textual header "Shim.h"'));
+  });
   test('forwards Objective-C headers with #import', () async {
     // One header is reached by its real path and through the forwarder, and
     // has no include guard. A second #include would redefine its classes.

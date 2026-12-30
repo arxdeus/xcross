@@ -13,6 +13,7 @@ import 'package:xcross/src/shared/flutter/cocoapods/pod_files.dart';
 import 'package:xcross/src/shared/flutter/cocoapods/pod_spec.dart';
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/plugins/plugin_class_availability_scanner.dart';
+import 'package:xcross/src/shared/swift_app/builder/swift_build_helpers.dart';
 
 String _quote(String text) => jsonEncode(text);
 String _product(String name) => name.replaceAll('_', '-');
@@ -329,7 +330,9 @@ List<String> _clangSettings(
       if (spec.requiresArc) '-fobjc-arc' else '-fno-objc-arc',
     for (final flags in spec.compilerFlags) ..._words(flags),
     ..._words(spec.xcconfig['OTHER_CFLAGS']),
-    for (final macro in _words(spec.xcconfig['GCC_PREPROCESSOR_DEFINITIONS']))
+    for (final macro in SwiftBuildHelpers.splitSettingList(
+      spec.xcconfig['GCC_PREPROCESSOR_DEFINITIONS'],
+    ))
       '-D$macro',
   ];
   for (final flag in flags) {

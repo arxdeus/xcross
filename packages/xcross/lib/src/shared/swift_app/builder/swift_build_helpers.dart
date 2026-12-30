@@ -56,9 +56,10 @@ abstract final class SwiftBuildHelpers {
     return tokens;
   }
 
-  /// Splits path-list Xcode build settings (`HEADER_SEARCH_PATHS`, etc.) where
-  /// entries may contain quoted spaces or unquoted tokens without treating
-  /// Windows backslashes as escape sequences.
+  /// Splits Xcode list build settings (`HEADER_SEARCH_PATHS`,
+  /// `GCC_PREPROCESSOR_DEFINITIONS`, etc.) where entries may contain quoted
+  /// spaces. A backslash escapes only a following quote or, in a run before a
+  /// quote, another backslash. Any other one is a Windows path separator.
   static List<String> tokenizeShellWords(String raw) {
     final result = <String>[];
     final current = StringBuffer();
@@ -67,6 +68,33 @@ abstract final class SwiftBuildHelpers {
 
     for (var i = 0; i < raw.length; i++) {
       final char = raw[i];
+      if (char == r'\' && quote != "'") {
+        var end = i;
+        while (end < raw.length && raw[end] == r'\') {
+          end++;
+        }
+        final next = end < raw.length ? raw[end] : '';
+        final count = end - i;
+        final escapable = next == '"' || (next == "'" && quote == null);
+        // A quoted folder may end in a separator: "C:\Headers\".
+        final closes =
+            escapable &&
+            count.isOdd &&
+            quote != null &&
+            !raw.contains(quote, end + 1);
+        if (escapable && !closes) {
+          current.write(r'\' * (count ~/ 2));
+          if (count.isOdd) {
+            current.write(next);
+            end++;
+          }
+        } else {
+          current.write(r'\' * count);
+        }
+        inToken = true;
+        i = end - 1;
+        continue;
+      }
       if (quote != null) {
         if (char == quote) {
           quote = null;

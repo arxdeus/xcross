@@ -65,6 +65,36 @@ void main() {
     File('${ios.path}/Gemfile').createSync();
     await expectLater(install(), failure('bundle install'));
   });
+  test('drops AppleDouble files with GNU tar and bsdtar', () async {
+    File('${ios.path}/Podfile').createSync();
+    final script = File('${root.path}/pod${Platform.isWindows ? '.bat' : ''}')
+      ..writeAsStringSync(
+        Platform.isWindows
+            ? '@echo off\r\n>args echo %TAR_OPTIONS%;%TAR_READER_OPTIONS%\r\n'
+            : '#!/bin/sh\necho "\$TAR_OPTIONS;\$TAR_READER_OPTIONS" >args\n',
+      );
+    if (!Platform.isWindows) runner.makeExecutable(script.path);
+    Future<String> options(Map<String, String> environment) async {
+      await expectLater(
+        installPods(
+          runner: runner,
+          directory: ios.path,
+          environment: environment,
+        ),
+        failure('project.pbxproj'),
+      );
+      return File('${ios.path}/args').readAsStringSync().trim();
+    }
+
+    expect(await options(const {}), '--exclude=._*;tar:mac-ext');
+    expect(
+      await options(const {
+        'TAR_OPTIONS': '--no-same-owner',
+        'TAR_READER_OPTIONS': 'hdrcharset=UTF-8',
+      }),
+      '--no-same-owner --exclude=._*;hdrcharset=UTF-8,tar:mac-ext',
+    );
+  });
   for (final bundled in [false, true]) {
     test(
       'runs in project with existing lockfile and RUBYOPT, bundled=$bundled',
