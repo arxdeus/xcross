@@ -166,7 +166,7 @@ Future<int> runSwiftBuildLinker({
     const stripDuplicates = '--dead-strip-duplicates';
     final flags = [
       if (usesSwiftDriver && !args.contains('-arch')) ...['-arch', 'arm64'],
-      if (args.contains('--ld-path=${tools['linker']}') &&
+      if (args.any((arg) => _selectsLinker(arg, tools['linker']!)) &&
           hasLinkerFlag('-dead_strip') &&
           !hasLinkerFlag(stripDuplicates))
         stripDuplicates,
@@ -194,6 +194,10 @@ Future<int> runSwiftBuildLinker({
     await scratch?.delete(recursive: true);
   }
 }
+
+// On Windows Swift Build spells the configured path with forward slashes.
+bool _selectsLinker(String argument, String linker) =>
+    argument.replaceAll(r'\', '/') == '--ld-path=$linker'.replaceAll(r'\', '/');
 
 // Swift Build can select this driver wrapper as clang's linker too. Replace
 // only our own wrapper, leaving an explicitly chosen linker untouched.

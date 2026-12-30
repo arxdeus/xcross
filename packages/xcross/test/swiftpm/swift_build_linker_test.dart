@@ -21,15 +21,16 @@ void main() {
   });
   Future<int> link(
     List<String> args,
-    Future<int> Function(String, List<String>) run,
-  ) => runSwiftBuildLinker(
+    Future<int> Function(String, List<String>) run, {
+    String linker = 'ld64.lld',
+  }) => runSwiftBuildLinker(
     runner: testSwiftPmRuntime().runner,
     arguments: args,
-    tools: const {
+    tools: {
       'ar': 'llvm-ar',
       'clang': 'clang',
       'swiftc': 'swiftc',
-      'linker': 'ld64.lld',
+      'linker': linker,
       'compilerRt': runtime,
       'platform': 'ios-simulator',
       'minimum': '17.0',
@@ -83,6 +84,16 @@ void main() {
       },
     );
   }
+  test('recognizes its linker with either Windows path separator', () async {
+    await link(
+      ['-dynamiclib', '-dead_strip', '--ld-path=C:/llvm/ld64.lld.EXE'],
+      (_, args) async {
+        expect(args, contains('--dead-strip-duplicates'));
+        return 0;
+      },
+      linker: r'C:\llvm\ld64.lld.EXE',
+    );
+  });
   test('only a link plan exports no symbols', () async {
     for (final (name, isPlan) in [
       ('libAppPackageDependenciesLinkPlan.dylib', true),
