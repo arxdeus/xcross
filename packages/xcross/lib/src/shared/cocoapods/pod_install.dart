@@ -32,7 +32,13 @@ Future<bool> installPods<T extends PlatformHostInterface>({
     environment,
   );
   String? env(String key) => runner.environmentValue(base, key);
+  final fs = runner.host.fileSystem;
+  final tmp = await fs
+      .directory(paths.temporaryRoot)
+      .createTemp('xcross-pod-install-');
   try {
+    final lib = p.join(paths.temporaryRoot, p.basename(tmp.path));
+    await fs.file(p.join(lib, '$_helperName.rb')).writeAsString(_helper);
     await runner.runTool(
       command.executable,
       [
@@ -48,6 +54,8 @@ Future<bool> installPods<T extends PlatformHostInterface>({
         ))
           'COCOAPODS_SKIP_CACHE': '1',
         ...environment,
+        'RUBYLIB': runner.host.environment.joinPathList([lib, ?env('RUBYLIB')]),
+        'RUBYOPT': ['-r$_helperName', ?env('RUBYOPT')].join(' '),
         // Archives made on macOS can hold AppleDouble files (._Name) that only
         // its own tar consumes. Elsewhere one lands beside the top folder, so
         // CocoaPods does not flatten the pod and then deletes all its files.
@@ -64,6 +72,8 @@ Future<bool> installPods<T extends PlatformHostInterface>({
     throw CliError(
       'Could not launch ${command.tool} in $root: $error\n${command.hint}',
     );
+  } finally {
+    await tmp.delete(recursive: true);
   }
   final project = p.join(root, 'Pods', 'Pods.xcodeproj', 'project.pbxproj');
   if (!exists(project)) {
@@ -73,6 +83,47 @@ Future<bool> installPods<T extends PlatformHostInterface>({
   }
   return true;
 }
+
+const _helperName = 'xcross_pod_install';
+
+const _helper = r'''
+require 'json'
+require 'open3'
+
+# CocoaPods passes --force-local to every tar.exe. Only GNU tar knows it, and
+# the bsdtar that ships with Windows fails on it.
+if Gem.win_platform?
+  module XcrossPodTar
+    def popen3(*command, **options, &block)
+      if command.last == '--force-local' &&
+         Open3.capture2e(command.first, '--version').first.include?('bsdtar')
+        command.pop
+      end
+      super
+    end
+  end
+  Open3.singleton_class.prepend(XcrossPodTar)
+end
+
+# Installs without the tar options above cached tarball pods with no files.
+# CocoaPods would keep serving those. rmdir only ever removes empty folders.
+begin
+  home = ENV['CP_HOME_DIR']
+  cache = ENV['CP_CACHE_DIR'] ||
+          (home ? File.join(home, 'cache') : File.join(Dir.home, 'Library/Caches/CocoaPods'))
+  pods = File.join(File.expand_path(cache), 'Pods')
+  Dir.glob('Release/*/*', base: pods).each do |slug|
+    pod = File.join(pods, slug)
+    next unless File.directory?(pod) && Dir.empty?(pod)
+    spec = JSON.parse(File.read(File.join(pods, 'Specs', "#{slug}.podspec.json")))
+    Dir.rmdir(pod) if spec['source'].to_h['http'].to_s.match?(/\.(tgz|tbz|txz|tar(\.\w+)?)$/)
+  rescue SystemCallError, JSON::ParserError
+    next
+  end
+rescue ArgumentError, SystemCallError
+  # Dir.home fails without a home folder, and then there is no cache either.
+end
+''';
 
 @internal
 final class PodCommand {
