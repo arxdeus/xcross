@@ -5,9 +5,12 @@
 @internal
 library;
 
+import 'dart:convert';
+
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/apple/xcodeproj/pbx_project.dart';
+import 'package:xcross/src/shared/cocoapods/pod_module_maps.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/swift_app/builder/xcframework_resolver.dart';
 import 'package:xcross/src/target/shared/swift_app/swift_app_target.dart';
@@ -114,8 +117,13 @@ PodBinaries podBinaries<T extends PlatformHostInterface>({
   final maps = <String>{};
   final embed = <String>{};
   void moduleMap(String dir) {
-    final map = paths.join(dir, 'module.modulemap');
-    if (fs.file(map).existsSync()) maps.add(map);
+    final path = paths.join(dir, 'module.modulemap');
+    final map = fs.file(path);
+    if (!map.existsSync()) return;
+    // Clang rejects names like gRPC-C++, so nothing can import such a module.
+    // Xcode never reads its map, while passing it here fails every pod.
+    final text = utf8.decode(map.readAsBytesSync(), allowMalformed: true);
+    if (isParsableModuleMap(text)) maps.add(path);
   }
 
   for (final bundle in bundles) {

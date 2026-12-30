@@ -25,8 +25,8 @@ void main() {
       ..remove('BUNDLE_GEMFILE');
     runner = ProcessRunner<PlatformHostInterface>(
       Platform.isWindows
-          ? WindowsHost(environment: env)
-          : MacOSHost(environment: env),
+          ? WindowsHost(environment: env, temporaryDirectory: root.path)
+          : MacOSHost(environment: env, temporaryDirectory: root.path),
       log: testLog(),
       stdinStream: const Stream.empty(),
       stdoutSink: testByteSink(),
@@ -65,6 +65,78 @@ void main() {
     File('${ios.path}/Gemfile').createSync();
     await expectLater(install(), failure('bundle install'));
   });
+  test('drops AppleDouble files with GNU tar and bsdtar', () async {
+    File('${ios.path}/Podfile').createSync();
+    final script = File('${root.path}/pod${Platform.isWindows ? '.bat' : ''}')
+      ..writeAsStringSync(
+        Platform.isWindows
+            ? '@echo off\r\n>args echo %TAR_OPTIONS%;%TAR_READER_OPTIONS%\r\n'
+            : '#!/bin/sh\necho "\$TAR_OPTIONS;\$TAR_READER_OPTIONS" >args\n',
+      );
+    if (!Platform.isWindows) runner.makeExecutable(script.path);
+    Future<String> options(Map<String, String> environment) async {
+      await expectLater(
+        installPods(
+          runner: runner,
+          directory: ios.path,
+          environment: environment,
+        ),
+        failure('project.pbxproj'),
+      );
+      return File('${ios.path}/args').readAsStringSync().trim();
+    }
+
+    expect(await options(const {}), '--exclude=._*;tar:mac-ext');
+    expect(
+      await options(const {
+        'TAR_OPTIONS': '--no-same-owner',
+        'TAR_READER_OPTIONS': 'hdrcharset=UTF-8',
+      }),
+      '--no-same-owner --exclude=._*;hdrcharset=UTF-8,tar:mac-ext',
+    );
+  });
+  final ruby = Process.runSync(Platform.isWindows ? 'where' : 'which', [
+    'ruby',
+  ]).stdout.toString().split('\n').first.trim();
+  test('forgets cached tarball pods without files', () async {
+    File('${ios.path}/Podfile').createSync();
+    final script = File('${root.path}/pod${Platform.isWindows ? '.bat' : ''}')
+      ..writeAsStringSync(
+        Platform.isWindows
+            ? '@echo off\r\n"$ruby" -e "puts 1"\r\n'
+            : '#!/bin/sh\nexec "$ruby" -e "puts 1"\n',
+      );
+    if (!Platform.isWindows) runner.makeExecutable(script.path);
+    final cache = '${root.path}/pod cache';
+    Directory pod(String name, String source, {bool empty = true}) {
+      File('$cache/Pods/Specs/Release/$name/1.0-abc.podspec.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('{"source": $source}');
+      final dir = Directory('$cache/Pods/Release/$name/1.0-abc')
+        ..createSync(recursive: true);
+      if (!empty) File('${dir.path}/a.h').createSync();
+      return dir;
+    }
+
+    const tarball = '{"http": "https://example.com/Kit.tar.gz"}';
+    final broken = pod('Broken', tarball);
+    final kept = [
+      pod('Good', tarball, empty: false),
+      pod('Git', '{"git": "https://example.com/kit.git"}'),
+      pod('Zip', '{"http": "https://example.com/kit.zip"}'),
+      pod('Odd', 'nonsense'),
+    ];
+    await expectLater(
+      installPods(
+        runner: runner,
+        directory: ios.path,
+        environment: {'CP_CACHE_DIR': cache},
+      ),
+      failure('project.pbxproj'),
+    );
+    expect(broken.existsSync(), isFalse);
+    expect(kept.every((dir) => dir.existsSync()), isTrue);
+  }, skip: ruby.isEmpty ? 'needs Ruby' : false);
   for (final bundled in [false, true]) {
     test(
       'runs in project with existing lockfile and RUBYOPT, bundled=$bundled',
@@ -76,7 +148,7 @@ void main() {
         await expectLater(install(), failure('project.pbxproj'));
         expect(
           File('${ios.path}/args').readAsStringSync().trim(),
-          '${bundled ? "exec pod " : ""}install -rcompat',
+          '${bundled ? "exec pod " : ""}install -rxcross_pod_install -rcompat',
         );
         File(
           '${ios.path}/Pods/Pods.xcodeproj/project.pbxproj',
