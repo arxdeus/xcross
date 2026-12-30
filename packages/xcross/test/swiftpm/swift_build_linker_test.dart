@@ -83,6 +83,23 @@ void main() {
       },
     );
   }
+  test('only a link plan exports no symbols', () async {
+    for (final (name, isPlan) in [
+      ('libAppPackageDependenciesLinkPlan.dylib', true),
+      ('libAppPackageDependencies2LinkPlan.dylib', true),
+      ('libFlutterPluginsGeneratedLinkPlan.dylib', true),
+      ('libAppPackageDependencies.dylib', false),
+      ('libUserLinkPlan.dylib', false),
+    ]) {
+      await link(['-dynamiclib', '-dead_strip', '-o', file(name).path], (
+        _,
+        args,
+      ) async {
+        expect(args.contains('-no_exported_symbols'), isPlan, reason: name);
+        return 0;
+      });
+    }
+  });
   test('respects a custom linker or an existing duplicate policy', () async {
     for (final option in ['--ld-path=custom', '-Wl,--dead-strip-duplicates']) {
       await link(['-dynamiclib', '-dead_strip', option], (_, args) async {
