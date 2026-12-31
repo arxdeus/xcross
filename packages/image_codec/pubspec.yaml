@@ -19,7 +19,7 @@ environment:
 resolution: workspace
 
 dependencies:
-  archive: ^4.7.1
+  archive: ^4.8.3
   image: ^4.13.1
   meta: ^1.19.0
   xml: ^7.1.0
