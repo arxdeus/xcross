@@ -89,14 +89,10 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
   late final Future<SwiftBuildCompatibility> compatibility = buildPlan.backend
       .compatibility(buildPlan);
 
-  // SwiftPM 6.2 represents a static product as a group of targets without
-  // emitting the archive. Its sibling dynamic product links the same objects.
-  Future<SwiftPmArchiveWriter?> get archiveWriter async {
+  /// Archives the objects of a static product with Apple's libtool.
+  SwiftPmArchiveWriter? get archiveWriter {
     final xcrun = hostPolicy.xcodeSdkTool;
-    if (xcrun == null ||
-        await compatibility != SwiftBuildCompatibility.swift62) {
-      return null;
-    }
+    if (xcrun == null) return null;
     return (String output, List<String> objects) => runner.runChecked(xcrun, [
       'libtool',
       '-static',
