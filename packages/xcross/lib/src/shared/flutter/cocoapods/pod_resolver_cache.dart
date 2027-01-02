@@ -15,6 +15,8 @@ import 'package:path/path.dart' as p;
 import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/update/internal/archive_entry_path.dart';
 
+typedef _Entry = ({int size, Uint8List Function() read});
+
 @internal
 final class PodResolverCache {
   const PodResolverCache(
@@ -137,13 +139,9 @@ final class PodResolverCache {
   Future<void> _extract(Uint8List bytes, String name, String root) async {
     var remaining = maxExpanded;
     var count = 0;
-    final entries = <String, Uint8List Function()>{};
-    void add(
-      String filename,
-      int size,
-      Uint8List Function() read, {
-      required bool directory,
-    }) {
+    final entries = <String, _Entry>{};
+    final links = <String, String>{};
+    void reserve(int size) {
       if (++count > maxEntries ||
           size < 0 ||
           size > maxEntry ||
@@ -151,6 +149,16 @@ final class PodResolverCache {
         throw XcrossError('Source archive exceeds extraction limits for $name');
       }
       remaining -= size;
+    }
+
+    void add(
+      String filename,
+      int size,
+      Uint8List Function() read, {
+      required bool directory,
+      String Function()? link,
+    }) {
+      reserve(size);
       if (directory && (filename == './' || filename == '.')) return;
       if (filename.length > 4096) {
         throw XcrossError('Archive path too long for $name');
@@ -158,10 +166,19 @@ final class PodResolverCache {
       final path = ArchiveEntryPath.resolve(root, filename);
       if (path == null ||
           filename.contains('\x00') ||
-          entries.containsKey(path)) {
+          entries.containsKey(path) ||
+          links.containsKey(path)) {
         throw XcrossError('Unsafe archive entry for $name: $filename');
       }
-      if (!directory) entries[path] = read;
+      if (link != null) {
+        final target = _linkTarget(root, path, link());
+        if (target == null) {
+          throw XcrossError('Unsafe archive link for $name: $filename');
+        }
+        links[path] = target;
+      } else if (!directory) {
+        entries[path] = (size: size, read: read);
+      }
     }
 
     switch (bytes.take(4).toList()) {
@@ -172,14 +189,16 @@ final class PodResolverCache {
           verify: true,
         )) {
           final type = (header.externalFileAttributes >> 16) & 0xf000;
-          if (type != 0 && type != 0x8000 && type != 0x4000 ||
+          final isLink = type == 0xa000;
+          if (type != 0 && type != 0x8000 && type != 0x4000 && !isLink ||
+              isLink && header.uncompressedSize > 4096 ||
               header.generalPurposeBitFlag.isOdd ||
               !const {0, 8}.contains(header.compressionMethod)) {
             throw XcrossError(
               'Unsupported ZIP entry for $name: ${header.filename}',
             );
           }
-          add(header.filename, header.uncompressedSize, () {
+          Uint8List read() {
             final file = header.file!
               ..verify = true
               ..throwOnError = true;
@@ -194,7 +213,17 @@ final class PodResolverCache {
             // archive 4.7.1 caps inflation at the central directory size and
             // checks the actual length and CRC with verification enabled.
             return file.getStream().toUint8List();
-          }, directory: type == 0x4000 || header.filename.endsWith('/'));
+          }
+
+          add(
+            header.filename,
+            header.uncompressedSize,
+            read,
+            directory: type == 0x4000 || header.filename.endsWith('/'),
+            link: isLink
+                ? () => utf8.decode(read(), allowMalformed: true)
+                : null,
+          );
         }
       case [31, 139, 8, _]:
         final tar = const GZipDecoder().decodeBytes(
@@ -207,7 +236,7 @@ final class PodResolverCache {
           verify: true,
           keepEntries: false,
           callback: (entry) {
-            if (entry.isSymbolicLink || entry.isHardLink) {
+            if (entry.isHardLink) {
               throw XcrossError('Unsafe archive link for $name');
             }
             add(
@@ -215,6 +244,7 @@ final class PodResolverCache {
               entry.size,
               () => entry.content,
               directory: !entry.isFile,
+              link: entry.isSymbolicLink ? () => entry.symbolicLink! : null,
             );
           },
         );
@@ -223,11 +253,71 @@ final class PodResolverCache {
           'Unsupported archive for $name. Expected ZIP or tar.gz.',
         );
     }
+    _copyLinks(entries, links, name, reserve);
     if (entries.isEmpty) throw XcrossError('Empty source archive for $name');
     for (final entry in entries.entries) {
       final file = fs.file(entry.key);
       await file.parent.create(recursive: true);
-      await file.writeAsBytes(entry.value());
+      await file.writeAsBytes(entry.value.read());
+    }
+  }
+
+  /// The absolute path a link at [path] names, or null when it leaves [root].
+  static String? _linkTarget(String root, String path, String link) {
+    final target = link.replaceAll(r'\', '/');
+    if (target.isEmpty ||
+        target.contains('\x00') ||
+        target.contains(':') ||
+        p.posix.isAbsolute(target)) {
+      return null;
+    }
+    final base = p.normalize(p.absolute(root));
+    final resolved = p.normalize(p.join(p.dirname(path), target));
+    return resolved == base || p.isWithin(base, resolved) ? resolved : null;
+  }
+
+  /// Replaces [links] with copies of what they name, so extraction never
+  /// creates a link and Windows needs no symlink permission.
+  ///
+  /// Links can name directories and other links. Broken and cyclic links have
+  /// no contents to copy and are left out.
+  static void _copyLinks(
+    Map<String, _Entry> entries,
+    Map<String, String> links,
+    String name,
+    void Function(int size) reserve,
+  ) {
+    final pending = Map.of(links);
+    while (pending.isNotEmpty) {
+      final ready = [
+        for (final link in pending.entries)
+          if (!pending.keys.any(
+            (other) =>
+                other == link.value ||
+                p.isWithin(link.value, other) ||
+                p.isWithin(other, link.value),
+          ))
+            link,
+      ];
+      if (ready.isEmpty) return;
+      for (final link in ready) {
+        pending.remove(link.key);
+        final copies = {
+          for (final entry in entries.entries)
+            if (entry.key == link.value)
+              link.key: entry.value
+            else if (p.isWithin(link.value, entry.key))
+              p.join(link.key, p.relative(entry.key, from: link.value)):
+                  entry.value,
+        };
+        for (final copy in copies.entries) {
+          if (entries.containsKey(copy.key)) {
+            throw XcrossError('Unsafe archive link for $name');
+          }
+          reserve(copy.value.size);
+          entries[copy.key] = copy.value;
+        }
+      }
     }
   }
 
