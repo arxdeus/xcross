@@ -130,7 +130,7 @@ end
 - **Remote:** xcross uses the public CocoaPods CDN for specs and caches downloaded sources. Supported sources are HTTPS ZIP or tar.gz archives and tagged HTTPS GitHub repositories without submodules.
 - **Versions:** numeric pins from the `PODS` section of `ios/Podfile.lock` must agree with the dependency constraints and installed specs. A conflict can fail the build.
 
-Supported inputs include source and header patterns, iOS deployment targets, system frameworks and libraries, resources, resource bundles and vendored XCFrameworks. Standalone vendored libraries and plain `.framework` directories are not supported. Mixed Objective-C and Swift targets that depend on each other can fail to compile.
+Supported inputs include source and header patterns, iOS deployment targets, system frameworks and libraries, resources, resource bundles, vendored XCFrameworks and vendored `.framework` directories with an arm64 iOS slice. A `.framework` built only for arm64 devices cannot be used in a simulator build. Standalone vendored libraries are not supported. Mixed Objective-C and Swift targets that depend on each other can fail to compile.
 
 xcross parses a subset of Ruby syntax rather than executing Ruby. For computed build inputs, provide a resolved `<name>.podspec.json` alongside the podspec. Script phases and `prepare_command` are not supported, even in JSON. If the plugin requires these steps, look for a release with a native SwiftPM manifest.
 
